@@ -1,4 +1,5 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { openQuestFold } from "./quest-page-support";
 import { loadPluginApp, renderSlot, type PluginRpcTestHandlers, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
 import { fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -125,7 +126,7 @@ describe("a stopped quest's tale route", () => {
 describe("the quest page's report rows", () => {
   it("open the member's reports at that report, with an id-free line", async () => {
     const slot = await questPage(true);
-    fireEvent.click(await slot.findByRole("button", { name: /^Reports\b/, expanded: false }));
+    await openQuestFold(slot, /^Work record/);
     const rows = await waitFor(() => { const r = slot.container.querySelectorAll(".tv-items > .tv-item"); expect(r.length).toBe(detail.reports.length); return r; });
     for (const r of rows) expect(r.querySelector(".tv-item-t")!.textContent).not.toMatch(/\bthr_|\bquest_/);
     const report = detail.reports[0]!;
@@ -145,7 +146,7 @@ describe("the quest page's report rows", () => {
     };
     const slot = renderSlot((await plugin()).navPanels[0]!, { subPath: `quest/${ID}` }, { pluginId: "tavern", experimental_rpcContract: rpcContract, rpc, experimental_panel: panel as never });
     slots.push(slot);
-    fireEvent.click(await slot.findByRole("button", { name: /^Reports\b/, expanded: false }));
+    await openQuestFold(slot, /^Work record/);
     const view = await waitFor(() => slot.container.querySelector<HTMLButtonElement>(".tv-items > .tv-item button.lnk-btn")!);
     fireEvent.click(view);
     await vi.advanceTimersByTimeAsync(200);
@@ -154,7 +155,7 @@ describe("the quest page's report rows", () => {
   });
   it("show the report in place when bb declines the panel", async () => {
     const slot = await questPage(false);
-    fireEvent.click(await slot.findByRole("button", { name: /^Reports\b/, expanded: false }));
+    await openQuestFold(slot, /^Work record/);
     const view = await waitFor(() => slot.container.querySelector<HTMLButtonElement>(".tv-items > .tv-item button.lnk-btn")!);
     fireEvent.click(view);
     expect(slot.container.querySelector(".tv-items .tv-item-x .rv")).toBeTruthy();

@@ -1,9 +1,11 @@
+import { within } from "@testing-library/react";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { expect, it } from "vitest";
 import { LedgerTab } from "../../../src/ui/thread/tabs";
 import { QuestPage } from "../../../src/ui/page/quest";
 import { TheMap } from "../../../src/ui/page/connections";
 import { QuestRow } from "../../../src/ui/kit/rows";
+import { openQuestFold } from "../page/quest-page-support";
 import { fixtureDecor, fixtureLedger } from "../../../src/ui/thread/fixtures";
 import { juno, registry, richDetails, richRoom } from "../page/scenes";
 
@@ -20,8 +22,10 @@ const warning = /Juno II's brief predates your steer of.*14:02.*use two columns/
 it("shows the missing steer in the member card and Ledger, but not in Needs you", async () => {
   const f = mount();
   try {
-    expect(f.page.getByText(warning).closest(".tv-party-identity")).not.toBeNull();
-    const line = await f.ledger.findByText(warning);
+    const party = await openQuestFold(f.page, /^Party\b/);
+    expect(party.getByText(warning).closest(".tv-party-identity")).not.toBeNull();
+    expect(f.page.queryByText(warning, { selector: '[data-fold="quest.needs"] *' })).toBeNull();
+    const line = await within(f.ledger.container).findByText(warning);
     expect(line.closest("[data-attention-group='need']")).toBeNull();
   } finally { f.close(); }
 });
@@ -45,21 +49,26 @@ it("shows the pending brief separately from the member's current work", async ()
   } finally { slot.lifecycle.unmount(); }
 });
 
-it.each([true, false])("adds path changes beside the count only when present (%s)", changed => {
+it.each([true, false])("shows changes since the greenlight on the plan fold only when present (%s)", async changed => {
   const f = mount({ changed, behind: false });
   try {
-    if (changed) expect(f.page.getByText("2 added, 1 removed since the greenlight")).not.toBeNull();
-    else expect(f.page.queryByText(/since the greenlight/)).toBeNull();
-    expect(f.page.queryByText(warning)).toBeNull();
+    const progress = await openQuestFold(f.page, /^Progress and risk/);
+    const plan = progress.getByRole("button", { name: /^Plan and changes/ });
+    if (changed) expect(plan.textContent).toContain("2 added, 1 removed since the greenlight");
+    else expect(plan.textContent).not.toContain("since the greenlight");
+    const party = await openQuestFold(f.page, /^Party\b/);
+    expect(party.queryByText(warning)).toBeNull();
   } finally { f.close(); }
 });
 
 it.runIf(process.env.TAVERN_BRIEF_PATH_HARNESS === "1")("renders the member card, Ledger line and quest path from fixtures", async () => {
   const f = mount({ removed: 0 });
   try {
-    const line = await f.ledger.findByText(warning);
-    const card = f.page.getByText(warning).closest("[data-member]")!;
-    const path = f.page.getByText("2 added since the greenlight").parentElement!;
+    const line = await within(f.ledger.container).findByText(warning);
+    const party = await openQuestFold(f.page, /^Party\b/);
+    const card = party.getByText(warning).closest("[data-member]")!;
+    const progress = await openQuestFold(f.page, /^Progress and risk/);
+    const path = progress.getByRole("button", { name: /Plan and changes.*2 added since the greenlight/ }).parentElement!;
     const keeper = { ...richRoom.keepers[0]!, boardQuests: [f.quest] };
     const room = { ...richRoom, keepers: [keeper], asks: [] };
     const layout = renderSlot({ component: () => <div className="tavern tv-page"><QuestRow quest={f.quest} keeper={keeper} room={room} registry={registry} showKeeper /><TheMap room={room} registry={registry} /></div> }, {}, {});

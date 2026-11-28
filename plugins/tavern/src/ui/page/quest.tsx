@@ -1,47 +1,36 @@
 import { hasEndedEngagement } from "../../shared/member-engagement";
 import { experimental_useRpcMutation, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { rpcContract, type BoardQuestDetail, type BoardQuestSummary, type Room } from "../../shared/contract";
-
-import { attentionView, attentionNotes } from "../../shared/attention";
-import { settled, verifiedWaypoint, waypointLabel } from "../../shared/waypoint";
-import { AlertAction } from "../kit/alert-action";
-import { QuestAuthority, AskCard, verifiedOf, verifiedWords, questNames, readable, heldQuests, stoppingWords as kitStoppingWords, CELLAR, CheckIndependence, ExpandsMark, GateRows, GuardPosture, KeeperNoteRows, KeptInMind, OpensMark, QuestMap, QuietNotice, Vocabulary, clockTime, useNow, glowVars, vocab } from "../kit";
+import { attentionNotes } from "../../shared/attention";
+import { settled } from "../../shared/waypoint";
+import { QuestAuthority, AskCard, activeHold, questNames, verifiedOf, verifiedWords, stoppingWords as kitStoppingWords, CELLAR, KeeperNoteRows, KeptInMind, OpensMark, QuietNotice, clockTime, vocab, MemberIdentity, PartyPicture as KitPartyPicture } from "../kit";
 import { DecidedForYou, KIND, heldTitles } from "./asks";
 import { ArchiveReceiptLine, ArchivedList, FinishedRow, finishedQuests, useArchive } from "./archive";
-import { Ago, CrestOf, MemberLink, PageButton, PhaseStrip, Section, SegFilter, StateMark, ThreadButton, characterName, classLabel, type Registry, plural } from "./common";
+import { Ago, CrestOf, MemberLink, PageButton, Section, SegFilter, StateMark, ThreadButton, characterName, classLabel, type Registry, plural } from "./common";
 import { PageGlyph } from "./glyphs";
-import { durationWords, stopperOf, endedCounts, isFinished, keeperStatus, mapAside, pathProgress, phaseWord, questMove, questsIn, visibleMembers, waypointMove } from "./model";
-
-import { MemberIdentity, PartyPicture as KitPartyPicture } from "../kit";
+import { durationWords, stopperOf, endedCounts, isFinished, keeperStatus, phaseWord, questMove, questTargetAnchor, recordedAskAnchor, visibleMembers, type QuestTarget } from "./model";
 import { MemberSchedules } from "../kit/member-schedules";
-import { pathChangeWords } from "../kit/rows";
 import { CheckerHold } from "./hold";
 import { usePanelState } from "./panel-state";
-
-import { Guardrails, History, OlderDecisions, ReportItem, useHistoryLines } from "./record";
-import { MemberEstimate } from "../kit/member-estimate";
-import { CreditCard, LeftRow, LootRow } from "./finished";
-import { WaiverRows } from "../kit/waiver-rows";
-import { pullRequestVerified } from "../../shared/pull-request";
-import { AsksRecord, PlanRecord, RecordFold, RulesAndAnchor } from "./quest-record";
-import { QuestLead } from "./quest-lead";
+import { Guardrails, History, OlderDecisions, ReportItem, RuleRow, useHistoryLines } from "./record";
+import { CreditCard } from "./finished";
+import { AsksRecord, RecordFold, RulesAndAnchor } from "./quest-record";
+import { QuestBrief, useBriefFacts, type BriefDestination } from "./quest-brief";
+import { QuestProgress } from "./quest-progress";
 import { QuestSpend } from "./quest-spend";
 import { QuestRename } from "./quest-rename";
-import { QuestSummaries } from "./summaries";
-import { recordedStop } from "./quest-road";
-import { PlacementFacts } from "../kit/placement";
-import { PlanChanges } from "../kit/plan-changes";
+import { QuestSummaries, usePhaseVisit } from "./summaries";
 import { LeadChainRows } from "../thread/lead-chain-rows";
 import { SideQuestParentLink } from "../kit/side-quest";
-
-
+import { guardAlerts } from "../kit/guard-alerts";
+import "./quest-page.css";
 
 /** The stopping words the page and its tests share: how many stops wait on a confirmation. */
 export const stoppingWords = (unconfirmed: number) => `Stopping · ${kitStoppingWords({ stopUnconfirmed: unconfirmed })}`;
 function AllowReview({ id }: { id: string }) {
   const action = experimental_useRpcMutation({ contract: rpcContract, method: "allowReview" });
-  return <><button type="button" className="btn" onClick={() => { void action.mutate({ id }).catch(() => {}); }}>Allow one more review</button>{action.error && <span role="alert">{action.error.message}</span>}</>;
+  return <><button type="button" className="btn" data-qreview-allow onClick={() => { void action.mutate({ id }).catch(() => {}); }}>Allow one more review</button>{action.error && <span role="alert">{action.error.message}</span>}</>;
 }
 function QuestHold({ quest }: { quest: BoardQuestSummary }) {
   const hold = experimental_useRpcMutation({ contract: rpcContract, method: "holdBoardQuest" });
@@ -55,11 +44,13 @@ const PHASE_RANK = (phase: string) => phase === "stopped" || phase === "done" ? 
  * Stop, then while the server confirms each member's stop: what is still running, when Tavern last tried, and a quiet Retry now.
  * A stop call's own answer counts until the page's data catches up, and never moves the quest backwards.
  */
-function StopQuest({ detail, registry }: { detail: BoardQuestDetail; registry: Registry }) {
+function useStopQuest({ detail, registry }: { detail: BoardQuestDetail; registry: Registry }) {
   const [armed, setArmed] = useState(false);
   const [answer, setAnswer] = useState<{ phase: "stopping" | "stopped"; unconfirmed: number; at: number } | null>(null);
   const [reason, setReason] = useState("");
   const reasonId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = () => { setArmed(false); trigger.current?.focus(); };
   const stop = experimental_useRpcMutation({ contract: rpcContract, method: "stopBoardQuest" });
   const quest = detail.quest;
   const call = async (why: string | null) => { try { const out = await stop.mutate({ id: quest.id, reason: why }); setAnswer({ ...out, at: Date.now() }); setArmed(false); } catch { /* The refusal shows below; the confirmation stays open. */ } };
@@ -78,7 +69,7 @@ function StopQuest({ detail, registry }: { detail: BoardQuestDetail; registry: R
     const tried = answer && !ahead ? <span className="m small" role="status">Tried again at {clockTime(answer.at)}: {answer.phase === "stopped" ? "every stop confirmed" : `${plural(answer.unconfirmed, "stop")} not confirmed`}.</span> : null;
     return {
       button: null,
-      stopping: { unconfirmed, since },
+      stopping: { unconfirmed, since, names: [...pending.map(member => characterName(registry, member)), ...hires.map(hire => hire.title)] },
       confirm: <><section className="tavern tv-stopping" aria-labelledby="tv-stopping-h">
         <header className="tv-stopping-h"><PageGlyph name="stop" /><h2 id="tv-stopping-h">{unconfirmed > 0 ? `${plural(unconfirmed, "stop")} not confirmed` : "Confirming the last stop"}</h2><span className="tv-sp" />
           <button type="button" className="btn sm" disabled={stop.isPending} onClick={() => void call(null)} title="Ask every member that hasn’t confirmed to stop again, now">{stop.isPending ? "Retrying…" : "Retry now"}</button></header>
@@ -97,9 +88,9 @@ function StopQuest({ detail, registry }: { detail: BoardQuestDetail; registry: R
   const live = quest.members.filter((m) => !hasEndedEngagement(m)).length;
   const act = () => call(reason.trim() || null);
   return {
-    button: <button type="button" className="btn danger" aria-expanded={armed} onClick={() => setArmed(!armed)}><PageGlyph name="stop" /><span>Stop quest</span></button>,
+    button: <button type="button" ref={trigger} className="btn danger" aria-expanded={armed} onClick={() => setArmed(!armed)}><PageGlyph name="stop" /><span>Stop quest</span></button>,
     stopping: null,
-    confirm: <>{armed && <div className="tavern problem tv-stop" role="group" aria-label="Confirm stopping quest"><PageGlyph name="stop" /><span className="tv-sp"><b>Stop every thread of “{detail.quest.short}” now?</b> This halts {live} member thread{live === 1 ? "" : "s"} without a model. Other board quests keep running.</span><span className="tv-stop-why"><label htmlFor={reasonId}>Reason (optional, kept in the quest’s record)</label><input id={reasonId} type="text" className="tv-text" maxLength={500} value={reason} disabled={stop.isPending} onChange={(event) => setReason(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void act(); }} /></span><button type="button" className="btn danger" disabled={stop.isPending} onClick={() => void act()}>{stop.isPending ? "Stopping…" : "Yes, stop this quest"}</button><button type="button" className="btn" disabled={stop.isPending} onClick={() => setArmed(false)}>Keep running</button></div>}{problem}</>,
+    confirm: <>{armed && <div className="tavern problem tv-stop" role="group" aria-label="Confirm stopping quest" onKeyDown={event => { if (event.key === "Escape") cancel(); }}><PageGlyph name="stop" /><span className="tv-sp"><b>Stop every thread of “{detail.quest.short}” now?</b> This halts {live} member thread{live === 1 ? "" : "s"} without a model. Other board quests keep running.</span><span className="tv-stop-why"><label htmlFor={reasonId}>Reason (optional, kept in the quest’s record)</label><input id={reasonId} type="text" className="tv-text" maxLength={500} value={reason} disabled={stop.isPending} onChange={(event) => setReason(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void act(); }} /></span><button type="button" className="btn danger" disabled={stop.isPending} onClick={() => void act()}>{stop.isPending ? "Stopping…" : "Yes, stop this quest"}</button><button type="button" className="btn" disabled={stop.isPending} onClick={cancel}>Keep running</button></div>}{problem}</>,
   };
 }
 
@@ -120,174 +111,201 @@ function CellarQuest({ quest }: { quest: BoardQuestDetail["quest"] }) {
   </div>{armed && <div className="tv-stop problem" role="group" aria-label="Confirm deleting quest"><span>Delete this quest? It leaves the board, the cellar and the map, and its threads are archived. You can restore it from the cellar's Deleted view.</span><button type="button" className="btn danger" disabled={pending} onClick={() => void remove()}>Delete</button><button type="button" className="btn" disabled={pending} onClick={() => setArmed(false)}>Cancel</button></div>}{mutation.error && <p role="alert">Could not delete: {mutation.error.message}</p>}<ArchiveReceiptLine api={archive} /></div>;
 }
 
-const askAnchor = (id: string) => `tv-ask-${id}`;
-function focusAsk(id: string) {
-  const card = document.getElementById(askAnchor(id));
-  if (!(card instanceof HTMLDetailsElement)) return;
-  card.open = true;
-  card.querySelector("summary")?.focus();
-}
+type Fold = Exclude<BriefDestination, "review"> | "history" | "work";
+type Jump = QuestTarget | { kind: "section"; id: Fold } | { kind: "hand-back" | "review"; id: string };
+const HOME: Record<Exclude<Jump["kind"], "section">, Fold> = {
+  ask: "needs", "hand-back": "needs", summary: "answers", waypoint: "progress", review: "progress", decision: "decisions", report: "work",
+};
+const foldOf = (jump: Jump): Fold => jump.kind === "section" ? jump.id : HOME[jump.kind];
+const isStoredTime = (time: unknown): time is number => typeof time === "number" && Number.isFinite(time);
 
-/** A quest's page: the live page while it is in play, the record once it has returned or stopped. */
-export function QuestPage({ detail, registry, room, summaryId, askId, recheck }: { detail: BoardQuestDetail; registry: Registry; room?: Room; summaryId?: string; askId?: string; recheck?: () => unknown }) {
+/** A quest's decision brief, followed by the same record on live, returned and stopped quests. */
+export function QuestPage({ detail, registry, room, summaryId, askId, target, recheck }: { detail: BoardQuestDetail; registry: Registry; room?: Room; summaryId?: string; askId?: string; target?: QuestTarget; recheck?: () => unknown }) {
   const navigate = useBbNavigate();
-  const quest = detail.quest;
-  const now = useNow();
-  const roadStop = recordedStop(detail);
-  const keeper = room?.keepers.find((k) => k.member.threadId === quest.keeperThreadId) ?? null;
+  const { quest } = detail;
+  const page = useRef<HTMLDivElement>(null);
+  const heading = useId();
+  const finished = isFinished(quest.phase);
+  const stop = useStopQuest({ detail, registry });
+  const canWork = !finished && !stop.stopping && quest.archivedAt === null && quest.deletedAt == null;
+  const facts = useBriefFacts(detail, canWork);
+  const keeper = room?.keepers.find(k => k.member.threadId === quest.keeperThreadId);
   const keeperName = keeper ? characterName(registry, keeper.member) : "the Keeper";
+  const status = keeper ? keeperStatus(keeper) : null;
   const seat = quest.leadChain?.seat;
   const lead = seat && room?.keepers.find(k => k.member.threadId === seat.parentKeeperThreadId);
   const leadName = lead ? characterName(registry, lead.member) : "the lead Keeper";
-  const move = questMove(quest, detail.asks, { keeper: keeperName, member: (m) => characterName(registry, m) }, { keeperArchived: !!keeper?.archived, now });
-  const path = pathProgress(quest), change = pathChangeWords(quest);
-  const briefSteers = new Map(quest.briefSteers?.map(steer => [steer.memberThreadId, steer]));
-  const names = useMemo(() => questNames(quest, registry, detail.reports), [quest, registry, detail.reports]);
-  const stopper = stopperOf(detail.events, quest.id, { name: id => names.threadNames?.get(id) ?? null });
-  const finishedPath = verifiedOf(quest);
-  const completed = quest.waypoints.filter(w => settled(w) && w.state !== "skipped" && w.state !== "waived");
-  const stop = StopQuest({ detail, registry });
-  const members = new Map([...(room ? visibleMembers(room) : []), ...quest.members].map((m) => [m.threadId, m]));
-  const attention = attentionView(detail.attention);
-  const openAsks = detail.asks.filter(a => attention.items.some(item => item.kind === "ask" && item.id === a.id));
-  const moveAsk = openAsks.find(a => a.id === quest.move.askId);
-  const focusId = openAsks.find(a => a.id === askId)?.id;
-  const askQuest = new Map(room ? questsIn(room).map(q => [q.id, q]) : []);
-  askQuest.set(quest.id, quest);
-  useEffect(() => { if (focusId) focusAsk(focusId); }, [focusId]);
-  const finished = isFinished(quest.phase);
+  const move = questMove(quest, facts.asks, { keeper: keeperName, member: m => characterName(registry, m) }, { keeperArchived: !!keeper?.archived });
+  const routedKind = target?.kind ?? (askId ? "ask" : summaryId ? "summary" : null);
+  const routedId = target?.id ?? askId ?? summaryId;
+  const routeJump = useMemo((): QuestTarget | null => routedKind && routedId ? { kind: routedKind, id: routedId } : null, [routedKind, routedId]);
+  const [local, setLocal] = useState<{ route: QuestTarget | null; jump: Jump; reveals: Partial<Record<Fold | "settled", Jump>> }>();
+  const visit = local && local.route === routeJump ? local : undefined;
+  const jump = visit?.jump ?? routeJump;
+  const isSettledTarget = (request: Jump) => {
+    const waypoint = request.kind === "waypoint" && facts.byId.get(request.id);
+    return !!waypoint && settled(waypoint);
+  };
+  const reveal = (fold: Fold | "settled") => visit?.reveals[fold] ?? (routeJump &&
+    (fold === "settled" ? isSettledTarget(routeJump) : foldOf(routeJump) === fold) ? routeJump : undefined);
+  const revealTarget = (request: Jump) => setLocal({ route: routeJump, jump: request,
+    reveals: { ...visit?.reveals, [foldOf(request)]: request, ...(isSettledTarget(request) && { settled: request }) } });
+  const onOpen = (kind: QuestTarget["kind"], id: string) => revealTarget({ kind, id });
+  const onSection = (id: BriefDestination) => revealTarget(id === "review" ? { kind: "review", id: quest.id } : { kind: "section", id });
   const [promisesMore, setPromisesMore] = usePanelState("quest.promises.more", false);
   const [factsMore, setFactsMore] = usePanelState("quest.facts.more", false);
   const [decisionsMore, setDecisionsMore] = usePanelState("quest.decisions.more", false);
-  const status = keeper ? keeperStatus(keeper) : null;
-  const groups = ["Your next moves", "Ready for review", "Blocked", "Working", "Waiting on others", "Left when stopped", "Done"] as const;
-  const groupTone: Record<(typeof groups)[number], "you" | "done" | "bad" | "work" | "wait"> = { "Your next moves": "you", "Ready for review": "done", Blocked: "bad", Working: "work", "Waiting on others": "wait", "Left when stopped": "wait", Done: "done" };
-  /** A stopped quest has no moves left: whatever was not done is what was left when it stopped. */
-  const groupOf = (w: (typeof quest.waypoints)[number]) => { const move = waypointMove(w); return quest.phase === "stopped" && move !== "Done" ? "Left when stopped" : move; };
-  const [mapOpen, setMapOpen] = usePanelState(`quest:${quest.id}.map`, false);
-  const showMap = !isFinished(quest.phase) || mapOpen;
-  const [showDone, setShowDone] = usePanelState(`quest:${quest.id}.done`, false);
-
+  const handBacks = attentionNotes(facts.attention);
+  const keptNotes = (detail.notes ?? []).filter(n => n.kind !== "waiting-on-user");
+  const [openedAsks, setOpenedAsks] = useState<ReadonlySet<string>>(new Set());
+  const seenReceipts = detail.asks.filter(a => openedAsks.has(a.id) && (a.state === "answered" || a.state === "defaulted"));
+  const pastAsks = detail.asks.filter(a => a.state !== "open" && !seenReceipts.includes(a));
+  const visibleAsks = [...facts.asks, ...seenReceipts];
+  const spendHeld = canWork && !!quest.spendBudget?.reached;
+  const guardCount = (detail.scopes ?? []).reduce((count, scope) => count + guardAlerts(scope).filter(alert => !alert.askId || !facts.asks.some(a => a.id === alert.askId)).length, 0);
+  const need = facts.attention.needYou;
+  const proposed = detail.rules.filter(rule => !rule.active && rule.source === "keeper-proposed");
+  const activeHandoff = activeHold(quest);
+  const hasNeeds = need > 0 || !!activeHandoff || spendHeld || facts.asks.length > 0 || proposed.length > 0 || handBacks.length > 0;
+  const showCurrentAsks = hasNeeds || seenReceipts.length > 0;
+  const [needsClosedAt, setNeedsClosedAt] = usePanelState<number | null>(`quest:${quest.id}.needs.closedAt`, null, isStoredTime);
+  const [needsDismissed, setNeedsDismissed] = useState<Jump>();
+  const needsReveal = reveal("needs");
+  const latestAsk = facts.asks.reduce((latest, ask) => Math.max(latest, ask.createdAt), 0);
+  const needsOpen = showCurrentAsks && (
+    !!needsReveal && needsDismissed !== needsReveal || needsClosedAt === null || latestAsk > needsClosedAt
+  );
+  const changeNeeds = (open: boolean) => {
+    setNeedsClosedAt(open ? null : Math.max(Date.now(), latestAsk));
+    if (!open) setNeedsDismissed(needsReveal);
+  };
+  const members = new Map([...(room ? visibleMembers(room) : []), ...quest.members].map(m => [m.threadId, m]));
+  const names = useMemo(() => questNames(quest, registry, detail.reports), [quest, registry, detail.reports]);
+  const stopper = finished ? stopperOf(detail.events, quest.id, { name: id => names.threadNames?.get(id) ?? null }) : null;
+  const decisions = useMemo(() => [...detail.decisions].sort((a, b) => b.createdAt - a.createdAt), [detail.decisions]);
   const history = useHistoryLines(detail, registry, room);
-  const notes = detail.notes ?? [];
-  const handBacks = attentionNotes(attention);
-  const keptNotes = notes.filter((n) => n.kind !== "waiting-on-user");
-  const steer = quest.plan?.fromSteer;
-  return <div className={`tv-quest ${finished ? "tv-record" : ""}`} data-phase={quest.phase}>
-    <header className={`tv-ghead ${finished ? "" : "lit"}`} style={finished ? undefined : glowVars(`quest:${quest.id}`)}>
+  usePhaseVisit(detail.visitChangeId);
+
+  useEffect(() => {
+    if (!jump || jump.kind === "summary") return;
+    const frame = requestAnimationFrame(() => {
+      const root = page.current;
+      if (!root) return;
+      const node = jump.kind === "section" ? root.querySelector<HTMLButtonElement>(`[data-fold="quest.${jump.id}"] button`)
+        : jump.kind === "decision" ? [...root.querySelectorAll<HTMLElement>("[data-decision]")].find(row => row.dataset.decision === jump.id)?.querySelector("button")
+        : jump.kind === "hand-back" ? root.querySelector<HTMLElement>("[data-quest-handbacks]")
+        : jump.kind === "review" ? root.querySelector<HTMLElement>("[data-qreview-allow]")
+        : document.getElementById(questTargetAnchor(jump as QuestTarget)) ?? (jump.kind === "ask" ? document.getElementById(recordedAskAnchor(jump.id)) : null);
+      if (node instanceof HTMLDetailsElement) node.open = true;
+      const destination = node instanceof HTMLDetailsElement ? node.querySelector("summary") : node;
+      destination?.scrollIntoView?.({ block: "nearest" });
+      destination?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jump]);
+
+  const reviewAtLimit = canWork && !!room && room.review.waiting >= room.review.budget;
+  const review = !finished && room && <div className="tv-qreview"><span>Reviews waiting for you: <b className="num">{room.review.waiting} of {room.review.budget}</b></span>
+    {reviewAtLimit && <AllowReview id={quest.id} />}
+  </div>;
+  const answers = detail.summaryCounts?.current ?? facts.currentSummaries.length;
+  const missing = routedId && jump === routeJump && routedKind !== "summary" && (
+    routedKind === "ask" ? !visibleAsks.some(a => a.id === routedId) && !pastAsks.some(a => a.id === routedId)
+    : routedKind === "waypoint" ? !facts.byId.has(routedId)
+    : routedKind === "decision" ? !decisions.some(d => d.id === routedId)
+    : !detail.reports.some(r => r.id === routedId)
+  );
+  const briefSteers = new Map(quest.briefSteers?.map(steer => [steer.memberThreadId, steer]));
+  const settledCount = quest.waypoints.filter(settled).length;
+  const verification = finished ? verifiedOf(quest) : null;
+  const pastReveal = needsReveal?.kind === "ask" && pastAsks.some(a => a.id === needsReveal.id) ? needsReveal : undefined;
+  const needsCount = <><span aria-hidden="true">· </span>{need}</>;
+  const pastAsksFold = pastAsks.length > 0 && <RecordFold id="quest.asks" nested={showCurrentAsks} title="Past asks" count={<><span aria-hidden="true">· </span>{pastAsks.length}</>} open={false} reveal={pastReveal}>
+    <AsksRecord asks={pastAsks} onAsk={id => onOpen("ask", id)} />
+  </RecordFold>;
+  const answerReveal = reveal("answers");
+  const reportReveal = reveal("work");
+  const eventCount = history.reduce((count, line) => count + (line.repeats ?? 1), 0);
+  return <div className={`tv-quest tv-quest-folds ${finished ? "tv-record" : ""}`} data-phase={quest.phase} ref={page}>
+    <header className="tv-ghead tv-qhead">
       <div className="tv-gh-l">
         <h1 className="tv-qtitle" data-content>{quest.title}</h1>
         {seat && <SideQuestParentLink parent={seat} />}
-        {quest.phase !== "held" && <PhaseStrip phase={quest.phase} tone={move.tone} stoppedAt={roadStop.position} proven={roadStop.proven} />}
         <div className="tv-facts">
-          {finished ? <><StateMark tone={move.tone}><b>{quest.phase === "stopped" ? stopper ? `Stopped by ${stopper}` : "Stopped" : "Returned"}</b></StateMark><span><Ago at={quest.endedAt ?? quest.updatedAt} /></span><span>{quest.phase === "done" ? "took" : "after"} <b>{durationWords((quest.endedAt ?? quest.updatedAt) - quest.createdAt)}</b></span></>
-            : stop.stopping ? <><StateMark tone="warn"><b>{stoppingWords(stop.stopping.unconfirmed)}</b></StateMark>{stop.stopping.since && <span>since <b>{clockTime(stop.stopping.since)}</b></span>}</>
-            : quest.phase === "held" ? <StateMark tone={move.tone}>{quest.move.text.replace(/ · Resume$/, "")}</StateMark>
-            : <><StateMark tone={move.tone}><b>{phaseWord(quest.phase)} · {move.who === "You" ? "your move" : move.who}</b>{move.next ? ` · ${move.next}` : ""}</StateMark><span>updated <b><Ago at={quest.updatedAt} /></b></span></>}
-          {moveAsk && <button type="button" className="lnk-btn act" onClick={() => focusAsk(moveAsk.id)}>Answer ask<ExpandsMark open={false} /></button>}
-          <span>path <b className="num">{finished ? finishedPath ? verifiedWords(finishedPath) : "not mapped" : path ? `${path.done} of ${path.total}` : "not mapped yet"}</b>{!finished && path && change && <> · <span className="tv-path-change">{change}</span></>}</span>
-          <span>plan <b>v{quest.planVersion}</b>{steer && <span className="tag tv-steer-tag" title={`From your steer: ${steer.text}`}>steer {clockTime(steer.at)}</span>}</span>
-          {room && !finished && <span>review <b className="num">{room.review.waiting} of {room.review.budget}</b></span>}
+          {finished ? <><StateMark tone={quest.phase === "done" ? "done" : "bad"}>{quest.phase === "done" ? "Returned" : stopper ? `Stopped by ${stopper}` : "Stopped"}</StateMark><span>{quest.phase === "done" ? "Took" : "Stopped after"} {durationWords((quest.endedAt ?? quest.updatedAt) - quest.createdAt)}</span></>
+            : stop.stopping ? <StateMark tone="warn">{stoppingWords(stop.stopping.unconfirmed)}{stop.stopping.since != null && <> since {clockTime(stop.stopping.since)}</>}</StateMark>
+            : <StateMark tone={quest.phase === "held" ? "you" : keeper?.archived ? "archived" : "plain"}>{quest.phase === "held" ? quest.move.text.replace(/ · Resume$/, "") : phaseWord(quest.phase)}</StateMark>}
+          {finished ? verification && <span>path <b className="num">{verifiedWords(verification)}</b></span> : quest.waypoints.length > 0 && <span className="num tv-qsettled"><span>{settledCount} of {quest.waypoints.length} settled</span><progress aria-hidden="true" value={settledCount} max={quest.waypoints.length} /></span>}
+          {!finished && !stop.stopping && !keeper?.archived && quest.phase !== "held" && <span>{move.who === "You" ? "Your move" : move.tone === "bad" ? `Waiting on ${move.who}` : `${move.who} has the move`}</span>}
+          {!finished && <span>updated <Ago at={quest.updatedAt} /></span>}
+          {keeper?.archived && <span>Thread archived</span>}
         </div>
-
         {!finished && keeper && !keeper.archived && <QuietNotice threadId={keeper.member.threadId} since={keeper.quietSince} />}
       </div>
       <div className="tv-gacts">
-
-        {quest.phase === "done" && <PageButton path={`tale/${quest.id}`} glyph="report">The tale</PageButton>}
-        {finished && <CellarQuest key={quest.id} quest={quest} />}
-        {seat ? <>
-          <button type="button" className={finished || lead?.archived ? "lnk-btn act" : "btn pri"} onClick={() => navigate.toThread(seat.parentKeeperThreadId)}><PageGlyph name="thread" />Talk to {leadName}<OpensMark /></button>
-          {keeper && status && <MemberLink member={keeper.member} registry={registry} size={20} sub={<StateMark tone={status.tone}>{status.label}</StateMark>} />}
-        </> : <>
-          {keeper && status && <MemberLink member={keeper.member} registry={registry} size={28} sub={<StateMark tone={status.tone}>{status.label}</StateMark>} />}
-          <ThreadButton id={quest.keeperThreadId} name={keeperName} label={keeper ? `Open ${keeperName}'s thread` : "Open the Keeper's thread"} className={finished || keeper?.archived ? "" : "pri"} quiet={finished || !!keeper?.archived} />
-        </>}
-        {!finished && quest.phase !== "stopping" && room && room.review.waiting >= room.review.budget && <AllowReview id={quest.id} />}
-        {!finished && quest.phase !== "stopping" && quest.phase !== "closing" && <QuestHold quest={quest} />}
+        {canWork && quest.phase !== "closing" && <QuestHold quest={quest} />}
         {stop.button}
+        {keeper && status && !keeper.archived && !finished ? <MemberLink member={keeper.member} registry={registry} size={20} sub={<StateMark tone={status.tone}>{status.label}</StateMark>} />
+          : <ThreadButton id={quest.keeperThreadId} name={keeper ? keeperName : "the Keeper"} label={keeper ? `Open ${keeperName}’s thread` : "Open the Keeper’s thread"} quiet={finished || !!keeper?.archived} />}
+        {seat && <button type="button" className={finished || lead?.archived ? "lnk-btn act" : "btn pri"} onClick={() => navigate.toThread(seat.parentKeeperThreadId)}><PageGlyph name="thread" />Talk to {leadName}<OpensMark /></button>}
       </div>
     </header>
     {stop.confirm}
-    <QuestSummaries key={`summaries:${quest.id}`} detail={detail} focusId={summaryId} />
-    {quest.archivedAt === null && quest.deletedAt == null && <QuestRename key={`rename:${quest.id}`} quest={quest} />}
-    <QuestSpend key={`spend:${quest.id}`} id={quest.id} editable={!finished && quest.phase !== "stopping"} />
-    {finished && <QuestLead detail={detail} registry={registry} />}
-    {quest.outcome === "closed-early" && <Section title="Closed early at your request" count={`${quest.waivers?.length ?? 0} not verified`} className="tv-card"><WaiverRows items={quest.waivers ?? []} final /></Section>}
-    {!finished && <Section title="By whose move" count={`${attention.needYou} need you`}>
-      <CheckerHold quest={quest} asks={openAsks} />
-      {handBacks.length > 0 && <div className="tv-grp"><KeeperNoteRows notes={handBacks} label="Handed back to you" /></div>}
-      {attention.needYou > 0 && <div className="tv-grp"><div className="tv-grp-h"><StateMark tone="you">Needs you</StateMark><span className="num m">{attention.needYou} need you</span></div>
-        <div className="tv-asks">{openAsks.map(ask => {
-          const holds = heldTitles(ask, ask.boardQuestId ? askQuest.get(ask.boardQuestId) : undefined);
-          return <details key={ask.id} id={askAnchor(ask.id)} open className={`tv-ask-disclosure ${ask.kind === "blocker" ? "blk" : ""}`}><summary className="tv-askrow"><PageGlyph name={ask.kind === "blocker" ? "fail" : "you"} size={13} className="tv-askrow-g" /><span className="tv-askrow-t"><span className="tv-askrow-q" data-content>{ask.question}</span><span className="tv-askrow-s">{KIND[ask.kind]} · {holds.length ? `holds ${holds.join(", ")}` : ask.why}</span></span><span className="tv-askrow-a"><Ago at={ask.createdAt} /></span></summary><AskCard ask={ask} via="page" headless /></details>;
-        })}</div></div>}
-      {groups.map((group) => { const items = quest.waypoints.filter((w) => groupOf(w) === group); if (!items.length) return null; if (group === "Done" && !showDone) return <button key={group} type="button" className="tv-fold act" aria-expanded={false} onClick={() => setShowDone(true)}><ExpandsMark open={false} />Done · {items.length}</button>; return <div className="tv-grp" key={group}><div className="tv-grp-h"><StateMark tone={groupTone[group]}>{group}</StateMark><span className="num m">{items.length}</span></div><ul className="tv-items">{items.map((w) => {
-        const owner = w.actor === "user" ? "You" : w.ownerMember ? characterName(registry, w.ownerMember) : w.owner ?? "Unassigned";
-        const report = detail.reports.find((r) => r.waypointId === w.id);
-        return <li key={w.id} className={`tv-item ${group === "Your next moves" ? "you" : group === "Blocked" ? "bad" : ""}`} data-stuck={group === "Blocked" || undefined}>
-          {w.ownerMember ? <CrestOf member={w.ownerMember} registry={registry} size={16} /> : <PageGlyph name={w.actor === "user" ? "diamond" : w.actor === "outside" ? "gate" : "wait"} className={w.actor === "user" ? "tv-mn-you" : ""} />}
-          <span className="tv-item-t" data-content title={`${owner}: ${w.title}`}>{owner}: {w.title}</span>
-          <span className="m small num">{w.leadTime ?? "lead time unknown"}</span>
-          <span className="tv-item-s">{w.ownerMember && <><CheckIndependence member={w.ownerMember} /><GuardPosture member={w.ownerMember} /></>}<span>{w.doneWhen ? `done when ${w.doneWhen}` : "no done-when"}</span>{w.evidenceCount > 0 && <span>{w.evidenceCount} evidence</span>}<span>{waypointLabel(w.state)}</span>{verifiedWaypoint(w) && <span>Verified by the Warden</span>}{w.resolutionReason && <span>{w.resolutionReason}</span>}{w.rejectedReason && <span className="tv-st-bad">rejected: {w.rejectedReason}</span>}<MemberEstimate confidence={report?.confidence ?? null} /></span>
-          {group === "Blocked" && <AlertAction action={{ kind: "tell", keeperThreadId: quest.keeperThreadId,
-            text: `Review the blocked waypoint “${w.title}” in “${quest.title}” and tell me what needs to change before it can continue.` }} />}
-          {w.ownerMember && <PlacementFacts placement={w.ownerMember.placement} memberName={owner} variant="status" />}
-        </li>;
-      })}</ul></div>; })}
-      {!openAsks.length && !quest.waypoints.length && <p className="tv-empty" data-empty>Nothing to move yet: {move.who}{move.next ? ` · ${move.next}` : ""}.</p>}
-    </Section>}
-    <section className={`tv-card tv-qmapcard ${finished ? "" : "lit"} ${showMap ? "" : "folded"}`} aria-labelledby="tv-qmap-h" style={finished ? undefined : glowVars(`questmap:${quest.id}`)}>
-      <header className="tv-colh"><h2 id="tv-qmap-h"><Vocabulary word="map" /></h2><span className="tv-colh-aside">{mapAside(quest)}</span><span className="tv-sp" />{steer && showMap && <span className="tag tv-steer-tag" title={steer.text}><PageGlyph name="steer" /><span>v{quest.planVersion} from your steer, {clockTime(steer.at)}</span></span>}{finished && <button type="button" className="tv-fold act" aria-label={`${vocab("map")} ${mapAside(quest)} ${mapOpen ? "Hide" : "Show"}`} aria-expanded={mapOpen} aria-controls="tv-qmap-b" onClick={() => setMapOpen(!mapOpen)}><ExpandsMark open={mapOpen} /><span>{mapOpen ? "Hide" : "Show"}</span></button>}</header>
-      {quest.plan && <PlanChanges plan={quest.plan} plans={detail.plans} quest={quest} registry={registry} />}
-      {showMap && <div id="tv-qmap-b">
-        {quest.waypoints.length ? <QuestMap quest={quest} mode="live" onOpenAsk={finished ? undefined : focusAsk} /> : <p className="tv-empty tv-qmap-empty" data-empty><PageGlyph name="plan" />No quest map yet: {move.who}{move.next ? ` · ${move.next}` : ""}.</p>}
-        <GateRows waypoints={quest.waypoints} />
-      </div>}
-    </section>
-    <div className="tv-ggrid" role="group" aria-label="The quest sections">
-      <div className="tv-col">
-        {finished && <Section title="Done and left"><div className="tv-rec-two">
-          <section className="tv-card tv-rec-sec" aria-label="Done"><header className="tv-colh"><h2>Done</h2></header>
-            {completed.length > 0 ? <ul className="tv-dw tv-loot">{completed.map(w => verifiedWaypoint(w) ? <LootRow key={w.id} waypoint={w} detail={detail} registry={registry} /> : <LeftRow key={w.id} waypoint={w} />)}</ul> : <p className="tv-empty" data-empty>Nothing was verified.</p>}
-          </section>
-          <section className="tv-card tv-rec-sec" aria-label="Left"><header className="tv-colh"><h2>Left</h2></header>
-            {handBacks.length > 0 && <KeeperNoteRows notes={handBacks} label="Handed back to you" />}
-            {quest.waypoints.some(w => !settled(w) || w.state === "skipped") ? <ul className="tv-dw">{quest.waypoints.filter(w => !settled(w) || w.state === "skipped").map(w => <LeftRow key={w.id} waypoint={w} skipped={detail.tale?.skipped.find(s => s.waypointId === w.id) ? readable(detail.tale.skipped.find(s => s.waypointId === w.id)!.reason, names) : undefined} />)}</ul> : !handBacks.length && <p className="tv-empty" data-empty>Nothing was left.</p>}
-          </section>
-        </div></Section>}
-        {!!detail.pullRequests?.length && <Section title="Pull requests" count={plural(detail.pullRequests.length, "pull request")}><ul className="waiver-rows">{detail.pullRequests.map(pr => <li key={pr.id}>
-          <a href={pr.url} target="_blank" rel="noreferrer">{pr.url}</a>
-          <span className="m">{pr.state}, owner: {pr.owner === "user" ? "You" : pr.owner === quest.keeperThreadId ? keeperName : names.threadNames?.get(pr.owner) ?? pr.owner}, {pullRequestVerified(pr) ? "head verified" : "head not verified"}</span>
-          {pr.closeRequest && <span className="m">{pr.closeRequest.error ? `Could not confirm closure: ${pr.closeRequest.error}` : "Close requested. Check the forge if it is still open."}</span>}
-        </li>)}</ul></Section>}
-        <RecordFold id="quest.reports" title="Reports and evidence" count={plural(detail.reports.length, "report")} open={false}>
-          {detail.reports.length ? <ul className="tv-items">{detail.reports.map(r => <ReportItem key={r.id} report={r} registry={registry} detail={detail} />)}</ul> : <p className="tv-empty" data-empty>No reports were filed.</p>}
-        </RecordFold>
-        <RecordFold id="quest.history" title="History" count={plural(history.length, "event")} open><History detail={detail} registry={registry} room={room} bare /></RecordFold>
-      </div>
-      <aside className="tv-col" aria-label="Party and ledger">
-        <RecordFold id="quest.party" title={<Vocabulary word="party" />} count={plural(quest.members.length, "member")} open={!finished}>
-          {finished ? <div className="tv-credits-w"><ol className="tv-credits n-1">{quest.members.map((member, i) => <CreditCard identity key={member.threadId} member={member} index={i} detail={detail} registry={registry} />)}</ol></div> : <KitPartyPicture members={quest.members} registry={registry} quests={[quest]} renderMember={(member, summary) => <><div className="tv-party-identity"><CrestOf member={member} registry={registry} size={20} /><MemberIdentity member={member} registry={registry} compact briefSteer={briefSteers.get(member.threadId)} scope={detail.scopes?.find(s => s.threadId === member.threadId)} violations={detail.violations?.filter(v => v.threadId === member.threadId)} /><button type="button" className="lnk-btn act" onClick={() => navigate.toThread(member.threadId)} aria-label={`Open ${characterName(registry, member)}’s thread`} title={summary}><OpensMark /></button></div>{member.permanent?.schedules?.length ? <MemberSchedules member={member} controls /> : null}</>} />}
-        </RecordFold>
-        <LeadChainRows chain={quest.leadChain} map={showMap ? quest.waypoints : undefined} showParent={false} />
-        <RecordFold id="quest.kept" title="Kept in mind" count={plural(keptNotes.filter(n => n.state === "open").length, "note")} open={false}>
+    {missing && <p className="tv-problem" role="status">That {routedKind} is not in the current quest record.{routedKind === "decision" && <> Check the older decisions below.</>}</p>}
+    <QuestBrief detail={detail} registry={registry} keeperName={keeperName} keeperBusy={status?.word === "busy"} facts={facts} onOpen={onOpen} onSection={onSection}
+      guardCount={guardCount} spendHeld={spendHeld} needsOpen={needsOpen} finished={finished} reviewHeld={reviewAtLimit && !!quest.reviewHoldAskId} stopping={stop.stopping} />
+    <section className="tv-qstack" aria-labelledby={heading}><h2 className="tv-qvisually-hidden" id={heading}>Quest details</h2>
+      {showCurrentAsks ? <RecordFold id="quest.needs" title={hasNeeds ? "Needs you" : "Recent ask receipts"} count={hasNeeds ? needsCount : seenReceipts.length} open={false} state={{ open: needsOpen, change: changeNeeds }}>
+        <CheckerHold quest={quest} asks={facts.asks} />
+        {spendHeld && <QuestSpend id={quest.id} editable expanded />}
+        {handBacks.length > 0 && <div className="tv-grp" tabIndex={-1} data-quest-handbacks><KeeperNoteRows notes={handBacks} label="Handed back to you" /></div>}
+        {proposed.length > 0 && <ul className="tv-rules">{proposed.map(rule => <RuleRow key={rule.id} rule={rule} />)}</ul>}
+        {visibleAsks.length > 0 && <div className="tv-asks">{visibleAsks.map(ask => {
+          const askQuest = ask.boardQuestId === quest.id ? quest : ask.boardQuestId ? room?.keepers.flatMap(k => k.boardQuests).find(q => q.id === ask.boardQuestId) : undefined;
+          const holds = heldTitles(ask, askQuest);
+          return <details key={ask.id} id={questTargetAnchor({ kind: "ask", id: ask.id })} onToggle={event => { if (event.currentTarget.open) setOpenedAsks(set => set.has(ask.id) ? set : new Set([...set, ask.id])); }} className={`tv-ask-disclosure ${ask.kind === "blocker" ? "blk" : ""}`}><summary className="tv-askrow"><PageGlyph name={ask.kind === "blocker" ? "fail" : "you"} size={13} className="tv-askrow-g" /><span className="tv-askrow-t"><span className="tv-askrow-q" data-content>{ask.question}</span><span className="tv-askrow-s">{KIND[ask.kind]} · {holds.length ? `holds ${holds.join(", ")}` : ask.why}</span></span><span className="tv-askrow-a"><Ago at={ask.createdAt} /></span></summary>{openedAsks.has(ask.id) && <AskCard ask={ask} via="page" headless />}</details>;
+        })}</div>}
+        {pastAsksFold}
+      </RecordFold> : pastAsksFold || <RecordFold id="quest.needs" title="Needs you" count={needsCount} open={false} empty>{null}</RecordFold>}
+      <RecordFold id="quest.answers" title="Answers" count={plural(answers, "answer")} aside={facts.attention.summaries ? `${facts.attention.summaries} unseen` : undefined} open={false} reveal={reveal("answers")}>
+        <QuestSummaries detail={detail} focusId={answerReveal?.kind === "summary" ? answerReveal.id : undefined} focusRequest={answerReveal} onAsk={id => onOpen("ask", id)} onHandBack={id => revealTarget({ kind: "hand-back", id })} />
+      </RecordFold>
+      <RecordFold id="quest.progress" title="Progress and risk" aside={quest.waypoints.length ? `${plural(quest.waypoints.length - settledCount, "waypoint")} open · ${facts.ready.length} awaiting review` : "No waypoints yet"} open={false} reveal={reveal("progress")}>
+        <QuestProgress detail={detail} registry={registry} keeperName={keeperName} onOpen={onOpen} finished={finished} review={review} settledReveal={reveal("settled")} />
+      </RecordFold>
+      <RecordFold id="quest.history" title="Latest activity" count={plural(eventCount, "event")} empty={!eventCount} aside={history[0] ? <>Latest <Ago at={history[0].at} /></> : undefined} open={false} reveal={reveal("history")}>
+        <History detail={detail} registry={registry} room={room} bare onOpen={onOpen} />
+      </RecordFold>
+      <RecordFold id="quest.party" title="Party" count={plural(quest.members.length, "member")} empty={!quest.members.length && !seat && !quest.leadChain?.children.length} aside={!finished ? `${facts.working.length} working now` : undefined} open={false} reveal={reveal("party")}>
+        {finished ? <div className="tv-credits-w"><ol className="tv-credits n-1">{quest.members.map((member, i) => <CreditCard identity key={member.threadId} member={member} index={i} detail={detail} registry={registry} />)}</ol></div>
+          : <KitPartyPicture members={quest.members} registry={registry} quests={[quest]} renderMember={(member, summary) => <><div className="tv-party-identity"><CrestOf member={member} registry={registry} size={20} /><MemberIdentity member={member} registry={registry} compact briefSteer={briefSteers.get(member.threadId)} scope={detail.scopes?.find(s => s.threadId === member.threadId)} violations={detail.violations?.filter(v => v.threadId === member.threadId)} /><button type="button" className="lnk-btn act" onClick={() => navigate.toThread(member.threadId)} aria-label={`Open ${characterName(registry, member)}’s thread`} title={summary}><OpensMark /></button></div>{member.permanent?.schedules?.length ? <MemberSchedules member={member} controls /> : null}</>} />}
+        <LeadChainRows chain={quest.leadChain} showParent={false} />
+      </RecordFold>
+      <RecordFold id="quest.decisions" title="Decided for you" count={plural(detail.decisionsTotal ?? decisions.length, "decision")} empty={!decisions.length && !detail.decisionsNextCursor} aside={facts.attention.decided ? `${facts.attention.decided} unseen` : undefined} open={false} reveal={reveal("decisions")}>
+        <DecidedForYou headless decisions={decisions} limit={reveal("decisions")?.kind === "decision" ? undefined : 3} expanded={decisionsMore} onExpandedChange={setDecisionsMore} readOnly={finished} />
+        {!decisions.length && <p className="tv-empty">Nothing decided for you yet.</p>}
+        {detail.decisionsNextCursor && <ol className="tv-li-list"><OlderDecisions keeperThreadId={quest.keeperThreadId} boardQuestId={quest.id} cursor={detail.decisionsNextCursor} /></ol>}
+      </RecordFold>
+      <RecordFold id="quest.work" title="Work record" empty={!detail.reports.length && !keptNotes.length} aside={`${plural(detail.reports.length, "loaded report")} · ${plural(keptNotes.length, "note")}`} open={false} reveal={reveal("work")}>
+        <Section title="Reports and evidence" level={3}>{detail.reports.length ? <ul className="tv-items">{detail.reports.map(r => <ReportItem key={r.id} report={r} detail={detail} registry={registry} reveal={reportReveal?.kind === "report" && reportReveal.id === r.id ? reportReveal : undefined} />)}</ul> : <p className="tv-empty">No reports were filed.</p>}</Section>
+        <RecordFold id="quest.kept" nested title="Kept in mind" count={plural(keptNotes.filter(n => n.state === "open").length, "note")} open={false}>
           <KeptInMind headless notes={keptNotes} newestFirst folds={{ promises: [promisesMore, setPromisesMore], facts: [factsMore, setFactsMore] }} />
         </RecordFold>
-        <RecordFold id="quest.guards" title="Guardrails" count={plural(detail.violations?.length ?? 0, "violation")} open={!finished} preview={!finished ? <Guardrails detail={detail} registry={registry} members={members} recheck={recheck} bare compact /> : undefined}>
-          <Guardrails detail={detail} registry={registry} members={members} recheck={recheck} bare compact={!finished} />
-        </RecordFold>
-        <QuestAuthority questId={quest.id} />
-        <RecordFold id="quest.decisions" title="Decided for you" count={plural(detail.decisionsTotal ?? detail.decisions.length, "decision")} open>
-          <DecidedForYou headless decisions={[...detail.decisions].sort((a, b) => b.createdAt - a.createdAt)} limit={3} expanded={decisionsMore} onExpandedChange={setDecisionsMore} readOnly={finished} />
-          {detail.decisionsNextCursor && <ol className="tv-li-list"><OlderDecisions keeperThreadId={quest.keeperThreadId} boardQuestId={quest.id} cursor={detail.decisionsNextCursor} /></ol>}
-        </RecordFold>
-        <RecordFold id="quest.asks" title="Asks and answers" count={plural(detail.asks.length, "ask")} open={false}><AsksRecord asks={detail.asks} /></RecordFold>
-        <RecordFold id="quest.plan" title="The plan" count={plural(detail.plans.length, "version")} open={false}><PlanRecord detail={detail} /></RecordFold>
-        <RecordFold id="quest.rules" title={`${keeperName === "the Keeper" ? "The Keeper’s" : `${keeperName}’s`} rules and re-anchor`} count={plural(detail.rules.filter(r => r.active).length, "rule")} open={false}><RulesAndAnchor detail={detail} keeperName={keeperName} /></RecordFold>
-        <button type="button" className="btn ghost sm" onClick={() => navigate.toPluginPanel("tavern", { subPath: "map" })}><PageGlyph name="map" /><span>See it on the map</span><OpensMark /></button>
-      </aside>
-    </div>
+      </RecordFold>
+      <RecordFold id="quest.manage" title="Manage quest" aside={finished ? "Authority, spend and cellar" : spendHeld ? "Authority, guardrails and names" : "Authority, guardrails, spend and names"} open={false} reveal={reveal("manage")}>
+        <div className="tv-qstack">
+          {quest.archivedAt === null && quest.deletedAt == null && <QuestRename quest={quest} />}
+          {!spendHeld && <QuestSpend id={quest.id} editable={canWork} expanded />}
+          <RecordFold nested id="quest.guards" title="Guardrails" count={plural(detail.violations?.length ?? 0, "recorded violation")} open={false}>
+            <Guardrails detail={detail} registry={registry} members={members} recheck={recheck} bare compact={!finished} />
+          </RecordFold>
+          <QuestAuthority questId={quest.id} budgetHere={false} reviewHere={false} />
+          <RecordFold nested id="quest.rules" title="Standing rules and re-anchor" count={plural(detail.rules.filter(r => r.active).length, "active rule")} open={false}><RulesAndAnchor detail={detail} keeperName={keeperName} /></RecordFold>
+          {finished && <CellarQuest quest={quest} />}
+          <div><PageButton path="map" className="btn ghost sm" glyph="map">Open Tavern map</PageButton></div>
+        </div>
+      </RecordFold>
+    </section>
   </div>;
 }
 

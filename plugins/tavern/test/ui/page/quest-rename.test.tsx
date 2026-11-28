@@ -1,4 +1,5 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { openQuestFold } from "./quest-page-support";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { fireEvent, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
@@ -29,6 +30,7 @@ it("renames on the quest page, validates inline, retains the draft on refusal an
     questAuthority: () => ({ keeperName: "Wren", rows: [], delegations: [], preapprovals: [], review: { used: 0, total: 3 }, spendBudget: null }),
   } });
   try {
+    await openQuestFold(page, /^Manage quest/);
     const open = await page.findByRole("button", { name: "Rename quest" });
     fireEvent.click(open);
     const title = page.getByRole("textbox", { name: "Title" }) as HTMLInputElement;
@@ -56,7 +58,8 @@ it("renames on the quest page, validates inline, retains the draft on refusal an
     expect(document.activeElement).toBe(open);
     await page.behavior.experimental_invalidateRpc([tags.boardQuest(quest.id), tags.room()]);
     expect(await page.findByRole("heading", { name: quest.title })).toBeTruthy();
-    expect(await page.findByRole("button", { name: /^Tavern pages: Repair the signal lamp/ })).toBeTruthy();
+    expect(await page.findByRole("button", { name: /^Tavern pages: Signal lamp/ })).toBeTruthy();
+    await openQuestFold(page, /^Latest activity/);
     expect(await page.findByText("renamed the quest")).toBeTruthy();
     expect(page.getByText(`Renamed “${detail.quest.title}” to “${quest.title}” · Short name: “${detail.quest.short}” to “${quest.short}”`)).toBeTruthy();
   } finally { page.lifecycle.unmount(); }
@@ -86,9 +89,10 @@ it("renders the quest controls without duplicate React keys", async () => {
       questAuthority: () => ({ keeperName: "Wren", rows: [], delegations: [], preapprovals: [], review: { used: 0, total: 3 }, spendBudget: null }),
     } });
     try {
+      await openQuestFold(page, /^Manage quest/);
       fireEvent.click(await page.findByRole("button", { name: "Rename quest" }));
       expect(await page.findByRole("textbox", { name: "Title" })).toBeTruthy();
-      expect((await page.findByText("Quest spend:")).closest("summary")).toBeTruthy();
+      expect(await page.findByRole("region", { name: "Quest spend" })).toBeTruthy();
       expect(errors.mock.calls.filter(([message]) => /encountered two children with the same key/i.test(String(message)))).toEqual([]);
     } finally { page.lifecycle.unmount(); }
   } finally { errors.mockRestore(); }

@@ -6,6 +6,7 @@ import { QuestPage } from "../../../src/ui/page/quest";
 import { TheMap } from "../../../src/ui/page/connections";
 import { CommonRoom } from "../../../src/ui/page/room";
 import { describeEvent, eventContext } from "../../../src/ui/page/model";
+import { openQuestFold } from "../page/quest-page-support";
 import { fixtureDecor } from "../../../src/ui/thread/fixtures";
 import { juno, moss, registry, richDetails, richRoom, wren } from "../page/scenes";
 
@@ -21,11 +22,12 @@ const identity: ThreadIdentity = { threadId: member.threadId, name: member.displ
 const short = identityLabel(member.threadId, identity);
 const qualified = identityLabel(member.threadId, { ...identity, keeper: { ...identity.keeper!, sameParty: false } });
 
-it("uses the journal label for a party row and qualifies the same member on the cross-Keeper map and in room events", () => {
+it("uses the journal label for a party row and qualifies the same member on the cross-Keeper map and in room events", async () => {
   const party = renderSlot({ component: () => <div className="tavern tv-page"><QuestPage detail={detail} room={room} registry={registry} /></div> }, {}, {});
   const map = renderSlot({ component: () => <div className="tavern tv-page"><TheMap room={room} registry={registry} /></div> }, {}, {});
   try {
-    expect(party.container.querySelector(".tv-party-identity .mi-name b")?.textContent).toBe(short);
+    const row = await openQuestFold(party, /^Party\b/);
+    expect(row.getByText(short).closest(".tv-party-identity .mi-name")).not.toBeNull();
     const node = map.container.querySelector(`[data-node="member:${member.threadId}"] .tv-mn-t`)!;
     expect(node.querySelector("b")?.textContent).toBe(short);
     expect(node.querySelector("span")?.textContent).toBe("Wren II's Smith (builder) · working");
@@ -79,6 +81,7 @@ it.runIf(process.env.TAVERN_NAME_SURFACES_HARNESS === "1")("renders the party ro
   const slot = widget("w3");
   try {
     await slot.findByText("Last report: waypoint 3");
+    await openQuestFold(party, /^Party\b/);
     const partyRow = party.container.querySelector<HTMLElement>(`[data-member="${member.threadId}"]`)!;
     const mapNode = map.container.querySelector<HTMLElement>(`[data-node="member:${member.threadId}"]`)!.cloneNode(true) as HTMLElement;
     mapNode.style.left = "0";

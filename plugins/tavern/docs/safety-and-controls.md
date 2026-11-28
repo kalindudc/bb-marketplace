@@ -12,7 +12,7 @@ Set `scopes.mode` in **Settings** under **Scopes**, or via `bb tavern settings s
 - **Watch (`watch`):** Records calls without discretionary holds.
 - **Off (`off`):** Turns off ordinary audit and discretionary holds.
 
-Open **Guardrails** in the Keeper's Ledger or open a member's scope details to see the call count and recent observations. The activity list has no commands, arguments, paths, or payloads and does not claim a call succeeded. Older violations remain marked as legacy scope rules.
+Open **Guardrails** in the Keeper's Ledger or under **Manage quest**, or open a member's scope details to see the call count and recent observations. The activity list has no commands, arguments, paths, or payloads and does not claim a call succeeded. Older violations remain marked as legacy scope rules.
 
 Named sends, user-only Tavern controls, member hiring and archival restrictions, and cluster and shared-state policy are separate boundaries. Tavern settings, rules, scope receipts, and guard files have a narrow write protection rather than a general path grant. Members also cannot write class or character overrides in the home or project `.agents/tavern/` directories. Keepers can still edit these overrides, and you can still save them from the Classes page. On macOS the Pi shell overlay protects those files even inside an ordinary script. On hosts without that overlay, known write targets can be checked, but an arbitrary program running under the same account can still modify them.
 

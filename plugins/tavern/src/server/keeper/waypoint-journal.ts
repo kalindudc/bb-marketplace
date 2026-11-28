@@ -1,6 +1,6 @@
-import type { JournalEntry, Waypoint } from "../../shared/schema";
+import type { Decision, JournalEntry, Waypoint, WaypointState } from "../../shared/schema";
 import type { WaypointReceipt } from "../ports";
-import { waypointCheck } from "../../shared/waypoint";
+import { settled, waypointCheck } from "../../shared/waypoint";
 
 export function blockingNoteLine(note: string | null | undefined) {
   const lines = note?.split("\n").map(line => line.trim().replace(/^\d\d:\d\d\s+/, "")).filter(Boolean).reverse() ?? [];
@@ -24,6 +24,23 @@ export function waypointProof(waypoint: Waypoint, entry: JournalEntry, acceptanc
   }
   if (check === "warden" && status === "verified" && !review?.kind) return "verified";
   return null;
+}
+
+export function waypointTiming(waypoint: Waypoint, state: WaypointState, readyEvidenceCount: number | undefined, entries: readonly JournalEntry[], call?: Decision) {
+  let reviewWaitingSince: number | undefined;
+  let lastProofAt = state === "accepted" && call?.waypointCall?.as === "accepted"
+    && (waypoint.actor === "outside" || entries.some(entry => entry.evidence.length)) ? call.createdAt : undefined;
+  for (const entry of entries) {
+    if (!entry.evidence.length) continue;
+    const review = entry.review;
+    const proof = review && waypointProof(waypoint, entry);
+    if (review && (proof === "verified" || proof === "accepted"))
+      lastProofAt = Math.max(lastProofAt ?? review.at, review.at);
+    if (!settled({ state }) && (state === "reported" || readyEvidenceCount) && !proof &&
+      (entry.status === "done" || entry.status === "verified") && entry.doneAt !== null)
+      reviewWaitingSince = Math.min(reviewWaitingSince ?? entry.doneAt, entry.doneAt);
+  }
+  return { ...(reviewWaitingSince !== undefined && { reviewWaitingSince }), ...(lastProofAt !== undefined && { lastProofAt }) };
 }
 
 export function stampWaypoint(entry: JournalEntry, { kind, at, actor, ref, reason, evidence }: WaypointReceipt) {

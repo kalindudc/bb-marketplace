@@ -8,7 +8,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 - Find class and character overrides under Classes → Overrides, or compare the definition on its sheet. Reset an override for every project or for one checkout, with a preview of what takes over. Patches also let you reset one field. Running turns and Settings are unchanged.
 - Tavern keeps local study measurements for Keeper model changes, turn usage, tool refusals, plan revisions, chat cards and scope hits. Export them from your terminal with `bb tavern study-events`. Set how long they stay in Settings under Data and backups.
-- Find the Keeper’s answers on each quest and search across Tavern by the answer or your original words. Quest pages flag unanswered questions and steers. New answers leave a quiet Ledger link; device pushes are off unless you turn them on in Settings.
+- Find the Keeper’s answers on each quest and search across Tavern by the answer or your original words. Quest pages can show questions and steers without a linked answer. New answers leave a quiet Ledger link; device pushes are off unless you turn them on in Settings.
 - Plans, briefs, asks and reports no longer have separate quotas for each field. Cards fold long labels and headlines without changing the saved text. Search Tavern Settings for the limits that still protect staffing, review time, storage and delivery. When Tavern shortens prose or the copy of a brief sent to a member, the tool names the setting. The full saved brief stays readable, and exact commands and drafts stay intact.
 - Tavern can privately nudge a member that ends a turn without a report, once per brief. It skips members that are waiting or stopped, and leaves scheduled-round excerpts with the Keeper without nudging the member. You can turn off the nudge or the permanent member quiet window in Settings under Keepers and decisions.
 
@@ -24,6 +24,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ### Changed
 
+- Quest pages start with what needs you, what comes next, and what you have not seen. Open the sections you need and Tavern remembers them on this device. A new ask reopens Needs you only on its own quest; when only receipts remain, Past asks is its own section. Waypoints show their title and state first, with details and evidence inside each row. A finished quest leads with its outcome and one Tale link.
 - Scoped Pi threads start with shorter tool guidance and a compact skill index. Class and hire skills keep their descriptions, skills named in loaded or appended instructions keep their paths, and the rest share a folder line where possible. The Keeper can open the guide for examples when needed.
 - Only reviews waiting for you count toward the review budget. Smith plans warn when the queue is full. If a Smith hire is held, you can allow one hire for that quest or wait from the ask, wherever you answer it. When the queue has room again, Tavern clears the ask and lets the Keeper know it can retry.
 - Keeper ticks carry changed Ledger lines instead of repeating the full Ledger on a timer. The next actionable tick after compaction, reload, or a new provider session carries the full Ledger. Members still appear in the Ledger when they have no recent evidence, but that alone no longer wakes the Keeper.

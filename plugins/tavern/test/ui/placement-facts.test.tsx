@@ -19,6 +19,7 @@ import { fixtureDecor } from "../../src/ui/thread/fixtures";
 import { MachinesPage } from "../../src/ui/page/machines";
 import { PlacementFacts } from "../../src/ui/kit/placement";
 import { placementHandlers } from "../../src/server/placement/rpc";
+import { openQuestFold } from "./page/quest-page-support";
 import type { TavernRuntime } from "../../src/server/runtime";
 
 const contract = { ...rpcContract, ...placementContract, ...settingsContract };
@@ -58,7 +59,7 @@ function mount(surface: typeof surfaces[number], placement: PlacementView | null
 describe.each(surfaces)("%s placement facts", surface => {
   async function surfaceMount(placement: PlacementView | null, retry?: Retry) {
     const slot = mount(surface, placement, retry);
-    if (surface === "returned quest") fireEvent.click(await slot.findByRole("button", { name: /The party.*1 member/ }));
+    if (surface === "quest party" || surface === "returned quest") await openQuestFold(slot, /^Party.*1 member/);
     return slot;
   }
   it("shows the provider while starting, without inventing a host", async () => {

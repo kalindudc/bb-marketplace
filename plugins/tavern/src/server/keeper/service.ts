@@ -57,7 +57,7 @@ import { tags, type BoardQuestSummary } from "../../shared/contract";
 import { KeeperStore, type ReviewTarget } from "./store";
 import { renderRestatement } from "./restatement";
 import { planDiff } from "./plan-diff";
-import { blockingNoteLine, waypointProof } from "./waypoint-journal";
+import { blockingNoteLine, waypointProof, waypointTiming } from "./waypoint-journal";
 import { checkerAssignments } from "../assignments";
 import { reviewLimitation } from "../../shared/check-posture";
 import { KeeperMemory } from "./memory";
@@ -2709,12 +2709,15 @@ export class Keeper {
   summary(id: string, planVersion?: number): BoardQuestSummary {
     return this.readQuestSummary(id, planVersion);
   }
+  questPageSummary(id: string) {
+    return this.readQuestSummary(id, undefined, undefined, undefined, undefined, true);
+  }
   closingProof(id: string) {
     const entries: JournalEntry[] = [];
     const summary = this.readQuestSummary(id, undefined, undefined, undefined, checked => { entries.push(...checked); });
     return { summary, entries };
   }
-  private readQuestSummary(id: string, planVersion?: number, submission?: { waypointId: string; entries: JournalEntry[] }, legacyEntries?: Map<string, JournalEntry[]>, onChecked?: (entries: JournalEntry[]) => void): BoardQuestSummary {
+  private readQuestSummary(id: string, planVersion?: number, submission?: { waypointId: string; entries: JournalEntry[] }, legacyEntries?: Map<string, JournalEntry[]>, onChecked?: (entries: JournalEntry[]) => void, withTiming = false): BoardQuestSummary {
     const current = this.quest(id);
     const q = planVersion === undefined ? current : { ...current, planVersion };
     const liveJournal = q.waypointJournal && !legacyEntries && q.planVersion === current.planVersion;
@@ -2880,6 +2883,7 @@ export class Keeper {
         ownerMember,
         evidenceCount: linked.reduce((n, e) => n + (e.review?.kind === "keeper-waypoint" && linked.length > 1 ? 0 : e.evidence.length), 0),
         ...(readyEvidenceCount !== undefined ? { readyEvidenceCount } : {}),
+        ...(withTiming ? waypointTiming(w, state, readyEvidenceCount, linked, call) : {}),
         madeBy,
         checkedBy,
         verifiedBy: checkedBy[0] ?? null,

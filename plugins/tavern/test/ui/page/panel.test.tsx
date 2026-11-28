@@ -1,4 +1,5 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { openQuestFold } from "./quest-page-support";
 import { loadPluginApp, renderSlot, type PluginRpcTestHandlers, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
 import { fireEvent, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -127,6 +128,7 @@ describe("the quest page's decision history", () => {
     const older = { ...detail.decisions[0]!, id: "d-old", text: "Keep the old cookie name for a week", createdAt: scenes.min(900) };
     const history = vi.fn((_input: { keeperThreadId: string; boardQuestId?: string; cursor?: string | null; limit?: number }) => ({ decisions: [older], nextCursor: null, total: detail.decisionsTotal! }));
     const slot = await page("quest/vault", { boardQuest: () => structuredClone(detail), decisionHistory: history });
+    await openQuestFold(slot, /^Decided for you/);
     fireEvent.click(await slot.findByRole("button", { name: "Show older decisions" }));
     expect(await slot.findByText("Keep the old cookie name for a week")).toBeTruthy();
     expect(history).toHaveBeenCalledWith({ keeperThreadId: "thr-wren", boardQuestId: "vault", cursor: "c1", limit: 100 });

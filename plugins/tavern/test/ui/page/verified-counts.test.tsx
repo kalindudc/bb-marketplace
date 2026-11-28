@@ -1,4 +1,5 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { openQuestFold } from "./quest-page-support";
 import { loadPluginApp, renderSlot, type PluginRpcTestHandlers, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
 import { fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -51,7 +52,8 @@ describe("a verified count counts only verified waypoints, and names skipped one
       for (const slot of slots.splice(0)) slot.lifecycle.unmount();
       window.localStorage.clear();
       const slot = await open(`quest/${d.quest.id}`, { boardQuest: () => structuredClone(d) });
-      const section = await waitFor(() => slot.getByRole("region", { name: "Done and left" }), LOADED);
+      await openQuestFold(slot, /^Progress and risk/);
+      const section = slot.container.querySelector('[data-fold="quest.progress"]')!;
       const facts = slot.container.querySelector("header .tv-facts")!;
       return { count: facts.querySelector(".num")!.textContent, text: section.textContent!, facts: facts.textContent! };
     };

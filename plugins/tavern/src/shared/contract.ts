@@ -118,6 +118,8 @@ export const waypointViewSchema = waypointSchema.extend({
   /** The linked entry's evidence, and the Warden's verdict when there is one. */
   evidenceCount: z.number().int(),
   readyEvidenceCount: z.number().int().nonnegative().optional(),
+  reviewWaitingSince: z.number().optional(),
+  lastProofAt: z.number().optional(),
   verifiedBy: threadId.nullable(),
   rejectedReason: z.string().nullable(),
 });

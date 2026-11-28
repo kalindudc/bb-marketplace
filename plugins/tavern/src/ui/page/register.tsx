@@ -10,7 +10,7 @@ import { Empty, PageButton, ReadState, type Registry, plural } from "./common";
 import { TheMap } from "./connections";
 import { MobileNav, TavernNavItems } from "./nav";
 import { PageGlyph } from "./glyphs";
-import { boardQuestState, decodePageRoute, isFinished, needYouCount, questsIn, restoreVerdict, type PageRoute } from "./model";
+import { boardQuestState, decodePageRoute, isFinished, needYouCount, questShortName, questsIn, restoreVerdict, type PageRoute, type QuestTarget } from "./model";
 import { QuestAwayNotes } from "./away";
 import { MapSkeleton, PageLoad, QuestSkeleton, RoomSkeleton, RouteSkeleton, SKEL, SideNavSkeleton, StartCardsSkeleton, TaleSkeleton, FoldLoad, useRememberSideNav, useRememberShape } from "./skeletons";
 import { PanelStateProvider, panelStorageKey, readPanel, rememberPath, useRestoreScroll } from "./panel-state";
@@ -43,12 +43,7 @@ export function TavernSidebar({ subPath }: PluginNavPanelProps) {
   </nav></PanelStateProvider>;
 }
 
-/** A quest's name for a breadcrumb: its short name, else its title cut to a short name's 40 characters. */
-export function questShortName(quest: { short?: string | null; title: string }) {
-  const short = quest.short?.trim();
-  if (short) return short;
-  return quest.title.length > 40 ? `${quest.title.slice(0, 39).trimEnd()}…` : quest.title;
-}
+export { questShortName } from "./model";
 
 /** Breadcrumbs after bb's "Tavern": the page's place, and the quest's short name on quest pages and tales. */
 export function useTavernPageTitle({ subPath }: PluginNavPanelProps) {
@@ -99,14 +94,14 @@ export function TavernHeader({ subPath }: PluginNavPanelProps) {
   </div>;
 }
 
-function QuestRoute({ id, summaryId, askId, tale, registry, room }: { id: string; summaryId?: string; askId?: string; tale: boolean; registry: Registry; room: Room | undefined }) {
+function QuestRoute({ id, summaryId, askId, target, tale, registry, room }: { id: string; summaryId?: string; askId?: string; target?: QuestTarget; tale: boolean; registry: Registry; room: Room | undefined }) {
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "boardQuest", input: { id, ...(tale ? {} : { refreshPullRequests: true }) } });
   const refetch = useRef(query.refetch);
   refetch.current = query.refetch;
   const recheck = useCallback(() => refetch.current(), []);
   const ended = query.data ? isFinished(query.data.quest.phase) : undefined;
   useEffect(() => { if (ended !== undefined) rememberCount(SKEL.finished(id), ended ? 1 : 0); }, [id, ended]);
-  return query.data ? <>{query.error && <div className="tv-problem" role="alert" data-stuck>Refresh failed: {query.error.message}. Showing the last loaded quest.<button type="button" className="btn sm" onClick={() => void query.refetch()}>Retry</button></div>}{!tale && room && <QuestAwayNotes room={room} registry={registry} questId={id} />}{tale ? <Surface.TalePage detail={query.data} registry={registry} room={room} /> : <Surface.QuestPage detail={query.data} registry={registry} room={room} summaryId={summaryId} askId={askId} recheck={recheck} />}</> : <PageLoad error={query.error} retry={query.refetch} skeleton={questSkeleton(id, tale, room)} label={tale ? "the tale" : "the quest"} />;
+  return query.data ? <>{query.error && <div className="tv-problem" role="alert" data-stuck>Refresh failed: {query.error.message}. Showing the last loaded quest.<button type="button" className="btn sm" onClick={() => void query.refetch()}>Retry</button></div>}{!tale && room && <QuestAwayNotes room={room} registry={registry} questId={id} />}{tale ? <Surface.TalePage detail={query.data} registry={registry} room={room} /> : <Surface.QuestPage detail={query.data} registry={registry} room={room} summaryId={summaryId} askId={askId} target={target} recheck={recheck} />}</> : <PageLoad error={query.error} retry={query.refetch} skeleton={questSkeleton(id, tale, room)} label={tale ? "the tale" : "the quest"} />;
 }
 /** A quest route's skeleton: the tale's, or the record's when the room already says the quest has ended, else the live page's. */
 function questSkeleton(id: string, tale: boolean, room: Room | undefined) {
@@ -170,13 +165,15 @@ export function TavernPage({ subPath }: PluginNavPanelProps) {
   const key = panelStorageKey(experimental_usePluginId());
   const restoring = useRestoreRoute(key, subPath, room, registry);
   const here = subPath || "room";
-  useEffect(() => { if (!restoring && route.kind !== "missing") rememberPath(key, here); }, [key, here, restoring, route.kind]);
+  const deep = route.kind === "quest" && !!(route.askId || route.summaryId || route.target);
+  const remembered = deep && route.kind === "quest" ? `quest/${encodeURIComponent(route.id)}` : here;
+  useEffect(() => { if (!restoring && route.kind !== "missing") rememberPath(key, remembered); }, [key, remembered, restoring, route.kind]);
   const scroller = useRef<HTMLElement>(null);
   const routeContent = useRef<HTMLDivElement>(null);
   usePageColumn(scroller);
   const [surface, root] = shapeOf(route);
   useRememberShape(scroller, surface, root);
-  useRestoreScroll(key, scroller, here, !restoring && !!registry.data && (!!room.data || route.kind === "insights"));
+  useRestoreScroll(key, scroller, here, !deep && !restoring && !!registry.data && (!!room.data || route.kind === "insights"));
   let body;
   if (route.kind === "missing") body = <><h1>Page not found</h1><PageButton path="room">Back to the common room</PageButton></>;
   else if (route.kind === "insights") body = <Surface.InsightsPage />;
@@ -185,7 +182,7 @@ export function TavernPage({ subPath }: PluginNavPanelProps) {
   else if (route.kind === "overrides") body = <OverridesList />;
   else if (route.kind === "machines") body = <Surface.MachinesPage rule={route.rule} hire={route.hire} />;
   else if (!registry.data) { const sk = routeSkeleton(route, room.data); body = sk ? <PageLoad error={registry.error} retry={registry.refetch} {...sk} /> : <ReadState error={registry.error} retry={registry.refetch} />; }
-  else if (route.kind === "quest" || route.kind === "tale") body = <Surface.QuestRoute key={route.id} id={route.id} summaryId={route.summaryId} askId={route.askId} tale={route.kind === "tale"} registry={registry.data} room={room.data} />;
+  else if (route.kind === "quest" || route.kind === "tale") body = <Surface.QuestRoute key={route.id} id={route.id} summaryId={route.summaryId} askId={route.askId} target={route.target} tale={route.kind === "tale"} registry={registry.data} room={room.data} />;
   else if (route.kind === "classes") body = <Surface.ClassesList registry={registry.data} />;
   else if (route.kind === "class") body = <Surface.ClassDetail key={here} id={route.id} scope={route.scope} registry={registry.data} />;
   else if (!room.data) { const sk = routeSkeleton(route, undefined); body = sk ? <PageLoad error={room.error} retry={room.refetch} {...sk} /> : <ReadState error={room.error} retry={room.refetch} />; }

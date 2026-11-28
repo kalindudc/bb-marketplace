@@ -22,8 +22,8 @@ export function AnswerQuotes({ messages }: { messages: SummaryView["answerMessag
   </ul></div> : null;
 }
 
-export function SummaryCard({ summary, ask, handBack, chat = false, history = false, document, children, cardRef }: {
-  summary: SummaryView; ask?: Ask | null; handBack?: KeeperNote | null; chat?: boolean; history?: boolean; document?: ComponentProps<typeof Markdown>["experimental_document"]; children?: ReactNode; cardRef?: Ref<HTMLElement>;
+export function SummaryCard({ summary, ask, handBack, chat = false, history = false, document, children, cardRef, requestAction }: {
+  summary: SummaryView; ask?: Ask | null; handBack?: KeeperNote | null; chat?: boolean; history?: boolean; document?: ComponentProps<typeof Markdown>["experimental_document"]; children?: ReactNode; cardRef?: Ref<HTMLElement>; requestAction?: ReactNode;
 }) {
   const navigate = useBbNavigate();
   const { id, title, createdAt, body, links, next, results, request, correctedBy, seen, keeperThreadId } = summary;
@@ -44,10 +44,10 @@ export function SummaryCard({ summary, ask, handBack, chat = false, history = fa
     {links.length > 0 && <EvidenceList evidence={links} fileRef={ref => ref.startsWith("$BB_THREAD_STORAGE/") ? <FileLink target={{ kind: "thread-storage", threadId: keeperThreadId, path: ref.slice("$BB_THREAD_STORAGE/".length) }}>{ref}</FileLink> : undefined} />}
     {!!next?.length && <div className="tv-sum-next"><b>Next</b><ul>{next.map((line, i) => <li key={i}><Prose text={line} /></li>)}</ul></div>}
     {request && !history && <div className="tv-sum-request">
-      {ask ? <AskCard ask={ask} via={chat ? "chat" : "page"} /> : handBack ? handBack.state === "open"
+      {requestAction ?? (ask ? <AskCard ask={ask} via={chat ? "chat" : "page"} /> : handBack ? handBack.state === "open"
         ? <KeeperNoteRows notes={[handBack]} label="Handed back to you" />
         : <p>{handBack.action ?? handBack.text} <span className="m">Closed</span></p>
-      : <p className="m">{request.kind === "ask" ? "Ask" : "Hand-back"} no longer open.</p>}
+      : <p className="m">{request.kind === "ask" ? "Ask" : "Hand-back"} no longer open.</p>)}
     </div>}
     {children}
   </article>;

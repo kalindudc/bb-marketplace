@@ -1,4 +1,5 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { openQuestFold } from "./quest-page-support";
 import { loadPluginApp, type PluginRpcTestHandlers, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
 import { renderAttentionSlot as renderSlot, withAttention } from "../attention-fixture";
 import { act, fireEvent, waitFor } from "@testing-library/react";
@@ -41,14 +42,14 @@ const row = (slot: RenderedSlot) => slot.container.querySelector<HTMLElement>("[
 const releaseButton = (slot: RenderedSlot) => row(slot)?.querySelector<HTMLButtonElement>("button.tv-hold-release") ?? null;
 
 describe("a checker-handoff hold on the quest page", () => {
-  it("shows an active hold as one calm row in By whose move: what it holds, why, when and from your words, with one release control", async () => {
+  it("shows an active hold as one calm row in Needs you: what it holds, why, when and from your words, with one release control", async () => {
     const noon = new Date(2026, 9, 14, 12).getTime();
     const sameDayHold = noon - 12 * 60_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(noon);
     const slot = await questPage(withHold(hold({ createdAt: sameDayHold })));
     const el = await waitFor(() => { expect(row(slot)).not.toBeNull(); return row(slot)!; }, LOADED);
-    expect(el.closest("section")!.querySelector("h2, h3")!.textContent).toContain("By whose move");
+    expect(el.closest("section")!.querySelector("h2, h3")!.textContent).toContain("Needs you");
     expect(el.querySelector(".tv-hold-h")!.textContent).toBe("Checker handoff on hold");
     expect(el.textContent).toContain("No Warden is hired or re-tasked on this quest until you release it.");
     expect(el.textContent).toContain("You want to read the private drafts before any Warden checks them.");
@@ -62,7 +63,7 @@ describe("a checker-handoff hold on the quest page", () => {
 
   it("counts the active hold among the section's open moves", async () => {
     const without = await questPage(withHold(undefined));
-    const count = (slot: RenderedSlot) => Number([...slot.container.querySelectorAll("section")].find((s) => s.querySelector("h2, h3")?.textContent?.includes("By whose move"))!.querySelector(".tv-count, .num")!.textContent!.match(/\d+/)![0]);
+    const count = (slot: RenderedSlot) => Number([...slot.container.querySelectorAll("section")].find((s) => s.querySelector("h2, h3")?.textContent?.includes("Needs you"))!.querySelector(".tv-count, .num")!.textContent!.match(/\d+/)?.[0] ?? 0);
     const base = count(without);
     const held = await questPage(withHold(hold()));
     await waitFor(() => expect(row(held)).not.toBeNull(), LOADED);
@@ -118,13 +119,13 @@ describe("a checker-handoff hold on the quest page", () => {
     expect(row(slot)).toBeNull();
   });
 
-  it("counts a hold and the Keeper's ask to release it once in By whose move", async () => {
-    const byWhose = (slot: RenderedSlot) => Number([...slot.container.querySelectorAll("section")].find((x) => x.querySelector("h2, h3")?.textContent?.includes("By whose move"))!.querySelector(".tv-count, .num")!.textContent!.match(/\d+/)![0]);
+  it("counts a hold and the Keeper's ask to release it once in Needs you", async () => {
+    const byWhose = (slot: RenderedSlot) => Number([...slot.container.querySelectorAll("section")].find((x) => x.querySelector("h2, h3")?.textContent?.includes("Needs you"))!.querySelector(".tv-count, .num")!.textContent!.match(/\d+/)?.[0] ?? 0);
     const ask = { ...structuredClone(live.asks.find((a) => a.state === "open") ?? live.asks[0]!), id: "ask-hold", state: "open", releaseHoldId: "hold-1", boardQuestId: live.quest.id } as Ask;
     const asked = await questPage(withHold(hold(), { asks: [...live.asks, ask] }));
     await waitFor(() => expect(row(asked)).not.toBeNull(), LOADED);
     const plain = await questPage(withHold(undefined, { asks: [...live.asks, ask] }));
-    const section = (slot: RenderedSlot) => waitFor(() => expect([...slot.container.querySelectorAll("section")].some((x) => x.querySelector("h2, h3")?.textContent?.includes("By whose move"))).toBe(true), LOADED);
+    const section = (slot: RenderedSlot) => waitFor(() => expect([...slot.container.querySelectorAll("section")].some((x) => x.querySelector("h2, h3")?.textContent?.includes("Needs you"))).toBe(true), LOADED);
     await section(plain);
     // The same asks with no hold: the hold adds nothing, because its ask already counts.
     expect(byWhose(asked)).toBe(byWhose(plain));
@@ -143,6 +144,7 @@ describe("a checker-handoff hold on the quest page", () => {
       { id: 902, at: scenes.min(5), keeperThreadId: live.quest.keeperThreadId, boardQuestId: live.quest.id, actor: { kind: "user" }, type: "checker-handoff.released", text: `You released the checker handoff for ${live.quest.title}`, data: { holdId: "hold-1", askId: null, via: "phone" } },
     ];
     const slot = await questPage(withHold(hold({ release: { at: scenes.min(5), via: "phone", askId: null } }), { events }));
+    await openQuestFold(slot, /^Latest activity/);
     await slot.findByText("released the checker handoff", { exact: false }, LOADED);
     expect(row(slot)).toBeNull();
     expect(slot.container.textContent).toContain("from your phone");

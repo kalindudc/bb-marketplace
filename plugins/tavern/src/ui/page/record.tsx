@@ -8,7 +8,7 @@ import { memberName } from "../../shared/member-name";
 import { voiceShown, CheckIndependence, GuardPosture, Clamp, ExpandsMark, FoldSummary, OpensMark, RULE_SCOPE, guardRecordWords, useToday, isFinished, ReportView, memberReportNames, ruleScopeLabel, useWidenRule } from "../kit";
 import { Ago, CrestOf, Section, SegFilter, StateMark, characterName, plural, type Registry } from "./common";
 import { PageGlyph } from "./glyphs";
-import { describeEvent, foldRuns, questsIn, taleHeadline, visibleMembers, type EventLine } from "./model";
+import { describeEvent, foldRuns, questsIn, taleHeadline, visibleMembers, questTargetAnchor, type EventLine, type QuestTarget } from "./model";
 import { EventList } from "./room";
 import { usePanelState } from "./panel-state";
 import { reportsTitle, useOpenReports } from "./reports";
@@ -75,7 +75,7 @@ export function useHistoryLines(detail: BoardQuestDetail, registry: Registry, ro
 }
 
 /** The quest's history with its filters; `bare` drops the section heading, for a fold that carries its own. */
-export function History({ detail, registry, room, bare = false }: { detail: BoardQuestDetail; registry: Registry; room: Room | undefined; bare?: boolean }) {
+export function History({ detail, registry, room, bare = false, onOpen }: { detail: BoardQuestDetail; registry: Registry; room: Room | undefined; bare?: boolean; onOpen?: (kind: QuestTarget["kind"], id: string) => void }) {
   const [filter, setFilter] = usePanelState<HistoryFilter>(`quest:${detail.quest.id}.history`, "all", (v) => HISTORY_FILTERS.includes(v as HistoryFilter));
   const [more, setMore] = usePanelState(`quest:${detail.quest.id}.history.more`, false);
   const lines = useHistoryLines(detail, registry, room);
@@ -83,8 +83,17 @@ export function History({ detail, registry, room, bare = false }: { detail: Boar
   const count = (f: HistoryFilter) => f === "all" ? lines.length : lines.filter((l) => f === "anchors" ? l.icon === "anchor" : l.filter === f).length;
   const filters: [HistoryFilter, string][] = [["all", "All"], ["steers", "Steers"], ["anchors", "Re-anchors"], ["decided", "Decided"], ["reports", "Reports"], ["asks", "Asks"]];
   const seg = <SegFilter label="Filter history" value={filter} onChange={setFilter} options={filters.filter(([f]) => f === "all" || count(f)).map(([f, label]) => ({ id: f, label, count: count(f) }))} />;
+  const events = onOpen && new Map(detail.events.map(event => [event.id, event]));
+  const have = { ask: new Set(detail.asks.map(ask => ask.id)), decision: new Set(detail.decisions.map(decision => decision.id)), report: new Set(detail.reports.map(report => report.id)) };
+  const receiptLink = onOpen && ((line: EventLine) => {
+    if (line.replacement) return <button type="button" className="lnk-btn act" onClick={() => onOpen("ask", line.replacement!.id)}>Open replacement ask</button>;
+    const data = events && events.get(line.id)?.data;
+    const kind = line.filter === "decided" ? "decision" : line.filter === "reports" ? "report" : line.filter === "asks" ? "ask" : line.icon === "note" && typeof data?.summaryId === "string" ? "summary" : null;
+    const id = kind && data?.[`${kind}Id`];
+    return kind && typeof id === "string" && (kind === "summary" || have[kind].has(id)) ? <button type="button" className="lnk-btn act" onClick={() => onOpen(kind, id)}>Open {kind === "summary" ? "answer" : kind === "ask" ? "ask or receipt" : kind}</button> : null;
+  });
   const body = <>
-    <EventList lines={more ? shown : shown.slice(0, 10)} registry={registry} linkAsks />
+    <EventList lines={more ? shown : shown.slice(0, 10)} registry={registry} receiptLink={receiptLink} />
     {shown.length > 10 && <button type="button" className="tv-fold act" aria-expanded={more} onClick={() => setMore(!more)}><ExpandsMark open={more} />{more ? "Show fewer" : plural(shown.length - 10, "earlier event")}</button>}
     {!shown.length && <p className="tv-empty" data-empty>No events in this view.</p>}
   </>;
@@ -93,24 +102,26 @@ export function History({ detail, registry, room, bare = false }: { detail: Boar
 }
 
 /** One report as a line: who, its id-free headline (or its status alone), and "View ›" opening the member's reports at this one in the side panel. */
-export function ReportItem({ report, registry, detail }: { report: Report; registry: Registry; detail: BoardQuestDetail }) {
+export function ReportItem({ report, registry, detail, reveal }: { report: Report; registry: Registry; detail: BoardQuestDetail; reveal?: object }) {
   const members = detail.quest.members;
   const member = members.find((m) => m.threadId === report.memberThreadId);
   const openReports = useOpenReports();
   const [inline, setInline] = useState(false);
+  const [dismissed, setDismissed] = useState<object>();
+  const expanded = inline || !!reveal && dismissed !== reveal;
   const headline = member ? taleHeadline(report, memberReportNames(detail, member, registry)) : null;
   const name = member ? characterName(registry, member) : "A member";
   const tone = report.status === "blocked" ? "bad" : report.status === "needs-decision" || report.status === "checkpoint" ? "you" : "done";
-  return <li className={`tv-item ${tone === "done" ? "" : tone}`} data-stuck={tone === "bad" || undefined}>
+  return <li id={questTargetAnchor({ kind: "report", id: report.id })} tabIndex={-1} className={`tv-item ${tone === "done" ? "" : tone}`} data-stuck={tone === "bad" || undefined}>
     {member ? <CrestOf member={member} registry={registry} size={16} /> : <PageGlyph name="done" />}
     <span className="tv-item-t" data-content title={headline ?? undefined}><b>{name}{headline ? ": " : ""}</b>{headline}</span>
     <Ago at={report.createdAt} />
     <span className="tv-item-s">{member && <><CheckIndependence member={member} /><GuardPosture member={member} /></>}<StateMark tone={tone}>{report.status === "needs-decision" ? "needs a decision" : report.status}</StateMark><MemberEstimate confidence={report.confidence} />
-      {member && (inline
-        ? <button type="button" className="lnk-btn act" aria-expanded onClick={() => setInline(false)}><span>Hide</span><ExpandsMark open /></button>
+      {member && (expanded
+        ? <button type="button" className="lnk-btn act" aria-expanded onClick={() => { setDismissed(reveal); setInline(false); }}><span>Hide</span><ExpandsMark open /></button>
         : <button type="button" className="lnk-btn act" title={`Opens ${name}'s report in the side panel`} onClick={() => { if (!openReports({ questId: detail.quest.id, memberThreadId: member.threadId, reportId: report.id }, reportsTitle(name, detail.quest.short))) setInline(true); }}><span>View</span><OpensMark /></button>)}
     </span>
-    {inline && member && <div className="tv-item-x"><ReportView report={report} names={memberReportNames(detail, member, registry)} member={member} voice={voiceShown(registry)} /></div>}
+    {expanded && member && <div className="tv-item-x"><ReportView report={report} names={memberReportNames(detail, member, registry)} member={member} voice={voiceShown(registry)} /></div>}
   </li>;
 }
 

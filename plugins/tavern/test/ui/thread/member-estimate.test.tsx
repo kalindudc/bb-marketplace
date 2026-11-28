@@ -6,6 +6,7 @@ import { ReportCard } from "../../../src/ui/thread/cards";
 import { ReportItem } from "../../../src/ui/page/record";
 import { QuestPage } from "../../../src/ui/page/quest";
 import { QuestMap } from "../../../src/ui/kit/quest-map";
+import { openQuestFold } from "../page/quest-page-support";
 import { juno, richDetails, registry } from "../page/scenes";
 
 const detail = richDetails.vault!;
@@ -30,15 +31,23 @@ it("names confidence as the member's own estimate in chat, full reports and ques
   } finally { slot.lifecycle.unmount(); }
 });
 
-it("separates the estimate from the verified mark on the same waypoint", () => {
+it("keeps the estimate in the report linked from the verified waypoint", async () => {
   const verified = detail.quest.waypoints.find(waypoint => waypoint.state === "verified")!;
   const slot = renderSlot({ component: () => <div className="tavern tv-page"><QuestPage detail={{ ...detail, reports: [{ ...report, waypointId: verified.id }] }} registry={registry} /></div> }, {}, {});
   try {
-    fireEvent.click(slot.getByRole("button", { name: /^Done ·/ }));
-    const row = slot.getAllByText("Verified by the Warden").map(mark => mark.closest("li")!).find(el => el.textContent?.includes(verified.title))!;
-    const group = within(row).getByRole("group", { name: estimate });
-    expect(group.textContent).toContain("matches intent 90%");
-    expect(within(group).queryByText("Verified by the Warden")).toBeNull();
+    await openQuestFold(slot, /^Progress and risk/);
+    const settled = await openQuestFold(slot, /^Settled/);
+    const title = settled.getByText(verified.title);
+    fireEvent.click(title.closest("summary")!);
+    const row = within(title.closest("li")!);
+    expect(row.getByText("Verified by Vex")).toBeTruthy();
+    expect(row.queryByRole("group", { name: estimate })).toBeNull();
+    expect(slot.queryByRole("group", { name: estimate })).toBeNull();
+    fireEvent.click(row.getByRole("button", { name: /^Report / }));
+    const reports = await slot.findByRole("region", { name: "Reports and evidence" });
+    const groups = within(reports).getAllByRole("group", { name: estimate });
+    for (const group of groups) expect(group.textContent).toMatch(/matches intent 90%.*safe to ship 60%/);
+    expect(within(reports).queryByText("Verified by Vex")).toBeNull();
   } finally { slot.lifecycle.unmount(); }
 });
 

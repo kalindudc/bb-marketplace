@@ -20,7 +20,7 @@ async function open(path: string) {
   const plugin = await loadPluginApp(async () => ({ default: definePluginApp(registerPageSurfaces) }));
   const slot = renderSlot(plugin.navPanels[0]!, { subPath: path }, { pluginId: "tavern", experimental_rpcContract: rpcContract, rpc: { registry: () => structuredClone(scenes.registry), room: () => structuredClone(scenes.richRoom), boardQuest: () => structuredClone(scenes.readmeDetail) } as Partial<Handlers> as Handlers });
   slots.push(slot);
-  if (path.startsWith("quest/")) fireEvent.click(await slot.findByRole("button", { name: /^The party/ }));
+  if (path.startsWith("quest/")) fireEvent.click(await slot.findByRole("button", { name: /^Party / }));
   await waitFor(() => expect(slot.container.querySelector(".tv-credits .tv-credit")).not.toBeNull());
   return slot;
 }

@@ -488,10 +488,7 @@
 .tavern.tv-page .tv-stopping-l li.tv-stopping-hire { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
 /* The stop error is the reason, so it wraps in full under the member, aligned with its name. */
 .tavern.tv-page .tv-stopping p.tv-stopping-e { margin: 0 0 0 26px; overflow-wrap: anywhere; }
-.tavern.tv-page .tv-qmapcard { position: relative; isolation: isolate; padding: 0 12px 12px; min-width: 0; }
-.tavern.tv-page :is(.tv-qmapcard, .tv-ghead, .tv-sheet-head)::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(var(--glow-w, 90%) var(--glow-h, 60%) at var(--glow-x, 30%) var(--glow-y, 0%), var(--tavern-glow), transparent 70%); }
-.tavern.tv-page .tv-qmapcard > .tv-colh { min-height: 40px; margin: 0 0 4px; flex-wrap: wrap; }
-.tavern.tv-page .tv-qmap-empty { display: flex; align-items: center; gap: 8px; padding: 18px 4px; }
+.tavern.tv-page .tv-sheet-head::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(var(--glow-w, 90%) var(--glow-h, 60%) at var(--glow-x, 30%) var(--glow-y, 0%), var(--tavern-glow), transparent 70%); }
 .tavern.tv-page .tv-steer-tag { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; white-space: normal; text-align: left; background: var(--surface-selected); color: var(--foreground); border: 0; }
 .tavern.tv-page .tv-ggrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 24px; align-items: start; }
 .tavern.tv-page .tv-grp { margin-bottom: 12px; }
@@ -903,7 +900,6 @@
 
 .tavern.tv-page .btn.danger { color: color-mix(in oklab, var(--tavern-bad) 55%, var(--foreground)); }
 
-.tavern.tv-page .tv-qmapcard > .plan-changes { margin-bottom: 8px; }
 
 .tavern .lg-guards { padding-block: 0; }
 .tavern .lg-guards .fold-summary { font-size: 12px; }
@@ -1232,8 +1228,6 @@
 
 /* A returned quest's page leads with the Keeper's outcome; its quest map folds to one line. */
 .tavern.tv-page .tv-ghead .tv-outcome { margin-top: 10px; max-width: 76ch; font-size: 13px; line-height: 1.55; color: var(--foreground); }
-.tavern.tv-page .tv-qmapcard.folded { padding-block: 8px; }
-.tavern.tv-page .tv-qmapcard.folded .tv-colh { margin: 0; }
 
 /* The ended quests' heading carries a split count and the cellar action; on a narrow column the action wraps under it. */
 .tavern.tv-page .tv-room-ended > .tv-colh { flex-wrap: wrap; row-gap: 2px; }
@@ -1409,19 +1403,12 @@
   .tavern.tv-page .tv-spend-form .tv-text { min-height: 44px; }
   .tavern.tv-page .tv-spend-form .tv-text { font-size: 16px; }
 }
-.tavern.tv-page .tv-quest .tv-ggrid { grid-template-columns: minmax(0, 1fr) clamp(340px, 30%, 460px); }
-.tavern.tv-page .tv-quest [data-fold="quest.history"] .tv-ev-b { max-width: 100ch; }
 .tavern.tv-page .tv-quest .tv-rec-ft { flex-wrap: wrap; gap: 6px; }
 .tavern.tv-page .tv-quest .tv-rec-ft .tv-count { white-space: normal; }
-.tavern.tv-page .tv-quest .tv-ggrid > aside .tv-rec-fb { padding: 10px; }
-.tavern.tv-page .tv-quest .tv-ggrid > aside .tv-rec-fb > .mem { padding: 0; }
 .tavern.tv-page .tv-quest .tv-guard-summary { font-size: 12px; padding: 4px 0; }
 .tavern.tv-page .tv-party-identity { display: flex; align-items: flex-start; gap: 8px; }
 .tavern.tv-page .tv-party-identity > .member-identity { flex: 1; min-width: 0; }
 .tavern.tv-page .tv-party-identity > button { flex: none; min-width: var(--tavern-control-compact); min-height: var(--tavern-control-compact); }
-@container tavern-page (max-width: 1100px) {
-  .tavern.tv-page .tv-quest .tv-ggrid { grid-template-columns: minmax(0, 1fr); }
-}
 .tavern.tv-page .tv-phase-road { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; list-style: none; padding: 0; margin: 10px 0 0; }
 .tavern.tv-page .tv-phase-road > li { display: flex; flex-direction: column; align-items: center; position: relative; min-width: 0; gap: 6px; }
 .tavern.tv-page .tv-phase-road > li:not(:first-child)::before { content: ""; position: absolute; left: calc(-50% + 18px); top: 18px; width: calc(100% - 36px); border-top: 2px solid var(--foreground); }

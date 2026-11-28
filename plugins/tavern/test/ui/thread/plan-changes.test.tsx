@@ -5,6 +5,7 @@ import { rpcContract, type BoardQuestDetail } from "../../../src/shared/contract
 import { QuestPage } from "../../../src/ui/page/quest";
 import { QuestMapCard } from "../../../src/ui/thread/cards";
 import { fixtureRegistry } from "../../../src/ui/thread/fixtures";
+import { openQuestFold } from "../page/quest-page-support";
 import { bigPlan, firstPlan, planDetail, smallPlan } from "../fixtures/plan-changes";
 
 function renderPlan(detail: BoardQuestDetail, view: "card" | "page", version: number | null = null) {
@@ -18,9 +19,13 @@ function renderPlan(detail: BoardQuestDetail, view: "card" | "page", version: nu
   });
 }
 
-it.each(["card", "page"] as const)("shows the note and only the done-when change without a steer on the %s", view => {
+it.each(["card", "page"] as const)("shows the note and only the done-when change without a steer on the %s", async view => {
   const slot = renderPlan(planDetail(smallPlan, [smallPlan, firstPlan]), view);
   try {
+    if (view === "page") {
+      await openQuestFold(slot, /^Progress and risk/);
+      await openQuestFold(slot, /^Plan and changes/);
+    }
     const changes = within(slot.getByRole("region", { name: "Changed since v1" }));
     expect(changes.getByText(smallPlan.changeNote!)).toBeTruthy();
     expect(changes.getAllByRole("listitem").map(item => item.textContent)).toEqual([
@@ -72,7 +77,7 @@ it("compares a historical card to its own preceding version and starts v1 with t
   } finally { original.lifecycle.unmount(); }
 });
 
-it("reports removals, field updates and relative order without treating additions as a reorder", () => {
+it("reports removals, field updates and relative order without treating additions as a reorder", async () => {
   const [inspect, clean, , shutter, ...rest] = smallPlan.waypoints;
   const revised = {
     ...bigPlan, changeNote: null,
@@ -81,7 +86,9 @@ it("reports removals, field updates and relative order without treating addition
   };
   const slot = renderPlan(planDetail(revised, [smallPlan, revised]), "page");
   try {
-    const changes = within(slot.getByRole("region", { name: "Changed since v2" }));
+    await openQuestFold(slot, /^Progress and risk/);
+    const plan = await openQuestFold(slot, /^Plan and changes/);
+    const changes = within(plan.getByRole("region", { name: "Changed since v2" }));
     expect(changes.getAllByRole("listitem").map(item => item.textContent)).toEqual([
       "Removed: Replace the wick",
       "Title: Inspect the lamp → Inspect the brass lamp; owner: Smith → Warden; check: Keeper accepts → Warden check",

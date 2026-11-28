@@ -11,6 +11,7 @@ import { registerThreadSurfaces } from "../../../src/ui/thread/register";
 import { ThreadWidget } from "../../../src/ui/thread/composer";
 import { fixtureDecor, fixtureRegistry } from "../../../src/ui/thread/fixtures";
 import { richDetails, richRoom, registry, min } from "./scenes";
+import { openQuestFold } from "./quest-page-support";
 
 const markdown = vi.hoisted(() => vi.fn());
 vi.mock(import("@get-bb/plugin-sdk/app"), async importOriginal => {
@@ -43,20 +44,26 @@ const page = (kind: "quest" | "tale" = "quest", markSummariesSeen = vi.fn(() => 
   pluginId: "tavern", rpc: { registry: () => registry, room: () => richRoom, boardQuest: () => kind === "quest" ? detail : { ...detail, quest: { ...detail.quest, phase: "done", endedAt: min(1) } }, markSummariesSeen, unansweredMessages: () => ({ messages: [waiting], nextCursor: null }) },
 });
 
-it("shows newest first, keeps the new mark until leaving, and folds the original under its correction", async () => {
+it("acknowledges only the answer opened in its fold and keeps corrections behind the current answer", async () => {
   const mark = vi.fn(() => ({ ok: true as const }));
+  const closed = page("quest", mark);
+  await closed.findByRole("region", { name: "Quest brief" });
+  window.dispatchEvent(new Event("pagehide"));
+  closed.lifecycle.unmount();
+  expect(mark).not.toHaveBeenCalled();
+
   const slot = page("quest", mark);
-  const section = await slot.findByRole("region", { name: "Answers" });
-  expect(await within(section).findByText(waiting.text)).toBeTruthy();
-  const map = slot.container.querySelector(".tv-qmapcard")!;
-  expect(section.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const titles = [...section.querySelectorAll("article h3")].map(h => h.textContent);
+  const answers = await openQuestFold(slot, /^Answers/);
+  expect(answers.queryByText(current.body)).toBeNull();
+  expect(answers.queryByText(waiting.text)).toBeNull();
+  await openQuestFold(slot, /^Messages without a linked answer/);
+  expect(await answers.findByText(waiting.text)).toBeTruthy();
+  const titles = [...slot.container.querySelectorAll(".tv-sum-fold > summary span[data-content]")].map(h => h.textContent);
   expect(titles).toEqual([current.title, correction.title]);
-  expect(within(section).getByText("2 answers, 1 replaced")).toBeTruthy();
-  expect(within(section).getByText("new", { exact: true }).closest("article")?.textContent).toContain(current.title);
-  const folded = within(section).getByText(base.title, { selector: "summary span" }).closest("details");
-  expect(folded?.open).toBe(false);
-  expect(folded?.parentElement?.closest("li")?.textContent).toContain(correction.title);
+  fireEvent.click(answers.getByText(correction.title).closest("summary")!);
+  expect(answers.getByText(base.title, { selector: "summary span" }).closest("details")?.open).toBe(false);
+  fireEvent.click(answers.getByText(current.title).closest("summary")!);
+  expect(answers.getByText("new", { exact: true }).closest("article")?.textContent).toContain(current.title);
   expect(mark).not.toHaveBeenCalled();
 
   slot.lifecycle.unmount();
@@ -69,6 +76,8 @@ it("renders the stored title, Markdown and figures on both the registered chat d
   expect(directive).toBeDefined();
   const chat = renderSlot(directive, { attributes: { id: current.id }, source: "summary", message: { id: "m1", threadId: "thr-wren", turnId: null, projectId: null }, openWorkspaceFile: null }, { rpc: { summary: () => ({ summary: current, ask: null, handBack: null }) } });
   const quest = page();
+  const answers = await openQuestFold(quest, /^Answers/);
+  fireEvent.click(answers.getByText(current.title).closest("summary")!);
   for (const slot of [chat, quest]) {
     const heading = await within(slot.container).findByText(current.title, { selector: "h3" });
     const card = within(heading.closest("article")!);
@@ -93,7 +102,8 @@ it("keeps the Keeper's return headline and lists the summaries oldest first Alon
 it.each(["pagehide", "visibilitychange"])("marks displayed unread IDs on %s, without acknowledging on mount", async event => {
   const seen = vi.fn(() => ({ ok: true as const }));
   const slot = page("quest", seen);
-  await slot.findByRole("region", { name: "Answers" });
+  const answers = await openQuestFold(slot, /^Answers/);
+  fireEvent.click(answers.getByText(current.title).closest("summary")!);
   expect(seen).not.toHaveBeenCalled();
   if (event === "pagehide") window.dispatchEvent(new Event(event));
   else {
@@ -122,6 +132,7 @@ it("loads seen history as title rows and fetches older titles only when asked", 
     registry: () => registry, room: () => richRoom, boardQuest: () => ({ ...detail, summaryCounts: { current: 3, corrected: 1 }, summariesNextCursor: correction.id }),
     unansweredMessages: () => ({ messages: [], nextCursor: null }), olderSummaries, summary: () => ({ summary: { ...title, body: "Older words", links: [] }, ask: null, handBack: null }),
   } });
+  await openQuestFold(slot, /^Answers/);
   fireEvent.click(await slot.findByRole("button", { name: "Show 1 older" }));
   await waitFor(() => expect(olderSummaries).toHaveBeenCalledWith({ boardQuestId: "vault", beforeId: correction.id }));
   const open = await slot.findByText("An older summary");

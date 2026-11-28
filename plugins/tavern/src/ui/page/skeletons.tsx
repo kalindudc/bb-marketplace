@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
-import { QueryState, SkAskRow, SkBlock, SkCard, SkChart, SkCreditCard, SkCrest, SkDecided, SkEventRow, SkField, SkFigureRow, SkLine, SkLines, SkMapNode, SkNotice, SkPhaseStrip, SkPill, SkQuestRow, SkReport, SkSegmented, readRemembered, useSkeletonCount, writeRemembered } from "../kit";
+import { QueryState, SkAskRow, SkBlock, SkCard, SkChart, SkCreditCard, SkCrest, SkDecided, SkEventRow, SkField, SkFigureRow, SkLine, SkLines, SkMapNode, SkNotice, SkPill, SkQuestRow, SkReport, SkSegmented, readRemembered, useSkeletonCount, writeRemembered } from "../kit";
 import { ReadState } from "./common";
 import "./skeletons.css";
 
@@ -107,8 +107,7 @@ export function PageLoad({ error, retry, skeleton, label }: { error: { message: 
   return error ? <ReadState error={error} retry={retry} /> : <QueryState error={null} loading skeleton={skeleton} label={label} />;
 }
 
-/** Body lines under a credit card's header, so a first visit's cards stand near the real ones at 1400 (records measured 204 and 240 px, the tale 204 px). */
-const CREDIT_LINES = { record: 6, tale: 5 } as const;
+const TALE_CREDIT_LINES = 5;
 
 const repeat = (n: number, draw: (i: number) => ReactNode) => Array.from({ length: n }, (_, i) => draw(i));
 
@@ -146,36 +145,15 @@ export function RoomSkeleton() {
   </div>;
 }
 
-/**
- * A quest's page before its detail arrives: the record's shape when the quest has ended, else the live page's. The room says which
- * once it has loaded; before that, what this device last saw of the quest.
- */
 export function QuestSkeleton({ id, finished: known }: { id: string; finished?: boolean }) {
   const held = useHeldShape(`quest:${id}`);
-  // With neither, the record: most quests opened from a link have ended.
   const remembered = useSkeletonCount(SKEL.finished(id), undefined, 1) > 0;
   const finished = known ?? remembered;
-  if (finished) return <div ref={held} className="tv-quest tv-record sk-record">
-    <header className="tv-card tv-rec-head"><div className="tv-gh-l"><h1 className="tv-qtitle"><SkLine w="70%" /><SkLine w="42%" /></h1><SkPhaseLabels /><div className="tv-facts"><SkLine w="14ch" /><SkLine w="9ch" /><SkLine w="10ch" /></div></div><div className="tv-gacts"><SkPill w="9ch" /></div></header>
-    <section className="tv-card tv-rec-story"><header className="tv-colh"><h2><SkLine w="13ch" /></h2></header><div className="tv-rec-lines"><SkLines n={5} /></div><SkFigureRow count={3} /></section>
-    <div className="tv-rec-two">{[0, 1].map((i) => <section key={i} className="tv-card tv-rec-sec"><header className="tv-colh"><h2><SkLine w="9ch" /></h2></header><SkLines n={3} /></section>)}</div>
-    <section className="tv-card tv-rec-party"><header className="tv-colh"><h2><SkLine w="9ch" /></h2></header><div className="tv-credits-w"><ol className="tv-credits n-3">{[0, 1, 2].map((i) => <li key={i} className="sk-li"><SkCreditCard lines={CREDIT_LINES.record} /></li>)}</ol></div></section>
-    <section className="tv-card tv-rec-fold tv-rec-map"><h2 className="tv-rec-fh"><span className="tv-rec-ft"><SkLine w="12ch" /></span></h2></section>
-    <div className="tv-rec-folds">{repeat(7, (i) => <section key={i} className="tv-card tv-rec-fold"><h2 className="tv-rec-fh"><span className="tv-rec-ft"><SkLine w={i % 2 ? "14ch" : "10ch"} /></span></h2></section>)}</div>
+  return <div ref={held} className={`tv-quest tv-quest-folds ${finished ? "tv-record sk-record" : "sk-quest"}`}>
+    <header className="tv-ghead tv-qhead"><div className="tv-gh-l"><h1 className="tv-qtitle"><SkLine w="70%" /></h1><div className="tv-facts"><SkLine w="9ch" /><SkLine w="12ch" /></div></div><div className="tv-gacts">{!finished && <><SkPill w="5ch" /><SkPill w="9ch" /></>}<SkPill w="9ch" /></div></header>
+    <section className="tv-card tv-qbrief"><h2><SkLine w="11ch" /></h2><div className="tv-qbrief-grid">{repeat(4, i => <div key={i}><SkLines n={3} /></div>)}</div></section>
+    <section className="tv-qstack">{repeat(8, i => <section key={i} className="tv-card tv-rec-fold"><h2 className="tv-rec-fh"><span className="tv-rec-ft"><SkLine w={i % 2 ? "14ch" : "10ch"} /></span></h2></section>)}</section>
   </div>;
-  return <div ref={held} className="tv-quest sk-quest">
-    <header className="tv-ghead"><div className="tv-gh-l"><h1 className="tv-qtitle"><SkLine w="70%" /><SkLine w="42%" /></h1><SkPhaseLabels /><div className="tv-facts"><SkLine w="16ch" /><SkLine w="10ch" /><SkLine w="9ch" /></div></div><div className="tv-gacts"><SkCrest size={28} /><SkPill w="12ch" /></div></header>
-    <section className="tv-card tv-qmapcard"><header className="tv-colh"><h2><SkLine w="10ch" /></h2></header><div className="sk-mapcol">{repeat(3, (i) => <SkMapNode key={i} w={198} />)}</div></section>
-    <div className="tv-ggrid">
-      <div className="tv-col"><section className="tv-sec"><header className="tv-colh"><h2><SkLine w="12ch" /></h2></header>{repeat(3, (i) => <SkQuestRow key={i} />)}</section></div>
-      <aside className="tv-col"><SkCard lines={3} /></aside>
-    </div>
-  </div>;
-}
-
-/** The phase strip with its five labels under it, as the page's PhaseStrip draws them. */
-function SkPhaseLabels() {
-  return <div className="tv-phase"><SkPhaseStrip road /></div>;
 }
 
 /** The tale: its card with the title, the lead paragraph, the figures and the party's credit cards. */
@@ -189,7 +167,7 @@ export function TaleSkeleton({ id }: { id: string }) {
       <div className="tv-tale-path"><SkBlock h={96} /></div>
       <div className="tv-leftfor nested" data-sk-optional><SkLines n={2} /></div>
       <div className="tv-credits-h"><h3><SkLine w="8ch" /></h3></div>
-      <div className="tv-credits-w"><ol className="tv-credits n-3">{[0, 1, 2].map((i) => <li key={i} className="sk-li"><SkCreditCard lines={CREDIT_LINES.tale} /></li>)}</ol></div>
+      <div className="tv-credits-w"><ol className="tv-credits n-3">{[0, 1, 2].map((i) => <li key={i} className="sk-li"><SkCreditCard lines={TALE_CREDIT_LINES} /></li>)}</ol></div>
     </section>
   </div>;
 }

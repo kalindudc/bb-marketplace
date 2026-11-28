@@ -2,7 +2,7 @@ Hand a goal to a lead agent and keep the decisions. Tavern's Keeper scouts with 
 
 ## Follow and steer the work
 
-The Common room brings together what needs you, live quests, side quests, solos, and a summary of what changed since your last visit. Each quest page shows its map, road through the phases, party, Notebook, standing rules, decisions, spend budget, and event history. Open a member's report in the side panel, answer asks in place, and read the returned tale for verified results, open pull requests, credits, and work left for you.
+The Common room brings together what needs you, live quests, side quests, solos, and a summary of what changed since your last visit. Each quest page opens with what needs you, what comes next, and who is working. Open the details you need, from the waypoint list and its dependencies to answers, activity, party, decisions, reports, and controls. Tavern remembers the folds on your device. Open a member's report in the side panel, answer asks in place, and read the returned tale for verified results, open pull requests, credits, and work left for you.
 
 Five classes separate leading (Keeper), scouting (Ranger), building (Smith), checking (Warden), and bounded side work (Wanderer); customize classes from the Classes page or Markdown override files. Characters appear as animated pixel-art sprites above the composer with seeded avatars you can roll and customize; characters add presentation only, never permissions or expertise. A Warden check is labelled as same-family whenever an independent model family cannot be established.
 

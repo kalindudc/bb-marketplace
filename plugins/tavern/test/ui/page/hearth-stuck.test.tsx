@@ -3,6 +3,7 @@ import { loadPluginApp, renderSlot, type PluginRpcTestHandlers, type RenderedSlo
 import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpcContract, type BoardQuestDetail, type Room } from "../../../src/shared/contract";
+import { openQuestFold } from "./quest-page-support";
 import { registerPageSurfaces } from "../../../src/ui/page/register";
 import * as scenes from "./scenes";
 
@@ -62,7 +63,12 @@ describe("failures and blockers outside asks are marked, so the replay gives way
     const detail: BoardQuestDetail = { ...structuredClone(live), quest: { ...structuredClone(live.quest), waypoints: live.quest.waypoints.map((w) => w.actor === "agent" && (w.state === "doing" || w.state === "todo") ? { ...w, state: "blocked" as const } : w) } };
     const slot = await open("quest/vault", scenes.richRoom, { boardQuest: () => structuredClone(detail) });
     await slot.findByRole("heading", { level: 1, name: live.quest.title }, LOADED);
-    await waitFor(() => expect(slot.container.querySelector(".tv-item.bad[data-stuck]")).not.toBeNull(), LOADED);
+    const brief = await slot.findByRole("region", { name: "Quest brief" }, LOADED);
+    const risk = await slot.findByRole("button", { name: /blocked or rejected waypoint/ }, LOADED);
+    expect(brief.contains(risk.closest("[data-stuck]"))).toBe(true);
+    const progress = await openQuestFold(slot, /^Progress and risk/);
+    const blocked = progress.getByRole("region", { name: "Blocked or rejected" });
+    expect(blocked.querySelector("[data-waypoint-row][data-stuck] .tv-qway.bad")).not.toBeNull();
   });
 
   it("marks a room refresh failure shown over the last loaded board", async () => {

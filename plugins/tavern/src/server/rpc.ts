@@ -380,7 +380,7 @@ export function rpcHandlers(
       try { await backfillTaleDelivery(k, q, args => runtime.bb.sdk.threads.output(args)); }
       catch (error) { runtime.bb.log.warn(`Tavern tale backfill ${id}: ${String(error)}`); }
       void runtime.taleRenderer?.ensure(id);
-      const summary = k.summary(id);
+      const summary = k.questPageSummary(id);
       const tale: BoardQuestDetail["tale"] = readTale(k, summary);
       const historyPage = summariesForQuest(k.store, id, runtime.config().attention.answerPageSize);
       const boardAttention = snapshot.view({ boardQuestId: id });

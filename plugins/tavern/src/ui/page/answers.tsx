@@ -49,10 +49,10 @@ export function UnansweredMessages({ questId }: { questId: string }) {
   const [pages, setPages] = useState<number[]>([]);
   const before = pages.at(-1);
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "unansweredMessages", input: { boardQuestId: questId, ...(before ? { before } : {}) } });
-  if (!query.data?.messages.length && !pages.length && !query.error) return null;
-  return <section className="tv-unanswered" aria-label="Unanswered messages">
-    <h3>Unanswered messages</h3>
-    <QueryState error={query.error} loading={query.isLoading} label="unanswered messages" retry={() => void query.refetch()} />
+  return <div className="tv-unanswered">
+    <p className="m small">These messages have no explicit link to an answer. The Keeper may still have replied in chat or acted on them.</p>
+    <QueryState error={query.error} loading={query.isLoading} label="messages without a linked answer" retry={() => void query.refetch()} />
+    {query.data && !query.data.messages.length && <p className="tv-empty">No unlinked messages on this page.</p>}
     <ul className="tv-sums">{query.data?.messages.map(message => <li key={message.id}>
       <span className={`route-chip k-${message.kind}`}>{message.kind === "steer" ? "Steer" : "Question"}</span>
       <q data-content>{message.text}</q><TimeAgo at={message.at} />
@@ -61,5 +61,5 @@ export function UnansweredMessages({ questId }: { questId: string }) {
       {pages.length > 0 && <button type="button" className="btn sm" onClick={() => setPages(pages.slice(0, -1))}>Newer messages</button>}
       {query.data?.nextCursor != null && <button type="button" className="btn sm" onClick={() => setPages([...pages, query.data!.nextCursor!])}>Older messages</button>}
     </div>
-  </section>;
+  </div>;
 }

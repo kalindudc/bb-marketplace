@@ -38,7 +38,7 @@ it("Show older loads the next closed-ask page without hiding open items", async 
   expect(await slot.findByText("An older closed ask")).toBeTruthy();
   expect(slot.getByRole("region", { name: "Needs you" })).toBeTruthy();
 });
-it("By whose move, Keeper calls, oldest and calm use totals rather than preview lengths", async () => {
+it("Needs you, Keeper calls, oldest and calm use totals rather than preview lengths", async () => {
   const attention = { ...data.attention!, new: 1000, decided: 1000, oldest: 2 };
   const keeper = { ...richRoom.keepers[0]!, boardQuests: data.boardQuests, attention: { ...attention, items: [] } };
   const room = { ...richRoom, attention, keepers: [keeper], decidedForYou: [], asks: [] };
@@ -49,6 +49,6 @@ it("By whose move, Keeper calls, oldest and calm use totals rather than preview 
   expect(slot.container.querySelector(".rm-notice .tv-decided-tag")?.textContent).toContain("1000 decided");
   expect(slot.container.querySelector(".rm-oldest")?.getAttribute("title")).toBe(new Date(2).toLocaleString());
   expect(slot.container.querySelector(".rm-calm")).toBeNull();
-  const move = slot.getByRole("heading", { name: "By whose move" }).closest("section")!;
-  expect(move.querySelector(".tv-count")?.textContent).toBe(`${attention.needYou} need you`);
+  const move = slot.container.querySelector('[data-fold="quest.needs"]')!;
+  expect(move.querySelector(".tv-count")?.textContent).toBe(`· ${attention.needYou}`);
 });

@@ -1,9 +1,10 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 import { loadPluginApp, renderSlot, type PluginRpcTestHandlers, type RenderedSlot } from "@get-bb/plugin-sdk/testing/app";
-import { fireEvent, waitFor } from "@testing-library/react";
+import { waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpcContract, type BoardQuestDetail, type Room } from "../../../src/shared/contract";
 import { registerPageSurfaces } from "../../../src/ui/page/register";
+import { openQuestFold } from "./quest-page-support";
 import * as scenes from "./scenes";
 
 type Handlers = PluginRpcTestHandlers<typeof rpcContract>;
@@ -66,17 +67,17 @@ describe("with Speech bubbles off in Atmosphere, the page hides stored voice lin
   it("drops the voice line from a report shown in place on the quest page", async () => {
     const d = structuredClone(scenes.readmeDetail);
     for (const r of d.reports) r.voice = "Early bird: every row link lands.";
+    const report = d.reports.find(r => d.quest.members.some(m => m.threadId === r.memberThreadId))!;
     const shown = async (voice: "off" | "full") => {
-      // The fold remembers it was opened; each render starts folded.
-      window.localStorage.clear();
-      const slot = await open(`quest/${d.quest.id}`, voice, { boardQuest: () => structuredClone(d) as BoardQuestDetail });
-      fireEvent.click(await slot.findByRole("button", { name: /^Reports\b/, expanded: false }, LOADED));
-      const view = await waitFor(() => slot.container.querySelector<HTMLButtonElement>(".tv-items > .tv-item button.lnk-btn")!, LOADED);
-      fireEvent.click(view);
-      return waitFor(() => { const rv = slot.container.querySelector(".tv-items .tv-item-x .rv"); expect(rv).not.toBeNull(); return rv!; }, LOADED);
+      const slot = await open(`quest/${d.quest.id}/report/${report.id}`, voice, { boardQuest: () => structuredClone(d) as BoardQuestDetail });
+      const work = await openQuestFold(slot, /^Work record/);
+      const reports = work.getByRole("region", { name: "Reports and evidence" });
+      const body = reports.querySelector(".tv-item-x .rv");
+      expect(body).not.toBeNull();
+      return within(body as HTMLElement).queryByText(report.voice!) !== null;
     };
-    expect((await shown("full")).querySelector(".rv-voice")).not.toBeNull();
-    expect((await shown("off")).querySelector(".rv-voice")).toBeNull();
+    expect(await shown("full")).toBe(true);
+    expect(await shown("off")).toBe(false);
   });
 
   it("drops the host's line from the first-night room", async () => {

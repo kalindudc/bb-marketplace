@@ -7,7 +7,7 @@ import { QueryState, clockTime } from "./primitives";
 import { useRegistry } from "./registry";
 import { usd } from "../../shared/spend";
 const names = { "cluster-write": "Cluster writes", production: "Production changes", merge: "Merges", credential: "Credentials", "sends-as-you": "Sending as you", "drafts-as-you": "Drafting as you", destructive: "Deleting outside quest work or changing your tools" };
-export function QuestAuthority({ questId, via = "page", compact = false }: { questId: string; via?: "page" | "banner" | "phone" | "chat"; compact?: boolean }) {
+export function QuestAuthority({ questId, via = "page", compact = false, budgetHere = true, reviewHere = true }: { questId: string; via?: "page" | "banner" | "phone" | "chat"; compact?: boolean; budgetHere?: boolean; reviewHere?: boolean }) {
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "questAuthority", input: { boardQuestId: questId } });
   const registry = useRegistry();
   const delegate = experimental_useRpcMutation({ contract: rpcContract, method: "delegateQuest" });
@@ -24,7 +24,7 @@ export function QuestAuthority({ questId, via = "page", compact = false }: { que
   const live = (g: { endedAt: number | null; revokedAt: number | null; endsAt?: number | null }) => g.endedAt === null && g.revokedAt === null && (g.endsAt == null || g.endsAt > Date.now());
   return <section className="tavern gl-blocks" aria-label="Who decides on this quest">
     <h3>Authority on this quest</h3>
-    <dl className="sendbox"><dt>{data.keeperName} decides</dt><dd>{data.rows.filter(r => r.lane === "keeper").map(r => names[r.kind as keyof typeof names] ?? r.kind).join(", ")}</dd><dt>Asks you</dt><dd>{data.rows.filter(r => r.lane === "user").map(r => names[r.kind as keyof typeof names] ?? r.kind).join(", ") || "No delegated kinds remain with you"}</dd><dt>Tavern answers</dt><dd>{data.rows.filter(r => r.lane === "tavern").map(r => `${r.kind} within your pre-approval`).join(", ") || "No standing answers"}</dd><dt>Review</dt><dd>review {data.review.used} of {data.review.total}</dd><dt>Spend budget</dt><dd>{data.spendBudget === null ? "None set" : usd(data.spendBudget / 100)}{data.spendProposal !== undefined && <p>Approving this plan yourself sets the budget to {usd(data.spendProposal / 100)}.</p>}</dd></dl>
+    <dl className="sendbox"><dt>{data.keeperName} decides</dt><dd>{data.rows.filter(r => r.lane === "keeper").map(r => names[r.kind as keyof typeof names] ?? r.kind).join(", ")}</dd><dt>Asks you</dt><dd>{data.rows.filter(r => r.lane === "user").map(r => names[r.kind as keyof typeof names] ?? r.kind).join(", ") || "No delegated kinds remain with you"}</dd><dt>Tavern answers</dt><dd>{data.rows.filter(r => r.lane === "tavern").map(r => `${r.kind} within your pre-approval`).join(", ") || "No standing answers"}</dd>{reviewHere && <><dt>Review</dt><dd>review {data.review.used} of {data.review.total}</dd></>}{budgetHere && <><dt>Spend budget</dt><dd>{data.spendBudget === null ? "None set" : usd(data.spendBudget / 100)}{data.spendProposal !== undefined && <p>Approving this plan yourself sets the budget to {usd(data.spendProposal / 100)}.</p>}</dd></>}</dl>
     {!compact && <details><FoldSummary>Let {data.keeperName} decide for this quest</FoldSummary><p>Cluster writes always ask you. Only you send messages.</p><ul className="grants">{DELEGATABLE_KINDS.map(kind => {
       const grant = data.delegations.find(g => g.kind === kind && live(g));
       if (kind === "drafts-as-you") return <li key={kind}><span>{names[kind]}</span>

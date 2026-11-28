@@ -9,7 +9,7 @@ import { CrestOf, PhaseMark, characterName, type Registry } from "./common";
 import { PageGlyph, type PageGlyphName } from "./glyphs";
 import { settingsHref } from "./insights";
 import { PLACEMENT_RPC_LIVE } from "./machines-contract";
-import { activeQuests, decodePageRoute, endedCounts, needYouCount, phaseWord, questsIn, roomAway, type PageRoute } from "./model";
+import { activeQuests, decodePageRoute, endedCounts, needYouCount, phaseWord, questShortName, questsIn, roomAway, type PageRoute } from "./model";
 import { usePanelState } from "./panel-state";
 
 const RETURNED_CAP = 5;
@@ -178,7 +178,7 @@ export function TavernNavItems({ subPath, room, registry, loading, error, onPage
 function currentPageName(route: PageRoute, room?: Room, registry?: Registry): string {
   if (route.kind === "quest" || route.kind === "tale") {
     const quest = room && questsIn(room).find(q => q.id === route.id);
-    return quest?.title ?? (route.kind === "quest" ? "Quest" : "The tale");
+    return quest ? questShortName(quest) : route.kind === "quest" ? "Quest" : "The tale";
   }
   if (route.kind === "class") return registry?.classes.find(c => c.id === route.id)?.label ?? "Classes";
   if (route.kind === "character") return registry?.characters.find(c => c.id === route.id)?.name ?? "Character sheets";

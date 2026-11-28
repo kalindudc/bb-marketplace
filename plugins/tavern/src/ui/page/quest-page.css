@@ -1,0 +1,59 @@
+.tavern.tv-page .tv-quest-folds { gap: 12px; overflow-wrap: anywhere; }
+.tavern.tv-page .tv-qhead { padding: 12px 16px; align-items: center; }
+.tavern.tv-page .tv-qhead .tv-gh-l { gap: 6px; }
+.tavern.tv-page .tv-qbrief { display: grid; gap: 10px; padding: 14px 16px; min-width: 0; }
+.tavern.tv-page .tv-qsettled { display: inline-flex; align-items: center; gap: 6px; }
+.tavern.tv-page .tv-qsettled progress { appearance: none; inline-size: 3rem; block-size: 4px; border: 0; border-radius: 4px; overflow: hidden; background: var(--tavern-line); color: var(--primary); }
+.tavern.tv-page .tv-qsettled progress::-webkit-progress-bar { background: var(--tavern-line); }
+.tavern.tv-page .tv-qsettled progress::-webkit-progress-value { background: var(--primary); }
+.tavern.tv-page .tv-qsettled progress::-moz-progress-bar { background: var(--primary); }
+.tavern.tv-page .tv-qbrief-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tavern.tv-page .tv-qbrief-grid > div { min-width: 0; padding: 8px 12px; border-inline-start: 2px solid var(--tavern-line); }
+.tavern.tv-page .tv-qbrief-grid h3 { font-size: 13px; font-weight: 700; }
+.tavern.tv-page .tv-qbrief-grid p { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+.tavern.tv-page .tv-qbrief-grid ul { margin: 4px 0; padding-inline-start: 18px; font-size: 13px; }
+.tavern.tv-page .tv-qage { white-space: nowrap; }
+.tavern.tv-page .tv-rec-static { cursor: default; }
+.tavern.tv-page .tv-rec-static:hover { background: none; }
+.tavern.tv-page .tv-ev-linked { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tavern.tv-page .tv-ev-linked .tv-ev-d { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tavern.tv-page .tv-ev-linked > button { flex: none; }
+.tavern.tv-page .tv-qjump { max-width: 100%; justify-content: flex-start; white-space: normal; text-align: start; text-decoration: underline; text-underline-offset: .16em; color: var(--foreground); }
+.tavern.tv-page .tv-qbrief .tv-qjump[title] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tavern.tv-page .tv-qstack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.tavern.tv-page .tv-qvisually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+.tavern.tv-page .tv-qreview { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tavern.tv-page .tv-qdeps, .tavern.tv-page .tv-qway-extra { margin: 0; }
+.tavern.tv-page .tv-qway { border: 1px solid var(--tavern-line); background: var(--card); }
+.tavern.tv-page .tv-qway.bad { box-shadow: inset 3px 0 0 var(--tavern-bad); }
+.tavern.tv-page .tv-qway-head { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px 10px; font-size: 12px; cursor: pointer; }
+.tavern.tv-page .tv-qway-head::-webkit-details-marker { display: none; }
+.tavern.tv-page .tv-qway-head::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
+.tavern.tv-page .tv-qway[open] > .tv-qway-head::before { transform: rotate(135deg); }
+.tavern.tv-page .tv-qway-head:hover { background: var(--tavern-hover); }
+.tavern.tv-page .tv-qway-head:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.tavern.tv-page .tv-qway-title { font-weight: 700; }
+.tavern.tv-page .tv-qway-state { color: var(--tv-text-2); }
+.tavern.tv-page .tv-qway > .tv-item { border-width: 1px 0 0; background: transparent; }
+.tavern.tv-page .tv-qdeps { padding-inline-start: 18px; }
+.tavern.tv-page .tv-qway-extra { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.tavern.tv-page .tv-quest-folds :is([data-waypoint-row] .tv-item-t, .tv-askrow-s) { white-space: normal; }
+.tavern.tv-page .tv-quest-folds [tabindex="-1"]:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.tavern.tv-page .tv-quest-folds [data-fold="quest.history"] .tv-ev-b { max-width: 100ch; }
+.tavern.tv-page .tv-quest-folds .tv-rec-ft :is(.tv-count, .tv-colh-aside) { color: var(--foreground); }
+.tavern.tv-page .tv-qbrief-grid .m { color: color-mix(in oklab, var(--tv-text-2) 68%, var(--foreground)); }
+@container tavern-page (max-width: 620px) {
+  .tavern.tv-page .tv-qbrief-grid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .tavern.tv-page .tv-qbrief-grid > div { padding: 6px 10px; }
+  .tavern.tv-page .tv-qhead .tv-gacts { justify-content: flex-start; }
+  .tavern.tv-page .tv-quest-folds .tv-item { grid-template-columns: 16px minmax(0, 1fr); }
+  .tavern.tv-page .tv-quest-folds .tv-item > :is(.small, time) { grid-column: 2; }
+  .tavern.tv-page .tv-quest-folds .tv-stop .tv-sp { min-width: 0; flex-basis: 100%; }
+  .tavern.tv-page .tv-quest-folds .tv-li-list li { flex-wrap: wrap; }
+  .tavern.tv-page .tv-quest-folds .tv-rec-ft .tv-colh-aside { padding-inline-start: 18px; }
+}
+@media (pointer: coarse), (max-width: 560px) {
+  .tavern.tv-page .tv-quest-folds :is(button, summary, .tv-item a, .waiver-rows a) { min-height: var(--tavern-control-standard); min-width: var(--tavern-control-standard); }
+  .tavern.tv-page .tv-quest-folds :is(.tv-item a, .waiver-rows a) { display: inline-flex; align-items: center; }
+  .tavern.tv-page .tv-qbrief-grid p { line-height: 1.4; }
+}

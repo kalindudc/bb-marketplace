@@ -12,6 +12,7 @@ import { registerRpc } from "../../../src/server/rpc";
 import { setup } from "../../server/runtime-fixture";
 import { planInput, seedQuest } from "../../server/support";
 import * as scenes from "./scenes";
+import { openQuestFold } from "./quest-page-support";
 
 const slots: RenderedSlot[] = [];
 afterEach(() => { for (const slot of slots.splice(0)) slot.lifecycle.unmount(); cleanup(); clearThreadState(); });
@@ -62,7 +63,9 @@ it.each([false, true])("offers a review allowance only when the review budget is
   const currentRoom = { ...room, review: { ...room.review, waiting: reached ? room.review.budget : 0 } };
   const page = renderSlot(plugin.navPanels[0]!, { subPath: `quest/${quest.id}` }, { pluginId: "tavern", experimental_rpcContract: rpcContract, rpc: { registry: () => scenes.registry, room: () => currentRoom, boardQuest: () => heldDetail } }); slots.push(page);
   await page.findByRole("heading", { level: 1, name: quest.title });
-  expect(page.queryByRole("button", { name: "Allow one more review" }) !== null).toBe(reached);
+  expect(page.queryByRole("button", { name: "Allow one more review" })).toBeNull();
+  const progress = await openQuestFold(page, /^Progress and risk/);
+  expect(progress.queryAllByRole("button", { name: "Allow one more review" })).toHaveLength(reached ? 1 : 0);
 });
 it("the full held page retains the production ask, suggests no new hire and Resume calls the user RPC", async () => {
   const resume = vi.fn(() => { const resumed = { ...quest, phase: "build" as const }; delete resumed.held; return resumed; });

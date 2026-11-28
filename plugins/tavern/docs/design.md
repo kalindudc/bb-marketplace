@@ -38,7 +38,7 @@ When a Keeper briefs a member, Tavern attaches your exact opening request and ro
 
 ## Asks and greenlights
 
-An ask is a recorded request waiting in Needs you, answerable from the Common room, the quest page, or the widget above your composer. The Keeper can replace or withdraw its own stale asks without recording your consent. The quest’s History and Answers keep the old card. Explicit plan approval, called a greenlight, is the default before building begins. Consequential acts such as merges, deployments, deletes, credentials, production writes, and messages sent as you never default on a timer.
+An ask is a recorded request waiting in Needs you, answerable from the Common room, the quest page, or the widget above your composer. The Keeper can replace or withdraw its own stale asks without recording your consent. **Needs you → Past asks** keeps the old card. **Latest activity** links to its receipt. Explicit plan approval, called a greenlight, is the default before building begins. Consequential acts such as merges, deployments, deletes, credentials, production writes, and messages sent as you never default on a timer.
 
 Reversible calls inside approved work appear in Decided for you, each with Undo. If you undo two of a Keeper's last ten calls of the same kind, Tavern pauses that Keeper's autonomy for that kind until you reset the lane in the Ledger.
 
@@ -77,6 +77,7 @@ Tavern also keeps Durable memory for project notes that outlive a single quest (
 ## The Common room, The map, and the strip
 
 - **The Common room** is Tavern's home page: a live hearth, a summary of what changed since your last visit, the Needs you queue, Decided for you, the review queue, and all active and returned quests.
+- **The quest page** opens with a short brief. Folded sections hold the complete record, including one waypoint list and a dependency view that links back to it. The device remembers how you leave the folds.
 - **The map** shows live connections across four columns (Keepers, Quests, Party and asks, and Waiting on) so you can trace any quest at a glance.
 - **The character strip and widget** sit above your chat composer. Member strips show quest work as a road with stops where characters work and wait. Keeper strips show quest signposts and a camp where the Keeper rests between turns. The widget gives you live quest controls even if you turn off the strip.
 

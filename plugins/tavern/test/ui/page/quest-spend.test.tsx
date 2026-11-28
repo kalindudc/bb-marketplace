@@ -7,6 +7,7 @@ import { registerPageSurfaces } from "../../../src/ui/page/register";
 import { QuestSpend } from "../../../src/ui/page/quest-spend";
 import { NeedsYouQueue } from "../../../src/ui/page/asks";
 import { AskCard } from "../../../src/ui/kit/ask-card";
+import { openQuestFold } from "./quest-page-support";
 import * as scenes from "./scenes";
 
 it("keeps uncapped spend compact and names the unapproved plan without asking for it again", async () => {
@@ -25,14 +26,17 @@ it("keeps uncapped spend compact and names the unapproved plan without asking fo
 it("explains partial measured spend and raises the cap without resuming the quest", async () => {
   const plugin = await loadPluginApp(async () => ({ default: definePluginApp(registerPageSurfaces) }));
   const detail = scenes.readmeDetail;
-  const quest = { ...detail.quest, phase: "build" as const };
+  const reached = { at: 1790000000000, usdNanos: 3_100_000_000 };
+  const quest = { ...detail.quest, phase: "build" as const, spendBudget: { cents: 300, reached } };
   const setSpendBudget = vi.fn(() => ({ ok: true as const }));
   const page = renderSlot(plugin.navPanels[0]!, { subPath: `quest/${quest.id}` }, { pluginId: "tavern", experimental_rpcContract: rpcContract, rpc: {
     registry: () => scenes.registry, room: () => scenes.richRoom, boardQuest: () => ({ ...detail, quest }), setSpendBudget,
-    questSpend: () => ({ budgetCents: 300, reachedAt: 1790000000000, usdNanos: 3_100_000_000, missing: 1, sources: [{ name: "Guarded local session", readAt: 1790000000000 }] }),
+    questSpend: () => ({ budgetCents: 300, reachedAt: reached.at, usdNanos: reached.usdNanos, missing: 1, sources: [{ name: "Guarded local session", readAt: 1790000000000 }] }),
   } });
   try {
-    await page.findByRole("heading", { name: "Quest spend" });
+    const needs = await openQuestFold(page, /^Needs you/);
+    expect(await needs.findByRole("heading", { name: "Quest spend" })).toBeTruthy();
+    expect(needs.getByText("New hires and briefs are held. Raise or remove the budget to let new work start.")).toBeTruthy();
     if (process.env.TAVERN_SPEND_HARNESS === "1") process.stdout.write(`SPEND_HARNESS=${JSON.stringify(page.container.innerHTML)}\n`);
     expect(page.getByText(/\$3\.10 recorded/)).toBeTruthy();
     expect(page.getByText(/1 session has missing usage/)).toBeTruthy();
@@ -41,6 +45,8 @@ it("explains partial measured spend and raises the cap without resuming the ques
     fireEvent.click(page.getByRole("button", { name: "Raise budget" }));
     await waitFor(() => expect(setSpendBudget).toHaveBeenCalledWith({ id: quest.id, budgetCents: 570 }));
     expect(page.getByRole("button", { name: "Remove budget" })).toBeTruthy();
+    const manage = await openQuestFold(page, /^Manage quest/);
+    expect(manage.queryByRole("heading", { name: "Quest spend" })).toBeNull();
   } finally { page.lifecycle.unmount(); }
 });
 

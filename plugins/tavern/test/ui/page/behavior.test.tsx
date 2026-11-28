@@ -14,6 +14,7 @@ import type { CharacterVoice } from "../../../src/shared/schema";
 import { detail, emptyRoom, registry, room } from "../../../src/ui/page/fixtures";
 import { registerPageSurfaces, useTavernBadge } from "../../../src/ui/page/register";
 import * as scenes from "./scenes";
+import { openQuestFold } from "./quest-page-support";
 
 const slots: RenderedSlot[] = [];
 afterEach(() => { for (const slot of slots.splice(0)) slot.lifecycle.unmount(); });
@@ -50,6 +51,7 @@ describe("Tavern page surfaces", () => {
     const remove = vi.fn(() => ({ ok: true as const, changed: 1, notes: [], pendingArchives: [] }));
     const ended = { ...detail, quest: { ...detail.quest, phase: "done" as const } };
     const slot = await page("quest/sfe", { boardQuest: () => ended, archiveBoardQuests: archive, deleteBoardQuest: remove });
+    await openQuestFold(slot, /^Manage quest/);
     fireEvent.click(await slot.findByRole("button", { name: "Delete" }));
     const confirm = slot.getByRole("group", { name: "Confirm deleting quest" });
     expect(confirm.textContent).toContain("You can restore it from the cellar's Deleted view.");
@@ -65,11 +67,12 @@ describe("Tavern page surfaces", () => {
     expect(within(live.container).queryByRole("button", { name: "Delete" })).toBeNull();
     expect(within(live.container).queryByRole("button", { name: /Send to the cellar/ })).toBeNull();
   });
-  it("brings a cellar quest up from its header and deletes only after inline confirmation", async () => {
+  it("brings a cellar quest up from Manage quest and deletes only after inline confirmation", async () => {
     const archive = vi.fn(() => ({ ok: true as const, changed: 1, notes: [], pendingArchives: [] }));
     const remove = vi.fn(() => ({ ok: true as const, changed: 1, notes: [], pendingArchives: [] }));
     const ended = { ...detail, quest: { ...detail.quest, phase: "stopped" as const, archivedAt: 123 } };
     const slot = await page("quest/sfe", { boardQuest: () => ended, archiveBoardQuests: archive, deleteBoardQuest: remove });
+    await openQuestFold(slot, /^Manage quest/);
     fireEvent.click(await slot.findByRole("button", { name: /Bring up/ }));
     await waitFor(() => expect(archive).toHaveBeenCalledWith({ ids: [ended.quest.id], archived: false }));
     fireEvent.click(slot.getByRole("button", { name: "Delete" }));
@@ -160,23 +163,21 @@ describe("Tavern page surfaces", () => {
     expect(slot.inspection.composer.draft.mentions).toMatchObject([{ provider: "classes", id: "keeper", pluginId: "tavern" }]);
     expect(slot.inspection.composer.submits).toHaveLength(0);
   });
-  it("opens the exact user-move card from the map and explains why a redirect leaves it open", async () => {
+  it("opens the exact user-move card from its waypoint and explains why a redirect leaves it open", async () => {
     const quest = { ...detail.quest, waypoints: [{ ...detail.quest.waypoints[0]!, actor: "user" as const, check: "you" as const,
-      title: "Approve the mock", askId: "mock" }], move: { who: "you" as const, text: "Approve the mock?", askId: "mock" } };
+      title: "Approve the mock", state: "todo" as const, askId: "mock" }], move: { who: "you" as const, text: "Approve the mock?", askId: "mock" } };
     const ask = { ...detail.asks[0]!, id: "mock", question: "Approve the mock?", kind: "decision" as const, draft: null,
       holds: [], effect: { type: "user-waypoint" as const, planVersion: quest.planVersion, waypointId: quest.waypoints[0]!.id, completeOn: ["approve"] },
       options: [{ id: "approve", label: "Approve", detail: "", recommended: false }, { id: "redirect", label: "Try another", detail: "", recommended: false }] };
     const answerAsk = vi.fn(() => ({ ok: true as const }));
     const slot = await page(`quest/${quest.id}`, { boardQuest: () => ({ ...detail, quest, asks: [ask] }), answerAsk });
-    const map = await slot.findByRole("region", { name: `Quest map: ${quest.title}` });
+    const progress = await openQuestFold(slot, /^Progress and risk/);
+    expect(slot.queryByRole("region", { name: "Ask: Approve the mock?" })).toBeNull();
+    const row = progress.getByText("Approve the mock", { selector: "summary span" }).closest("summary")!;
+    fireEvent.click(row);
+    fireEvent.click(progress.getByRole("button", { name: "Open linked ask" }));
     const card = await slot.findByRole("region", { name: "Ask: Approve the mock?" });
-    const moves = slot.getByRole("heading", { name: "By whose move" });
-    expect(moves.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const disclosure = card.closest("details")!;
-    disclosure.open = false;
-    fireEvent.click(within(map).getByRole("button", { name: "Answer ask: Approve the mock" }));
-    expect(disclosure.open).toBe(true);
-    expect(document.activeElement).toBe(disclosure.querySelector("summary"));
+    await waitFor(() => expect(document.activeElement).toBe(card.closest("details")?.querySelector("summary")));
     const redirect = within(card).getByRole("radio", { name: /Try another.*Leaves your waypoint open/ });
     fireEvent.click(redirect);
     fireEvent.click(within(card).getByRole("button", { name: "Send answer" }));
@@ -211,7 +212,7 @@ describe("Tavern page surfaces", () => {
     expect(slot.getByRole("alert").textContent).toContain("Ask the Keeper for the recipient and the full draft");
     expect((slot.getByRole("button", { name: "Record answer" }) as HTMLButtonElement).disabled).toBe(true);
     slot.lifecycle.unmount(); slots.pop();
-    const refused = await page("quest/vault", { answerAsk: () => { throw new Error("Already answered on the phone"); } });
+    const refused = await page("quest/vault/ask/send", { answerAsk: () => { throw new Error("Already answered on the phone"); } });
     const radio = await refused.findByRole("radio", { name: /Send the link/ });
     fireEvent.click(radio); fireEvent.click(refused.getByRole("button", { name: "Record answer" }));
     await refused.findByText(/Already answered on the phone/);
@@ -226,18 +227,18 @@ describe("Tavern page surfaces", () => {
   it("shows re-anchors, steers, current ledger and two-part report confidence", async () => {
     const slot = await page("quest/vault");
     await slot.findByRole("heading", { name: "Vault cutover" });
-    fireEvent.click(slot.getByRole("button", { name: /rules and re-anchor/ }));
+    await openQuestFold(slot, /^Manage quest/);
+    await openQuestFold(slot, /^Standing rules and re-anchor/);
     await slot.findByText("Vault first. Draft only.");
-    const history = slot.getByRole("region", { name: /History/ });
-    expect(history.textContent).toMatch(/re-anchored/i);
-    expect(history.textContent).toContain("quest map v2 from your steer");
-    const reports = slot.getByRole("region", { name: /Reports and evidence/ });
-    expect(within(reports).queryByRole("group", { name: "Member’s own estimate" })).toBeNull();
-    fireEvent.click(within(reports).getByRole("button", { name: /^Reports and evidence/ }));
-    expect(within(reports).getAllByRole("group", { name: "Member’s own estimate" }).length).toBeGreaterThan(0);
-    fireEvent.click(within(history).getByRole("button", { name: /^Re-anchors/ }));
-    expect(history.textContent).not.toContain("quest map v2 from your steer");
-    expect(history.textContent).toMatch(/re-anchored/i);
+    const history = await openQuestFold(slot, /^Latest activity/);
+    expect(history.getByText(/re-anchored/i)).toBeTruthy();
+    expect(history.getByText("drew quest map v2 from your steer")).toBeTruthy();
+    expect(slot.queryByRole("group", { name: "Member’s own estimate" })).toBeNull();
+    const record = await openQuestFold(slot, /^Work record/);
+    expect(record.getAllByRole("group", { name: "Member’s own estimate" }).length).toBeGreaterThan(0);
+    fireEvent.click(history.getByRole("button", { name: /^Re-anchors/ }));
+    expect(history.queryByText("drew quest map v2 from your steer")).toBeNull();
+    expect(history.getByText(/re-anchored/i)).toBeTruthy();
   });
   it("stops only after the explicit quest-specific confirmation", async () => {
     const stop = vi.fn((_input: { id: string; reason?: string | null }) => ({ phase: "stopped" as const, unconfirmed: 0 }));
@@ -562,7 +563,9 @@ describe("Tavern page surfaces", () => {
       { id: "kept", scope: "keeper", scopeId: "keeper", text: "Ask before touching the shared staging cluster.", source: "keeper-proposed", active: false, createdAt: Date.now() },
     ];
     const slot = await page("quest/vault", { boardQuest: () => structuredClone(withRules), widenRule });
-    fireEvent.click(await slot.findByRole("button", { name: /rules and re-anchor/ }));
+    await openQuestFold(slot, /^Needs you /);
+    await openQuestFold(slot, /^Manage quest/);
+    await openQuestFold(slot, /^Standing rules and re-anchor/);
     expect(await slot.findByText("This quest")).toBeTruthy();
     expect(slot.queryByText(/This quest: /)).toBeNull();
     expect(slot.getByText("Proposed · This Keeper")).toBeTruthy();
@@ -585,7 +588,7 @@ describe("Tavern page surfaces", () => {
       { id: "kept2", scope: "keeper", scopeId: "keeper", text: "Batch reports every 10 minutes.", source: "keeper-proposed", active: false, createdAt: Date.now() },
     ];
     const slot = await page("quest/vault", { boardQuest: () => structuredClone(withRules), confirmRule });
-    fireEvent.click(await slot.findByRole("button", { name: /rules and re-anchor/ }));
+    await openQuestFold(slot, /^Needs you /);
     fireEvent.click(await slot.findByRole("button", { name: "Confirm the rule: Ask before touching the shared staging cluster." }));
     await waitFor(() => expect(confirmRule).toHaveBeenCalledWith(expect.objectContaining({ ruleId: "kept", active: true })));
     fireEvent.click(slot.getByRole("button", { name: "Dismiss the proposed rule: Batch reports every 10 minutes." }));
@@ -598,7 +601,9 @@ describe("Tavern page surfaces", () => {
     const wp = sameFamily.quest.waypoints.find((w) => w.ownerMember && w.state !== "verified")!;
     wp.ownerMember = { ...wp.ownerMember!, checkIndependence: "same-family" };
     const slot = await page("quest/vault", { registry: () => structuredClone(scenes.registry), room: () => structuredClone(scenes.richRoom), boardQuest: () => structuredClone(sameFamily) } as never);
-    expect((await slot.findAllByText("same-family check (not independent)")).length).toBeGreaterThan(0);
+    const progress = await openQuestFold(slot, /^Progress and risk/);
+    fireEvent.click(progress.getByText(wp.title, { selector: "summary span" }).closest("summary")!);
+    expect(progress.getByText("same-family check (not independent)")).toBeTruthy();
   });
   it("lists returned quests once in the sidebar, in the fold, and links the cellar separately", async () => {
     const withArchive = { ...structuredClone(scenes.richRoom), archivedCount: 3 };
@@ -621,7 +626,8 @@ describe("Tavern page surfaces", () => {
       { id: "off", scope: "keeper", scopeId: "keeper", text: "Batch every report.", source: "user", active: false, createdAt: Date.now() },
     ];
     const slot = await page("quest/vault", { boardQuest: () => structuredClone(withRules) });
-    fireEvent.click(await slot.findByRole("button", { name: /rules and re-anchor/ }));
+    await openQuestFold(slot, /^Manage quest/);
+    await openQuestFold(slot, /^Standing rules and re-anchor/);
     expect(await slot.findByText("No docs-only PRs.")).toBeTruthy();
     expect(slot.queryByText("Batch every report.")).toBeNull();
     expect(slot.queryByText(/^Off · /)).toBeNull();
@@ -632,7 +638,9 @@ describe("Tavern page surfaces", () => {
     const wp = watched.quest.waypoints.find((w) => w.ownerMember && w.state !== "verified")!;
     wp.ownerMember = { ...wp.ownerMember!, guardPosture: { providerId: "claude-code", mode: "detection-only", label: "detection only (not prevented)", approvalAskId: null } };
     const slot = await page("quest/vault", { registry: () => structuredClone(scenes.registry), room: () => structuredClone(scenes.richRoom), boardQuest: () => structuredClone(watched) } as never);
-    expect((await slot.findAllByText("detection only (not prevented)")).length).toBeGreaterThan(0);
+    const progress = await openQuestFold(slot, /^Progress and risk/);
+    fireEvent.click(progress.getByText(wp.title, { selector: "summary span" }).closest("summary")!);
+    expect(progress.getByText("detection only (not prevented)")).toBeTruthy();
   });
   it("counts an archived quest once, before and after the room refetches", () => {
     const done = { ...detail.quest, id: "sfe", phase: "done" as const, endedAt: detail.quest.updatedAt };
@@ -689,7 +697,9 @@ describe("Tavern page surfaces", () => {
       store.recordAct({ threadId: member.threadId, providerId: "pi", at: 1, eventId: "e1", seq: 1, kind: "publish", call: { kind: "bash", toolName: "bash", cwd: root, input: { command: "git push origin assigned" } }, mode: "enforce" });
       const scoped = { ...detail, scopes: [{ threadId: member.threadId, scope: scopeForClass("smith"), error: null, armed: true, pendingAskId: null, mode: "enforce" as const, problems: [] }], violations: store.violations(member.threadId) };
       const slot = await page("quest/vault", { boardQuest: () => scoped });
-      const guards = await slot.findByRole("region", { name: /Guardrails/ });
+      await openQuestFold(slot, /^Manage quest/);
+      await openQuestFold(slot, /^Guardrails/);
+      const guards = slot.container.querySelector<HTMLElement>('[data-fold="quest.guards"]')!;
       expect(guards.textContent).toContain("0 violations");
       expect(guards.textContent).not.toContain("need attention");
       expect(guards.textContent).not.toContain("tripped a rule");
@@ -699,7 +709,9 @@ describe("Tavern page surfaces", () => {
     const member = detail.quest.members[0]!;
     const scoped = { ...detail, scopes: [{ threadId: member.threadId, scope: null, error: null, armed: true, pendingAskId: null, mode: "watch" as const, problems: ["A project file tried to widen push to main and was ignored"] }], violations: [{ threadId: member.threadId, providerId: "pi", at: detail.quest.updatedAt, eventId: "e1", seq: 1, ruleId: "git.push", reason: "push to main", stopped: false, latencyMs: 0, mode: "watch" as const }] };
     const slot = await page("quest/vault", { boardQuest: () => scoped });
-    const guards = await slot.findByRole("region", { name: /Guardrails/ });
+    await openQuestFold(slot, /^Manage quest/);
+    await openQuestFold(slot, /^Guardrails/);
+    const guards = slot.container.querySelector<HTMLElement>('[data-fold="quest.guards"]')!;
     expect(guards.textContent).toContain("Watch");
     expect(guards.textContent).toContain("recorded, not stopped");
     expect(guards.textContent).toContain("tried to widen push to main and was ignored");

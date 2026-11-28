@@ -12,7 +12,10 @@ import { hearthWords } from "../kit/hearth";
 export { isFinished, PHASE_STEPS, phaseIndex, phaseWord, pathProgress, questMove, keeperStatus, endedCounts, type MoveTone, type KeeperStatus } from "../kit";
 import { heldQuests, isFinished, keeperStatus, phaseWord, pathProgress, releaseWords, type MoveTone } from "../kit";
 
-export type PageRoute = { kind: "room" | "map" | "characters" | "classes" | "closing" | "digest" | "returned" | "archive" | "insights" | "memory" | "answers" | "overrides" | "missing" } | { kind: "quest" | "tale" | "character" | "class"; id: string; summaryId?: string; askId?: string; scope?: string } | { kind: "machines"; rule?: string; hire?: string };
+export type QuestTarget = { kind: "waypoint" | "decision" | "report" | "ask" | "summary"; id: string };
+export const questTargetAnchor = ({ kind, id }: QuestTarget) => `tv-${kind}-${id}`;
+
+export type PageRoute = { kind: "room" | "map" | "characters" | "classes" | "closing" | "digest" | "returned" | "archive" | "insights" | "memory" | "answers" | "overrides" | "missing" } | { kind: "quest" | "tale" | "character" | "class"; id: string; summaryId?: string; askId?: string; target?: QuestTarget; scope?: string } | { kind: "machines"; rule?: string; hire?: string };
 export function decodePageRoute(subPath: string): PageRoute {
   let parts: string[];
   try { parts = subPath.split("/").map(decodeURIComponent); } catch { return { kind: "missing" }; }
@@ -26,6 +29,7 @@ export function decodePageRoute(subPath: string): PageRoute {
   if (parts.length === 4 && parts[0] === "quest" && parts[1] && parts[3]) {
     if (parts[2] === "summary") return { kind: "quest", id: parts[1], summaryId: parts[3] };
     if (parts[2] === "ask") return { kind: "quest", id: parts[1], askId: parts[3] };
+    if (parts[2] === "waypoint" || parts[2] === "decision" || parts[2] === "report") return { kind: "quest", id: parts[1], target: { kind: parts[2], id: parts[3] } };
   }
   if (parts.length === 2 && parts[1]) {
     const kind = parts[0];
@@ -83,6 +87,9 @@ export const openAskCount = (room: Room) => room.asks.filter((ask) => ask.state 
 export type EventIcon = "steer" | "question" | "aside" | "quest" | "plan" | "ask" | "answer" | "decided" | "undo" | "rule" | "report" | "hire" | "told" | "stale" | "failed" | "anchor" | "stop" | "skip" | "wrap" | "phase" | "tick" | "note";
 export type EventLine = { repeats?: number; memberKeeperIds?: string[]; id: number; at: number; icon: EventIcon; tone: "plain" | "steer" | "you" | "bad" | "warn" | "done"; actorLabel?: string; actor: { kind: "you" } | { kind: "member"; member: Member } | { kind: "keeper"; member: Member } | { kind: "tavern" } | { kind: "unknown" }; head: string; detail: string | null; questId: string | null; filter: "steers" | "decided" | "reports" | "asks" | "other"; note?: string; replacement?: { id: string; question: string }; fold?: { key: string; names: string[]; verb: string } };
 export const recordedAskAnchor = (id: string) => `tv-recorded-ask-${id}`;
+export function questShortName(quest: { short?: string | null; title: string }) {
+  return quest.short?.trim() || (quest.title.length > 40 ? `${quest.title.slice(0, 39).trimEnd()}…` : quest.title);
+}
 type EventContext = { members: Map<string, Member>; characterName: (characterId: string) => string | null; memberName: (member: Member) => string; questShort: (id: string) => string | null; decisions: Map<string, string>; waypoints?: (questId: string) => ReadonlyMap<string, string> };
 
 /** Agent-facing bookkeeping that says nothing a person needs: raw user text (the route says what it meant), tool chatter and nudges. */
@@ -486,6 +493,11 @@ export function stopperOf(events: StoryDetail["events"], questId: string, names:
   return null;
 }
 
+export function questStopReason({ quest, events }: StoryDetail) {
+  const stop = [...events].reverse().find(e => e.type === "quest.stopped" && (e.boardQuestId === null || e.boardQuestId === quest.id));
+  return quest.stopReason?.trim() || (typeof stop?.data.reason === "string" ? stop.data.reason.trim() : "");
+}
+
 const LEFT_WORD: Record<string, string> = { planned: "not started", todo: "not started", doing: "in progress", blocked: "blocked", reported: "reported, not verified", rejected: "rejected", skipped: "skipped" };
 const sentence = (text: string) => { const t = text.trim().replace(/\s+/g, " "); return /[.!?…]$/.test(t) ? t : `${t}.`; };
 const quoted = (title: string) => `“${title}”`;
@@ -500,7 +512,7 @@ export function stoppedStory(detail: StoryDetail, names: StoryNames): string[] {
   const credits = detail.memberCredits ?? [];
   const lines: string[] = [];
   const stop = [...detail.events].reverse().find((e) => e.type === "quest.stopped" && (e.boardQuestId === null || e.boardQuestId === quest.id));
-  const reason = quest.stopReason?.trim() || (typeof stop?.data.reason === "string" ? stop.data.reason.trim() : "");
+  const reason = questStopReason(detail);
   if (reason) lines.push(sentence(`The reason given: ${reason}`));
   const maker = (w: StoryDetail["quest"]["waypoints"][number]) => { const id = credits.find((c) => c.madeWaypointIds.includes(w.id))?.memberThreadId ?? w.ownerMember?.threadId; return id ? names.name(id) : null; };
   const verifier = (w: StoryDetail["quest"]["waypoints"][number]) => { const id = credits.find((c) => c.verifiedWaypointIds.includes(w.id))?.memberThreadId ?? w.verifiedBy; return id ? names.name(id) : null; };

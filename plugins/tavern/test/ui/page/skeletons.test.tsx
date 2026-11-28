@@ -108,7 +108,7 @@ describe("the quest route's skeleton", () => {
     const detail = gate<typeof scenes.richDetails.vault>();
     const slot = await page("quest/vault", { room: () => structuredClone(done), boardQuest: detail.handler });
     const shapes = await expectTiming(slot, "the quest");
-    expect(shapes.querySelector(".tv-record .tv-rec-story")).toBeTruthy();
+    expect(shapes.querySelector(".tv-record .tv-qbrief")).toBeTruthy();
     const live = await page("quest/vault", { boardQuest: gate<typeof scenes.richDetails.vault>().handler });
     const liveShapes = await expectTiming(live, "the quest");
     expect(liveShapes.querySelector(".tv-ghead")).toBeTruthy();

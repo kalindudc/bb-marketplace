@@ -8,6 +8,7 @@ import { detail, registry, room } from "../../src/ui/page/fixtures";
 import { pendingPlacement, readyPlacement, blockedPlacement, placementHolds } from "./fixtures/placement";
 import { machinesCatalog, previewFixture } from "./fixtures/machines";
 import { settingsView } from "../../src/ui/page/fixtures-insights";
+import { openQuestFold } from "./page/quest-page-support";
 import { rpcContract } from "../../src/shared/contract";
 import { settingsContract } from "../../src/shared/settings";
 import { placementContract, placementPreviewInputSchema } from "../../src/shared/placement-rpc";
@@ -44,14 +45,20 @@ it("shows only one status line without Retry on each owned waypoint", async () =
   const component = () => <QuestPage detail={{ ...detail, quest }} registry={registry} />;
   const slot = renderSlot({ component }, {});
   slots.push(slot);
-  const rows = slot.container.querySelectorAll<HTMLElement>(".tv-item");
+  const progress = await openQuestFold(slot, /^Progress and risk/);
+  const rows = progress.getByRole("region", { name: "In progress and waiting" }).querySelectorAll<HTMLElement>("[data-waypoint-row]");
   expect(rows).toHaveLength(3);
   for (const row of rows) {
-    expect(within(row).getByText(blockedPlacement.blocker!.message).closest('[role="status"]')).not.toBeNull();
+    fireEvent.click(row.querySelector("summary")!);
+    const messages = within(row).getAllByText(blockedPlacement.blocker!.message);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]!.closest('[role="status"]')).not.toBeNull();
     expect(within(row).queryByRole("button", { name: "Retry placement for Juno" })).toBeNull();
     expect(within(row).queryByText(blockedPlacement.where.label)).toBeNull();
     expect(within(row).queryByText(blockedPlacement.posture.label)).toBeNull();
   }
+  const party = await openQuestFold(slot, /^Party\b/);
+  expect(party.getByRole("button", { name: "Retry placement for Juno" })).toBeTruthy();
   expect(slot.getAllByRole("button", { name: "Retry placement for Juno" })).toHaveLength(1);
 });
 it("does not list released placements under Where members run now", async () => {

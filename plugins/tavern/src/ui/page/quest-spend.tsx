@@ -8,7 +8,7 @@ import { Section } from "./common";
 
 const readTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-export function QuestSpend({ id, editable }: { id: string; editable: boolean }) {
+export function QuestSpend({ id, editable, expanded = false }: { id: string; editable: boolean; expanded?: boolean }) {
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "questSpend", input: { id } });
   const mutation = experimental_useRpcMutation({ contract: rpcContract, method: "setSpendBudget" });
   const fieldId = useId();
@@ -43,11 +43,11 @@ export function QuestSpend({ id, editable }: { id: string; editable: boolean }) 
       </form>}
       {error && <p role="alert">{error}</p>}
     </div>;
-  return view.budgetCents === null ? <details className="tv-card tv-spend tv-spend-fold">
+  return view.budgetCents === null && !expanded ? <details className="tv-card tv-spend tv-spend-fold">
     <FoldSummary><strong>Quest spend:</strong> {measured} · No budget{proposal && <> · {proposal}</>}{editable && <> · <span>Set budget</span></>}</FoldSummary>
     {details}
   </details> : <Section title="Quest spend" className="tv-card tv-spend">
-    <p className="tv-spend-body"><span><strong>{measured}</strong> · {usd(view.budgetCents / 100)} budget</span>{proposal}</p>
+    <p className="tv-spend-body"><span><strong>{measured}</strong> · {view.budgetCents === null ? "No budget" : `${usd(view.budgetCents / 100)} budget`}</span>{proposal}</p>
     {details}
   </Section>;
 }

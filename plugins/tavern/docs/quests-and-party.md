@@ -24,7 +24,20 @@ Updated cards and the quest page show changes since the last plan, starting with
 
 When the Keeper needs you to finish a move, answer its ask instead of ticking a Journal entry. The ask shows which choices finish the move. Declining or choosing another direction leaves it open. Existing Journal entries still work.
 
-If work changes while a Keeper's own card is open, the Keeper can replace it with a new question or withdraw it with a reason. Tavern's cards, such as plan approval and scope changes, keep their own controls. The old card leaves **Need you** at once. Follow its replacement or read the reason in the quest's **History** and **Answers**. Withdrawal does not answer the question or finish a waypoint.
+If work changes while a Keeper's own card is open, the Keeper can replace it with a new question or withdraw it with a reason. Tavern's cards, such as plan approval and scope changes, keep their own controls. The old card leaves **Need you** at once. Follow its replacement or read the reason under **Needs you → Past asks**. **Latest activity** links to that receipt. Withdrawal does not answer the question or finish a waypoint.
+
+## Read the quest page
+
+The **Quest brief** says what needs you, what is at risk, what comes next on the longest unfinished path, what you have not seen, and who is working. The path is an order of work, not a time estimate. “Unseen” applies to answers, eligible decisions, and phase changes. Plan changes, blockers, and proof are labelled as current or latest rather than as changes since you last looked.
+
+One column below the brief holds **Needs you**, **Answers**, **Progress and risk**, **Latest activity**, **Party**, **Decided for you**, **Work record**, and **Manage quest**. Tavern remembers the folds on this device across quests. Needs you starts open when an action waits for you. If you close it, only that quest remembers the close, and a new ask there can open it again. If only receipts remain, open Past asks directly. A direct link can open a fold and focus its item without changing your saved folds.
+
+- Use **Needs you** to answer an ask or read its receipt in **Past asks**. Use **Answers** for the Keeper's written replies and search. **Messages without a linked answer** means no explicit link was recorded, not that the Keeper never replied or acted.
+- Open **Progress and risk** for the waypoint list, the count of reviews waiting for you, and pull requests. **Dependencies** links those same waypoints without repeating their details. Each waypoint shows its title and state. Open it to see what counts as done, the evidence, and any linked actions. **Settled** keeps finished steps folded until you need them. **Plan and changes** holds the criteria and revision history.
+- **Latest activity** links to its receipts. **Work record** holds reports, evidence, promises and notes. **Party** holds the roster, member schedules and side quests.
+- **Manage quest** holds names, authority, guardrails, standing rules, spend and finished quest actions. If a spend budget is reached, its recovery controls move to **Needs you**.
+
+Returned quests lead with the outcome, recorded landing evidence, what was left, and one link to **The tale**. Stopped quests tell you what happened and keep the same record without a Tale action. A side quest keeps both its lead link and a separate control for its own Keeper.
 
 ## Steering and verbatim wording
 
@@ -34,7 +47,7 @@ If you ask for work outside the current quest’s goal, even a small task, the K
 
 Standing rules remain local to that Keeper until you widen them in the Ledger. To send one unchanged message to several Keepers at once, use **Tell selected Keepers** on the Common room.
 
-Open **Answers** on a quest to see the Keeper’s recorded replies and unanswered questions or steers. A new answer appears in the Ledger with a link to its place on the quest page. **Search answers** in Tavern looks across Keepers and quests, including the original words quoted by an answer. Device notifications for answers are off by default. In **Settings → Your attention**, you can turn them on or change how many answers load per page.
+Open **Answers** on a quest to see the Keeper’s recorded replies. A new answer appears in the Ledger with a link to its place on the quest page. **Search answers** in Tavern looks across Keepers and quests, including the original words quoted by an answer. Device notifications for answers are off by default. In **Settings → Your attention**, you can turn them on or change how many answers load per page.
 
 When a Keeper hires or re-briefs a member, Tavern attaches your exact opening request and routed steers in order, omitting unrelated questions and asides. Builders and checkers always read your literal words rather than a paraphrase. Short requests appear inline. If the verbatim sources won’t fit, the brief names a manifest that the member reads page by page with `tavern_request_sources`, without dropping any recorded wording. If you steer a quest after a member starts work, the Ledger and quest page flag that member until a fresh brief is delivered. Quoted chat text never grants tools, widens scopes, or bypasses approvals.
 
@@ -45,11 +58,11 @@ Tavern gives scoped Pi threads the tools their class needs. The skill index incl
 | Control | Where | What it does |
 | --- | --- | --- |
 | Hold and Resume | Quest page or chat | Pauses new hires and briefs without stopping running members or releasing machines. Resume restores the prior phase. |
-| Rename quest | Quest page or Keeper | Updates an unarchived quest's title and short name without altering its plan or history. |
+| Rename quest | Manage quest or Keeper | Updates an unarchived quest's title and short name without altering its plan or history. |
 | Conclude or Close early | Closing ask | A quest never closes itself. Conclude writes the tale and archives the party; Close early names unfinished waypoints first. Both let you keep, take over, or close open pull requests, with keeping as the default. |
 | Reopen | Quest page or chat | Reopens a returned or stopped quest for follow-up commits while keeping its plan and greenlight. Restore cellared or deleted quests first. |
 | Stop quest | Quest page | Stops the quest's party, withdraws its open asks, and records an optional reason. Stopping a Keeper thread in chat only quiets its ticks. |
-| Send to the cellar | Finished quest page | Archives the quest and its party, plus the Keeper if it holds no other live work. Deleted quests can be restored from the Cellar at any time. |
+| Send to the cellar | Manage quest, after the quest ends | Archives the quest and its party, plus the Keeper if it holds no other live work. Deleted quests can be restored from the Cellar at any time. |
 
 Before Conclude, Tavern checks commits a Warden verified or a Keeper accepted. It reads the project’s base branch, its local `origin` tracking branch, and the quest’s pull requests without fetching. If Tavern can’t confirm where a commit landed, the card says so. Work that hasn’t landed needs a separate merge ask or a reason to leave it unmerged, for example when you asked for a pull request only. Only you can conclude a side quest with unmerged work.
 
@@ -70,7 +83,7 @@ A permanent member can have up to three daily or weekly schedules, set in the se
 ## Spend, review, and party limits
 
 - **Spend budget:** Set a dollar cap on the quest page or approve one with the plan. At the cap, Tavern holds new hires, briefs and scheduled rounds until you raise or remove it. Budgets count only measured spend (guarded local Pi receipts and Burn-reported sessions); uncovered remote sessions show as unknown, and already-admitted work can push spend past the cap.
-- **Review budget:** Only items waiting for you count (default 3). The room still lists work waiting for a checker or Keeper. A Smith plan shows the full queue before you approve it. If a hire is held, choose **Allow** on the ask to let the Keeper retry one hire, or **Wait** to leave hiring on hold until the queue has room and Tavern wakes the Keeper. You can also grant one hire with **Allow one more review** on the quest page. Tavern withdraws the ask when it is no longer needed.
+- **Review budget:** The **Reviews waiting for you** count in Progress and risk shows how much of your review budget is in use (default 3). Waypoints waiting for a checker or Keeper are listed separately and do not count toward this budget. A Smith plan shows the full queue before you approve it. If a hire is held, choose **Allow** on the ask to let the Keeper retry one hire, or **Wait** to leave hiring on hold until the queue has room and Tavern wakes the Keeper. You can also grant one hire with **Allow one more review** under **Progress and risk**. Tavern withdraws the ask when it is no longer needed.
 - **Party limits:** Settings enforce a hard per-Keeper party ceiling (default 5). Class limits and concurrent Ranger limits (default 3) are soft caps a Keeper can exceed by one with an undoable decision, never past the hard ceiling.
 
 ## Delegation, Always ask, and Undo brakes
@@ -83,7 +96,7 @@ Your **Always ask** list in Settings sets which kinds come to you by default. Su
 
 When a Keeper's context grows long, click **Refresh Keeper** on its Common room card. Tavern moves its quests and open asks to a fresh Keeper thread and records the handover in the Ledger. Keep the old thread unarchived until its members finish. If bb never confirms the new thread in time, control returns to the original Keeper.
 
-If you choose **Side quest**, the hiring Keeper reserves a greenlit waypoint and briefs another Keeper with your exact goal. The side Keeper holds one party seat and shares the linked party ceiling and the parent spend cap. It cannot hire another Keeper. The hiring Keeper approves fitting plans; wider or user-only decisions keep their original card. Keep talking to the hiring Keeper. It forwards the exact steer and posts one answer with a link to the side quest result. Answer alerts follow your usual setting. The Common room uses the same board row for a side quest and links its parent. The side quest page header links back to the parent quest and opens the lead Keeper's conversation. On the parent map, the waypoint keeps its own journal status and shows the side quest's phase or cleanup problem beside it. Earlier attempts stay under **Side quest history**. If a side quest needs you, the original card is answerable from the lead Keeper's Ledger and widget; it still decides for the side quest. The Common room lists it once. Choose **Keep open for other work** to continue a quest instead of returning it. Stop a side quest to stop only its party and Keeper; stop the parent to stop both. The parent cannot return while a side quest is still running.
+If you choose **Side quest**, the hiring Keeper reserves a greenlit waypoint and briefs another Keeper with your exact goal. The side Keeper holds one party seat and shares the linked party ceiling and the parent spend cap. It cannot hire another Keeper. The hiring Keeper approves fitting plans; wider or user-only decisions keep their original card. Keep talking to the hiring Keeper. It forwards the exact steer and posts one answer with a link to the side quest result. Answer alerts follow your usual setting. The Common room uses the same board row for a side quest and links its parent. The side quest page header links back to the parent quest and opens the lead Keeper's conversation. On the parent quest, the waypoint keeps its own journal status. Open **Party** for the side quest’s phase and any cleanup problem. Earlier attempts stay under **Side quest history**. If a side quest needs you, the original card is answerable from the lead Keeper's Ledger and widget; it still decides for the side quest. The Common room lists it once. Choose **Keep open for other work** to continue a quest instead of returning it. Stop a side quest to stop only its party and Keeper; stop the parent to stop both. The parent cannot return while a side quest is still running.
 
 ## Classes, characters, and service records
 
