@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { registerJournal } from "../../src/server/journal";
 import { registerTools } from "../../src/server/tools";
 import { requireUserAct } from "../../src/server/authority";
+import { KEEPER_SUBJECT_OWNER } from "../../src/shared/waypoint";
 import { setup } from "./runtime-fixture";
 import { planInput, seedQuest, waypointEntry } from "./support";
 
@@ -88,29 +89,43 @@ function registerKeeperJournal(f: ReturnType<typeof repositoryFixture>) {
   return { journal, run };
 }
 
-it("concludes after the Keeper settles an approved fast-forward on an unassigned waypoint", async () => {
+it.each<{ owner: string | null; legacy?: boolean }>([
+  { owner: "keeper" }, { owner: KEEPER_SUBJECT_OWNER }, { owner: "lead" }, { owner: null }, { owner: "keeper", legacy: true },
+])("concludes after an approved fast-forward (owner: $owner, legacy: $legacy)", async ({ owner, legacy }) => {
   const f = repositoryFixture();
   const { k, git, root, commit } = f;
   const { journal, run } = registerKeeperJournal(f);
   const q = await seedQuest(k, "lead", "Check and land the change", "Land");
   const plan = planInput(q.id);
   const work = plan.waypoints[0]!;
-  await f.runtime.plan("lead", { ...plan, waypoints: [
-    { ...work, owner: "lead", check: "warden" },
-    { ...work, id: "w2", title: "Fast-forward main to the checked commit", owner: null, check: "keeper", dependsOn: ["w1"] },
-  ] });
+  const waypoints = [
+    { ...work, owner: "smith", check: "warden" as const },
+    { ...work, id: "w2", title: "Fast-forward main to the checked commit", owner, check: "keeper" as const, dependsOn: ["w1"] },
+  ];
+  const party = [
+    { classId: "smith", characterId: null, model: null, purpose: "Build on the branch", waypointIds: ["w1"] },
+    { classId: "warden", characterId: null, model: null, purpose: "Check the exact commit", waypointIds: ["w1"] },
+  ];
+  const version = legacy ? k.plan("lead", { ...plan, waypoints, party })
+    : await f.runtime.plan("lead", { ...plan, waypoints, party });
+  const storedOwner = legacy ? "keeper" : owner === null ? null : KEEPER_SUBJECT_OWNER;
+  const stored = () => k.store.get("plans", `${q.id}:${version.version}`)!.waypoints[1]?.owner;
+  if (legacy) expect(stored()).toBe(storedOwner);
   await f.runtime.answerAsk(k.store.openAsks("lead", q.id).find(a => a.kind === "greenlight")!.id, "approve", null, "page", true);
 
-  const brief = { outcome: "Check the change", mode: "make-it-work" as const, outOfScope: "Merging", doneWhen: "Checks pass", context: [], questions: [], timeboxMinutes: null };
-  k.bind("checker", "warden", null, "project", { keeperThreadId: "lead", boardQuestId: q.id, waypointId: null, title: "Check", brief, errand: false });
-  const entryFor = (waypointId: string) => journal.linkedEntries(q.id).find(e => e.link?.waypointId === waypointId)!;
+  const brief = { outcome: "Build the change", mode: "make-it-work" as const, outOfScope: "Merging", doneWhen: "Checks pass", context: [], questions: [], timeboxMinutes: null };
+  const smith = await f.runtime.hire("lead", "project", { classId: "smith", boardQuestId: q.id, waypointId: "w1", title: "Build", brief });
+  const entry = journal.linkedEntries(q.id).find(e => e.link?.waypointId === "w1" && e.threadId === smith.threadId)!;
   const proof = [{ kind: "note", ref: `commit ${commit}`, detail: "", exitCode: null }];
-  await expect(run("journal", { action: "done", id: entryFor("w1").id, evidence: proof })).resolves.toContain("done");
-  await expect(run("journal", { action: "verify", id: entryFor("w1").id, reason: "Not a Keeper check" })).resolves.toMatchObject({ isError: true });
-  await expect(f.harness.behavior.invokeAgentTool("journal", {
-    action: "verify", threadId: "lead", id: entryFor("w1").id,
+  const tool = (threadId: string, input: unknown) => f.harness.behavior.invokeAgentTool("journal", input, { threadId });
+  await expect(tool(smith.threadId, { action: "done", id: entry.id, evidence: proof })).resolves.toContain("done");
+  await expect(run("journal", { action: "verify", threadId: smith.threadId, id: entry.id, reason: "Not a Keeper check" })).resolves.toMatchObject({ isError: true });
+  const warden = await f.runtime.hire("lead", "project", { classId: "warden", boardQuestId: q.id, waypointId: "w1", title: "Check",
+    brief: { ...brief, outcome: "Check the exact commit" } });
+  await expect(tool(warden.threadId, {
+    action: "verify", threadId: smith.threadId, id: entry.id,
     evidence: [{ kind: "command", ref: "npm test", detail: "Checks pass", exitCode: 0 }],
-  }, { threadId: "checker" })).resolves.toContain("verified");
+  })).resolves.toContain("verified");
   expect(k.summary(q.id).waypoints[0]?.state).toBe("verified");
 
   git("switch", "main");
@@ -135,7 +150,8 @@ it("concludes after the Keeper settles an approved fast-forward on an unassigned
   await run("journal", { action: "reopen", id, reason: "Resubmit under the waypoint link" });
   await expect(run("journal", { action: "done", id, evidence })).resolves.toContain("done");
   await expect(run("journal", { action: "verify", id, reason: "The approved fast-forward put the checked commit on main." })).resolves.toContain("Accepted w2");
-  expect(k.summary(q.id).waypoints.map(w => w.state)).toEqual(["verified", "accepted"]);
+  expect(k.summary(q.id).waypoints).toMatchObject([{ state: "verified" }, { state: "accepted", owner: KEEPER_SUBJECT_OWNER, checkedBy: [] }]);
+  expect(stored()).toBe(storedOwner);
 
   await run("tavern_wrap", { boardQuestId: q.id, outcome: "Checked and landed", left: "", next: [] });
   const closing = k.store.openAsks("lead", q.id).find(a => a.kind === "conclude");

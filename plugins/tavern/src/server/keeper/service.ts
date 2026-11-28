@@ -15,7 +15,7 @@ import type { RequestSources } from "../../shared/request-source";
 import { briefSteers } from "../request-sources";
 import { LIMITS } from "../limits";
 import { hasLiveName, isKeeperIdentity, isLiveKeeper, isLiveMember, isOpenQuest } from "../liveness";
-import { assertChainPlan, assertLeadPathOpen, bindLead, currentLead, holdsLeadSeat, leadAncestors, leadDescendants, saveLead } from "./leads";
+import { assertChainPlan, assertLeadPathOpen, bindLead, currentLead, holdsLeadSeat, leadAncestors, leadDescendants, saveLead, withKeeperWaypointOwners } from "./leads";
 import { answerLeadPlan, decideLeadPlan, proposeLeadPlan, undoLeadPlan } from "./lead-plans";
 import { leadChainView } from "./lead-chain-view";
 import { memberDetails, memberHost, outstandingArchivedPlacement, patchMemberDetails, transitionMember } from "../member-engagement";
@@ -116,7 +116,7 @@ import { scheduledSlots } from "../../shared/member-schedule";
 import { startSchedules } from "../member-schedules";
 import { moveTime } from "../../shared/time";
 import { assertQuestTransition, transitionQuest, displayStage, nextNewsBy, storedPhase, partyFits, checksFit, approvedPartyReceipt } from "./quest-lifecycle";
-import { KEEPER_SUBJECT_OWNER, keeperSubject, rangerOnlyPlan, settled, verifiedWaypoint, waypointCheck } from "../../shared/waypoint";
+import { KEEPER_SUBJECT_OWNER, keeperOwnsWaypoint, rangerOnlyPlan, settled, verifiedWaypoint, waypointCheck } from "../../shared/waypoint";
 import { isCloseEffect, waiverWords } from "../../shared/closing";
 import { LimitPolicy } from "../limit-policy";
 import { assertUndoLane, readUndoLanes, undoAskProjection } from "../undo-record";
@@ -1234,7 +1234,7 @@ export class Keeper {
       if (!q.waypointJournal && w.actor === "outside" && as === "accepted")
         throw new Error("This outside reply still uses the old journal format. Restart Tavern to retry its upgrade before accepting it.");
       const ownEntry = w.actor === "agent" && w.check === "keeper"
-        ? " For your own work, use an undelegated entry on an unassigned waypoint with no other maker." : "";
+        ? " For your own work, link an undelegated entry to a waypoint you own or an unassigned waypoint with no other maker or side quest." : "";
       throw new Error(`That journal entry is not current work on ${waypointId}. Check tavern_status for the current plan and use the linked entry from the assigned maker's journal.${ownEntry}`);
     }
     const acceptance = submission.entries.find(e => e.review?.kind === "keeper-waypoint");
@@ -2735,7 +2735,10 @@ export class Keeper {
     const storedPlan = this.store.get("plans", `${id}:${q.planVersion}`),
       members = this.store.query("members", "boardQuestId", id),
       entries = this.journal.linkedEntries(id);
-    const plan = storedPlan && { ...storedPlan, waypoints: storedPlan.waypoints.map(w => ({ ...w, check: waypointCheck(w) })) };
+    const leadSeats = this.store.leadLinksBy("parentQuestId", q.id);
+    const plan = storedPlan && withKeeperWaypointOwners({ ...storedPlan,
+      waypoints: storedPlan.waypoints.map(w => ({ ...w, check: waypointCheck(w) })),
+    }, q.keeperThreadId, leadSeats);
     const baseline = plan && q.greenlitVersion !== null && q.greenlitVersion !== plan.version
       ? this.store.get("plans", `${id}:${q.greenlitVersion}`) : null;
     const pathChange = plan && baseline ? (() => {
@@ -2757,7 +2760,6 @@ export class Keeper {
       ].filter((threadId) => wasReleased(memberOf(threadId))),
     );
     const calls = liveJournal ? new Map<string, Decision>() : this.waypointCalls(id, q.planVersion);
-    const leadSeats = this.store.leadLinksBy("parentQuestId", q.id);
     const asks = this.store.openAsks(q.keeperThreadId, id).map(ask => currentAskNames(this.store, ask));
     const userAsks = new Map(asks.flatMap(ask => ask.effect?.type === "user-waypoint" && ask.effect.planVersion === q.planVersion
       ? [[ask.effect.waypointId, ask.id] as const] : []));
@@ -2777,17 +2779,18 @@ export class Keeper {
       const waiver = q.waivers?.find(waiver => waiver.waypointId === w.id && waiver.planVersion === q.planVersion);
       const onWaypoint = entries.filter(e => e.link?.boardQuestId === id && e.link.waypointId === w.id);
       const keeperCheck = w.check === "keeper";
+      const keeperAssigned = keeperOwnsWaypoint(w, q.keeperThreadId);
       const inKeeperJournal = (e: JournalEntry) => e.threadId === q.keeperThreadId;
-      const ownKeeperEntry = (e: JournalEntry) => inKeeperJournal(e) && (e.owner === null || e.owner === q.keeperThreadId);
-      const keeperWork = keeperSubject(w, q.keeperThreadId) || (w.owner === null && w.actor === "agent" && (keeperCheck || w.check === "warden") &&
-        onWaypoint.some(e => ownKeeperEntry(e) && !e.syntheticWaypointReceipt &&
-          (keeperCheck || !e.review?.kind && e.evidence.length > 0 && ["done", "verified", "rejected"].includes(e.status))) &&
+      const ownKeeperEntry = (e: JournalEntry) => inKeeperJournal(e) && (e.owner === null || e.owner === q.keeperThreadId) && !e.syntheticWaypointReceipt;
+      const keeperWork = w.actor === "agent" && (keeperCheck || w.check === "warden") &&
+        (keeperAssigned || w.owner === null && onWaypoint.some(e => ownKeeperEntry(e) &&
+          (keeperCheck || !e.review?.kind && e.evidence.length > 0 && ["done", "verified", "rejected"].includes(e.status)))) &&
         !makerAssignments.has(w.id) && !hasBriefMaker(w.id) &&
-        !leadSeats.some(lead => lead.parentWaypointId === w.id && (lead.state === "linked" || lead.result)) &&
-        !onWaypoint.some(e => !inKeeperJournal(e) && memberOf(e.threadId)?.classId !== "warden"));
+        !leadSeats.some(lead => lead.parentWaypointId === w.id && (holdsLeadSeat(lead) || lead.result)) &&
+        !onWaypoint.some(e => !inKeeperJournal(e) && memberOf(e.threadId)?.classId !== "warden");
       const isLeadResult = (e: JournalEntry) => leadSeats.some(link => link.parentWaypointId === w.id && link.result?.entryId === e.id && link.result.makerThreadId === e.threadId);
       const fromMaker = (e: JournalEntry) => w.actor === "agent" && e.owner !== "You" &&
-        (keeperWork ? (keeperCheck ? ownKeeperEntry(e) : inKeeperJournal(e)) : !inKeeperJournal(e));
+        (keeperWork ? ownKeeperEntry(e) : !inKeeperJournal(e));
       const candidates = onWaypoint.filter(e =>
         (liveJournal && inKeeperJournal(e) && (e.review?.kind === "keeper-waypoint" || e.review?.kind === "skip" || e.review?.kind === "waiver" || w.actor === "outside") ||
           (w.actor === "user" ? inKeeperJournal(e) : fromMaker(e))) &&
@@ -2894,7 +2897,7 @@ export class Keeper {
       }))] : [];
       return {
         ...w,
-        owner: keeperWork ? KEEPER_SUBJECT_OWNER : w.owner,
+        owner: keeperWork ? KEEPER_SUBJECT_OWNER : keeperAssigned && w.check !== "none" ? ownerMember?.threadId ?? null : w.owner,
         gate,
         state,
         resolutionReason,

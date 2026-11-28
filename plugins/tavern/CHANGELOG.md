@@ -4,6 +4,10 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
+### Fixed
+
+- A merge waypoint assigned to your Keeper now settles after you approve its separate merge ask and the Keeper records the evidence. Existing plans that say `keeper` work without a revision. A side quest keeps its own result, and plan approval still does not approve the merge.
+
 ## 0.3.0 (2026-11-28)
 
 Give separate work to a side Keeper without losing the thread you steer from. The Journal shows what was done and checked, Conclude shows where verified work landed, and the Common room keeps the next decisions in view. Settings are easier to search, and Tavern interrupts less often when nothing needs your attention.

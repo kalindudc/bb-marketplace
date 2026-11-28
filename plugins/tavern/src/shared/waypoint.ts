@@ -10,9 +10,12 @@ export function rangerOnlyPlan(plan: Pick<Plan, "party" | "waypoints">) {
 
 export const KEEPER_SUBJECT_OWNER = "this-keeper";
 
+export function keeperOwnsWaypoint(waypoint: Pick<Waypoint, "actor" | "owner">, keeperThreadId?: string) {
+  return waypoint.actor === "agent" && (waypoint.owner === KEEPER_SUBJECT_OWNER || waypoint.owner === keeperThreadId);
+}
+
 export function keeperSubject(waypoint: Pick<Waypoint, "actor" | "check" | "owner">, keeperThreadId?: string) {
-  return (waypoint.owner === KEEPER_SUBJECT_OWNER || waypoint.owner === keeperThreadId) &&
-    waypoint.actor === "agent" && waypointCheck(waypoint) === "warden";
+  return keeperOwnsWaypoint(waypoint, keeperThreadId) && waypointCheck(waypoint) === "warden";
 }
 
 export function waypointLabel(state: WaypointState) {

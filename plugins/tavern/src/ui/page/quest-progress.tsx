@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { BoardQuestDetail } from "../../shared/contract";
 import { pullRequestVerified } from "../../shared/pull-request";
-import { keeperSubject, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
+import { keeperOwnsWaypoint, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
 import { AlertAction } from "../kit/alert-action";
 import { CheckIndependence, GuardPosture, taleFigures, FigureRow } from "../kit";
 import { pathChangeWords } from "../kit/rows";
@@ -22,7 +22,7 @@ export type OpenQuestTarget = (kind: QuestTarget["kind"], id: string) => void;
 export function waypointOwner(w: Waypoint, registry: Registry, keeperName: string, keeperId: string) {
   if (w.actor === "user") return "You";
   if (w.actor === "outside") return w.owner ?? "Outside owner";
-  if (keeperSubject(w, keeperId)) return keeperName;
+  if (keeperOwnsWaypoint(w, keeperId)) return keeperName;
   return w.ownerMember ? characterName(registry, w.ownerMember) : registry.classes.find(c => c.id === w.owner)?.label ?? null;
 }
 

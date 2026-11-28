@@ -2,7 +2,7 @@ import { memberName } from "../../shared/member-name";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BoardQuestDetail, BoardQuestSummary } from "../../shared/contract";
 import { SHAPE_PATHS } from "../../shared/heraldry";
-import { KEEPER_SUBJECT_OWNER, keeperSubject, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
+import { keeperOwnsWaypoint, keeperSubject, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
 import { reviewLimitation } from "../../shared/check-posture";
 import { useRegistry, memberIdentity, type Registry } from "./registry";
 import { Crest } from "./crest";
@@ -24,7 +24,7 @@ type Owner = { kind: "member" | "proposed" | "class" | "you" | "outside"; name: 
 function ownerOf(w: WaypointView, quest: BoardQuestSummary, registry: Registry | undefined): Owner {
   if (w.actor === "user") return { kind: "you", name: "You", identity: null };
   if (w.actor === "outside") return { kind: "outside", name: w.owner ?? "Outside owner", identity: null };
-  if (w.owner === KEEPER_SUBJECT_OWNER) return { kind: "class", name: "The Keeper", identity: null };
+  if (keeperOwnsWaypoint(w, quest.keeperThreadId)) return { kind: "class", name: "The Keeper", identity: null };
   if (w.ownerMember && registry) { const identity = memberIdentity(registry, w.ownerMember); return { kind: "member", name: identity?.character.name ?? memberName(w.ownerMember, registry), threadId: w.ownerMember.threadId, identity, level: levelFor(registry, w.ownerMember.characterId, w.ownerMember.classId) }; }
   const slot = quest.plan?.party.find(p => p.waypointIds.includes(w.id));
   const cls = registry?.classes.find(c => c.id === (slot?.classId ?? w.owner));
@@ -96,10 +96,10 @@ type MapProps = { quest: BoardQuestSummary; mode: "plan" | "live" | "tale"; deal
 const STATE_GLYPH: Record<WaypointView["state"], GlyphName> = { planned: "st-none", todo: "st-none", doing: "st-work", blocked: "block", reported: "st-wait", verified: "verified", rejected: "rejected", accepted: "check", done: "check", skipped: "st-none", waived: "st-none" };
 const CHECK_GLYPH: Record<ReturnType<typeof waypointCheck>, GlyphName> = { warden: "verified", keeper: "shield", none: "st-none", you: "ask" };
 
-function ownerKey(w: WaypointView, owner: Owner) {
+function ownerKey(w: WaypointView, owner: Owner, keeperThreadId: string) {
   if (owner.kind === "member") return owner.threadId;
   if (owner.kind === "proposed") return `character:${owner.identity?.character.id}`;
-  if (owner.kind === "you" || owner.kind === "outside" || w.owner === KEEPER_SUBJECT_OWNER) return `${owner.kind}:${owner.name}`;
+  if (owner.kind === "you" || owner.kind === "outside" || keeperOwnsWaypoint(w, keeperThreadId)) return `${owner.kind}:${owner.name}`;
   return undefined;
 }
 
@@ -156,7 +156,7 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
     }));
   }, [credits, members, quest, registry.data]);
   const byId = new Map(rows.map(w => [w.id, w]));
-  const peer = active && byId.has(active) ? ownerKey(byId.get(active)!, owners.get(active)!) : undefined;
+  const peer = active && byId.has(active) ? ownerKey(byId.get(active)!, owners.get(active)!, quest.keeperThreadId) : undefined;
   const ordered = layout ? [...layout.cards.keys()].map(id => byId.get(id)!) : rows;
   const tabStop = cursor && byId.has(cursor) ? cursor : ordered[0]?.id;
   const moveFocus = (event: KeyboardEvent<HTMLLIElement>, index: number) => {
@@ -215,7 +215,7 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
             {!(mode === "plan" && w.state === "planned") && <StatusPill status={w.state} mark={w.state === "done" ? "·" : undefined}>{waypointLabel(w.state)}</StatusPill>}
           </li>;
           return <li key={w.id} data-waypoint={w.id} tabIndex={w.id === tabStop ? 0 : -1} aria-describedby={w.id === tabStop ? keyboardHelp : undefined}
-            className={`wp o-${owner.kind} s-${w.state}${settled(w) ? " settled" : ""}${yourMove ? " your-move" : ""}${peer && w.id !== active && ownerKey(w, owner) === peer ? " peer" : ""}`}
+            className={`wp o-${owner.kind} s-${w.state}${settled(w) ? " settled" : ""}${yourMove ? " your-move" : ""}${peer && w.id !== active && ownerKey(w, owner, quest.keeperThreadId) === peer ? " peer" : ""}`}
             style={box ? { left: box.x, top: box.y, width: box.width, "--i": i } as CSSProperties : undefined}
             onPointerEnter={e => { if (e.pointerType !== "touch") setHovered(w.id); }} onPointerLeave={() => setHovered(null)}
             onKeyDown={e => moveFocus(e, i)} onFocus={e => { setHovered(null); setFocused(w.id); if (e.target === e.currentTarget) setCursor(w.id); }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null); }}>

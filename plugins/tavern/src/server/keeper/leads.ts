@@ -1,12 +1,20 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Actor, BoardQuest, LeadLink, Member, Plan } from "../../shared/schema";
-import { waypointCheck } from "../../shared/waypoint";
+import { KEEPER_SUBJECT_OWNER, keeperOwnsWaypoint, waypointCheck } from "../../shared/waypoint";
 import { isOpenQuest } from "../liveness";
 import { approvedPartyReceipt } from "./quest-lifecycle";
 import type { Keeper } from "./service";
 import type { HireIntent, KeeperStore } from "./store";
 
 export const holdsLeadSeat = (link: LeadLink) => ["reserved", "linked", "retirement-requested", "retiring"].includes(link.state);
+
+export function withKeeperWaypointOwners<T extends Pick<Plan, "party" | "waypoints">>(plan: T, keeperThreadId: string, links: readonly LeadLink[]): T {
+  const childWaypoints = new Set(plan.party.flatMap(slot => slot.leadEnvelope ? slot.waypointIds : []));
+  for (const link of links) if (holdsLeadSeat(link) || link.result) childWaypoints.add(link.parentWaypointId);
+  return { ...plan, waypoints: plan.waypoints.map(w => keeperOwnsWaypoint(w, keeperThreadId) ||
+    w.actor === "agent" && w.owner === "keeper" && !childWaypoints.has(w.id)
+    ? { ...w, owner: KEEPER_SUBJECT_OWNER } : w) };
+}
 
 export function currentLead(store: Pick<KeeperStore, "get">, member: Member): LeadLink | null {
   const link = member.leadLinkId ? store.get("leadLinks", member.leadLinkId) : null;

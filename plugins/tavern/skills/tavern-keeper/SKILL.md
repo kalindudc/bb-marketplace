@@ -99,7 +99,7 @@ A scope block is yours to handle, not an ask to pass on.
 1. Read the journal evidence against the waypoint and user goal. Members can link their own entries to assigned waypoints.
 2. Brief the claim and evidence, NEVER your conclusion. An active Warden on the quest can check another maker's submission without a slot change. Known same-family checks refuse; unknown is labelled. Placed checks keep their exact snapshot and scope.
 3. Journal `verify` accepts Keeper checks, `skip` closes optional work, and `reopen` revisits either. Give a reason.
-4. For your branch, PR or path, set owner to your thread ID or link your own entry if unowned. Submit exact evidence; use a fresh waypoint for another subject.
+4. Set your waypoint's owner to `keeper`, or link your own entry if unowned. Submit exact evidence. For merges, see the closure reference.
 5. When you read a report and plan no follow-up, release a non-permanent member that turn. If you expect one, use `tavern_keep`. A pending Warden check is a follow-up.
 
 ## Track progress

@@ -50,8 +50,7 @@ async function fixture() {
 
 it("PA: settles the Keeper's own entry only after a separate user act approval", async () => {
   const f = await fixture();
-  await expect(f.propose("lead")).rejects.toThrow(/not its checker/);
-  await f.propose(null);
+  await f.propose("lead");
   await f.greenlight();
   const verify = await f.submit();
   await expect(verify()).resolves.toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/tavern_ask.*w1.*Warden/) }] });
@@ -63,26 +62,68 @@ it("PA: settles the Keeper's own entry only after a separate user act approval",
   expect(f.k.store.openAsks("lead", f.q.id)).toMatchObject([{ effect: { type: "conclude" } }]);
 });
 
-it("PB: refuses an explicit Keeper owner even on a Ranger-only plan", async () => {
+it("PB: a Ranger-only plan does not authorize the Keeper to accept its work", async () => {
   const f = await fixture();
-  await expect(f.runtime.plan("lead", { ...f.plan, waypoints: [
-    { ...f.waypoint, owner: "lead" }, { ...f.waypoint, id: "w2", owner: "ranger", title: "Scout" },
-  ], party: [{ ...smith, classId: "ranger", purpose: "Scout", waypointIds: ["w2"] }] })).rejects.toThrow(/not its checker/);
-  expect(f.k.quest(f.q.id).planVersion).toBe(0);
+  await f.runtime.plan("lead", { ...f.plan, waypoints: [
+    { ...f.waypoint, owner: "keeper" }, { ...f.waypoint, id: "w2", owner: "ranger", title: "Scout" },
+  ], party: [{ ...smith, classId: "ranger", purpose: "Scout", waypointIds: ["w2"] }] });
+  expect(f.k.quest(f.q.id)).toMatchObject({ planVersion: 1, greenlitVersion: null });
+  const verify = await f.submit();
+  await expect(verify()).resolves.toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/tavern_ask.*w1.*Warden/) }] });
+  expect(f.state()).toBe("reported");
 });
 
-it("PC: refuses replacing a greenlit Smith with the Keeper as its own checker", async () => {
+it("PC: a greenlit Smith plan does not authorize accepting the Keeper's work after an owner change", async () => {
   const f = await fixture();
   await f.propose("smith", [smith]);
   await f.greenlight();
-  await expect(f.propose("lead")).rejects.toThrow(/not its checker/);
-  expect(f.k.quest(f.q.id)).toMatchObject({ planVersion: 1, greenlitVersion: 1 });
+  await f.propose("lead");
+  expect(f.k.quest(f.q.id)).toMatchObject({ planVersion: 2, greenlitVersion: 1 });
+  const verify = await f.submit();
+  await expect(verify()).resolves.toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/tavern_ask.*w1.*Warden/) }] });
+  expect(f.state()).toBe("reported");
+});
+
+it("keeps a submitted maker's evidence after naming the Keeper, even with a user-approved act", async () => {
+  const f = await fixture();
+  await f.propose("smith", [smith]);
+  await f.greenlight();
+  const maker = await f.runtime.hire("lead", "project", { classId: "smith", boardQuestId: f.q.id, waypointId: "w1", title: "Build",
+    brief: { outcome: "Build the feature", mode: "make-it-work", outOfScope: "Merging", doneWhen: "Checks pass", context: [], questions: [], timeboxMinutes: null } });
+  const id = f.k.journal.linkedEntries(f.q.id).find(e => e.threadId === maker.threadId)!.id;
+  await f.harness.behavior.invokeAgentTool("journal", { action: "done", id, evidence: proof }, { threadId: maker.threadId });
+  await f.propose("keeper");
+  const verify = await f.submit();
+  const ask = await f.ask(["w1"]);
+  await f.runtime.answerAsk(ask.id, "approve", null, "page", true);
+  await expect(verify()).resolves.toMatchObject({ isError: true });
+  expect(f.k.summary(f.q.id).waypoints[0]).toMatchObject({ state: "reported", ownerMember: { threadId: maker.threadId } });
+  await expect(f.run("journal", { action: "verify", id, threadId: maker.threadId, reason: "Read the maker's evidence" })).resolves.toContain("Accepted w1");
+});
+
+it("does not let the Keeper accept its own entry on an unhired Smith's waypoint, even with act approval", async () => {
+  const f = await fixture();
+  await f.propose("smith", [smith]);
+  await f.greenlight();
+  const verify = await f.submit();
+  const ask = await f.ask(["w1"]);
+  await f.runtime.answerAsk(ask.id, "approve", null, "page", true);
+
+  await expect(verify()).resolves.toMatchObject({ isError: true,
+    content: [{ text: expect.stringMatching(/not current work on w1.*assigned maker/) }] });
+  expect(f.k.summary(f.q.id).waypoints[0]).toMatchObject({ owner: "smith", ownerMember: null, state: "planned", evidenceCount: 0 });
+});
+
+it("does not alias an outside owner named keeper", async () => {
+  const f = await fixture();
+  const plan = await f.runtime.plan("lead", { ...f.plan, waypoints: [{ ...f.waypoint, actor: "outside", owner: "keeper" }] });
+  expect(plan.waypoints[0]?.owner).toBe("keeper");
 });
 
 it.each(["greenlight only", "denied", "unheld", "unanswered", "keeper", "default", "preapproval", "another quest"] as const)(
   "PD: refuses the Keeper's submission on an unstaffed Smith slot with %s approval", async approval => {
     const f = await fixture();
-    await f.propose(null, [smith]);
+    await f.propose("this-keeper", [smith]);
     await f.greenlight();
     const verify = await f.submit();
     if (approval !== "greenlight only") {

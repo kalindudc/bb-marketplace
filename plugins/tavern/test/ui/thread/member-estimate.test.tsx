@@ -64,14 +64,25 @@ it("credits the Warden, not a maker, when the Keeper recorded the subject", () =
   } finally { slot.lifecycle.unmount(); }
 });
 
-it("shows the Keeper as the owner of an accepted waypoint without a Warden verdict", () => {
-  const waypoint = { ...detail.quest.waypoints[0]!, owner: "this-keeper", ownerMember: null, check: "keeper" as const, state: "accepted" as const };
+it.each(["this-keeper", detail.quest.keeperThreadId])("shows an accepted merge's Keeper owner as %s on the map and quest page", async owner => {
+  const waypoint = { ...detail.quest.waypoints[0]!, title: "Merge the verified branch into main", owner, ownerMember: null,
+    check: "keeper" as const, state: "accepted" as const, checkedBy: [], verifiedBy: null };
   const quest = { ...detail.quest, waypoints: [waypoint] };
-  const slot = renderSlot({ component: () => <QuestMap quest={quest} mode="live" rowsOnly showChecks /> }, {}, {});
+  const slot = renderSlot({ component: () => <>
+    <QuestMap quest={quest} mode="live" rowsOnly showChecks />
+    <QuestPage detail={{ ...detail, quest }} registry={registry} />
+  </> }, {}, {});
   try {
-    const row = within(slot.getByRole("list", { name: "Waypoints in order" })).getByRole("listitem");
-    expect(row.textContent).toMatch(/The Keeper.*Keeper accepts/);
-    expect(row.textContent).not.toMatch(/this-keeper|verified/i);
+    const map = within(slot.getByRole("list", { name: "Waypoints in order" })).getByRole("listitem");
+    expect(map.textContent).toMatch(/The Keeper.*Keeper accepts/);
+    expect(map.textContent).not.toContain("this-keeper");
+    await openQuestFold(slot, /^Progress and risk/);
+    const settled = await openQuestFold(slot, /^Settled/);
+    const title = settled.getByText(waypoint.title);
+    fireEvent.click(title.closest("summary")!);
+    const row = within(title.closest("li")!);
+    expect(row.getByText("Owner: the Keeper")).toBeTruthy();
+    expect(row.getByText(/no Warden check/)).toBeTruthy();
   } finally { slot.lifecycle.unmount(); }
 });
 

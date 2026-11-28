@@ -7,7 +7,7 @@ import { approvedDrafts, invalidateDrafts } from "./communication";
 import { hasLiveName, isKeeperIdentity, isLiveKeeper, isLiveMember, isOpenQuest } from "./liveness";
 import { StudyEvents, StudyRefusal } from "./study-events";
 import { StudyTurns } from "./study-turns";
-import { assertChainHire, assertLeadPathOpen, assertMayHireKeeper, currentLead, holdsLeadSeat, leadAuthorization, recordLeadOutcome, reserveLead, sideQuestChoice } from "./keeper/leads";
+import { assertChainHire, assertLeadPathOpen, assertMayHireKeeper, currentLead, holdsLeadSeat, leadAuthorization, recordLeadOutcome, reserveLead, sideQuestChoice, withKeeperWaypointOwners } from "./keeper/leads";
 import { assertLeadRetirementReady, confirmLeadRetirement, finishLeadRetirement, recordForcedLeadPullRequestOwners, requestForcedLeadStop, requestLeadRetirement } from "./keeper/lead-retirement";
 import { archiveDisposition, assertMemberMachineForBrief, briefProgress, isMemberMachineGone, MACHINE_RELEASED, memberDetails, memberHost, openBriefBlocker, outstandingArchivedPlacement, patchMemberDetails, releasedThreadOpen, transitionMember, withdrawBriefBlocker, type EngagementReceipt, type MemberOperation } from "./member-engagement";
 import { wasReleased } from "../shared/member-engagement";
@@ -27,7 +27,7 @@ import type {
 } from "@get-bb/plugin-sdk";
 import { actorSchema, classKind, DECISION_TEXT_MAX, type Actor, type Brief, type ClassDef, type JournalEntry, type LeadLink, type Member, type Report } from "../shared/schema";
 import { TICK_PREFIX } from "../shared/text";
-import { KEEPER_SUBJECT_OWNER, keeperSubject, settled, verifiedWaypoint, waypointCheck } from "../shared/waypoint";
+import { keeperOwnsWaypoint, keeperSubject, settled, verifiedWaypoint, waypointCheck } from "../shared/waypoint";
 import { isCloseEffect, unsettledWaypointSchema, waiverLine, type PullRequestChoices } from "../shared/closing";
 import { keeperRecoveryOptions, type AskEffect } from "./ask-effects";
 import { askNeedsUser } from "./attention";
@@ -1892,7 +1892,9 @@ export class TavernRuntime {
         if (!active || member.errand || member.leadLinkId || member.boardQuestId !== link.boardQuestId) return false;
         const q = this.keeper.quest(link.boardQuestId);
         const waypoint = this.keeper.store.get("plans", `${q.id}:${q.planVersion}`)?.waypoints.find(w => w.id === link.waypointId);
-        if (waypoint?.actor !== "agent" || keeperSubject(waypoint, q.keeperThreadId)) return false;
+        if (waypoint?.actor !== "agent") return false;
+        if ((keeperOwnsWaypoint(waypoint, q.keeperThreadId) || waypoint.owner === "keeper") &&
+            this.keeper.summary(q.id).waypoints.some(w => w.id === waypoint.id && keeperOwnsWaypoint(w, q.keeperThreadId))) return false;
         if (waypoint.owner === threadId) return true;
         const owner = waypoint.owner ? this.keeper.member(waypoint.owner) : null;
         if (owner?.boardQuestId === q.id && !wasReleased(owner)) return false;
@@ -1916,10 +1918,11 @@ export class TavernRuntime {
         const waypoint = this.keeper.store.get("plans", `${q.id}:${q.planVersion}`)?.waypoints.find(w => w.id === link.waypointId);
         const leadResult = this.keeper.store.leadLinksBy("parentQuestId", q.id).some(lead =>
           lead.parentWaypointId === link.waypointId && lead.result?.makerThreadId === entry.threadId && lead.result.entryId === entry.id);
-        const recordsSubject = waypoint && (keeperSubject(waypoint, q.keeperThreadId) || (waypoint.owner === null &&
-          entry.threadId === q.keeperThreadId && this.keeper.summary(q.id).waypoints.some(w => w.id === waypoint.id && keeperSubject(w, q.keeperThreadId))));
+        const recordsSubject = waypoint && waypointCheck(waypoint) === "warden" &&
+          (keeperOwnsWaypoint(waypoint, q.keeperThreadId) || waypoint.owner === "keeper" || waypoint.owner === null && entry.threadId === q.keeperThreadId) &&
+          this.keeper.summary(q.id).waypoints.some(w => w.id === waypoint.id && keeperSubject(w, q.keeperThreadId));
         if (!waypoint || waypoint.actor !== "agent" || !maker || maker.classId === "warden" || entry.owner === "You" || (recordsSubject
-          ? maker.threadId !== q.keeperThreadId || (entry.owner !== null && entry.owner !== q.keeperThreadId)
+          ? maker.threadId !== q.keeperThreadId || entry.syntheticWaypointReceipt || (entry.owner !== null && entry.owner !== q.keeperThreadId)
           : !leadResult && (maker.boardQuestId !== q.id || maker.role !== "member" || maker.errand)))
           return { problem: "This entry is not evidence from a maker or recorded subject of this quest waypoint." };
         if (!target?.snapshotId && new PlacementStore(this.keeper.store.db).byMember(maker.threadId))
@@ -2087,12 +2090,12 @@ export class TavernRuntime {
   async plan(threadId: string, input: PlanInput) {
     const q = this.keeper.owned(threadId, input.boardQuestId);
     this.keeper.guard(threadId, q.id);
-    const waypoints = input.waypoints.map(waypoint => keeperSubject(waypoint, threadId)
-      ? { ...waypoint, owner: KEEPER_SUBJECT_OWNER } : waypoint);
+    const draft = withKeeperWaypointOwners(input, threadId, this.keeper.store.leadLinksBy("parentQuestId", q.id));
+    const { waypoints } = draft;
     const prior = this.keeper.store.get("plans", `${q.id}:${q.planVersion}`);
     const settledIds = new Set(prior ? this.keeper.summary(q.id).waypoints.filter(settled).map(w => w.id) : []);
     const links = waypoints.flatMap((waypoint, index) => {
-      if (waypoint.actor !== "agent" || !waypoint.owner) return [];
+      if (waypoint.actor !== "agent" || !waypoint.owner || keeperOwnsWaypoint(waypoint) && !keeperSubject(waypoint)) return [];
       const recordsSubject = keeperSubject(waypoint);
       const previous = prior?.waypoints.find(w => w.id === waypoint.id);
       const member = this.keeper.member(recordsSubject ? threadId : waypoint.owner);
@@ -2123,7 +2126,6 @@ export class TavernRuntime {
         throw new Error(`party.${index}.leadEnvelope: every lead slot needs one and other slots must omit it.`);
     }
     validatePartyCharacters(input, registry);
-    const draft = { ...input, waypoints };
     const ids = new Set(input.waypoints.map((waypoint) => waypoint.id));
     if (input.party.some((slot) => slot.waypointIds.some((id) => !ids.has(id))))
       throw new Error("Party assignments must name waypoints in this plan");
