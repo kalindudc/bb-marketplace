@@ -80,6 +80,8 @@ export default async function tavern(bb: BbPluginApi) {
   const register: RegisterJournal = registerJournal;
   const journal = register(bb, db, {
     studyTool: (tool, threadId, input, call) => runtime ? runtime.study.tool(tool, threadId, input, call) : Promise.resolve(call(() => {})),
+    captureSubmissionSubject: (threadId, links, commit) => runtime?.captureCheckerSubmissionSubject(threadId, links, commit) ?? Promise.resolve(undefined),
+    beforeVerdict: (caller, maker, entries) => runtime?.beforeLinkedCheckerVerdict(caller, maker, entries) ?? Promise.resolve(undefined),
     workSubmitted: (actor, entries) => keeper.recordJournalSubmission(actor, entries),
     verdictSubmitted: (actor, entries) => keeper.recordJournalVerdict(actor, entries),
     keeperWaypointCall: (threadId, input) => keeper.journalWaypointCall(threadId, input),

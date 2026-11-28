@@ -23,7 +23,7 @@ export const registerJournal: RegisterJournal = (bb, db, deps) => {
   const store = createJournalStore(bb, db, { ...deps, beforeVerdict: async (...args) => {
     const assertPlacement = await review.beforeVerdict(...args);
     const assertCaller = await deps.beforeVerdict?.(...args);
-    return () => [assertPlacement?.(), assertCaller?.()].filter(Boolean).join("\n");
+    return { assert: () => [assertPlacement?.(), assertCaller?.assert()].filter(Boolean).join("\n"), linkedCommits: assertCaller?.linkedCommits };
   } });
   const review = new PlacementReview(bb, db, store, deps);
   const execute = (name: string) => async (params: unknown, { threadId }: PluginAgentToolContext): Promise<PluginAgentToolResult> => {

@@ -405,25 +405,26 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_tell",
     "Member brief",
-    "Brief your own members by name or id; never steer into a running tool. Side Keeper: give parent sourceRouteId, no waypointIds. Otherwise name changed waypointIds or all linked work reopens. A Warden only re-checks its rejected waypoint. State delivered, queued, retrying or blocked accurately. To replace an unconfirmed brief, give supersedeBriefId.",
+    "Brief your own members by name or id; never steer into a running tool. Side Keeper: give parent sourceRouteId, no waypointIds. Otherwise name changed waypointIds or all linked work reopens. Wardens rebind with one waypointIds entry. State delivered, queued, retrying or blocked accurately. To replace an unconfirmed brief, give supersedeBriefId.",
     memberInput({ text: z.string().min(1).max(8000), supersedeBriefId: id.optional(), waypointIds: z.array(waypointSchema.shape.id).optional(), sourceRouteId: id.optional() }),
     async (input, threadId) => {
       const delivery = await runtime.tell(threadId, input.member, input.text, input.supersedeBriefId, undefined, input.waypointIds, input.sourceRouteId);
+      const note = delivery.checkerProblem ? `\n${delivery.checkerProblem}` : "";
       switch (delivery.status) {
         case "delivered":
-          return `Brief delivered to ${delivery.memberName}.`;
+          return `Brief delivered to ${delivery.memberName}.${note}`;
         case "queued":
-          return `Brief queued in bb for ${delivery.memberName}; delivery is not confirmed. Do not send it again.`;
+          return `Brief queued in bb for ${delivery.memberName}; delivery is not confirmed. Do not send it again.${note}`;
         case "retrying":
-          return `Brief delivery to ${delivery.memberName} failed on attempt ${delivery.attempts} of ${runtime.config().keepers.briefRetryAttempts}; Tavern will reconcile and retry it. Do not send it again.`;
+          return `Brief delivery to ${delivery.memberName} failed on attempt ${delivery.attempts} of ${runtime.config().keepers.briefRetryAttempts}; Tavern will reconcile and retry it. Do not send it again.${note}`;
         case "blocked":
-          return `Brief delivery to ${delivery.memberName} is blocked. Automatic retries have stopped; answer the brief blocker to retry or release the member, or replace it with supersedeBriefId: "${delivery.pendingBriefId}".`;
+          return `Brief delivery to ${delivery.memberName} is blocked. Automatic retries have stopped; answer the brief blocker to retry or release the member, or replace it with supersedeBriefId: "${delivery.pendingBriefId}".${note}`;
         case "unconfirmed":
-          return `bb has not confirmed the brief for ${delivery.memberName}; Tavern will check for a receipt. Do not send it again.`;
+          return `bb has not confirmed the brief for ${delivery.memberName}; Tavern will check for a receipt. Do not send it again.${note}`;
         case "pending":
-          return `Brief is pending in Tavern for ${delivery.memberName}; delivery is not confirmed. Do not send it again.`;
+          return `Brief is pending in Tavern for ${delivery.memberName}; delivery is not confirmed. Do not send it again.${note}`;
         case "cancelled":
-          return `The pending brief for ${delivery.memberName} was cleared before Tavern could confirm delivery. Read tavern_status before sending fresh work.`;
+          return `The pending brief for ${delivery.memberName} was cleared before Tavern could confirm delivery. Read tavern_status before sending fresh work.${note}`;
       }
     },
     "keeper", argumentError,

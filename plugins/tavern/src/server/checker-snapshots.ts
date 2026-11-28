@@ -20,7 +20,32 @@ export class CheckerSnapshots {
     this.records = join(realPath(dataDir), "scopes", "checker-snapshot-sources");
   }
 
-  async capture(path: string, id: string) {
+  private read(source: string, args: string[]) {
+    return git(source, args, { dataDir: this.directory, env: identity, readOnly: true });
+  }
+
+  async submissionHead(path: string, kind: "dedicated-machine" | "linked-worktree" = "dedicated-machine"): Promise<string | null> {
+    const source = gitWorktreeRoot(path, kind);
+    if (kind === "linked-worktree" && source !== path) throw new Error("The maker's linked worktree moved");
+    const head = await this.read(source, ["rev-parse", "--verify", "HEAD"]);
+    if (await this.read(source, ["status", "--porcelain=v1", "--untracked-files=no", "--ignore-submodules=untracked"])) return null;
+    if (await this.read(source, ["rev-parse", "--verify", "HEAD"]) !== head) throw new Error("HEAD changed during the check; retry after the checkout settles");
+    return head;
+  }
+
+  async resolveCommit(path: string, requested: string) {
+    const problem = `Could not resolve submitted commit ${requested}; resubmit with a journal evidence note \"commit <full hash>\" for a commit in the maker's checkout.`;
+    if (/^[a-f0-9]{4,64}$/i.test(requested)) {
+      try {
+        const source = gitWorktreeRoot(path, "dedicated-machine");
+        const [commit, ...other] = (await this.read(source, ["rev-parse", `--disambiguate=${requested.toLowerCase()}`])).split("\n");
+        if (commit && !other.length && await this.read(source, ["cat-file", "-t", commit]) === "commit") return commit;
+      } catch (cause) { throw new Error(problem, { cause }); }
+    }
+    throw new Error(problem);
+  }
+
+  async capture(path: string, id: string, submittedCommit?: string) {
     if (!snapshotId.test(id)) throw new Error("Invalid checker snapshot ID");
     const sourceWorktree = gitWorktreeRoot(path, "dedicated-machine");
     if (within(realPath(this.directory), sourceWorktree) || within(sourceWorktree, realPath(this.directory)))
@@ -36,6 +61,11 @@ export class CheckerSnapshots {
       const run = (args: string[], options: Partial<GitOptions> = {}) => git(sourceWorktree, args, {
         dataDir: directory, snapshotWorktreeDir: directory, env: identity, ...options,
       });
+      const checkout = async (commit: string) => {
+        await run(["worktree", "add", "--detach", "--", worktree, commit]);
+        return { snapshot: { id, commit }, worktree: gitWorktreeRoot(worktree), sourceWorktree };
+      };
+      if (submittedCommit !== undefined) return await checkout(await this.resolveCommit(sourceWorktree, submittedCommit));
       const indexed = (args: string[], options: Partial<GitOptions> = {}) => run(["-c", "core.splitIndex=false", ...args], {
         privateIndex: index, env: { ...identity, GIT_INDEX_FILE: index }, ...options,
       });
@@ -44,18 +74,16 @@ export class CheckerSnapshots {
       if (existsSync(sourceIndex)) await copyFile(sourceIndex, index);
       else await indexed(["read-tree", head]);
       if (await indexed(["ls-files", "--unmerged"], { readOnly: true })) throw new Error("Resolve unmerged files before taking a checker snapshot");
-      await indexed(["add", "-A"]);
+      await indexed(["add", "-u"]);
       if ((await indexed(["ls-files", "--stage", "-z"], { raw: true, readOnly: true })).split("\0").some(entry => entry.startsWith("160000 ")))
         throw new Error("A checker snapshot cannot include nested Git repositories or submodules");
       const tree = await indexed(["write-tree"]);
       if (await indexed(["diff-files", "--name-only"], { readOnly: true }) ||
-          await indexed(["ls-files", "--others", "--exclude-standard"], { readOnly: true }) ||
           await run(["rev-parse", "HEAD"], { readOnly: true }) !== head)
         throw new Error("The maker's checkout changed during the snapshot; retry when it is idle");
       const commit = await run(["commit-tree", tree, "-p", head, "--no-gpg-sign", "-m", "Tavern checker snapshot"]);
-      await run(["worktree", "add", "--detach", "--", worktree, commit]);
       await rm(index, { force: true });
-      return { snapshot: { id, commit }, worktree: gitWorktreeRoot(worktree), sourceWorktree };
+      return await checkout(commit);
     } catch (error) {
       try { await this.remove(id); }
       catch (cleanup) { throw new AggregateError([error, cleanup], `${String(error)}; checker snapshot cleanup failed: ${String(cleanup)}`); }

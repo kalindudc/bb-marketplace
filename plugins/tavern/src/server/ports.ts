@@ -53,13 +53,16 @@ export interface JournalPort {
 
 export type JournalReview = { before: JournalEntry; after: JournalEntry; sequence: number; undone?: boolean };
 
+export type JournalVerdictCheck = { assert(): string | void; linkedCommits?: ReadonlyMap<string, string> };
+
 export interface JournalDeps {
   studyTool?<T>(tool: string, threadId: string, input: unknown, call: (refused: (ruleId: string) => void) => T | Promise<T>): Promise<T>;
   assertWritable?(threadId: string): void;
   isRetired?(threadId: string): boolean;
-  beforeVerdict?(callerThreadId: string, targetThreadId: string, entryIds: string[]): Promise<(() => string | void) | void>;
+  beforeVerdict?(callerThreadId: string, targetThreadId: string, entryIds: string[]): Promise<JournalVerdictCheck | void>;
   /** Private proof receipt, inside the review transaction; never an agent-visible event. */
   reviewed?(review: JournalReview): void;
+  captureSubmissionSubject?(threadId: string, links: WaypointLink[], commit?: string): Promise<JournalEntry["submissionSubject"]>;
   workSubmitted?(actor: Actor, entries: JournalEntry[]): void;
   verdictSubmitted?(actor: Actor, entries: JournalEntry[]): void;
   keeperWaypointCall?(threadId: string, input: { action: "skip" | "verify" | "reopen"; link: WaypointLink; entry?: JournalEntry; reason: string }): string;
@@ -76,7 +79,7 @@ export interface JournalDeps {
     canLinkWaypoint?: (link: WaypointLink) => boolean;
     canReadWaypoint?: (link: WaypointLink) => boolean;
     checkerWaypointIds?: readonly string[];
-    checkerEntryReview?: (entry: JournalEntry) => { problem?: string; note?: string | null; snapshotCommit?: string };
+    checkerEntryReview?: (entry: JournalEntry) => { problem?: string; note?: string | null; snapshotCommit?: string; linkedCommit?: string };
   } | null;
   invalidate(tags: string[]): void;
   /** A Tavern member's character name for a thread, so delegated entries name their owner; null for other threads. */

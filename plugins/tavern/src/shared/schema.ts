@@ -159,6 +159,8 @@ export const journalEntrySchema = z.object({
   links: z.array(evidenceSchema).default([]),
   doneAt: epochMs.nullable().default(null),
   doneBy: actorSchema.nullable().default(null),
+  submissionSubject: z.union([z.string().regex(/^[a-f0-9]{4,64}$/), z.enum(["uncommitted-primary", "uncommitted-linked"])]).optional(),
+  syntheticWaypointReceipt: z.literal(true).optional(),
   note: z.string().nullable(),
   evidence: z.array(evidenceSchema),
   // added by Builder A: separate review evidence and attribution; memberEvidenceAt marks proof submitted after the latest rejection.

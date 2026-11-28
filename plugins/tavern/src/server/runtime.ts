@@ -27,7 +27,7 @@ import type {
 } from "@get-bb/plugin-sdk";
 import { actorSchema, classKind, DECISION_TEXT_MAX, type Actor, type Brief, type ClassDef, type JournalEntry, type LeadLink, type Member, type Report } from "../shared/schema";
 import { TICK_PREFIX } from "../shared/text";
-import { KEEPER_SUBJECT_OWNER, keeperSubject, settled, verifiedWaypoint } from "../shared/waypoint";
+import { KEEPER_SUBJECT_OWNER, keeperSubject, settled, verifiedWaypoint, waypointCheck } from "../shared/waypoint";
 import { isCloseEffect, unsettledWaypointSchema, waiverLine, type PullRequestChoices } from "../shared/closing";
 import { keeperRecoveryOptions, type AskEffect } from "./ask-effects";
 import { askNeedsUser } from "./attention";
@@ -71,7 +71,7 @@ import { isHireCancelled, recoverHires, rejectedSpawn, releaseHire, settleCancel
 import { briefForPrompt } from "./brief-prompt";
 import { BackendScopes, type BackendScopeOptions } from "./scopes";
 import { piLoadoutSchema, type PiLoadout, type ProjectContext, type ScopeOverride } from "../scope";
-import type { Ask, BoardQuest } from "../shared/schema";
+import type { Ask, BoardQuest, WaypointLink } from "../shared/schema";
 import { DEFAULT_SETTINGS, type TavernSettings, type SparseTunables } from "../shared/settings";
 import type { SettingsStore } from "./settings/store";
 import type { InsightsReader } from "./insights/index";
@@ -99,6 +99,8 @@ import { PlacementController } from "./placement/controller";
 import { reviewWaypointFingerprint } from "./placement/review";
 import { journalEntryFingerprint } from "./placement/submission";
 import { wardenReview } from "./journal/engine";
+import { submittedCommit } from "./journal/submission-commit";
+import type { JournalVerdictCheck } from "./ports";
 
 import { undoPullRequestReady } from "./pull-request-rules";
 
@@ -162,6 +164,10 @@ type Thread = PluginThreadEventPayloads["thread.active"]["thread"];
 type QueuedMessage = PluginThreadEventPayloads["message.queued"]["entry"];
 const NUDGE_PREFIX = "[Tavern report reminder] ";
 const CHECKER_SNAPSHOT_LIMITATION = "If a check needs ignored files missing from the snapshot, such as dependencies or build outputs, report it as blocked rather than rejected.";
+function checkerSnapshotProblem(providerId: string | null | undefined) {
+  if (providerId !== "pi" || process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec"))
+    return "A local checker snapshot needs a guarded Pi shell with the macOS sandbox";
+}
 const briefMessageId = (text: string) => /^\[Tavern brief\] id=([^\r\n]+)\n/.exec(text)?.[1];
 
 import { authorize, commitUserAct, type UserActReceipt } from "./authority";
@@ -466,7 +472,7 @@ export class TavernRuntime {
     k.assertQuestNotHeld(child.id);
     return child.id;
   }
-  async sendRebrief(threadId: string, text: string, supersedeBriefId?: string, continuation?: { keeperId: string; input: RangerContinuation }, waypointIds?: string[], sourceRouteId?: string): Promise<{ briefPending: boolean }> {
+  async sendRebrief(threadId: string, text: string, supersedeBriefId?: string, continuation?: { keeperId: string; input: RangerContinuation }, waypointIds?: string[], sourceRouteId?: string): Promise<{ briefPending: boolean; checkerProblem?: string }> {
     this.stopAll.assertRunning();
     let member = this.requireBriefableMember(threadId);
     const briefQuestId = this.briefQuest(member), keeperId = member.keeperThreadId;
@@ -486,7 +492,7 @@ export class TavernRuntime {
     if (!text.trim()) throw new Error("A brief cannot be empty");
     const targets = member.leadLinkId ? [] : this.rebriefWaypoints(member, text, waypointIds);
     const current = () => memberDetails(this.keeper.store, threadId).delivery;
-    let delivery = current();
+    let delivery = current(), checkerProblem: string | undefined;
     const accepted = this.keeper.store.runtime(threadId);
     if (sources && !delivery && !supersedeBriefId && accepted.lastAcceptedBriefId && accepted.requestSources?.id === sources.id && accepted.assignmentText === text)
       return { briefPending: false };
@@ -539,8 +545,8 @@ export class TavernRuntime {
         if (member.keeperThreadId !== keeperId || this.briefQuest(member) !== briefQuestId || this.spend.held(briefQuestId)) throw new Error("The brief's owner, quest or spend gate changed. No replacement was queued.");
         if (briefQuestId) this.keeper.assertQuestNotHeld(briefQuestId);
         if (sourceRouteId) forwardedSteer(this.keeper, member.keeperThreadId!, member.boardQuestId!, sourceRouteId);
-        if (member.classId === "warden") await this.refreshCheckerSnapshot(member);
-        delivery = this.queueRebrief(member, text, targets, { old: delivery, receipt: receipt?.state ?? "not-attempted", removedQueueIds }, undefined, sources);
+        if (member.classId === "warden") checkerProblem = await this.refreshCheckerSnapshot(member, waypointIds ?? []);
+        delivery = this.queueRebrief(member, text, targets, { old: delivery, receipt: receipt?.state ?? "not-attempted", removedQueueIds }, undefined, sources, checkerProblem);
       } finally { this.replacingBriefs.delete(threadId); }
     } else if (delivery && ((delivery.assignmentText ?? delivery.text) !== text || sources && delivery.requestSources?.id !== sources.id || waypointIds && !isDeepStrictEqual(delivery.waypointIds, targets))) {
       const brief = briefProgress(this.keeper.store, delivery, this.keeper.now());
@@ -550,11 +556,12 @@ export class TavernRuntime {
       throw new Error(`A different brief is already pending for ${this.keeper.name(member)}: ${brief.id} (${brief.state}, ${Math.floor(brief.ageMs / 1000)}s old). ${next}`);
     }
     if (!delivery && member.classId === "warden") {
-      await this.refreshCheckerSnapshot(member);
+      checkerProblem = await this.refreshCheckerSnapshot(member, waypointIds ?? []);
       member = this.requireBriefableMember(threadId);
       if (current()) throw new Error("Another Warden brief was queued. Read the pending brief before retrying.");
     }
-    return this.sendInitialBrief(threadId, (delivery ?? this.queueRebrief(member, text, targets, undefined, undefined, sources)).text);
+    const result = await this.sendInitialBrief(threadId, (delivery ?? this.queueRebrief(member, text, targets, undefined, undefined, sources, checkerProblem)).text);
+    return checkerProblem ? { ...result, checkerProblem } : result;
   }
 
   private rebriefWaypoints(member: Member, text: string, requested?: string[]): string[] {
@@ -574,13 +581,13 @@ export class TavernRuntime {
     return named.length ? named : [...linked];
   }
 
-  private queueRebrief(member: Member, text: string, waypointIds: string[], superseded?: { old: PendingBrief; receipt: string; removedQueueIds: string[] }, rangerContinuation?: RangerContinuation, selectedSources?: ReturnType<typeof captureRequestSources>): PendingBrief {
+  private queueRebrief(member: Member, text: string, waypointIds: string[], superseded?: { old: PendingBrief; receipt: string; removedQueueIds: string[] }, rangerContinuation?: RangerContinuation, selectedSources?: ReturnType<typeof captureRequestSources>, checkerProblem?: string): PendingBrief {
     const k = this.keeper, { threadId, keeperThreadId, boardQuestId } = member, at = k.now();
     const requestSources = selectedSources ?? captureRequestSources(k, keeperThreadId!, boardQuestId);
     const actor = { kind: "agent" as const, threadId: keeperThreadId! };
     const target = member.classId === "warden" ? k.store.runtime(threadId).reviewTarget : undefined;
-    const snapshot = target?.localSnapshot && target.checks?.worktree
-      ? `\n\nCheck snapshot commit ${target.localSnapshot.commit} in ${target.checks.worktree} for journal entries ${target.entryIds.join(", ")}. Never run tests in the maker's checkout. ${CHECKER_SNAPSHOT_LIMITATION}` : "";
+    const snapshot = checkerProblem ? `\n\n${checkerProblem}` : target?.localSnapshot && target.checks?.worktree
+      ? `\n\nCheck snapshot commit ${target.localSnapshot.commit} in ${target.checks.worktree} for journal entries ${target.entryIds.join(", ")} in ${target.makerThreadId}'s journal. Never run tests in the maker's checkout. ${CHECKER_SNAPSHOT_LIMITATION}` : "";
     const delivery: PendingBrief = { id: `brief_${randomUUID()}`, text: `${text}${snapshot}\n\n${requestSourcePacket(k, requestSources)}`, assignmentText: text, requestSources, waypointIds, ...(rangerContinuation ? { rangerContinuation } : {}), createdAt: at, state: "queued", attempts: 0, nextAttemptAt: at, attemptedAt: null, hostAfterSeq: null, error: null };
     k.store.atomic(() => {
       if (member.engagement === "resting")
@@ -1908,8 +1915,10 @@ export class TavernRuntime {
         const waypoint = this.keeper.store.get("plans", `${q.id}:${q.planVersion}`)?.waypoints.find(w => w.id === link.waypointId);
         const leadResult = this.keeper.store.leadLinksBy("parentQuestId", q.id).some(lead =>
           lead.parentWaypointId === link.waypointId && lead.result?.makerThreadId === entry.threadId && lead.result.entryId === entry.id);
-        if (!waypoint || waypoint.actor !== "agent" || !maker || maker.classId === "warden" || entry.owner === "You" || (keeperSubject(waypoint, q.keeperThreadId)
-          ? maker.threadId !== q.keeperThreadId || entry.owner !== q.keeperThreadId
+        const recordsSubject = waypoint && (keeperSubject(waypoint, q.keeperThreadId) || (waypoint.owner === null &&
+          entry.threadId === q.keeperThreadId && this.keeper.summary(q.id).waypoints.some(w => w.id === waypoint.id && keeperSubject(w, q.keeperThreadId))));
+        if (!waypoint || waypoint.actor !== "agent" || !maker || maker.classId === "warden" || entry.owner === "You" || (recordsSubject
+          ? maker.threadId !== q.keeperThreadId || (entry.owner !== null && entry.owner !== q.keeperThreadId)
           : !leadResult && (maker.boardQuestId !== q.id || maker.role !== "member" || maker.errand)))
           return { problem: "This entry is not evidence from a maker or recorded subject of this quest waypoint." };
         if (!target?.snapshotId && new PlacementStore(this.keeper.store.db).byMember(maker.threadId))
@@ -1917,21 +1926,75 @@ export class TavernRuntime {
         const posture = this.serviceRecords.reviewPosture(maker, member);
         if (posture === "same-family") return { problem: "A same-family Warden cannot verify or reject this maker's work." };
         const note = reviewLimitation(posture);
-        if (target?.localSnapshot && entry.status === "done") {
-          if (link.boardQuestId !== target.boardQuestId || entry.threadId !== target.makerThreadId || !checkerWaypointIds.includes(link.waypointId) ||
-              target.localSnapshot.fingerprints[entry.id] !== this.checkerSnapshotFingerprint(entry) ||
-              !target.checks?.worktree || !existsSync(target.checks.worktree))
-            return { problem: "This entry is not in the Warden's current checker snapshot. Take a fresh snapshot of the submission before its verdict." };
-          return { note, snapshotCommit: target.localSnapshot.commit };
+        const boundSnapshot = target?.makerThreadId === entry.threadId ? target.localSnapshot : undefined;
+        const commit = submittedCommit(entry);
+        if (entry.status === "done" && (boundSnapshot || target?.checks && !target.snapshotId &&
+            (entry.submissionSubject === "uncommitted-primary" || commit))) {
+          if (target?.makerThreadId === entry.threadId && link.boardQuestId === target.boardQuestId &&
+              checkerWaypointIds.includes(link.waypointId) && target.checks?.worktree && existsSync(target.checks.worktree)) {
+            if (boundSnapshot?.fingerprints[entry.id] === this.checkerSnapshotFingerprint(entry)) return { note, snapshotCommit: boundSnapshot.commit };
+            if (!boundSnapshot && !target.checks.sourceWorktree && commit) return { note, linkedCommit: commit };
+          }
+          return { problem: `Waypoint ${link.waypointId} (maker ${this.keeper.name(maker)}, ${maker.threadId}) is not in your current checker snapshot or linked worktree. Ask the Keeper to rebrief you with tavern_tell and exactly one waypoint, waypointIds: ${JSON.stringify([link.waypointId])}.` };
         }
         return { note };
       },
     };
   }
-  private checkerSnapshotEntries(target: ReviewTarget, waypointIds: ReadonlySet<string>) {
-    return this.keeper.journal.get(target.makerThreadId).entries.filter(entry =>
+  async beforeLinkedCheckerVerdict(caller: string, makerId: string, entryIds: string[]): Promise<JournalVerdictCheck | void> {
+    const k = this.keeper, target = k.store.runtime(caller).reviewTarget, role = this.journalRole(caller);
+    const root = target?.checks?.worktree;
+    if (!root || target.localSnapshot || target.snapshotId || !this.scopes || target.makerThreadId !== makerId || role?.classId !== "warden") return;
+    const ids = new Set(entryIds);
+    const entries = k.journal.get(makerId).entries.filter(entry => ids.has(entry.id));
+    const linkedCommits = new Map<string, string>(), fingerprints = new Map<string, string>();
+    const subjects = entries.flatMap(entry => {
+      const commit = wardenReview(entry, caller, role).linkedCommit;
+      return commit ? [{ entry, commit }] : [];
+    });
+    if (!subjects.length) return;
+    let head: string | null = null;
+    let failure: string | undefined;
+    try { head = await this.scopes.checkerSnapshots.submissionHead(root, "linked-worktree"); }
+    catch (error) { failure = error instanceof Error ? error.message : String(error); }
+    const maker = k.member(makerId);
+    for (const { entry, commit } of subjects) {
+      if (failure || head !== commit) {
+        const reason = failure ?? (head === null ? "the linked worktree has tracked changes" : `the linked worktree is at ${head}`);
+        throw new Error(`Waypoint ${entry.link!.waypointId} (maker ${maker ? k.name(maker) : makerId}, ${makerId}) needs submitted commit ${commit}: ${reason}; ask the maker to restore that commit with no tracked changes or submit its current commit with a journal evidence note \"commit <full hash>\", then run the checks again.`);
+      }
+      linkedCommits.set(entry.id, commit);
+      fingerprints.set(entry.id, this.checkerSnapshotFingerprint(entry));
+    }
+    return { linkedCommits, assert: () => {
+      const current = k.journal.get(makerId).entries.filter(entry => linkedCommits.has(entry.id));
+      if (!isDeepStrictEqual(k.store.runtime(caller).reviewTarget, target) || current.length !== linkedCommits.size ||
+          current.some(entry => fingerprints.get(entry.id) !== this.checkerSnapshotFingerprint(entry)))
+        throw new Error("The linked submission changed during the check; retry the verdict against the current submission.");
+    } };
+  }
+  async captureCheckerSubmissionSubject(threadId: string, links: WaypointLink[], commit?: string) {
+    if (!this.scopes || !links.some(link => {
+      const quest = this.keeper.store.get("quests", link.boardQuestId);
+      const waypoint = quest && this.keeper.store.get("plans", `${quest.id}:${quest.planVersion}`)?.waypoints.find(w => w.id === link.waypointId);
+      return waypoint?.actor === "agent" && waypointCheck(waypoint) === "warden";
+    })) return;
+    const thread = await this.bb.sdk.threads.get({ threadId });
+    if (!thread?.environmentId) return;
+    const environment = await this.bb.sdk.environments.get({ environmentId: thread.environmentId });
+    if (!environment.path || !environment.isGitRepo || environment.hostId !== (await this.bb.sdk.system.config()).primaryHostId) return;
+    if (commit) return this.scopes.checkerSnapshots.resolveCommit(environment.path, commit);
+    const head = await this.scopes.checkerSnapshots.submissionHead(environment.path);
+    return head ?? (environment.isWorktree ? "uncommitted-linked" : "uncommitted-primary");
+  }
+  private checkerSnapshotEntries(target: ReviewTarget, waypointIds: ReadonlySet<string>, requestedEntries?: ReadonlySet<string>) {
+    const candidates = this.keeper.journal.get(target.makerThreadId).entries.filter(entry =>
       entry.link?.boardQuestId === target.boardQuestId && waypointIds.has(entry.link.waypointId) &&
-      entry.status === "done" && entry.evidence.length > 0);
+      entry.status === "done" && entry.evidence.length > 0 &&
+      (!requestedEntries || entry.link.waypointId !== target.waypointId || requestedEntries.has(entry.id)));
+    const subject = candidates.find(entry => entry.link!.waypointId === target.waypointId) ?? candidates[0];
+    const commit = subject && submittedCommit(subject);
+    return { commit, entries: candidates.filter(entry => submittedCommit(entry) === commit) };
   }
   private checkerSnapshotFingerprint(entry: JournalEntry) {
     return `${entry.doneAt}:${journalEntryFingerprint(entry)}`;
@@ -1958,34 +2021,67 @@ export class TavernRuntime {
     }
     await this.removeCheckerSnapshot(target.localSnapshot.id);
   }
-  private async refreshCheckerSnapshot(member: Member) {
+  private async refreshCheckerSnapshot(member: Member, waypointIds: string[]) {
     const k = this.keeper, scopes = this.scopes, id = member.threadId;
     const target = k.store.runtime(id).reviewTarget;
-    if (!target?.localSnapshot || !target.checks || !scopes) return;
-    const entries = this.checkerSnapshotEntries(target, new Set(k.checkerWaypoints(id)));
-    if (!entries.length) return;
-    const fingerprints = this.checkerSnapshotFingerprints(entries);
-    if (target.checks.worktree && existsSync(target.checks.worktree) && isDeepStrictEqual(fingerprints, target.localSnapshot.fingerprints)) return;
-    if (this.refreshingCheckerSnapshots.has(id)) throw new Error("The Warden's next snapshot is already being prepared.");
+    if (!target?.checks || target.snapshotId || !scopes) return;
+    const assigned = new Set(k.checkerWaypoints(id));
+    const requestedId = waypointIds.length === 1 && assigned.has(waypointIds[0]!) ? waypointIds[0]! : target.waypointId;
+    const waypoint = requestedId === target.waypointId ? undefined : k.summary(target.boardQuestId).waypoints.find(w => w.id === requestedId);
+    if (this.refreshingCheckerSnapshots.has(id)) return "Checks for this brief are not ready: the Warden's next snapshot is still being prepared.";
     this.refreshingCheckerSnapshots.add(id);
     let unusedSnapshot: string | undefined;
     try {
-      const [checker, maker] = await Promise.all([id, target.makerThreadId].map(threadId => this.bb.sdk.threads.get({ threadId })));
+      const next = waypoint ? await this.checkerTarget(k.quest(target.boardQuestId), waypoint) : target;
+      const { entries, commit } = this.checkerSnapshotEntries(next, assigned, waypoint ? new Set(next.entryIds) : undefined);
+      if (!target.localSnapshot && target.checks.worktree && !target.checks.sourceWorktree && next.makerThreadId === target.makerThreadId &&
+          existsSync(target.checks.worktree)) return;
+      if (!entries.length) return `Checks for ${requestedId} are not ready: the maker has not submitted linked journal evidence.`;
+      const fingerprints = this.checkerSnapshotFingerprints(entries);
+      if (next.makerThreadId === target.makerThreadId && target.localSnapshot && target.checks.worktree && existsSync(target.checks.worktree) &&
+          isDeepStrictEqual(fingerprints, target.localSnapshot.fingerprints)) return;
+      const [checker, maker] = await Promise.all([id, next.makerThreadId].map(threadId => this.bb.sdk.threads.get({ threadId })));
       if (!checker || !maker || !isQuiescentThread(checker)) throw new Error("Wait for the Warden to finish its turn before binding a new checker snapshot.");
-      const { checks, snapshot, problems } = await scopes.checkerChecks(maker.environmentId, target.checks.commands, randomUUID());
-      if (!snapshot) throw new Error(problems.join("\n") || "The maker's checkout changed type. Release the Warden and hire it against the new checkout.");
-      unusedSnapshot = snapshot.id;
+      const { checks, snapshot, problems } = await scopes.checkerChecks(maker.environmentId, target.checks.commands, randomUUID(), checkerSnapshotProblem(checker.providerId), commit);
+      if (!checks.worktree) throw new Error(problems.join("\n") || "The maker's checkout is unavailable for this check.");
+      unusedSnapshot = snapshot?.id;
       const ready = await this.bb.sdk.threads.get({ threadId: id });
-      if (!isQuiescentThread(ready) || k.store.runtime(id).reviewTarget?.localSnapshot?.id !== target.localSnapshot.id || !isLiveMember(k.store, k.member(id), "brief"))
+      if (!isQuiescentThread(ready) || !isDeepStrictEqual(k.store.runtime(id).reviewTarget, target) || !isLiveMember(k.store, k.member(id), "brief"))
         throw new Error("The checker assignment changed before rebinding its snapshot.");
       await scopes.api.setCheckerChecks(id, checks);
-      k.store.patch(id, { reviewTarget: { ...target, checks, entryIds: entries.map(entry => entry.id), localSnapshot: { ...snapshot, fingerprints } } });
+      k.store.patch(id, { reviewTarget: { ...next, checks, entryIds: entries.map(entry => entry.id), localSnapshot: snapshot && { ...snapshot, fingerprints } } });
       unusedSnapshot = undefined;
-      await this.removeCheckerSnapshot(target.localSnapshot.id);
+      if (target.localSnapshot) await this.removeCheckerSnapshot(target.localSnapshot.id);
+    } catch (error) {
+      return `Checks for ${requestedId} are not ready: ${error instanceof Error ? error.message : String(error)}`;
     } finally {
       this.refreshingCheckerSnapshots.delete(id);
       if (unusedSnapshot) await this.removeCheckerSnapshot(unusedSnapshot);
     }
+  }
+  private async checkerTarget(q: BoardQuest, waypoint: BoardQuestSummary["waypoints"][number]): Promise<ReviewTarget> {
+    const k = this.keeper, keeperId = q.keeperThreadId;
+    const recordsSubject = keeperSubject(waypoint, keeperId);
+    const currentMaker = waypoint.ownerMember;
+    const lead = recordsSubject ? null : currentMaker ? currentLead(k.store, currentMaker) : k.store.leadLinksBy("parentQuestId", q.id).reverse()
+      .find(link => link.parentWaypointId === waypoint.id && (holdsLeadSeat(link) || link.result));
+    const maker = lead?.result ? k.member(lead.result.makerThreadId) : currentMaker;
+    const owner = currentMaker ? `${k.name(currentMaker)} (${currentMaker.threadId})` : recordsSubject ? keeperId : waypoint.owner ?? "none";
+    const prefix = `Cannot hire a Warden for ${waypoint.id} (owner: ${owner}):`;
+    if (lead && !lead.result) throw new Error(`${prefix} wait for the lead's concluded child outcome.`);
+    const makerThreadId = recordsSubject ? keeperId : maker && (lead || ["smith", "ranger", "wanderer"].includes(maker.classId)) ? maker.threadId : null;
+    if (!makerThreadId)
+      throw new Error(`${prefix} set the waypoint owner in tavern_plan to the maker's thread ID, or link your own journal entry to ${waypoint.id} if you made the work.`);
+    await k.journal.prepare(makerThreadId);
+    const entries = k.journal.get(makerThreadId).entries.filter(entry =>
+      entry.link?.boardQuestId === q.id && entry.link.waypointId === waypoint.id && (!lead?.result || entry.id === lead.result.entryId) &&
+      (!recordsSubject || (entry.owner === null || entry.owner === keeperId) && entry.evidence.length > 0 && (entry.status === "done" || entry.status === "verified")),
+    );
+    if (!entries.length)
+      throw new Error(recordsSubject
+        ? `${prefix} link your journal entry to ${waypoint.id} and mark it done with evidence.`
+        : `${prefix} link the maker's journal entry to ${waypoint.id}.`);
+    return { boardQuestId: q.id, waypointId: waypoint.id, makerThreadId, entryIds: entries.map(entry => entry.id) };
   }
   async plan(threadId: string, input: PlanInput) {
     const q = this.keeper.owned(threadId, input.boardQuestId);
@@ -2196,7 +2292,7 @@ export class TavernRuntime {
       input.waypointId && q
         ? this.keeper
             .summary(q.id)
-            .plan?.waypoints.find((w) => w.id === input.waypointId)
+            .waypoints.find((w) => w.id === input.waypointId)
         : null;
     if (input.waypointId && !waypoint) throw new Error("Unknown waypoint");
     if (waypoint && waypoint.actor !== "agent")
@@ -2204,26 +2300,7 @@ export class TavernRuntime {
     let reviewTarget: ReviewTarget | null = null;
     const recordsSubject = !!waypoint && keeperSubject(waypoint, threadId);
     if (role.id === "warden" && !waypoint) throw new Error("A Warden hire needs a planned waypoint to establish its first review target.");
-    if (role.id === "warden" && q && waypoint) {
-      const currentMaker = this.keeper.summary(q.id).waypoints.find(item => item.id === waypoint.id)?.ownerMember;
-      const lead = recordsSubject ? null : currentMaker ? currentLead(this.keeper.store, currentMaker) : this.keeper.store.leadLinksBy("parentQuestId", q.id).reverse()
-        .find(link => link.parentWaypointId === waypoint.id && (holdsLeadSeat(link) || link.result));
-      const maker = lead?.result ? this.keeper.member(lead.result.makerThreadId) : currentMaker;
-      if (lead && !lead.result) throw new Error(`Wait for the lead's concluded child outcome before hiring a Warden for ${waypoint.id}.`);
-      const makerThreadId = recordsSubject ? threadId : maker && (lead || ["smith", "ranger", "wanderer"].includes(maker.classId)) ? maker.threadId : null;
-      if (!makerThreadId)
-        throw new Error(`Cannot hire a Warden for ${waypoint.id}: the maker and its journal entries are unknown. Assign the maker and link its entry first.`);
-      await this.keeper.journal.prepare(makerThreadId);
-      const entries = this.keeper.journal.get(makerThreadId).entries.filter(entry =>
-        entry.link?.boardQuestId === q.id && entry.link.waypointId === waypoint.id && (!lead?.result || entry.id === lead.result.entryId) &&
-        (!recordsSubject || entry.owner === threadId && entry.evidence.length > 0 && (entry.status === "done" || entry.status === "verified")),
-      );
-      if (!entries.length)
-        throw new Error(recordsSubject
-          ? `Cannot hire a Warden for ${waypoint.id}: record the subject as evidence in your linked journal entry and mark it done first.`
-          : `Cannot hire a Warden for ${waypoint.id}: maker ${makerThreadId} has no known journal entry for this waypoint. Link the maker entry first.`);
-      reviewTarget = { boardQuestId: q.id, waypointId: waypoint.id, makerThreadId, entryIds: entries.map(entry => entry.id) };
-    }
+    if (role.id === "warden" && q && waypoint) reviewTarget = await this.checkerTarget(q, waypoint);
     const scouting = q?.greenlitVersion != null && isScoutClass(role.id);
     const checkApprovedStaffing = (quest: BoardQuest, { party, reserved }: Pick<ReturnType<typeof checkStaffing>, "party" | "reserved">) => {
       if (quest.greenlitVersion === null || isScoutClass(role.id)) return null;
@@ -2524,16 +2601,14 @@ export class TavernRuntime {
         if (checkerCommands.length > 100)
           throw new Error(`This plan records ${checkerCommands.length} check commands; a checker scope supports at most 100. Simplify its explicit done-when commands before hiring.`);
         const initialTarget = reviewTarget;
-        const requestedEntries = new Set(initialTarget?.entryIds);
-        const submitted = initialTarget && !initialTarget.snapshotId
-          ? this.checkerSnapshotEntries(initialTarget, new Set([initialTarget.waypointId, ...slot?.waypointIds ?? []]))
-            .filter(entry => entry.link!.waypointId !== initialTarget.waypointId || requestedEntries.has(entry.id)) : [];
+        const { entries: submitted, commit } = initialTarget && !initialTarget.snapshotId
+          ? this.checkerSnapshotEntries(initialTarget, new Set([initialTarget.waypointId, ...slot?.waypointIds ?? []]), new Set(initialTarget.entryIds))
+          : { entries: [], commit: undefined };
         const fingerprints = this.checkerSnapshotFingerprints(submitted);
         const checking = reviewTarget?.snapshotId
           ? { checks: { commands: checkerCommands }, problems: [] as string[], snapshot: undefined }
           : await this.scopes.checkerChecks(maker?.environmentId ?? null, checkerCommands, submitted.length ? token : undefined,
-            execution.providerId !== "pi" || process.platform !== "darwin" || !existsSync("/usr/bin/sandbox-exec")
-              ? "A local checker snapshot needs a guarded Pi shell with the macOS sandbox" : undefined);
+            checkerSnapshotProblem(execution.providerId), commit);
         scopeResolution.scope.checks = checking.checks;
         scopeResolution.problems.push(...checking.problems);
         if (reviewTarget) {

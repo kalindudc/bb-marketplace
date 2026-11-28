@@ -66,7 +66,8 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 ### Fixed
 
 - If you ask for separate work, even a small task, the Keeper offers a side quest or a new Keeper thread instead of treating it as an aside.
-- A guarded Warden can check work submitted from a primary Git checkout without running in your checkout. Tavern records the snapshot commit with the verdict and cleans up the temporary worktree. A new submission gets its own snapshot.
+- For a primary checkout, a guarded Warden checks the submitted Git commit, or takes a tracked-files snapshot of uncommitted work, without including untracked files. Linked worktrees stay live with their dependencies. Tavern records a linked worktree's submitted commit with the verdict only if HEAD still matches and there are no tracked changes.
+- A Keeper can submit its own work on an unowned waypoint without revising the plan when no other maker has a linked entry. Rebrief a Warden with one waypoint to check another submission. If Tavern cannot bind the check, it still delivers the brief and explains what is missing.
 - Side quest answers follow your answer-alert setting and do not post twice for the same steer. Navigation keeps the quest title readable and shows clipped Keeper names in full on hover, and an override save error uses the saved class name.
 - Plan revisions use less memory when comparing long notes and still show the same changes.
 - Closing time holds named tools that match your stop list again, including merge, deploy and delete tools. Ordinary tool calls still run.

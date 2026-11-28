@@ -116,7 +116,7 @@ import { scheduledSlots } from "../../shared/member-schedule";
 import { startSchedules } from "../member-schedules";
 import { moveTime } from "../../shared/time";
 import { assertQuestTransition, transitionQuest, displayStage, nextNewsBy, storedPhase, partyFits, checksFit, approvedPartyReceipt } from "./quest-lifecycle";
-import { keeperSubject, rangerOnlyPlan, settled, verifiedWaypoint, waypointCheck } from "../../shared/waypoint";
+import { KEEPER_SUBJECT_OWNER, keeperSubject, rangerOnlyPlan, settled, verifiedWaypoint, waypointCheck } from "../../shared/waypoint";
 import { isCloseEffect, waiverWords } from "../../shared/closing";
 import { LimitPolicy } from "../limit-policy";
 import { assertUndoLane, readUndoLanes, undoAskProjection } from "../undo-record";
@@ -2749,7 +2749,13 @@ export class Keeper {
     ).map((w) => {
       const call = calls.get(w.id);
       const waiver = q.waivers?.find(waiver => waiver.waypointId === w.id && waiver.planVersion === q.planVersion);
-      const recordsSubject = keeperSubject(w, q.keeperThreadId);
+      const recordsSubject = keeperSubject(w, q.keeperThreadId) || (w.owner === null && w.actor === "agent" && w.check === "warden" &&
+        !members.some(m => m.role === "member" && m.classId !== "warden" && !m.errand && m.waypointId === w.id && !released.has(m.threadId)) &&
+        !leadSeats.some(lead => lead.parentWaypointId === w.id && (lead.state === "linked" || lead.result)) &&
+        !entries.some(e => e.threadId !== q.keeperThreadId && e.link?.waypointId === w.id && memberOf(e.threadId)?.classId !== "warden") &&
+        entries.some(e => e.threadId === q.keeperThreadId && (e.owner === null || e.owner === q.keeperThreadId) && !e.review?.kind &&
+          !e.syntheticWaypointReceipt && e.evidence.length > 0 && ["done", "verified", "rejected"].includes(e.status) &&
+          e.link?.boardQuestId === id && e.link.waypointId === w.id));
       const isLeadResult = (e: JournalEntry) => leadSeats.some(link => link.parentWaypointId === w.id && link.result?.entryId === e.id && link.result.makerThreadId === e.threadId);
       const candidates = entries.filter(e =>
         e.link?.boardQuestId === id && e.link.waypointId === w.id &&
@@ -2858,6 +2864,7 @@ export class Keeper {
       }))] : [];
       return {
         ...w,
+        owner: recordsSubject ? KEEPER_SUBJECT_OWNER : w.owner,
         gate,
         state,
         resolutionReason,

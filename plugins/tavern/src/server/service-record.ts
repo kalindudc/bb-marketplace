@@ -55,7 +55,7 @@ export class ServiceRecords {
   }
   private reviewFamilies(maker: Member, checker: Member, at: number) {
     const makerFamily = this.family(maker, at), checkerFamily = this.family(checker, at);
-    const firstMaker = this.k.store.runtime(checker.threadId).reviewTarget?.makerThreadId ?? checker.checkerMakerThreadId;
+    const firstMaker = checker.checkerMakerThreadId ?? this.k.store.runtime(checker.threadId).reviewTarget?.makerThreadId;
     const independence: ServiceVerdict["independence"] = makerFamily.value && checkerFamily.value
       ? makerFamily.value === checkerFamily.value ? "same-family" : "independent"
       : makerFamily.uncertain || checkerFamily.uncertain || firstMaker && firstMaker !== maker.threadId

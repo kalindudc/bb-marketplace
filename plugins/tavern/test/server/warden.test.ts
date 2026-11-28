@@ -156,7 +156,7 @@ describe("Warden target briefing", () => {
     await expect(f.runtime.hire("lead", "project", input)).rejects.toThrow(/greenlight/);
     f.k.answerAsk(f.k.store.openAsks("lead", q.id).find(ask => ask.kind === "greenlight")!.id, "approve", null, "page", "user");
 
-    await expect(f.runtime.hire("lead", "project", input)).rejects.toThrow(/record.*subject/i);
+    await expect(f.runtime.hire("lead", "project", input)).rejects.toThrow(/w1 \(owner: lead\): link your journal entry to w1 and mark it done with evidence/i);
     expect(f.harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(0);
     const record = await journal.runTool("lead", { action: "done", id: entry.id, evidence: [{ kind: "query", ref: "refs/heads/release", detail: "Release subject", exitCode: null }] });
     expect(record).toMatchObject({ isError: false });

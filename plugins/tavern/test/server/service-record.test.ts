@@ -44,6 +44,15 @@ async function fixture() {
 }
 
 describe("lasting character service record", () => {
+  it("does not reuse the hire's independence label for a rebound maker", async () => {
+    const f = await fixture(), checker = f.k.member("checker")!, first = f.k.member("maker")!;
+    f.k.bind("second-maker", "smith", "bram", "project", { keeperThreadId: "lead", boardQuestId: f.q.id, waypointId: "w2", title: "Other work", errand: false, brief: f.k.store.runtime("maker").brief! });
+    f.k.store.put("members", "checker", { ...checker, checkerMakerThreadId: first.threadId });
+    f.k.store.patch("checker", { reviewTarget: { makerThreadId: "second-maker", boardQuestId: f.q.id, waypointId: "w2", entryIds: ["a1"] } });
+    const rebound = f.k.member("checker")!;
+    expect(f.runtime.serviceRecords.reviewPosture(f.k.member("second-maker")!, rebound)).toBe("not-established");
+    expect(f.runtime.serviceRecords.reviewPosture(first, rebound)).toBe("independent");
+  });
   it("retains credits on a deleted quest without linking or naming it, and restores its presentation", async () => {
     const f = await fixture(); f.review("verify"); await concludeQuest(f.runtime, "lead", f.q.id, "Proved", "");
     const before = f.record("juno"), stored = f.k.store.get("serviceRecords", f.q.id);

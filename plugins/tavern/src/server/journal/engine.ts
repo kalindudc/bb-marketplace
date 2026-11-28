@@ -206,6 +206,8 @@ export function requireReopen(entry: JournalEntry, actor: Actor, roleOf: Journal
 export interface EngineContext {
   threadId: string; actor: Actor; now: number; allocate(): string; roleOf: JournalDeps["roleOf"];
   limits?: LimitValues;
+  submissionSubjects?: ReadonlyMap<string, string>;
+  linkedCommits?: ReadonlyMap<string, string>;
   /** A board mirror whose quest phase is over (done or stopped), from the Keeper store: clear may remove it whatever its status. */
   finishedMirror?(entry: JournalEntry): boolean;
 }
@@ -280,10 +282,11 @@ export function applyAction(original: JournalEntry[], input: JournalAction, ctx:
       }
       if (action.owner !== undefined && action.action !== "start") throw new Error("owner only goes with add, split, add_step, start or update.");
       for (const e of targets) {
-        let snapshotCommit: string | undefined;
+        let snapshotCommit: string | undefined, linkedCommit: string | undefined;
         if (action.action === "start" && action.owner !== undefined && e.owner !== action.owner) { e.owner = action.owner; touch(e); }
         if (action.action === "verify" || action.action === "reject") {
-          snapshotCommit = requireWarden(e, actor, ctx.roleOf).snapshotCommit;
+          ({ snapshotCommit, linkedCommit } = requireWarden(e, actor, ctx.roleOf));
+          if (linkedCommit && ctx.linkedCommits?.get(e.id) !== linkedCommit) throw new Error("The linked worktree commit was not confirmed for this submission; retry the verdict.");
           if (e.status !== "done") throw new Error("Only reported done entries awaiting review can receive a Warden verdict.");
           if (!e.evidence.length) throw new Error("The maker's submission needs evidence before it can be checked.");
         }
@@ -311,12 +314,17 @@ export function applyAction(original: JournalEntry[], input: JournalAction, ctx:
         if (action.action === "verify" || action.action === "reject") {
           const evidence = [...action.evidence ?? []];
           if (snapshotCommit) evidence.push({ kind: "note", ref: snapshotCommit, detail: "Tavern checker snapshot commit", exitCode: null });
+          if (linkedCommit) evidence.push({ kind: "note", ref: linkedCommit, detail: "Tavern checked linked worktree commit", exitCode: null });
           e.review = { actor, at: ctx.now, evidence, reason: action.reason ?? null, previousNote: e.note, memberEvidenceAt: null }; touch(e);
         }
         if (action.reason !== undefined && !e.note?.includes(action.reason)) {
           e.note = action.action === "reject" && e.note ? note.parse(`Rejected: ${action.reason}\nPrevious note: ${e.note}`)
             : e.note ? appendNote(e.note, noteLine(ctx.now, `${action.action === "block" ? "Blocked" : "Reason"}: ${action.reason}`), values, notices) : note.parse(action.reason);
           touch(e);
+        }
+        if (e.link && status === "done" && e.status !== "verified") {
+          const subject = ctx.submissionSubjects?.get(e.id);
+          if (subject !== undefined && e.submissionSubject !== subject) { e.submissionSubject = subject; touch(e); }
         }
         if (!(e.status === "verified" && status === "done")) setStatus(e, status);
         if (e.report && action.action !== "verify" && action.action !== "reject") { e.report = null; touch(e); }

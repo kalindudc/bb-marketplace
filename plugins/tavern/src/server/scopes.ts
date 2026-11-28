@@ -423,7 +423,7 @@ export class BackendScopes {
       this.resolvingClass = undefined;
     }
   }
-  async checkerChecks(environmentId: string | null, commands: string[], id?: string, snapshotProblem?: string): Promise<{
+  async checkerChecks(environmentId: string | null, commands: string[], id?: string, snapshotProblem?: string, commit?: string): Promise<{
     checks: NonNullable<Scope["checks"]>; problems: string[]; snapshot?: { id: string; commit: string };
   }> {
     const checks: NonNullable<Scope["checks"]> = { commands };
@@ -440,7 +440,7 @@ export class BackendScopes {
       }
       if (snapshotProblem) throw new Error(snapshotProblem);
       if (!id) throw new Error("The maker must submit journal evidence before Tavern can take a checker snapshot");
-      const { snapshot, worktree, sourceWorktree } = await this.checkerSnapshots.capture(environment.path, id);
+      const { snapshot, worktree, sourceWorktree } = await this.checkerSnapshots.capture(environment.path, id, commit);
       return { checks: { ...checks, worktree, sourceWorktree }, problems: [], snapshot };
     } catch (error) {
       const problem = `Maker worktree unavailable; checks are closed, ordinary reads remain available: ${String(error)}`;

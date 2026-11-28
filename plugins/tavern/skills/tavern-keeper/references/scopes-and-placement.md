@@ -14,7 +14,7 @@ Use this reference for scoped hire rules, detection-only exceptions, scope adjus
 - Scoped Pi threads start with their class tool list and a stable skill index. Class skills and hire opt-ins include descriptions and locations. Skills named in loaded or appended instructions show full paths. For other skills listed under a folder, read `folder/name/SKILL.md`; a skill with a different layout shows its full path. Rangers already have web search and fetch if installed. Use `tavern_hire`'s `loadout` to add exact installed names for other tools or full skill descriptions. Pi checks tool names against your session; check that the tools are also installed on the member's host. This is not a scope grant or an approval.
 - Do not write home or project class or character overrides from a party member thread. Class loadouts and saved override files never authorize a held act.
 - Use the existing typed decision for a held act. NEVER route around it with another interpreter or tool.
-- A guarded Warden can check a local snapshot after the maker submits evidence. Rebrief after a fresh submission. Repair a bad binding instead of widening the scope. Ask for a Pi restart only when prevention is needed.
+- Name a submitted Git commit in a journal evidence note with ref `commit <hash>`. A guarded Warden checks the commit in a detached snapshot for a primary checkout. A linked worktree stays live and must still have the submitted HEAD and no tracked changes at verdict. Rebrief with exactly one waypoint in `waypointIds` for a new snapshot. Repair a bad binding instead of widening the scope. Ask for a Pi restart only when prevention is needed.
 
 ## Cross-repo machine placement
 

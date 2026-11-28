@@ -9,6 +9,9 @@ import { stampWaypoint } from "../keeper/waypoint-journal";
 import { DEFAULT_SETTINGS } from "../../shared/settings";
 import { LIMITS } from "../limits";
 import { actionSchema, ago, applyAction, awaitingSummary, closed, delegated, ordered, openSummary, rebriefEntries, type ShowOptions, planLine, progress, requireWarden, wardenReview, requireReopen, canManageLinks, BOARD_MIRROR_REFUSAL, copy, validateEntries, type JournalAction } from "./engine";
+import type { EngineContext } from "./engine";
+import type { JournalVerdictCheck } from "../ports";
+import { evidenceCommit } from "./submission-commit";
 import { normalizeLegacy } from "./legacy";
 import { boardMirrors, mirrorHistory } from "./board-mirrors";
 import { changeSummary, clip, formatUserChanges } from "./text";
@@ -404,7 +407,7 @@ export function createJournalStore(bb: BbPluginApi, db: Database, deps: JournalD
     } catch (error) { reportReadError(threadId, error); return minimal(threadId); }
   }
   const trusted = (actor: Actor) => canManageLinks(actor, deps.roleOf);
-  function mutate(threadId: string, input: JournalAction, actor: Actor) {
+  function mutate(threadId: string, input: JournalAction, actor: Actor, subjects?: Pick<EngineContext, "submissionSubjects" | "linkedCommits">) {
     if (actor.kind === "agent") deps.assertWritable?.(actor.threadId);
     deps.assertWritable?.(threadId);
     initialize(threadId);
@@ -449,7 +452,7 @@ export function createJournalStore(bb: BbPluginApi, db: Database, deps: JournalD
         text = changeSummary(direction, ids, before, after);
         db.prepare("UPDATE questlog_history SET state = ? WHERE id = ?").run(direction === "undo" ? "redo" : "undo", row.id);
       } else {
-        const result = applyAction(before, action, { threadId, actor, now: Date.now(), allocate: () => allocate(threadId), roleOf: deps.roleOf, finishedMirror: finishedMirror(threadId), limits: deps.limits?.() });
+        const result = applyAction(before, action, { threadId, actor, now: Date.now(), allocate: () => allocate(threadId), roleOf: deps.roleOf, finishedMirror: finishedMirror(threadId), limits: deps.limits?.(), ...subjects });
         notices = result.notices;
         if (!result.changed) return { message: `No change. ${planLine(before, show)}`, notices, changed: false, ids: [] as string[], affected: before };
         after = result.entries; ids = result.entryIds; text = result.text;
@@ -523,7 +526,7 @@ export function createJournalStore(bb: BbPluginApi, db: Database, deps: JournalD
     db.transaction(() => { for (const change of changes) mark.run(threadId, change.id); })();
     if (changes.length) deps.invalidate([tags.journal(threadId)]);
   }
-  async function executeTool(callerThreadId: string, input: JournalAction, assertVerdict?: () => string | void) {
+  async function executeTool(callerThreadId: string, input: JournalAction, verdict?: JournalVerdictCheck) {
     let unseen: JournalChange[] = [];
     const targetThreadId = input.threadId ?? callerThreadId;
     try {
@@ -582,8 +585,25 @@ export function createJournalStore(bb: BbPluginApi, db: Database, deps: JournalD
         text = JSON.stringify(entry, null, 2);
       } else if (action.action === "rules" || action.action === "skill") text = readJournalSkill();
       else {
-        const verdictNote = action.action === "verify" || action.action === "reject" ? assertVerdict?.() : undefined;
-        const result = mutate(threadId, action, actor);
+        const verdictNote = verdict?.assert();
+        const submissionSubjects = new Map<string, string>();
+        if (threadId === callerThreadId && (call === "done" || call === "toggle") && deps.captureSubmissionSubject) {
+          const ids = new Set(action.ids ?? (action.id ? [action.id] : []));
+          const groups = new Map<string | undefined, JournalEntry[]>();
+          const incomingCommit = action.evidence && evidenceCommit(action.evidence);
+          for (const entry of entries) {
+            if (!ids.has(entry.id) || !entry.link || !(action.evidence?.length || entry.evidence.length) ||
+                (call === "done" ? entry.status === "verified" : closed(entry))) continue;
+            const commit = incomingCommit ?? (action.evidence === undefined && entry.submissionSubject === undefined ? evidenceCommit(entry.evidence) : undefined);
+            const group = groups.get(commit) ?? [];
+            group.push(entry); groups.set(commit, group);
+          }
+          for (const [commit, group] of groups) {
+            const subject = await deps.captureSubmissionSubject(threadId, group.map(entry => entry.link!), commit);
+            if (subject) for (const entry of group) submissionSubjects.set(entry.id, subject);
+          }
+        }
+        const result = mutate(threadId, action, actor, { submissionSubjects, linkedCommits: verdict?.linkedCommits });
         text = result.message;
         if (threadId !== callerThreadId) {
           const ids = action.ids ?? (action.id ? [action.id] : []);
@@ -601,15 +621,15 @@ export function createJournalStore(bb: BbPluginApi, db: Database, deps: JournalD
     }
   }
   async function runTool(callerThreadId: string, input: JournalAction) {
-    let assertVerdict: (() => string | void) | void;
+    let verdict: JournalVerdictCheck | void;
     if (input.action === "reject" || input.action === "verify" && deps.roleOf(callerThreadId)?.classId !== "keeper") {
       try {
         const action = actionSchema.parse(input), threadId = action.threadId ?? callerThreadId;
         await ready(threadId, false);
-        assertVerdict = await deps.beforeVerdict?.(callerThreadId, threadId, action.ids ?? (action.id ? [action.id] : []));
+        verdict = await deps.beforeVerdict?.(callerThreadId, threadId, action.ids ?? (action.id ? [action.id] : []));
       } catch (error) { return { text: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true }; }
     }
-    return withThreadLock(input.threadId ?? callerThreadId, () => executeTool(callerThreadId, input, assertVerdict ?? undefined));
+    return withThreadLock(input.threadId ?? callerThreadId, () => executeTool(callerThreadId, input, verdict ?? undefined));
   }
   /**
    * A follow-up brief reached this member (runtime.finishInitialBrief): its finished entries on the named waypoints reopen, as one Tavern
@@ -695,7 +715,7 @@ export function createJournalStore(bb: BbPluginApi, db: Database, deps: JournalD
             threadId, actor, now: at, allocate: () => allocate(threadId), roleOf: deps.roleOf,
           });
           selected = row.entries.filter(entry => row.createdIds.includes(entry.id));
-          for (const entry of selected) entry.link = link;
+          for (const entry of selected) { entry.link = link; entry.syntheticWaypointReceipt = true; }
           after.splice(0, after.length, ...row.entries);
         }
         for (const entry of selected) stampWaypoint(entry, input);
