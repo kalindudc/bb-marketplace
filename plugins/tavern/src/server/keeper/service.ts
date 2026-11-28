@@ -1207,7 +1207,15 @@ export class Keeper {
       },
         `${verb} ${w.id}: ${w.title}?`, verb, `${verb} this waypoint.`, "Leave the waypoint unchanged.", "The Keeper waits for your answer on this waypoint.");
     }
+    this.assertUserApprovalForOwnEntry(call.as, target);
     return this.recordSettlement(threadId, call, target, legacySkipAskId);
+  }
+  private assertUserApprovalForOwnEntry(as: ReturnType<typeof settleWaypointSchema.parse>["as"], { q, w, targets }: ReturnType<Keeper["waypointForSettlement"]>) {
+    if (as === "accepted" && w.actor === "agent" &&
+        targets.some(e => e.threadId === q.keeperThreadId && !e.syntheticWaypointReceipt) &&
+        !this.store.hasUserApprovedWaypointAct(q.id, w.id))
+      throw new StudyRefusal("waypoint.own-work-unapproved",
+        `Use tavern_ask to ask the user to approve the act your journal entry records, with holds: ${JSON.stringify([w.id])}, or arrange a Warden check. A plan greenlight or standing grant does not count.`);
   }
   private waypointCallEntries(entries: readonly JournalEntry[]) {
     return entries.map(({ threadId, id, link, status, evidence, review, doneAt }) => ({ threadId, id,
@@ -1225,7 +1233,9 @@ export class Keeper {
     if (entry && !linked.length) {
       if (!q.waypointJournal && w.actor === "outside" && as === "accepted")
         throw new Error("This outside reply still uses the old journal format. Restart Tavern to retry its upgrade before accepting it.");
-      throw new Error("That journal entry is not current work on this waypoint.");
+      const ownEntry = w.actor === "agent" && w.check === "keeper"
+        ? " For your own work, use an undelegated entry on an unassigned waypoint with no other maker." : "";
+      throw new Error(`That journal entry is not current work on ${waypointId}. Check tavern_status for the current plan and use the linked entry from the assigned maker's journal.${ownEntry}`);
     }
     const acceptance = submission.entries.find(e => e.review?.kind === "keeper-waypoint");
     const pending = linked.filter(e => !waypointProof(w, e, acceptance));
@@ -1904,6 +1914,7 @@ export class Keeper {
           if (target.q.planVersion !== effect.planVersion) throw new Error("This waypoint ask belongs to an old plan.");
           if (effect.entries && !isDeepStrictEqual(effect.entries, this.waypointCallEntries(target.targets)))
             throw new Error("The submitted journal entries changed. Open a fresh waypoint ask.");
+          this.assertUserApprovalForOwnEntry(call.as, target);
           this.recordSettlement(ask.keeperThreadId, call, target, ask.id, ask.id);
         },
         "user-waypoint": effect => {
@@ -2752,26 +2763,36 @@ export class Keeper {
       ? [[ask.effect.waypointId, ask.id] as const] : []));
     const userAnswers = storedPlan?.waypoints.some(w => w.actor === "user") ? this.userWaypointAnswers(q, storedPlan) : new Map();
     const migration = liveJournal ? this.store.latestQuestEvent(q.id, "journal.migration-needs-proof") : null;
+    const activeMakers = members.filter(m => m.role === "member" && m.classId !== "warden" && !m.errand && !released.has(m.threadId));
+    const makerAssignments = new Set(activeMakers.map(m => m.waypointId));
+    let briefAssignments: Set<string> | undefined;
+    const hasBriefMaker = (waypointId: string) => (briefAssignments ??= new Set(activeMakers.flatMap(m => {
+      const brief = this.store.runtime(m.threadId).acceptedBriefWaypoints;
+      return brief?.boardQuestId === id ? brief.waypointIds : [];
+    }))).has(waypointId);
     const waypoints: BoardQuestSummary["waypoints"] = (
       plan?.waypoints ?? []
     ).map((w) => {
       const call = calls.get(w.id);
       const waiver = q.waivers?.find(waiver => waiver.waypointId === w.id && waiver.planVersion === q.planVersion);
-      const recordsSubject = keeperSubject(w, q.keeperThreadId) || (w.owner === null && w.actor === "agent" && w.check === "warden" &&
-        !members.some(m => m.role === "member" && m.classId !== "warden" && !m.errand && m.waypointId === w.id && !released.has(m.threadId)) &&
+      const onWaypoint = entries.filter(e => e.link?.boardQuestId === id && e.link.waypointId === w.id);
+      const keeperCheck = w.check === "keeper";
+      const inKeeperJournal = (e: JournalEntry) => e.threadId === q.keeperThreadId;
+      const ownKeeperEntry = (e: JournalEntry) => inKeeperJournal(e) && (e.owner === null || e.owner === q.keeperThreadId);
+      const keeperWork = keeperSubject(w, q.keeperThreadId) || (w.owner === null && w.actor === "agent" && (keeperCheck || w.check === "warden") &&
+        onWaypoint.some(e => ownKeeperEntry(e) && !e.syntheticWaypointReceipt &&
+          (keeperCheck || !e.review?.kind && e.evidence.length > 0 && ["done", "verified", "rejected"].includes(e.status))) &&
+        !makerAssignments.has(w.id) && !hasBriefMaker(w.id) &&
         !leadSeats.some(lead => lead.parentWaypointId === w.id && (lead.state === "linked" || lead.result)) &&
-        !entries.some(e => e.threadId !== q.keeperThreadId && e.link?.waypointId === w.id && memberOf(e.threadId)?.classId !== "warden") &&
-        entries.some(e => e.threadId === q.keeperThreadId && (e.owner === null || e.owner === q.keeperThreadId) && !e.review?.kind &&
-          !e.syntheticWaypointReceipt && e.evidence.length > 0 && ["done", "verified", "rejected"].includes(e.status) &&
-          e.link?.boardQuestId === id && e.link.waypointId === w.id));
+        !onWaypoint.some(e => !inKeeperJournal(e) && memberOf(e.threadId)?.classId !== "warden"));
       const isLeadResult = (e: JournalEntry) => leadSeats.some(link => link.parentWaypointId === w.id && link.result?.entryId === e.id && link.result.makerThreadId === e.threadId);
-      const candidates = entries.filter(e =>
-        e.link?.boardQuestId === id && e.link.waypointId === w.id &&
-        (liveJournal && e.threadId === q.keeperThreadId && (e.review?.kind === "keeper-waypoint" || e.review?.kind === "skip" || e.review?.kind === "waiver" || w.actor === "outside") ||
-          (w.actor === "user" ? e.threadId === q.keeperThreadId : w.actor === "agent" && e.owner !== "You" &&
-          (recordsSubject ? e.threadId === q.keeperThreadId : e.threadId !== q.keeperThreadId))) &&
+      const fromMaker = (e: JournalEntry) => w.actor === "agent" && e.owner !== "You" &&
+        (keeperWork ? (keeperCheck ? ownKeeperEntry(e) : inKeeperJournal(e)) : !inKeeperJournal(e));
+      const candidates = onWaypoint.filter(e =>
+        (liveJournal && inKeeperJournal(e) && (e.review?.kind === "keeper-waypoint" || e.review?.kind === "skip" || e.review?.kind === "waiver" || w.actor === "outside") ||
+          (w.actor === "user" ? inKeeperJournal(e) : fromMaker(e))) &&
         memberOf(e.threadId)?.classId !== "warden" &&
-        (recordsSubject || !memberOf(e.threadId)?.leadLinkId || isLeadResult(e)),
+        (keeperWork || !memberOf(e.threadId)?.leadLinkId || isLeadResult(e)),
       );
       const currentWork = candidates.some(e => !released.has(e.threadId));
       const submitted = (e: JournalEntry) => (e.status === "done" || e.status === "verified") && e.evidence.length > 0;
@@ -2781,7 +2802,7 @@ export class Keeper {
         isLeadResult(e) || !released.has(e.threadId) || e.status === "verified" ||
         e.status === "done" && (w.check === "none" || w.check === "keeper" && !currentWork || call?.waypointCall?.as === "accepted"));
       const journalMakers = new Set(linked.map(entry => entry.threadId));
-      const owners = !recordsSubject && w.actor === "agent" ? members.filter(m =>
+      const owners = !keeperWork && w.actor === "agent" ? members.filter(m =>
         m.classId !== "warden" && (m.threadId === w.owner || m.waypointId === w.id)).reverse() : [];
       const ownerMember = owners.find(m => m.threadId === w.owner && !released.has(m.threadId)) ??
         owners.find(m => !released.has(m.threadId)) ??
@@ -2863,7 +2884,7 @@ export class Keeper {
         (w.check === "none" && state === "done")))
         creditable = linked.filter(entry => entry.evidence.length > 0);
       if (state === "verified" || state === "accepted") onChecked?.(creditable);
-      const madeBy = !recordsSubject && w.actor === "agent"
+      const madeBy = !keeperWork && w.actor === "agent"
         ? [...new Set(creditable.filter(e => e.review?.kind !== "keeper-waypoint").map(e => e.threadId))] : [];
       const checkedBy = state === "verified" ? [...new Set(linked.flatMap(entry => {
         const author = entry.review?.actor ?? entry.updatedBy;
@@ -2873,7 +2894,7 @@ export class Keeper {
       }))] : [];
       return {
         ...w,
-        owner: recordsSubject ? KEEPER_SUBJECT_OWNER : w.owner,
+        owner: keeperWork ? KEEPER_SUBJECT_OWNER : w.owner,
         gate,
         state,
         resolutionReason,

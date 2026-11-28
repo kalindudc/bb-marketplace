@@ -2,7 +2,7 @@ import { memberName } from "../../shared/member-name";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BoardQuestDetail, BoardQuestSummary } from "../../shared/contract";
 import { SHAPE_PATHS } from "../../shared/heraldry";
-import { keeperSubject, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
+import { KEEPER_SUBJECT_OWNER, keeperSubject, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
 import { reviewLimitation } from "../../shared/check-posture";
 import { useRegistry, memberIdentity, type Registry } from "./registry";
 import { Crest } from "./crest";
@@ -24,7 +24,7 @@ type Owner = { kind: "member" | "proposed" | "class" | "you" | "outside"; name: 
 function ownerOf(w: WaypointView, quest: BoardQuestSummary, registry: Registry | undefined): Owner {
   if (w.actor === "user") return { kind: "you", name: "You", identity: null };
   if (w.actor === "outside") return { kind: "outside", name: w.owner ?? "Outside owner", identity: null };
-  if (keeperSubject(w)) return { kind: "class", name: "The Keeper", identity: null };
+  if (w.owner === KEEPER_SUBJECT_OWNER) return { kind: "class", name: "The Keeper", identity: null };
   if (w.ownerMember && registry) { const identity = memberIdentity(registry, w.ownerMember); return { kind: "member", name: identity?.character.name ?? memberName(w.ownerMember, registry), threadId: w.ownerMember.threadId, identity, level: levelFor(registry, w.ownerMember.characterId, w.ownerMember.classId) }; }
   const slot = quest.plan?.party.find(p => p.waypointIds.includes(w.id));
   const cls = registry?.classes.find(c => c.id === (slot?.classId ?? w.owner));
@@ -99,7 +99,7 @@ const CHECK_GLYPH: Record<ReturnType<typeof waypointCheck>, GlyphName> = { warde
 function ownerKey(w: WaypointView, owner: Owner) {
   if (owner.kind === "member") return owner.threadId;
   if (owner.kind === "proposed") return `character:${owner.identity?.character.id}`;
-  if (owner.kind === "you" || owner.kind === "outside" || keeperSubject(w)) return `${owner.kind}:${owner.name}`;
+  if (owner.kind === "you" || owner.kind === "outside" || w.owner === KEEPER_SUBJECT_OWNER) return `${owner.kind}:${owner.name}`;
   return undefined;
 }
 

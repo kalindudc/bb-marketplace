@@ -443,6 +443,16 @@ export class KeeperStore {
       .all(kind, value, limit) as { data: string }[];
     return rows.map((row) => this.decode(kind, row.data)).reverse();
   }
+  hasUserApprovedWaypointAct(boardQuestId: string, waypointId: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM tavern_records
+      WHERE kind='asks' AND json_extract(data,'$.boardQuestId')=?
+        AND json_extract(data,'$.effect.type')='decision'
+        AND json_extract(data,'$.state')='answered'
+        AND json_extract(data,'$.answer.by')='user'
+        AND json_extract(data,'$.answer.optionId')='approve'
+        AND EXISTS (SELECT 1 FROM json_each(tavern_records.data,'$.holds') WHERE value=?)
+      LIMIT 1`).get(boardQuestId, waypointId);
+  }
   latestPermanentOccupant(boardQuestId: string, decisionId: string): Member | null {
     const row = this.db.prepare(`SELECT data FROM tavern_records WHERE kind='members'
       AND json_extract(data, '$.boardQuestId')=? AND json_extract(data, '$.permanent.decisionId')=?

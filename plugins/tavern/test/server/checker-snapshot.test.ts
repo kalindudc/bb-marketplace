@@ -182,6 +182,7 @@ it.each([["not-git", "host"], ["primary", "other-host"]] as const)("closes check
 
 async function checkerQuest(waypointIds = ["w1"], options: {
   owner?: string | null;
+  check?: "keeper" | "warden";
   secondMaker?: boolean;
   wardenProvider?: string;
   prepare?: (f: ReturnType<typeof fixture>) => Evidence[] | undefined;
@@ -202,7 +203,7 @@ async function checkerQuest(waypointIds = ["w1"], options: {
       ? { ...await primary(input), path: f.worktree, isWorktree: true } : primary(input);
   }
   const owner = options.owner === undefined ? KEEPER_SUBJECT_OWNER : options.owner;
-  await f.runtime.plan("lead", { ...plan, waypoints: waypointIds.map(id => ({ ...plan.waypoints[0]!, id, title: `Check ${id}`, owner: options.secondMaker && id === "w2" ? "maker" : owner, check: "warden", doneWhen: "Run `" + command + "`" })), party: [
+  await f.runtime.plan("lead", { ...plan, waypoints: waypointIds.map(id => ({ ...plan.waypoints[0]!, id, title: `Check ${id}`, owner: options.secondMaker && id === "w2" ? "maker" : owner, check: options.check ?? "warden", doneWhen: "Run `" + command + "`" })), party: [
     { classId: "warden", characterId: null, model: null, purpose: "Check the work", waypointIds },
   ] });
   f.k.answerAsk(f.k.asks("lead").find(ask => ask.kind === "greenlight" && ask.state === "open")!.id, "approve", null, "page", "user");
@@ -245,8 +246,9 @@ it.skipIf(process.platform !== "darwin")("binds the Keeper's own submitted entry
   await vi.waitFor(() => expect(f.target().checks?.worktree).toBeUndefined());
 });
 
-it.each(["released", "live slot"] as const)("does not take over a %s Smith's journal entry", async assignment => {
-  const f = await checkerQuest(["w1"], { owner: null });
+it.each([["released", "warden"], ["live slot", "warden"], ["released", "keeper"], ["live slot", "keeper"]] as const)(
+  "does not take over a %s Smith's journal entry for a %s check", async (assignment, check) => {
+  const f = await checkerQuest(["w1"], { owner: null, check });
   putMemberFixture(f.k.store, "maker", { ...f.k.member("lead")!, threadId: "maker", classId: "smith", role: "member",
     keeperThreadId: "lead", boardQuestId: f.q.id, waypointId: assignment === "released" ? "w1" : "w2", repo: "project" });
   if (assignment === "live slot") {
@@ -260,11 +262,20 @@ it.each(["released", "live slot"] as const)("does not take over a %s Smith's jou
   if (assignment === "released") putMemberFixture(f.k.store, "maker", { engagement: "released" });
   expect(await f.submit("The Keeper also linked an entry")).not.toMatchObject({ isError: true });
   expect(f.k.summary(f.q.id).waypoints[0]?.owner).toBeNull();
-  if (assignment === "released") {
+  if (assignment === "released" && check === "warden") {
     const warden = await f.hire();
     expect(f.k.store.runtime(warden.threadId).reviewTarget?.makerThreadId).toBe("maker");
     await f.runtime.release("lead", warden.threadId, "Done with the fixture.");
   }
+});
+
+it("does not bind the Keeper as Warden subject while a brief-assigned Smith has yet to submit", async () => {
+  const f = await checkerQuest(["w1"], { owner: null });
+  putMemberFixture(f.k.store, "maker", { ...f.k.member("lead")!, threadId: "maker", classId: "smith", role: "member",
+    keeperThreadId: "lead", boardQuestId: f.q.id, waypointId: "w2", repo: "project" });
+  f.k.store.patch("maker", { acceptedBriefWaypoints: { boardQuestId: f.q.id, waypointIds: ["w1"] } });
+  expect(await f.submit("The Keeper also linked an entry")).not.toMatchObject({ isError: true });
+  expect(f.k.summary(f.q.id).waypoints[0]).toMatchObject({ owner: null, state: "planned" });
 });
 
 it.each(["skip", "outside"] as const)("does not treat a reopened %s receipt as Keeper-made work", async kind => {

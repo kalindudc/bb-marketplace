@@ -107,6 +107,36 @@ it("directs stale settle calls to the journal without recording a decision", asy
   expect(f.state("w6").state).toBe("planned");
 });
 
+it("skips and reopens the Keeper's own optional entry without treating it as Warden proof", async () => {
+  const f = await fixture();
+  const plan = f.k.store.get("plans", `${f.q.id}:1`)!;
+  f.k.store.put("plans", `${f.q.id}:1`, { ...plan, waypoints: plan.waypoints.map(w => w.id === "w2" ? { ...w, optional: true } : w) });
+  await f.tool("lead", { action: "add", description: "Optional follow-up" });
+  const id = f.journal.get("lead").entries.at(-1)!.id;
+  await expect(f.tool("lead", { action: "link", id, link: { boardQuestId: f.q.id, waypointId: "w2" } })).resolves.toContain("linked");
+  expect(f.state("w2").state).toBe("todo");
+  await expect(f.tool("lead", { action: "verify", id, reason: "Not submitted yet" })).resolves.toMatchObject({ isError: true });
+  await expect(f.tool("lead", { action: "skip", id, reason: "Not needed" })).resolves.toContain("Skipped w2");
+  expect(f.state("w2").state).toBe("skipped");
+  await expect(f.tool("lead", { action: "reopen", id, reason: "Needed again" })).resolves.toContain("Reopened w2");
+  expect(f.state("w2").state).toBe("todo");
+});
+
+it.each(["waypoint", "brief"])("does not replace a maker assigned through a %s with the Keeper's entry", async assignment => {
+  const f = await fixture();
+  f.bind("assigned", "smith", assignment === "waypoint" ? "w2" : "w3");
+  if (assignment === "brief") f.k.store.patch("assigned", { acceptedBriefWaypoints: { boardQuestId: f.q.id, waypointIds: ["w2"] } });
+  const id = await f.link("w2", "lead");
+  await f.done(id, "lead");
+  await expect(f.tool("lead", { action: "verify", id, reason: "Not the maker's work" })).resolves.toMatchObject({ isError: true,
+    content: [{ text: expect.stringMatching(/tavern_status.*assigned maker/) }] });
+  expect(f.state("w2").state).toBe("planned");
+  const makerId = await f.link("w2", "assigned");
+  await f.done(makerId, "assigned");
+  await expect(f.tool("lead", { action: "verify", id: makerId, threadId: "assigned", reason: "Read the maker's evidence" })).resolves.toContain("Accepted w2");
+  expect(f.state("w2").state).toBe("accepted");
+});
+
 it("lets a Keeper find linked proof on its own quest without exposing the maker’s plain journal", async () => {
   const f = await fixture();
   const linked = await f.link("w2");

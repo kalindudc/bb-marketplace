@@ -64,6 +64,17 @@ it("credits the Warden, not a maker, when the Keeper recorded the subject", () =
   } finally { slot.lifecycle.unmount(); }
 });
 
+it("shows the Keeper as the owner of an accepted waypoint without a Warden verdict", () => {
+  const waypoint = { ...detail.quest.waypoints[0]!, owner: "this-keeper", ownerMember: null, check: "keeper" as const, state: "accepted" as const };
+  const quest = { ...detail.quest, waypoints: [waypoint] };
+  const slot = renderSlot({ component: () => <QuestMap quest={quest} mode="live" rowsOnly showChecks /> }, {}, {});
+  try {
+    const row = within(slot.getByRole("list", { name: "Waypoints in order" })).getByRole("listitem");
+    expect(row.textContent).toMatch(/The Keeper.*Keeper accepts/);
+    expect(row.textContent).not.toMatch(/this-keeper|verified/i);
+  } finally { slot.lifecycle.unmount(); }
+});
+
 it.runIf(process.env.TAVERN_UI_ITEMS_HARNESS === "1")("exports the three report surfaces and the separate waypoint verdicts", () => {
   const slot = view();
   try { process.stdout.write("MEMBER_ESTIMATE=" + JSON.stringify(slot.container.innerHTML) + "\n"); }

@@ -70,6 +70,24 @@ it("routes the next accept to you after two undos in ten, then Reset hands it ba
   expect((await f.ledger()).undoLanes).toEqual([]);
 });
 
+it("rechecks the separate act approval when the user answers a shifted Keeper self-acceptance", async () => {
+  const f = await fixture(2);
+  await f.undo(f.acceptances[0]!.id); await f.undo(f.acceptances[1]!.id);
+  const plan = f.k.summary(f.next.id).plan!;
+  f.k.store.put("plans", `${f.next.id}:${plan.version}`, { ...plan, waypoints: [{ ...plan.waypoints[0]!, owner: null }] });
+  const own = waypointEntry("lead", f.next.id);
+  f.port.linkedEntries = id => id === f.next.id ? [own] : [];
+  const shifted = await f.settle(f.next.id, "accepted");
+  await expect(answer(f, shifted.id)).rejects.toThrow(/tavern_ask.*w1.*Warden/);
+  expect(f.k.store.get("asks", shifted.id)?.answer).toBeNull();
+  const act = f.k.ask("lead", { boardQuestId: f.next.id, kind: "decision", effect: { type: "decision" },
+    question: "Approve this act?", why: "Confirm the act", holds: ["w1"], meanwhile: "",
+    options: [{ id: "approve", label: "Approve", detail: "Allow this act", recommended: true }] });
+  await answer(f, act.id);
+  await answer(f, shifted.id);
+  expect(f.k.summary(f.next.id).waypoints[0]?.state).toBe("accepted");
+});
+
 it("rejects a stale waypoint answer without a receipt when its plan or resolution changes", async () => {
   const f = await fixture(2);
   await f.undo(f.acceptances[0]!.id); await f.undo(f.acceptances[1]!.id);

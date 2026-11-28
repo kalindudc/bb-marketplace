@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { registerJournal } from "../../src/server/journal";
 import { registerTools } from "../../src/server/tools";
 import { requireUserAct } from "../../src/server/authority";
 import { setup } from "./runtime-fixture";
@@ -12,8 +13,7 @@ import { planInput, seedQuest, waypointEntry } from "./support";
 const fixtures: (() => void)[] = [];
 afterEach(() => { for (const cleanup of fixtures.splice(0).reverse()) cleanup(); });
 
-async function fixture({ noCommit = false, verdicted = false, base = "main", registeredBase = base as string | null,
-  remote = false, sourceHost = "host", evidence = "full", keeperChecked = false } = {}) {
+function repositoryFixture({ base = "main", registeredBase = base as string | null, remote = false, sourceHost = "host" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "tavern-conclude-"));
   fixtures.push(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -31,6 +31,13 @@ async function fixture({ noCommit = false, verdicted = false, base = "main", reg
     sources: [{ projectId: "project", hostId: sourceHost, path: root, isDefault: true }] }) },
     environments: { list: async () => [{ projectId: "project", hostId: sourceHost, path: root, isGitRepo: true, isWorktree: false, defaultBranch: registeredBase }] } });
   fixtures.push(() => f.k.store.db.close());
+  return { ...f, git, root, commit, old, snapshot };
+}
+
+async function fixture({ noCommit = false, verdicted = false, base = "main", registeredBase = base as string | null,
+  remote = false, sourceHost = "host", evidence = "full", keeperChecked = false } = {}) {
+  const f = repositoryFixture({ base, registeredBase, remote, sourceHost });
+  const { git, commit, old, snapshot } = f;
   const q = await seedQuest(f.k, "lead", "Finish the work", "Work");
   const plan = planInput(q.id);
   f.k.plan("lead", keeperChecked ? { ...plan, waypoints: [{ ...plan.waypoints[0]!, check: "keeper" }] } : plan);
@@ -66,6 +73,97 @@ it("refuses a branch-only verified commit, then allows the same commit once it r
   f.git("merge", "--ff-only", "draft-work");
   await f.wrap();
   expect(f.card()?.effect).toMatchObject({ type: "conclude", draft: { verifiedWork: [{ commit: f.commit, location: "On main" }] } });
+});
+
+function registerKeeperJournal(f: ReturnType<typeof repositoryFixture>) {
+  const { k } = f;
+  f.bb.sdk.threads.getPluginMetadata = async () => ({});
+  const journal = registerJournal(f.bb, k.store.db, {
+    roleOf: id => f.runtime.journalRole(id), invalidate: () => {},
+    keeperWaypointCall: (id, input) => k.journalWaypointCall(id, input),
+  });
+  Object.assign(f.port, journal);
+  registerTools(f.bb, f.runtime);
+  const run = (name: string, input: unknown) => f.harness.behavior.invokeAgentTool(name, input, { threadId: "lead" });
+  return { journal, run };
+}
+
+it("concludes after the Keeper settles an approved fast-forward on an unassigned waypoint", async () => {
+  const f = repositoryFixture();
+  const { k, git, root, commit } = f;
+  const { journal, run } = registerKeeperJournal(f);
+  const q = await seedQuest(k, "lead", "Check and land the change", "Land");
+  const plan = planInput(q.id);
+  const work = plan.waypoints[0]!;
+  await f.runtime.plan("lead", { ...plan, waypoints: [
+    { ...work, owner: "lead", check: "warden" },
+    { ...work, id: "w2", title: "Fast-forward main to the checked commit", owner: null, check: "keeper", dependsOn: ["w1"] },
+  ] });
+  await f.runtime.answerAsk(k.store.openAsks("lead", q.id).find(a => a.kind === "greenlight")!.id, "approve", null, "page", true);
+
+  const brief = { outcome: "Check the change", mode: "make-it-work" as const, outOfScope: "Merging", doneWhen: "Checks pass", context: [], questions: [], timeboxMinutes: null };
+  k.bind("checker", "warden", null, "project", { keeperThreadId: "lead", boardQuestId: q.id, waypointId: null, title: "Check", brief, errand: false });
+  const entryFor = (waypointId: string) => journal.linkedEntries(q.id).find(e => e.link?.waypointId === waypointId)!;
+  const proof = [{ kind: "note", ref: `commit ${commit}`, detail: "", exitCode: null }];
+  await expect(run("journal", { action: "done", id: entryFor("w1").id, evidence: proof })).resolves.toContain("done");
+  await expect(run("journal", { action: "verify", id: entryFor("w1").id, reason: "Not a Keeper check" })).resolves.toMatchObject({ isError: true });
+  await expect(f.harness.behavior.invokeAgentTool("journal", {
+    action: "verify", threadId: "lead", id: entryFor("w1").id,
+    evidence: [{ kind: "command", ref: "npm test", detail: "Checks pass", exitCode: 0 }],
+  }, { threadId: "checker" })).resolves.toContain("verified");
+  expect(k.summary(q.id).waypoints[0]?.state).toBe("verified");
+
+  git("switch", "main");
+  const command = `git merge --ff-only ${commit}`;
+  await run("tavern_ask", {
+    boardQuestId: q.id, kind: "merge", question: "Fast-forward main to the checked commit?", why: "The Warden verified it",
+    target: { commit, command, merge: { repository: root, sourceBranch: "draft-work", targetBranch: "main" } },
+    meanwhile: "Wait for approval", holds: ["w2"],
+    options: [{ id: "approve", label: "Approve", detail: "Allow this fast-forward", recommended: false }],
+  });
+  const ask = k.store.openAsks("lead", q.id).find(a => a.kind === "merge")!;
+  await f.runtime.answerAsk(ask.id, "approve", null, "page", true);
+  expect(k.store.get("asks", ask.id)).toMatchObject({ state: "answered", answer: { by: "user", optionId: "approve" } });
+  git("merge", "--ff-only", commit);
+  expect(git("rev-parse", "main")).toBe(commit);
+
+  const evidence = [{ kind: "command", ref: command, detail: `main now points to ${commit}`, exitCode: 0 }];
+  await run("journal", { action: "add", description: "Fast-forwarded main" });
+  const id = journal.get("lead").entries.at(-1)!.id;
+  await run("journal", { action: "done", id, evidence });
+  await expect(run("journal", { action: "link", id, link: { boardQuestId: q.id, waypointId: "w2" } })).resolves.toContain("linked");
+  await run("journal", { action: "reopen", id, reason: "Resubmit under the waypoint link" });
+  await expect(run("journal", { action: "done", id, evidence })).resolves.toContain("done");
+  await expect(run("journal", { action: "verify", id, reason: "The approved fast-forward put the checked commit on main." })).resolves.toContain("Accepted w2");
+  expect(k.summary(q.id).waypoints.map(w => w.state)).toEqual(["verified", "accepted"]);
+
+  await run("tavern_wrap", { boardQuestId: q.id, outcome: "Checked and landed", left: "", next: [] });
+  const closing = k.store.openAsks("lead", q.id).find(a => a.kind === "conclude");
+  expect(closing?.effect).toMatchObject({ type: "conclude", draft: { verifiedWork: [{ commit, location: "On main" }] } });
+  expect(closing?.options.map(option => option.id)).toEqual(["conclude", "hold"]);
+  await f.runtime.answerAsk(closing!.id, "conclude", null, "page", true);
+  expect(k.quest(q.id).phase).toBe("done");
+});
+
+it("PE: a user-approved acceptance of the Keeper's own entry still requires the commit to land", async () => {
+  const f = repositoryFixture();
+  const { k, commit } = f;
+  const { journal, run } = registerKeeperJournal(f);
+  const q = await seedQuest(k, "lead", "Check a branch", "Check");
+  const plan = planInput(q.id);
+  await f.runtime.plan("lead", { ...plan, waypoints: [{ ...plan.waypoints[0]!, owner: null, check: "keeper" }] });
+  await f.runtime.answerAsk(k.store.openAsks("lead", q.id)[0]!.id, "approve", null, "page", true);
+  await run("journal", { action: "add", description: "Checked the branch" });
+  const id = journal.get("lead").entries.at(-1)!.id;
+  await run("journal", { action: "link", id, link: { boardQuestId: q.id, waypointId: "w1" } });
+  await run("journal", { action: "done", id, evidence: [{ kind: "note", ref: `commit ${commit}` }] });
+  await run("tavern_ask", { boardQuestId: q.id, kind: "decision", question: "Check this branch?", why: "Check without merging",
+    meanwhile: "Await the answer", holds: ["w1"], options: [{ id: "approve", label: "Approve", detail: "Check the branch", recommended: true }] });
+  await f.runtime.answerAsk(k.store.openAsks("lead", q.id)[0]!.id, "approve", null, "page", true);
+  await expect(run("journal", { action: "verify", id, reason: "Checked the approved branch" })).resolves.toContain("Accepted w1");
+  await expect(run("tavern_wrap", { boardQuestId: q.id, outcome: "Checked", left: "", next: [] }))
+    .rejects.toThrow(new RegExp(`merge ask.*${commit}.*unmerged`, "i"));
+  expect(k.store.openAsks("lead", q.id)).toEqual([]);
 });
 
 it("requires the user to conclude a pre-approved root quest if checked work is unmerged", async () => {

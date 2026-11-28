@@ -14,7 +14,7 @@ import { boardQuestDetailSchema, roomSchema } from "../../src/shared/contract";
 const brief = { outcome: "Coordinate two parallel tracks", mode: "make-it-work" as const, outOfScope: "No deployment", doneWhen: "Both checks pass", context: [], questions: [], timeboxMinutes: null };
 const workSlot = (index: number) => ({ classId: "smith", characterId: null, model: null, purpose: `Build track ${index}`, waypointIds: ["w1"] });
 
-async function fixture(parentCheck: "warden" | "keeper" | "none" = "none", journalLive = false) {
+async function fixture(parentCheck: "warden" | "keeper" | "none" = "none", journalLive = false, parentOwner: string | null = "smith") {
   const f = setup();
   if (journalLive) {
     f.bb.sdk.plugins.list = async () => ({ plugins: [] });
@@ -22,6 +22,7 @@ async function fixture(parentCheck: "warden" | "keeper" | "none" = "none", journ
     Object.assign(f.port, registerJournal(f.bb, f.k.store.db, {
       roleOf: id => f.runtime.journalRole(id),
       invalidate: () => {},
+      keeperWaypointCall: (id, input) => f.k.journalWaypointCall(id, input),
     }));
   }
   const settings = new SettingsStore(f.k.store.db, f.time);
@@ -31,7 +32,7 @@ async function fixture(parentCheck: "warden" | "keeper" | "none" = "none", journ
   registerRpc(f.bb, f.runtime);
   const parent = await seedQuest(f.k, "lead", "Upgrade both services", "Upgrade");
   const parentPlan = planInput(parent.id);
-  f.k.plan("lead", { ...parentPlan, waypoints: [{ ...parentPlan.waypoints[0]!, check: parentCheck }], party: [{ classId: "keeper", characterId: null, model: "anthropic/claude-sonnet-5-5", purpose: brief.outcome,
+  f.k.plan("lead", { ...parentPlan, waypoints: [{ ...parentPlan.waypoints[0]!, owner: parentOwner, check: parentCheck }], party: [{ classId: "keeper", characterId: null, model: "anthropic/claude-sonnet-5-5", purpose: brief.outcome,
     waypointIds: ["w1"], leadEnvelope: { members: 1, rangers: 0, depth: 1 } },
     ...(parentCheck === "warden" ? [{ classId: "warden", characterId: null, model: null, purpose: "Check the child outcome", waypointIds: ["w1"] }] : [])] });
   f.k.answerAsk(f.k.store.openAsks("lead", parent.id)[0]!.id, "approve", null, "page", "user");
@@ -255,7 +256,34 @@ it("moves an uncertain plan to the user and undo invalidates a parent's exact gr
 });
 
 it.each([["keeper", "reported"], ["warden", "reported"], ["none", "done"]] as const)("concludes a settled child without giving away the parent's %s check", async (check, state) => {
-  const f = await fixture(check, true);
+  const f = await fixture(check, true, null);
+  const verifyParentEntry = async (id: string) => f.harness.behavior.invokeAgentTool("journal", {
+    action: "verify", id, reason: "Do not replace the side quest's work",
+  }, { threadId: "lead" });
+  let ownEntry: string | undefined;
+  if (check !== "none") {
+    const tool = (input: unknown) => f.harness.behavior.invokeAgentTool("journal", input, { threadId: "lead" });
+    await tool({ action: "add", description: "Keeper's observations alongside the side quest" });
+    ownEntry = f.k.journal.get("lead").entries.at(-1)!.id;
+    await expect(tool({ action: "link", id: ownEntry, link: { boardQuestId: f.parent.id, waypointId: "w1" } })).resolves.toContain("linked");
+    await expect(tool({ action: "done", id: ownEntry, evidence: [{ kind: "note", ref: "The parent looked at the work" }] })).resolves.toContain("done");
+    const member = f.k.member(f.lead.threadId)!;
+    const { acceptedBriefWaypoints } = f.k.store.runtime(member.threadId);
+    // The linked seat must reserve the waypoint even without the member assignment or its initial journal link.
+    const initialEntry = f.k.journal.linkedEntries(f.parent.id).find(e => e.threadId === member.threadId)!;
+    f.k.journal.edit(member.threadId, { op: "delete", entryIds: [initialEntry.id] }, { kind: "tavern" });
+    f.k.store.put("members", member.threadId, { ...member, waypointId: null });
+    f.k.store.patch(member.threadId, { acceptedBriefWaypoints: undefined });
+    try {
+      expect(f.k.journal.linkedEntries(f.parent.id).map(e => e.threadId)).toEqual(["lead"]);
+      expect(f.k.store.get("leadLinks", member.leadLinkId!)?.state).toBe("linked");
+      expect(f.k.summary(f.parent.id).waypoints[0]).toMatchObject({ owner: null, state: "planned" });
+      if (check === "keeper") await expect(verifyParentEntry(ownEntry)).resolves.toMatchObject({ isError: true });
+    } finally {
+      f.k.store.put("members", member.threadId, member);
+      f.k.store.patch(member.threadId, { acceptedBriefWaypoints });
+    }
+  }
   const plan = f.propose(1, check === "warden" ? "none" : check);
   if (check === "warden") {
     const amend = f.k.store.openAsks(f.lead.threadId, f.child.id)[0]!;
@@ -288,7 +316,8 @@ it.each([["keeper", "reported"], ["warden", "reported"], ["none", "done"]] as co
   await expect(f.harness.invokeRpc("ledger", { threadId: "lead" })).resolves.toMatchObject({ boardQuests: [
     expect.objectContaining({ id: f.parent.id, leadChain: expect.objectContaining({ children: [expect.objectContaining({ quest: expect.objectContaining({ id: f.child.id }) })] }) }),
   ] });
-  expect(f.k.summary(f.parent.id).waypoints[0]).toMatchObject({ state, evidenceCount: 1, checkedBy: [] });
+  expect(f.k.summary(f.parent.id).waypoints[0]).toMatchObject({ owner: null, state, evidenceCount: 1, checkedBy: [] });
+  if (check === "keeper") await expect(verifyParentEntry(ownEntry!)).resolves.toMatchObject({ isError: true });
   expect(f.k.store.events("lead").filter(event => event.type === "lead.outcome")).toHaveLength(1);
   if (check === "warden") {
     const entry = f.k.journal.get(f.lead.threadId).entries.find(e => e.link?.boardQuestId === f.parent.id)!;
