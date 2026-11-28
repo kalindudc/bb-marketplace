@@ -1,7 +1,7 @@
 {
   "id": "tavern",
   "displayName": "Tavern",
-  "description": "Hand a goal to a lead agent and keep the decisions. A Keeper scouts, proposes a quest map for your approval, then delegates to builders and a checker while you steer from one thread. Each quest opens with what needs you and what comes next. Remembered folds hold the answers, work record, and controls. Every thread has a journal checklist. Tavern also has local standing rules, scope controls, settings, and private backups.",
+  "description": "Hand a goal to a lead agent and keep the decisions. A Keeper scouts, proposes a quest map for your approval, then delegates to builders and a checker while you steer from one thread. Each live quest shows its phase road, what needs you, and a drawn map that starts at the next waypoint. Remembered folds hold the answers, work record, and controls. Every thread has a journal checklist. Tavern also has local standing rules, scope controls, settings, and private backups.",
   "icon": {
     "url": "plugins/tavern/icons/tavern.svg"
   },

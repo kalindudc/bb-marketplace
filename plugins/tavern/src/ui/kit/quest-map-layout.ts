@@ -1,8 +1,8 @@
 import type { BoardQuestSummary } from "../../shared/contract";
-import { settled } from "../../shared/waypoint";
+import { blockedWaypoint, reviewingWaypoint, settled } from "../../shared/waypoint";
 
 type Waypoint = BoardQuestSummary["waypoints"][number];
-export type MapStep = Pick<Waypoint, "id" | "actor" | "state" | "dependsOn" | "askId">;
+export type MapStep = Pick<Waypoint, "id" | "actor" | "state" | "dependsOn" | "askId" | "readyEvidenceCount">;
 const MIN_CARD_WIDTH = 156;
 export const PORT_Y = 18;
 const CREST_RADIUS = 12;
@@ -122,10 +122,20 @@ function longestUnfinished(columns: readonly number[][], steps: readonly MapStep
   return lit;
 }
 
+export function hasApprovedUserSteps(quest: Pick<BoardQuestSummary, "phase" | "planVersion" | "greenlitVersion" | "checkPlanVersion">) {
+  return (quest.phase === "build" || quest.phase === "check" || quest.phase === "closing" || quest.phase === "held") &&
+    (quest.checkPlanVersion ?? quest.greenlitVersion) === quest.planVersion;
+}
+
+export function readyUserStep(w: MapStep, byId: ReadonlyMap<string, MapStep>) {
+  return w.actor === "user" && !settled(w) && !blockedWaypoint(w) && !reviewingWaypoint(w) &&
+    w.dependsOn.every(id => { const prior = byId.get(id); return prior !== undefined && settled(prior); });
+}
+
 export function buildQuestGraph(steps: readonly MapStep[], live = true) {
   const depth = levels(steps);
   const byId = new Map(steps.map(w => [w.id, w]));
-  const needsYou = new Set(steps.filter(w => !settled(w) && (w.askId || (live && w.actor === "user" && w.dependsOn.every(p => settled(byId.get(p)!))))).map(w => w.id));
+  const needsYou = new Set(steps.filter(w => !settled(w) && (w.askId || live && readyUserStep(w, byId))).map(w => w.id));
   const items: ColumnItem[] = steps.map(w => ({ column: depth.get(w.id)!, id: w.id, preds: [], succs: [] }));
   const columns = Array.from({ length: Math.max(-1, ...depth.values()) + 1 }, (): number[] => []);
   const byIndex = new Map(steps.map((w, i) => [w.id, i]));
@@ -152,6 +162,28 @@ export function buildQuestGraph(steps: readonly MapStep[], live = true) {
 }
 
 type Graph = ReturnType<typeof buildQuestGraph>;
+
+const FRONTIER_PATH_STEPS = 3;
+export const shortQuestFrontier = (openSteps: number) => openSteps <= FRONTIER_PATH_STEPS;
+
+export function questFrontier(graph: Graph, working: ReadonlySet<string>) {
+  const path = new Set(graph.lit.slice(0, FRONTIER_PATH_STEPS));
+  const next = graph.lit[0];
+  const showAllOpen = shortQuestFrontier(graph.steps.filter(step => !settled(step)).length);
+  const visible = new Set<string>();
+  for (const step of graph.steps) {
+    if (settled(step)) continue;
+    if (showAllOpen || path.has(step.id) || graph.needsYou.has(step.id) || working.has(step.id) ||
+      blockedWaypoint(step) || next && step.dependsOn.includes(next)) visible.add(step.id);
+  }
+  const steps = graph.steps.filter(step => visible.has(step.id)).map(step => ({ ...step, dependsOn: step.dependsOn.filter(id => visible.has(id)) }));
+  const preview = buildQuestGraph(steps);
+  const litNext = new Map(graph.lit.slice(1).map((id, i) => [graph.lit[i]!, id]));
+  // The preview may hide an unfinished prerequisite. Only the full graph can say whose move it is.
+  return { ...preview, lit: graph.lit.filter(id => visible.has(id)), needsYou: graph.needsYou,
+    links: preview.links.map(link => ({ ...link, lit: litNext.get(link.from) === link.to })) };
+}
+
 const median = (a: number[]) => { a.sort((x, y) => x - y); return a.length ? (a[Math.floor((a.length - 1) / 2)]! + a[Math.floor(a.length / 2)]!) / 2 : 0; };
 const cardHeight = (heights: ReadonlyMap<string, number>, id: string) => heights.get(id) ?? 84;
 
@@ -197,13 +229,13 @@ export function gutterLayout(graph: Graph, heights: ReadonlyMap<string, number>,
   return { width, height, cards, roads, dots };
 }
 
-export function trailLayout(graph: Graph, heights: ReadonlyMap<string, number>, width: number): Layout {
+export function trailLayout(graph: Graph, heights: ReadonlyMap<string, number>, width: number, first?: string): Layout {
   const { steps, links, needsYou } = graph;
   const row = new Map<string, number>();
   while (row.size < steps.length) {
     const ready = steps.filter(w => !row.has(w.id) && w.dependsOn.every(p => row.has(p)));
     const last = (w: MapStep) => Math.max(-1, ...w.dependsOn.map(p => row.get(p)!));
-    ready.sort((a, b) => Number(needsYou.has(b.id)) - Number(needsYou.has(a.id)) || last(b) - last(a));
+    ready.sort((a, b) => Number(b.id === first) - Number(a.id === first) || Number(needsYou.has(b.id)) - Number(needsYou.has(a.id)) || last(b) - last(a));
     row.set(ready[0]!.id, row.size);
   }
   const loops = links.filter(l => row.get(l.to)! - row.get(l.from)! > 1);

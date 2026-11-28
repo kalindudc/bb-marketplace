@@ -77,7 +77,7 @@ Tavern also keeps Durable memory for project notes that outlive a single quest (
 ## The Common room, The map, and the strip
 
 - **The Common room** is Tavern's home page: a live hearth, a summary of what changed since your last visit, the Needs you queue, Decided for you, the review queue, and all active and returned quests.
-- **The quest page** opens with a short brief. Folded sections hold the complete record, including one waypoint list and a dependency view that links back to it. The device remembers how you leave the folds.
+- **The quest page** shows the phase road, a status line, and a drawn map from the next waypoint. The folded record below keeps the waypoint details and their dependencies. Returned and stopped quests lead with their outcome and keep the full map folded by default. The device remembers the folds and the map view.
 - **The map** shows live connections across four columns (Keepers, Quests, Party and asks, and Waiting on) so you can trace any quest at a glance.
 - **The character strip and widget** sit above your chat composer. Member strips show quest work as a road with stops where characters work and wait. Keeper strips show quest signposts and a camp where the Keeper rests between turns. The widget gives you live quest controls even if you turn off the strip.
 

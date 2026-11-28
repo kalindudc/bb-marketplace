@@ -28,16 +28,18 @@ If work changes while a Keeper's own card is open, the Keeper can replace it wit
 
 ## Read the quest page
 
-The **Quest brief** says what needs you, what is at risk, what comes next on the longest unfinished path, what you have not seen, and who is working. The path is an order of work, not a time estimate. “Unseen” applies to answers, eligible decisions, and phase changes. Plan changes, blockers, and proof are labelled as current or latest rather than as changes since you last looked.
+A live quest opens with its phase road, settled count and progress bar, and controls. The status line links to open asks, steps ready for you, blocked or rejected work, waypoints awaiting review, and working members. Once the plan is approved, a ready step can need you even when there is no open ask. Answer and decision links flag items you have not seen.
 
-One column below the brief holds **Needs you**, **Answers**, **Progress and risk**, **Latest activity**, **Party**, **Decided for you**, **Work record**, and **Manage quest**. Tavern remembers the folds on this device across quests. Needs you starts open when an action waits for you. If you close it, only that quest remembers the close, and a new ask there can open it again. If only receipts remain, open Past asks directly. A direct link can open a fold and focus its item without changing your saved folds.
+The **Quest map** starts near the next waypoint on the longest unfinished path. The path shows order, not a time estimate. Select a waypoint to open its details. On a phone, the map becomes a vertical trail. **Full map** reveals the rest of the road, including walked steps. **Walked road folded** opens the settled work record. Short quests show all their open steps at once. With a keyboard, use the arrow keys on a waypoint title to move through the map, then press Enter to open the focused step.
+
+Below the map, the record holds **Needs you**, **Answers**, **Progress and risk**, **Latest activity**, **Party**, **Decided for you**, **Work record**, and **Manage quest**. Tavern remembers the folds on this device across quests. Needs you starts open when an action waits for you. If you close it, only that quest remembers the close, and a new ask there can open it again. If only receipts remain, open Past asks directly. A direct link can open a fold and focus its item without changing your saved folds.
 
 - Use **Needs you** to answer an ask or read its receipt in **Past asks**. Use **Answers** for the Keeper's written replies and search. **Messages without a linked answer** means no explicit link was recorded, not that the Keeper never replied or acted.
-- Open **Progress and risk** for the waypoint list, the count of reviews waiting for you, and pull requests. **Dependencies** links those same waypoints without repeating their details. Each waypoint shows its title and state. Open it to see what counts as done, the evidence, and any linked actions. **Settled** keeps finished steps folded until you need them. **Plan and changes** holds the criteria and revision history.
+- Open **Progress and risk** for the waypoint list, reviews waiting for you, and pull requests. **Dependencies** lists the prerequisites for each step. Dated proof and the oldest review submission are here too. Each waypoint shows its title and state. Open it to see what counts as done, the evidence, and any linked actions. **Settled** keeps finished steps folded until you need them. **Plan and changes** holds the criteria and revision history.
 - **Latest activity** links to its receipts. **Work record** holds reports, evidence, promises and notes. **Party** holds the roster, member schedules and side quests.
 - **Manage quest** holds names, authority, guardrails, standing rules, spend and finished quest actions. If a spend budget is reached, its recovery controls move to **Needs you**.
 
-Returned quests lead with the outcome, recorded landing evidence, what was left, and one link to **The tale**. Stopped quests tell you what happened and keep the same record without a Tale action. A side quest keeps both its lead link and a separate control for its own Keeper.
+Returned quests lead with the outcome, recorded landing evidence, what was left, and one link to **The tale**. Stopped quests tell you what happened and keep the same record without a Tale action. Both keep a full map, folded by default. A side quest keeps both its lead link and a separate control for its own Keeper.
 
 ## Steering and verbatim wording
 

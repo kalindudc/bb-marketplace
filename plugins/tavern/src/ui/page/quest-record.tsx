@@ -5,7 +5,7 @@ import type { Ask } from "../../shared/schema";
 import { ExpandsMark, SkLines, clockTime } from "../kit";
 import { Time } from "./common";
 import { askOutcome } from "./finished";
-import { PageGlyph } from "./glyphs";
+import { PageGlyph, type PageGlyphName } from "./glyphs";
 import { recordedAskAnchor } from "./model";
 import { usePanelState } from "./panel-state";
 import { RuleRow } from "./record";
@@ -14,16 +14,18 @@ import "./finished.css";
 
 /** A remembered fold of the record: the whole heading is its button, and it says what it holds and how many. */
 const rememberedOpen = (value: unknown) => typeof value === "boolean";
-export function RecordFold({ id, title, count, aside, word = false, open: initial, className = "", children, preview, reveal, nested = false, empty = false, state }: { id: string; title: ReactNode; count?: ReactNode; aside?: ReactNode; word?: boolean; open: boolean; className?: string; children: ReactNode; preview?: ReactNode; reveal?: object; nested?: boolean; empty?: boolean; state?: { open: boolean; change: (open: boolean) => void } }) {
+export type QuestTone = "you" | "bad" | "warn" | "good" | "info";
+export function RecordFold({ id, title, count, aside, mark, word = false, open: initial, className = "", children, preview, reveal, nested = false, empty = false, state }: { id: string; title: ReactNode; count?: ReactNode; aside?: ReactNode; mark?: { name: PageGlyphName; tone: QuestTone }; word?: boolean; open: boolean; className?: string; children: ReactNode; preview?: ReactNode; reveal?: object; nested?: boolean; empty?: boolean; state?: { open: boolean; change: (open: boolean) => void } }) {
   const [saved, setSaved] = usePanelState<boolean | null>(state ? null : id, null, rememberedOpen);
   const [dismissed, setDismissed] = useState<object>();
   const open = !empty && (state?.open ?? ((reveal && reveal !== dismissed) || (saved ?? initial)));
   const body = useId();
   const Heading = nested ? "h3" : "h2";
+  const label = <>{mark && <PageGlyph name={mark.name} className="tv-qmark" />}<span className="tv-rec-tt">{title}</span>{count !== undefined && <>{" "}<span className="tv-count">{count}</span></>}{aside && <>{" "}<span className="tv-colh-aside">{aside}</span></>}</>;
   return <section className={`tv-card tv-rec-fold ${open ? "open" : ""} ${className}`} data-fold={id} aria-labelledby={`${body}-h`}>
-    <Heading className="tv-rec-fh" id={`${body}-h`}>{empty ? <span className="tv-rec-ft tv-rec-static"><span className="tv-rec-tt">{title}</span>{count !== undefined && <>{" "}<span className="tv-count">{count}</span></>}{aside && <>{" "}<span className="tv-colh-aside">{aside}</span></>}</span> :
+    <Heading className={`tv-rec-fh${mark ? " glow" : ""}`} data-tone={mark?.tone} id={`${body}-h`}>{empty ? <span className="tv-rec-ft tv-rec-static">{label}</span> :
       <button type="button" className="tv-rec-ft act" aria-expanded={open} aria-controls={body} onClick={() => { if (state) state.change(!open); else { setDismissed(reveal); setSaved(!open); } }}>
-        <ExpandsMark open={open} /><span className="tv-rec-tt">{title}</span>{count !== undefined && <>{" "}<span className="tv-count">{count}</span></>}{aside && <>{" "}<span className="tv-colh-aside">{aside}</span></>}<span className="tv-sp" />{word && <>{" "}<span className="tv-rec-fw">{open ? "Hide" : "Show"}</span></>}
+        <ExpandsMark open={open} />{label}<span className="tv-sp" />{word && <>{" "}<span className="tv-rec-fw">{open ? "Hide" : "Show"}</span></>}
       </button>}</Heading>
     <div id={body} className={open ? "tv-rec-fb" : undefined} hidden={!open}>{open && children}</div>
     {!open && preview && <div className="tv-rec-fb">{preview}</div>}

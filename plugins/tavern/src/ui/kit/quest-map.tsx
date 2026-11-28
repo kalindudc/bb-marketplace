@@ -2,13 +2,13 @@ import { memberName } from "../../shared/member-name";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { BoardQuestDetail, BoardQuestSummary } from "../../shared/contract";
 import { SHAPE_PATHS } from "../../shared/heraldry";
-import { keeperOwnsWaypoint, keeperSubject, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
+import { keeperOwnsWaypoint, keeperSubject, reviewingWaypoint, resolutionWords, settled, verifiedWaypoint, waypointCheck, waypointLabel } from "../../shared/waypoint";
 import { reviewLimitation } from "../../shared/check-posture";
 import { useRegistry, memberIdentity, type Registry } from "./registry";
 import { Crest } from "./crest";
 import { levelFor, type Level } from "./level";
 import { Glyph, type GlyphName } from "./glyphs";
-import { buildQuestGraph, gutterFits, gutterLayout, orderWaypoints, PORT_Y, trailLayout } from "./quest-map-layout";
+import { buildQuestGraph, gutterFits, gutterLayout, hasApprovedUserSteps, orderWaypoints, PORT_Y, questFrontier, trailLayout } from "./quest-map-layout";
 export { layoutWaypoints } from "./quest-map-layout";
 import { verifiedOf, verifiedWords } from "./rows";
 import { StatusPill } from "./primitives";
@@ -92,7 +92,7 @@ function Mark({ owner, size }: { owner: Owner; size: number }) {
   return <svg className={`wp-mark ${owner.kind === "proposed" ? "proposed" : "open"}`} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d={shape} /></svg>;
 }
 
-type MapProps = { quest: BoardQuestSummary; mode: "plan" | "live" | "tale"; dealt?: boolean; memberCredits?: BoardQuestDetail["memberCredits"]; stretch?: boolean; showChecks?: boolean; rowsOnly?: boolean; drawn?: boolean; onOpenAsk?: (id: string) => void };
+type MapProps = { quest: BoardQuestSummary; mode: "plan" | "live" | "tale"; dealt?: boolean; memberCredits?: BoardQuestDetail["memberCredits"]; stretch?: boolean; showChecks?: boolean; rowsOnly?: boolean; drawn?: boolean; frontier?: boolean; working?: ReadonlySet<string>; onOpenWaypoint?: (id: string) => void; onOpenAsk?: (id: string) => void };
 const STATE_GLYPH: Record<WaypointView["state"], GlyphName> = { planned: "st-none", todo: "st-none", doing: "st-work", blocked: "block", reported: "st-wait", verified: "verified", rejected: "rejected", accepted: "check", done: "check", skipped: "st-none", waived: "st-none" };
 const CHECK_GLYPH: Record<ReturnType<typeof waypointCheck>, GlyphName> = { warden: "verified", keeper: "shield", none: "st-none", you: "ask" };
 
@@ -104,16 +104,22 @@ function ownerKey(w: WaypointView, owner: Owner, keeperThreadId: string) {
 }
 
 export function QuestMap(props: MapProps) {
-  const { quest, mode } = props;
+  const { quest, mode, frontier, working } = props;
+  const ready = mode === "live" && hasApprovedUserSteps(quest);
   const result = useMemo(() => {
-    try { return { graph: buildQuestGraph(quest.waypoints, mode === "live"), rows: orderWaypoints(quest.waypoints) }; }
+    try {
+      const full = buildQuestGraph(quest.waypoints, ready);
+      const graph = frontier ? questFrontier(full, working ?? new Set()) : full;
+      const visible = new Set(graph.steps.map(step => step.id));
+      return { graph, rows: orderWaypoints(quest.waypoints).filter(w => visible.has(w.id)), pathLength: full.lit.length };
+    }
     catch (error) { return { error: String(error instanceof Error ? error.message : error) }; }
-  }, [quest.waypoints, mode]);
+  }, [quest.waypoints, ready, frontier, working]);
   if (result.error !== undefined) return <p className="problem" role="alert">{result.error}</p>;
-  return <QuestRoute {...props} graph={result.graph} rows={result.rows} />;
+  return <QuestRoute {...props} graph={result.graph} rows={result.rows} pathLength={result.pathLength} />;
 }
 
-function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretch = false, showChecks = mode === "plan", rowsOnly = false, drawn = false, onOpenAsk, graph, rows }: MapProps & { graph: ReturnType<typeof buildQuestGraph>; rows: WaypointView[] }) {
+function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretch = false, showChecks = mode === "plan", rowsOnly = false, drawn = false, frontier, working, onOpenWaypoint, onOpenAsk, graph, rows, pathLength }: MapProps & { graph: ReturnType<typeof buildQuestGraph>; rows: WaypointView[]; pathLength: number }) {
   const registry = useRegistry();
   const keyboardHelp = useId();
   const container = useRef<HTMLElement>(null);
@@ -125,7 +131,8 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
   const [cursor, setCursor] = useState<string | null>(null);
   const active = hovered ?? focused;
   const trail = !rowsOnly && width > 0 && !gutterFits(graph, width);
-  const layout = useMemo(() => rowsOnly ? null : trail ? trailLayout(graph, heights, width) : gutterLayout(graph, heights, width, stretch), [graph, heights, width, stretch, trail, rowsOnly]);
+  const first = frontier ? graph.lit[0] : undefined;
+  const layout = useMemo(() => rowsOnly ? null : trail ? trailLayout(graph, heights, width, first) : gutterLayout(graph, heights, width, stretch), [graph, heights, width, stretch, trail, rowsOnly, first]);
 
   useLayoutEffect(() => {
     const section = container.current, ordered = list.current;
@@ -156,33 +163,40 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
     }));
   }, [credits, members, quest, registry.data]);
   const byId = new Map(rows.map(w => [w.id, w]));
+  const checkers = useMemo(() => new Map(quest.members.flatMap(m => m.checkerWaypointId && m.engagement === "active" && m.state !== "failed" ? [[m.checkerWaypointId, m] as const] : [])), [quest.members]);
   const peer = active && byId.has(active) ? ownerKey(byId.get(active)!, owners.get(active)!, quest.keeperThreadId) : undefined;
   const ordered = layout ? [...layout.cards.keys()].map(id => byId.get(id)!) : rows;
-  const tabStop = cursor && byId.has(cursor) ? cursor : ordered[0]?.id;
+  const tabStop = cursor && byId.has(cursor) ? cursor : first ?? ordered[0]?.id;
   const moveFocus = (event: KeyboardEvent<HTMLLIElement>, index: number) => {
-    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if ((target !== event.currentTarget && !target.classList.contains("qm-title-button")) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const next = event.key === "Home" ? 0 : event.key === "End" ? ordered.length - 1
       : event.key === "ArrowRight" || event.key === "ArrowDown" ? Math.min(index + 1, ordered.length - 1)
       : event.key === "ArrowLeft" || event.key === "ArrowUp" ? Math.max(index - 1, 0) : null;
     if (next === null) return;
     event.preventDefault();
-    (list.current?.children[next] as HTMLElement | undefined)?.focus();
+    const card = list.current?.children[next] as HTMLElement | undefined;
+    (onOpenWaypoint ? card?.querySelector<HTMLElement>(".qm-title-button") : card)?.focus();
   };
   const onLitRoad = new Set(graph.lit);
   const labelled = `${drawn ? "Drawn quest map" : "Quest map"}: ${quest.title}`;
-  return <section ref={container} aria-label={labelled} className={`tavern quest-map-container qmap m-${mode}${drawn ? " drawn" : ""}${dealt ? " dealt" : ""}${stretch ? " stretch" : ""}${trail ? " trail" : ""}`} data-part="QuestMap">
+  const hiddenOpen = frontier ? quest.waypoints.filter(w => !settled(w)).length - rows.length : 0;
+  const ready = mode === "live" && hasApprovedUserSteps(quest);
+  const yourMoveFor = (w: WaypointView) => mode !== "tale" && graph.needsYou.has(w.id);
+  return <section ref={container} aria-label={labelled} className={`tavern quest-map-container qmap m-${mode}${drawn ? " drawn" : ""}${dealt ? " dealt" : ""}${stretch ? " stretch" : ""}${trail ? " trail" : ""}${frontier ? " frontier" : ""}`} data-part="QuestMap">
     {showChecks && !quest.waypoints.some(w => waypointCheck(w) === "warden") && <p className="wp-check-note m">No Warden checks on this map</p>}
-    {layout && layout.roads.length > 0 && mode !== "tale" && <div className="map-key m">
-      {graph.lit.length > 0 && <RoadKey tone="lit">Most steps left ({graph.lit.length})</RoadKey>}
-      <RoadKey tone="ahead">Ahead</RoadKey><RoadKey tone="walked">Walked</RoadKey>
+    {layout && (layout.roads.length > 0 || frontier) && (mode !== "tale" || onOpenWaypoint) && <div className="map-key m">
+      {pathLength > 0 && <RoadKey tone="lit">{frontier && graph.lit.length < pathLength ? `Longest path · ${graph.lit.length} of ${pathLength} steps shown` : `Most steps left (${pathLength})`}</RoadKey>}
+      {layout.roads.length > 0 && <RoadKey tone="ahead">Ahead</RoadKey>}{!frontier && <RoadKey tone="walked">Walked</RoadKey>}
     </div>}
     {layout && <span className="sr" id={keyboardHelp}>Use the arrow keys to move between waypoints.</span>}
     <div className="qm-canvas" style={layout ? { width: layout.width, height: layout.height, "--qm-port-y": `${PORT_Y}px` } as CSSProperties : undefined}>
       {layout && <svg className={`qsvg${active ? " linking" : ""}`} width={layout.width} height={layout.height} aria-hidden="true" focusable="false">
         {[...layout.roads.filter(road => !road.lit), ...layout.roads.filter(road => road.lit)].map(road => <path key={JSON.stringify([road.from, road.to])} className={`road ${road.lit ? "lit" : road.walked ? "walked" : "ahead"}${road.from === active || road.to === active ? " on" : ""}`} d={road.path} />)}
         {layout.dots.map(({ id, x, y }) => {
-          const state = byId.get(id)!.state;
-          const className = `qm-port${onLitRoad.has(id) ? " lit" : ""}${graph.needsYou.has(id) ? " your-move" : ""}`;
+          const waypoint = byId.get(id)!;
+          const { state } = waypoint;
+          const className = `qm-port${onLitRoad.has(id) ? " lit" : ""}${yourMoveFor(waypoint) ? " your-move" : ""}`;
           return trail && (state === "blocked" || state === "rejected")
             ? <rect key={id} x={x - 4} y={y - 4} width={8} height={8} className={`${className} ${state}`} />
             : <circle key={id} cx={x} cy={y} r={trail ? 5 : 3} className={className} />;
@@ -193,10 +207,14 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
           const owner = owners.get(w.id)!;
           const box = layout?.cards.get(w.id);
           const { askId } = w;
-          const yourMove = mode !== "tale" && graph.needsYou.has(w.id);
-          const state = waypointLabel(w.state);
+          const yourMove = yourMoveFor(w);
+          const inReview = !!onOpenWaypoint && reviewingWaypoint(w);
+          const state = onOpenWaypoint && w.state === "rejected" ? "Rejected" : inReview ? "Awaiting review" : waypointLabel(w.state);
           const ownerName = owner.kind === "proposed" ? `${owner.name} (proposed)` : owner.name;
           const check = waypointCheck(w);
+          const checker = inReview ? checkers.get(w.id) : undefined;
+          const checkLabel = checker ? `${memberName(checker, registry.data ?? { classes: [], characters: [] })} ${checker.state === "working" ? "checking" : "assigned to check"}`
+            : inReview && check === "warden" ? "Waiting for a Warden" : onOpenWaypoint && check === "you" && !ready ? "User step" : checkWord(w);
           const timing = [w.leadTime ?? "lead time unknown", w.dependsOn.length ? `after ${w.dependsOn.map(d => d.replace(/^w/, "")).join(", ")}` : null].filter(Boolean).join(" · ");
           const credit = credits && creditLine(w, owner, quest, registry.data, credits);
           const verifier = w.verifiedBy ? members.get(w.verifiedBy) : undefined;
@@ -204,34 +222,40 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
             : !credit && verifiedWaypoint(w) ? `Verified by ${verifier ? memberName(verifier, registry.data ?? { classes: [], characters: [] }) : "a Warden"}` : null;
           const ask = askId && onOpenAsk && <button type="button" className="btn sm wp-ask" aria-label={`Answer ask: ${w.title}`} onClick={() => onOpenAsk(askId)}><Glyph name="ask" />Answer ask</button>;
           const side = w.sideQuest && <SideQuestLine side={w.sideQuest} />;
+          const next = w.id === first;
+          const busy = working?.has(w.id);
           if (!layout) return <li key={w.id} className={`wp${settled(w) ? " settled" : ""}${w.state === "doing" ? " cur" : ""}${yourMove ? " your-move" : ""}`}>
             <span className="qm-crest" aria-hidden="true"><Mark owner={owner} size={20} /></span>
             <div className="qm-row-text" data-content><b>{w.title}</b>
-              <span className="qm-row-meta m">{credit || (yourMove ? "Your move" : owner.kind === "outside" ? `Waits on ${ownerName}` : ownerName)}{showChecks && <> · <span className="wp-check">{checkWord(w)}</span></>} · {timing}{mode === "tale" && !credits && ` · ${w.evidenceCount} evidence`}</span>
+              <span className="qm-row-meta m">{credit || (yourMove ? w.askId && !ready ? "Ask open" : "Your move" : owner.kind === "outside" ? `Waits on ${ownerName}` : ownerName)}{showChecks && <> · <span className="wp-check">{checkWord(w)}</span></>} · {timing}{mode === "tale" && !credits && ` · ${w.evidenceCount} evidence`}</span>
               {proof && <span className="qm-row-meta m">{proof}</span>}
               {w.rejectedReason && <span className="qm-row-meta m">Rejected: {w.rejectedReason}</span>}
               {w.resolutionReason && <span className="qm-row-meta m">{w.resolutionReason}</span>}{ask}{side}
             </div>
             {!(mode === "plan" && w.state === "planned") && <StatusPill status={w.state} mark={w.state === "done" ? "·" : undefined}>{waypointLabel(w.state)}</StatusPill>}
           </li>;
-          return <li key={w.id} data-waypoint={w.id} tabIndex={w.id === tabStop ? 0 : -1} aria-describedby={w.id === tabStop ? keyboardHelp : undefined}
-            className={`wp o-${owner.kind} s-${w.state}${settled(w) ? " settled" : ""}${yourMove ? " your-move" : ""}${peer && w.id !== active && ownerKey(w, owner, quest.keeperThreadId) === peer ? " peer" : ""}`}
+          return <li key={w.id} data-waypoint={w.id} tabIndex={onOpenWaypoint ? undefined : w.id === tabStop ? 0 : -1} aria-describedby={!onOpenWaypoint && w.id === tabStop ? keyboardHelp : undefined}
+            className={`wp o-${owner.kind} s-${w.state}${settled(w) ? " settled" : ""}${yourMove ? " your-move" : ""}${next ? " next-waypoint" : ""}${peer && w.id !== active && ownerKey(w, owner, quest.keeperThreadId) === peer ? " peer" : ""}`}
             style={box ? { left: box.x, top: box.y, width: box.width, "--i": i } as CSSProperties : undefined}
             onPointerEnter={e => { if (e.pointerType !== "touch") setHovered(w.id); }} onPointerLeave={() => setHovered(null)}
-            onKeyDown={e => moveFocus(e, i)} onFocus={e => { setHovered(null); setFocused(w.id); if (e.target === e.currentTarget) setCursor(w.id); }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null); }}>
+            onKeyDown={e => moveFocus(e, i)} onFocus={e => { setHovered(null); setFocused(w.id); if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("qm-title-button")) setCursor(w.id); }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null); }}>
             <span className="qm-crest" aria-hidden="true"><Mark owner={owner} size={24} /></span>
             <div className="qm-step">
-              <div className="qm-heading"><span className="qm-number num m" aria-label={`Waypoint ${w.id.replace(/^w/, "")}`}>{w.id.replace(/^w/, "")}</span><b className="qm-title" data-content>{w.title}</b></div>
+              {(next || busy) && <div className="qm-frontier-marks">{next && <span><Glyph name="quest-map" />Next on the path</span>}{busy && <span><Glyph name="st-work" />Working now</span>}</div>}
+              <div className="qm-heading"><span className="qm-number num m" aria-label={`Waypoint ${w.id.replace(/^w/, "")}`}>{w.id.replace(/^w/, "")}</span><b className={`qm-title${onOpenWaypoint ? " actionable" : ""}`} data-content>{onOpenWaypoint ? <button className="qm-title-button" type="button" title={w.title} tabIndex={w.id === tabStop ? 0 : -1} aria-describedby={w.id === tabStop ? keyboardHelp : undefined} onClick={() => onOpenWaypoint(w.id)}><span>{w.title}</span></button> : w.title}</b></div>
               <div className="qm-meta">
-                <span className="qm-owner" title={owner.identity?.cls.label}>{ownerName}{yourMove && owner.kind !== "you" ? " · Your move" : ""}</span>
-                <span className="qm-state" title={resolutionWords(w)}><Glyph name={yourMove ? "ask" : STATE_GLYPH[w.state]} />{state}</span>
-                <span className="wp-check"><Glyph name={CHECK_GLYPH[check]} />{checkWord(w)}</span>
+                <span className="qm-owner" title={owner.identity?.cls.label}>{frontier && ownerName === "Unassigned" ? "No one is assigned yet" : ownerName}{yourMove && (frontier || owner.kind !== "you") ? w.askId && !ready ? " · Ask open" : " · Your move" : ""}</span>
+                <span className="qm-state" title={resolutionWords(w)}><Glyph name={yourMove ? "ask" : inReview ? "st-wait" : STATE_GLYPH[w.state]} />{state}</span>
+                <span className="wp-check"><Glyph name={CHECK_GLYPH[check]} />{checkLabel}</span>
               </div>
-              {credit && <p className="qm-detail m">{credit}</p>}
-              {proof && <p className="qm-detail m">{proof}</p>}
-              <p className="qm-detail m">{timing}{mode === "tale" && !credits && ` · ${w.evidenceCount} evidence`}</p>
-              {w.rejectedReason && <p className="qm-detail m" data-content>Rejected: {w.rejectedReason}</p>}
-              {w.resolutionReason && <p className="qm-detail m" data-content>{w.resolutionReason}</p>}
+              {onOpenWaypoint && !frontier && w.dependsOn.length > 0 && <p className="qm-detail m">Comes after {w.dependsOn.map(id => id.replace(/^w/, "")).join(", ")}</p>}
+              {!onOpenWaypoint && <>
+                {credit && <p className="qm-detail m">{credit}</p>}
+                {proof && <p className="qm-detail m">{proof}</p>}
+                <p className="qm-detail m">{timing}{mode === "tale" && !credits && ` · ${w.evidenceCount} evidence`}</p>
+                {w.rejectedReason && <p className="qm-detail m" data-content>Rejected: {w.rejectedReason}</p>}
+                {w.resolutionReason && <p className="qm-detail m" data-content>{w.resolutionReason}</p>}
+              </>}
               {!w.resolutionReason && w.state === "done" && <span className="sr">{resolutionWords(w)}</span>}
               {ask}
               {side}
@@ -240,6 +264,7 @@ function QuestRoute({ quest, mode, dealt = false, memberCredits: credits, stretc
         })}
       </ol>
     </div>
+    {hiddenOpen > 0 && <p className="qm-frontier-more m">{hiddenOpen} more {hiddenOpen === 1 ? "open waypoint" : "open waypoints"} on the full map</p>}
   </section>;
 }
 

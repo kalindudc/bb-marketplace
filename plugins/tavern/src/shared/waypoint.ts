@@ -39,3 +39,7 @@ export function resolutionWords(waypoint: Pick<Waypoint, "actor" | "check"> & { 
 export const verifiedWaypoint = (waypoint: { state: WaypointState }) => waypoint.state === "verified";
 export const settled = (waypoint: { state: WaypointState }) =>
   verifiedWaypoint(waypoint) || waypoint.state === "accepted" || waypoint.state === "done" || waypoint.state === "skipped" || waypoint.state === "waived";
+
+export const blockedWaypoint = (w: { state: WaypointState }) => w.state === "blocked" || w.state === "rejected";
+export const reviewingWaypoint = (w: { state: WaypointState; readyEvidenceCount?: number }) =>
+  !settled(w) && !blockedWaypoint(w) && (w.state === "reported" || (w.readyEvidenceCount ?? 0) > 0);

@@ -72,7 +72,8 @@ it("the full held page retains the production ask, suggests no new hire and Resu
   const plugin = await loadPluginApp(async () => ({ default: definePluginApp(registerPageSurfaces) }));
   const page = renderSlot(plugin.navPanels[0]!, { subPath: `quest/${quest.id}` }, { pluginId: "tavern", experimental_rpcContract: rpcContract, rpc: { registry: () => scenes.registry, room: () => room, boardQuest: () => heldDetail, resumeBoardQuest: resume } }); slots.push(page);
   await page.findByRole("heading", { level: 1, name: quest.title }, { timeout: 3000 });
-  assertHeld(page.container.querySelector(".tv-ghead")?.textContent);
+  assertHeld(page.container.querySelector(".tv-ghead .tv-facts")?.textContent);
+  expect(page.getByRole("list", { name: /^Quest road:/ })).toBeTruthy();
   expect(page.container.textContent).toContain("Deploy this change?");
   expect(page.getAllByRole("button").map(b => b.textContent).join("\n")).not.toMatch(/hire now|hire for|^Form the party/im);
   fireEvent.click(page.getByRole("button", { name: /^Resume$/ })); await waitFor(() => expect(resume).toHaveBeenCalled());

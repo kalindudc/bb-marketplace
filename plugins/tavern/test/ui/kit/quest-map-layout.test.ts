@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildQuestGraph, gutterLayout, trailLayout, type MapStep } from "../../../src/ui/kit/quest-map-layout";
+import { buildQuestGraph, gutterLayout, questFrontier, trailLayout, type MapStep } from "../../../src/ui/kit/quest-map-layout";
 
 type Point = [number, number];
 const step = (id: string, dependsOn: string[] = [], fields: Partial<MapStep> = {}): MapStep => ({ id, dependsOn, actor: "agent", state: "todo", ...fields });
@@ -61,6 +61,16 @@ describe("the quest map layout", () => {
     expect(skip.path).toMatch(/H/);
     const fan = layout.roads.filter(r => r.from === "w1");
     expect(new Set(fan.map(r => samples(r.path)[0]!.join(","))).size).toBe(1);
+  });
+
+  it("keeps real readiness and edges when the frontier hides prerequisites", () => {
+    const steps = [step("walked", [], { state: "verified" }), step("unseen"), step("start", ["walked"]), step("turn", ["start"]), step("finish", ["turn"]),
+      step("you", ["unseen"], { actor: "user", state: "blocked" }), step("ready", ["walked"], { actor: "user" })];
+    const frontier = questFrontier(buildQuestGraph(steps), new Set());
+    expect(frontier.steps.map(w => w.id)).toEqual(["start", "turn", "finish", "you", "ready"]);
+    expect([...frontier.needsYou]).toEqual(["ready"]);
+    expect(frontier.links.map(({ from, to, lit }) => [from, to, lit])).toEqual([["start", "turn", true], ["turn", "finish", true]]);
+    expect([...trailLayout(frontier, new Map(), 390, frontier.lit[0]).cards.keys()][0]).toBe("start");
   });
 
   it("computes the full width required for a deep graph without squeezing cards", () => {

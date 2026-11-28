@@ -28,7 +28,140 @@ async function mount(detail: BoardQuestDetail = railDetail, suffix = "", room = 
   return slot;
 }
 
+const headerFacts = (slot: RenderedSlot) => slot.container.querySelector<HTMLElement>(".tv-qhead .tv-facts")!;
+function expectHeaderProgress(slot: RenderedSlot, count: number, total: number) {
+  const facts = headerFacts(slot);
+  expect(within(facts).getByText(`${count} of ${total} settled`)).toBeTruthy();
+  const bar = facts.querySelector("progress");
+  expect(bar?.value).toBe(count);
+  expect(bar?.max).toBe(total);
+}
+
 const index = (slot: RenderedSlot, name: string) => within(slot.getByRole("region", { name: "Quest details" })).getByRole("button", { name: new RegExp(`^${name}(?: |$)`) });
+
+it("lights the quest road and map, shows the real frontier, and unfolds walked work on request", async () => {
+  const { askId: _askId, ...original } = busy.quest.waypoints[0]!;
+  const steps = [
+    ["w1", "Sight the harbor", "verified", []],
+    ["w2", "Align the lantern", "todo", ["w1"]],
+    ["w3", "Test the afternoon signal", "todo", ["w2"]],
+    ["w4", "Record the evening passage", "todo", ["w3"]],
+    ["w5", "File the last crossing notice", "todo", ["w4"]],
+  ] as const;
+  const waypoints = steps.map(([id, title, state, dependsOn]) => ({ ...original, id, title, state, actor: "agent" as const, dependsOn: [...dependsOn], ownerMember: null }));
+  const slot = await mount({ ...busy, asks: [], attention: attentionView(), quest: { ...busy.quest, waypoints } });
+  expect(slot.getByRole("list", { name: /^Quest road:/ }).closest("header")?.classList.contains("glow")).toBe(true);
+  const map = within(slot.getByRole("region", { name: "Quest map" }));
+  expect(map.getByText("Next on the path").closest('[data-waypoint="w2"]')).not.toBeNull();
+  expectHeaderProgress(slot, 1, 5);
+  fireEvent.click(map.getByRole("button", { name: "Walked road folded" }));
+  await waitFor(() => expect(document.activeElement).toBe(index(slot, "Settled")));
+  expect(within(slot.getByRole("region", { name: /^Progress and risk/ })).queryByText("1 of 5 settled")).toBeNull();
+  expect(index(slot, "Settled").getAttribute("aria-expanded")).toBe("true");
+  expect(map.queryByText("Sight the harbor")).toBeNull();
+  expect(map.queryByText("File the last crossing notice")).toBeNull();
+  const full = map.getByRole("button", { name: "Full map · 5" });
+  expect(full.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(full);
+  expect(map.getByText("Sight the harbor")).toBeTruthy();
+  expect(map.getByRole("button", { name: "File the last crossing notice" })).toBeTruthy();
+  expect(map.queryByRole("button", { name: /Walked road folded/ })).toBeNull();
+  slot.lifecycle.unmount();
+  const remount = await mount({ ...busy, asks: [], attention: attentionView(), quest: { ...busy.quest, id: "other-harbor", waypoints } });
+  const again = within(remount.getByRole("region", { name: "Quest map" }));
+  expect(again.getByRole("button", { name: "Sight the harbor" })).toBeTruthy();
+  fireEvent.click(again.getByRole("button", { name: "Back to the next step" }));
+  expect(again.queryByText("Sight the harbor")).toBeNull();
+  const next = again.getByRole("button", { name: "Align the lantern" });
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  next.focus();
+  fireEvent.keyDown(next, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(again.getByRole("button", { name: "Test the afternoon signal" }));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(next);
+  fireEvent.click(next);
+  await waitFor(() => expect(document.activeElement?.closest("details[open]")?.id).toBe("tv-waypoint-w2"));
+});
+
+it.each(["done", "stopped"] as const)("keeps the %s map closed by default, remembers it, and links to the settled record", async phase => {
+  const step = { ...finished.quest.waypoints[0]!, state: "verified" as const };
+  const detail = { ...finished, attention: attentionView(), quest: { ...finished.quest, phase, waypoints: [step, ...finished.quest.waypoints.slice(1).map(w => ({ ...w, state: "todo" as const }))] } };
+  const slot = await mount(detail);
+  const map = within(slot.getByRole("region", { name: "Quest map" }));
+  expect(map.getByRole("button", { name: "Show quest map" }).getAttribute("aria-expanded")).toBe("false");
+  expect(map.queryByRole("button", { name: step.title })).toBeNull();
+  expect(slot.queryByText(/Unseen for you|caught up/)).toBeNull();
+  expectHeaderProgress(slot, 1, detail.quest.waypoints.length);
+  fireEvent.click(map.getByRole("button", { name: "Show quest map" }));
+  expect(map.getByRole("list", { name: "Waypoints in order" })).toBeTruthy();
+  fireEvent.click(map.getByRole("button", { name: step.title }));
+  await waitFor(() => expect(document.activeElement?.closest("details[open]")?.id).toBe(`tv-waypoint-${step.id}`));
+  slot.lifecycle.unmount();
+  const chart = (await mount(detail)).getByRole("region", { name: "Quest map" });
+  const again = within(chart);
+  expect(within(chart.querySelector("header")!).getByRole("button", { name: "Hide quest map" }).getAttribute("aria-expanded")).toBe("true");
+  expect(again.getByRole("button", { name: step.title })).toBeTruthy();
+  fireEvent.click(within(chart.querySelector("footer")!).getByRole("button", { name: "Hide quest map" }));
+  expect(again.queryByRole("button", { name: step.title })).toBeNull();
+  expect(document.activeElement).toBe(again.getByRole("button", { name: "Show quest map" }));
+});
+
+it.each(["scout", "greenlight", "build"] as const)("does not offer a user step before the %s quest is approved", async phase => {
+  const { askId: _askId, ...original } = busy.quest.waypoints[0]!;
+  const first = { ...original, actor: "user" as const, check: "you" as const, state: "planned" as const, dependsOn: [] };
+  const slot = await mount({ ...busy, attention: attentionView(), asks: [], quest: { ...busy.quest, phase, greenlitVersion: null, waypoints: [first] } });
+  expectHeaderProgress(slot, 0, 1);
+  expect(slot.queryByRole("button", { name: /ready for you/ })).toBeNull();
+  const map = within(slot.getByRole("region", { name: "Quest map" }));
+  expect(map.getByRole("button", { name: first.title }).closest("li")?.classList.contains("your-move")).toBe(false);
+  expect(map.queryByText(/Your move|you mark done/)).toBeNull();
+});
+
+it("shows every open card on a short quest without frontier notices or duplicate header facts", async () => {
+  const start = { ...busy.quest.waypoints[0]!, actor: "agent" as const, dependsOn: [], state: "verified" as const };
+  const open = ["Open the east gate", "Open the west gate", "Take a reading"].map((title, i) => ({ ...start, id: `w${i + 41}`, title, dependsOn: [start.id], state: "todo" as const }));
+  const slot = await mount({ ...busy, asks: [], attention: attentionView(), quest: { ...busy.quest, phase: "build", waypoints: [start, ...open] } });
+  const chart = within(slot.getByRole("region", { name: "Quest map" }));
+  for (const step of open) expect(chart.getByRole("button", { name: step.title })).toBeTruthy();
+  expect(chart.queryByText(/walked road folded|more open waypoints/i)).toBeNull();
+  expectHeaderProgress(slot, 1, 4);
+  expect(headerFacts(slot).textContent).toMatch(/Build.*1 of 4 settled.*updated/);
+});
+
+it("preserves the full status title for hover and assistive technology", async () => {
+  const title = "The east crossing can keep reporting during calibration";
+  const summary = { id: "signal-answer", title, keeperThreadId: busy.quest.keeperThreadId, boardQuestId: busy.quest.id, createdAt: min(3), seen: false, correctedBy: null };
+  const slot = await mount({ ...busy, summaries: [summary], attention: { ...askAttention, summaries: 1 } });
+  const link = slot.getByRole("button", { name: `Latest answer: ${title}` });
+  expect(link.title).toBe(title);
+  expect(link.getAttribute("data-preview")).toBe("true");
+});
+
+it("counts ready user steps without an ask and gives live signals and folds a glyph and tone", async () => {
+  const { askId: _askId, ...original } = busy.quest.waypoints[0]!;
+  const ready = { ...original, actor: "user" as const, id: "w1", title: "Choose the crossing", state: "todo" as const, dependsOn: [] };
+  const blocked = { ...ready, id: "w2", actor: "agent" as const, state: "blocked" as const };
+  const waiting = { ...ready, id: "w3", title: "Review the crossing", dependsOn: ["w2"] };
+  const report = { ...blocked, id: "w4", state: "reported" as const };
+  const slot = await mount({ ...busy, asks: [], attention: attentionView(), quest: { ...busy.quest, checkPlanVersion: busy.quest.planVersion, waypoints: [ready, blocked, waiting, report] } });
+  const status = within(slot.getByRole("region", { name: "Quest brief" }));
+  const yours = status.getByRole("button", { name: "1 step ready for you" });
+  expect(yours.querySelector(".tv-g-you")).toBeTruthy();
+  expect(yours.getAttribute("data-tone")).toBe("you");
+  expect(status.queryByText("Nothing needs you.")).toBeNull();
+  const risk = status.getByRole("button", { name: "1 blocked or rejected waypoint" });
+  expect(risk.querySelector(".tv-g-fail")).toBeTruthy();
+  const review = status.getByRole("button", { name: "1 waypoint awaiting review" });
+  expect(review.querySelector(".tv-g-shield")).toBeTruthy();
+  expect(index(slot, "Progress and risk").querySelector(".tv-g-plan")).toBeTruthy();
+  expect(slot.getByRole("region", { name: "Quest map" }).classList.contains("glow")).toBe(true);
+  fireEvent.click(yours);
+  await waitFor(() => expect(document.activeElement?.closest("details[open]")?.id).toBe("tv-waypoint-w1"));
+  fireEvent.click(risk);
+  await waitFor(() => expect(document.activeElement?.closest("details[open]")?.id).toBe("tv-waypoint-w2"));
+  fireEvent.click(review);
+  await waitFor(() => expect(document.activeElement?.closest("details[open]")?.id).toBe("tv-waypoint-w4"));
+});
 
 it("opens an empty quest with a calm brief and every detail fold closed", async () => {
   const empty = { ...railDetail, asks: [], rules: [], attention: attentionView(), quest: { ...railDetail.quest, plan: null, waypoints: [], members: [] } };
@@ -123,33 +256,35 @@ it.each(["waypoint", "decision", "report", "summary"] as const)("opens a deep-li
 it("shows dated entry proof separately from a settled waypoint and never counts a reopened step as settled", async () => {
   const waypoints = railDetail.quest.waypoints.map((w, i) => ({ ...w, state: i === 0 ? "verified" as const : i === 1 ? "reported" as const : "doing" as const, ...(i === 0 ? { lastProofAt: min(20) } : i === 1 ? { lastProofAt: min(7), reviewWaitingSince: min(11) } : {}) }));
   const slot = await mount({ ...railDetail, quest: { ...railDetail.quest, waypoints } });
-  const brief = slot.getByRole("region", { name: "Quest brief" });
-  expect(within(brief).getByText(/Latest proof on a finished step/).textContent).toContain(waypoints[0]!.title);
-  expect(within(brief).getByText(/Newer proof, step still open/).textContent).toContain(waypoints[1]!.title);
-  expect(within(brief).getByText(/Oldest submission/).textContent).toContain(waypoints[1]!.title);
-  expect(slot.getByText(`1 of ${waypoints.length} settled`)).toBeTruthy();
-  const track = slot.container.querySelector("progress");
-  expect(track?.value).toBe(1);
-  expect(track?.max).toBe(waypoints.length);
+  expect(slot.queryByText(/Latest proof on a finished step/)).toBeNull();
+  fireEvent.click(index(slot, "Progress and risk"));
+  const progress = within(slot.getByRole("region", { name: /^Progress and risk/ }));
+  expect(progress.getByText(/Latest proof on a finished step/).textContent).toContain(waypoints[0]!.title);
+  expect(progress.getByText(/Newer proof, step still open/).textContent).toContain(waypoints[1]!.title);
+  expect(progress.getByText(/Oldest submission/).textContent).toContain(waypoints[1]!.title);
+  expectHeaderProgress(slot, 1, waypoints.length);
+  expect(progress.queryByText(`1 of ${waypoints.length} settled`)).toBeNull();
 });
 
-it("says when no one is assigned and keeps the full brief link title accessible", async () => {
+it("says when no one is assigned and keeps the full waypoint title accessible", async () => {
   const title = "Check every station before the warning bell goes live, then repeat the afternoon signal with the spare battery and record the result in the handover note";
   const waypoint = { ...busy.quest.waypoints[0]!, title, actor: "agent" as const, owner: null, ownerMember: null, state: "todo" as const, dependsOn: [] };
-  const slot = await mount({ ...busy, quest: { ...busy.quest, members: [], waypoints: [waypoint] } });
-  const brief = within(slot.getByRole("region", { name: "Quest brief" }));
-  const next = brief.getByRole("button", { name: title });
-  expect(next.closest("p")?.textContent).toBe(`Next: ${title}`);
-  expect(brief.getByText("No one is assigned yet · 1 step left on the longest path.")).toBeTruthy();
+  const slot = await mount({ ...busy, quest: { ...busy.quest, plan: null, members: [], waypoints: [waypoint] } });
+  const map = within(slot.getByRole("region", { name: "Quest map" }));
+  const next = map.getByRole("button", { name: title });
+  expect(next.closest("li")?.textContent).toContain("Next on the path");
+  expect(next.closest("li")?.textContent).toContain("No one is assigned yet");
+  expect(map.getByText("Most steps left (1)")).toBeTruthy();
   expect(next.title).toBe(title);
 });
 
-it.each(["outside", "warden"] as const)("keeps the next owner in parentheses when it is %s", async owner => {
+it.each(["outside", "warden"] as const)("distinguishes an outside owner from a Warden review on the next card (%s)", async owner => {
   const waypoint = { ...busy.quest.waypoints[0]!, actor: owner === "outside" ? "outside" as const : "agent" as const, owner: owner === "outside" ? "Pat" : null,
     check: "warden" as const, ownerMember: null, state: owner === "outside" ? "todo" as const : "reported" as const, dependsOn: [] };
   const slot = await mount({ ...busy, quest: { ...busy.quest, members: [], waypoints: [waypoint] } });
-  const brief = within(slot.getByRole("region", { name: "Quest brief" }));
-  expect(brief.getByRole("button", { name: waypoint.title }).closest("p")?.textContent).toContain(owner === "outside" ? "(Pat)." : "(waiting for a Warden).");
+  const map = within(slot.getByRole("region", { name: "Quest map" }));
+  const card = within(map.getByRole("button", { name: waypoint.title }).closest("li")!);
+  expect(card.getByText(owner === "outside" ? "Pat" : "Waiting for a Warden")).toBeTruthy();
 });
 
 it("labels the budget for reviews waiting for you and links a held hire to the allowance", async () => {
@@ -169,7 +304,8 @@ it("names the unconfirmed stops without claiming the members stopped", async () 
   const member = { ...busy.quest.members[0]!, engagement: "stopping" as const };
   const slot = await mount({ ...busy, quest: { ...busy.quest, phase: "stopping", members: [member], stopUnconfirmed: 2 } });
   const brief = within(slot.getByRole("region", { name: "Quest brief" }));
-  expect(brief.getByText(/2 stops not confirmed/).textContent).toContain("Juno");
+  expect(brief.getByRole("heading", { name: "2 stops not confirmed" })).toBeTruthy();
+  expect(brief.getByRole("list", { name: "Members whose stop isn’t confirmed" }).textContent).toContain("Juno");
   expect(brief.queryByText(/No members working|No unfinished waypoints/)).toBeNull();
 });
 
