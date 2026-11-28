@@ -193,6 +193,9 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
       {closing?.draft.fromSteer && <blockquote className="close-quote"><b>You said, {clockTime(closing.draft.fromSteer.at)}:</b> <span data-content>“{closing.draft.fromSteer.text}”</span></blockquote>}
       {early?.draft.noPlan && early.draft.reason && <p className="m" data-content>Reason for closing early: {early.draft.reason}</p>}
       {early && <WaiverRows items={early.draft.unsettled} />}
+      {closing?.draft.verifiedWork?.length ? <ul className="waiver-rows" role="list" aria-label="Where verified work landed">
+        {closing.draft.verifiedWork.map(({ commit, location }) => <li key={commit}><span><code title={commit}>{commit.slice(0, 7)}</code>{" · "}<span data-content>{location}</span></span></li>)}
+      </ul> : null}
       {closing?.draft.pullRequests?.length && !(closing.type === "conclude" && closing.draft.lead) ? <fieldset className="close-prs">
         <legend>Open pull requests</legend>
         <p className="m">These choices apply only if you close the quest. Pull requests stay open unless you choose Close pull request.</p>

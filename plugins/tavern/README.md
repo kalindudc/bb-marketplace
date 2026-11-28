@@ -28,7 +28,7 @@ bb tavern guard status
 2. **Approve the plan.** The Keeper hires Rangers to scout, then proposes a plan with deliverables (waypoints), check methods, and an optional spend cap. Explicit approval is the default before building starts.
 3. **Steer from the same thread.** Keep talking to the Keeper. A Keeper opens one quest. For a separate goal, choose a side quest or a draft for a new Keeper. Name the quest if an older Keeper holds more than one. Questions, asides, and standing rules stay separate from plan changes.
 4. **Answer Needs you.** Handle open asks on the Common room, quest page, or composer widget, and open member reports in the side panel for news. The Journal holds the proof that moves waypoints.
-5. **Conclude and read the tale.** A quest never closes itself. Your answer to the Keeper's closing ask writes the tale and archives the party without committing, pushing, or merging for you.
+5. **Conclude and read the tale.** The card shows where any checked commits landed or why they’re staying unmerged. Concluding writes the tale and archives the party. It never commits, pushes, or merges for you.
 
 > Scouting and coordination use model turns too. Set a spend budget on the quest or plan if you want Tavern to hold new hires at a dollar cap.
 

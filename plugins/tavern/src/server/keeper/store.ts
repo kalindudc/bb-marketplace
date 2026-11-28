@@ -1000,6 +1000,8 @@ export class KeeperStore {
       const previous = this.get("pullRequests", id);
       if (previous && (previous.owner !== input.owner || previous.boardQuestId !== input.boardQuestId || previous.keeperThreadId !== input.keeperThreadId)) throw new Error("This branch already has a pull request and an owner; reuse that record.");
       if (previous && previous.base !== input.base) throw new Error(`This branch's draft targets ${previous.base}; moving it comes later`);
+      // A later push to this branch must not change what this PR merged.
+      if (previous?.state === "merged" && previous.url === input.url) return previous;
       const state = previous && previous.url !== input.url ? "draft" : previous?.state ?? input.state;
       const prior = previous?.url === input.url ? previous : null;
       const next = pullRequestSchema.parse({ ...input, state, memberThreadId: previous?.memberThreadId ?? input.memberThreadId ?? input.owner, id,

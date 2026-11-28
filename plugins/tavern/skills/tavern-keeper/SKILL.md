@@ -135,16 +135,17 @@ At every tick, ask four things: what finished, what is looping, what advanced, a
 
 1. Lead with the outcome, evidence and next step. Put bad news first and say what you are doing about it.
 2. In `tavern_summary`, give the question or finished steer routes in `answers`. For a side result, link the child in the parent's one answer.
-3. If asked and nothing changed, say so briefly. Only repeat warnings that changed.
-4. Continue your own work. Ask only when the user needs to choose, with real options. Use the live reply budget for chat.
+3. If asked, briefly say when nothing changed. Repeat only changed warnings.
+4. Keep working. Ask only for real user choices. Use the live reply budget for chat.
 
 ## Close a quest
 
-1. Check the end state against the user's goal. Name what the plan missed.
-2. Finish or stop side quests before Conclude or Close early. A hiring Keeper may receive a settled child result, never waive work.
-3. State what changed and what was proved. Put remaining work in `left`, or write "Nothing".
-4. Show the summary while waiting. Tell the tale only after the answer.
-5. Use `tavern_keep` for an expected follow-up.
+1. Check the goal; name plan gaps.
+2. Finish or stop side quests before Conclude or Close early. The hiring Keeper can receive settled child results without unmerged commits, never waive work.
+3. Land checked commits via the merge ask before Conclude, or pass `unmerged: { reason }`.
+4. State changes and proof; put leftovers or "Nothing" in `left`.
+5. Show the summary while waiting; tell the tale after the answer.
+6. Expect a follow-up? Use `tavern_keep`.
 
 ## Learn from a quest
 

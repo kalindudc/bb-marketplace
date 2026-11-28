@@ -46,6 +46,31 @@ it("shows the reason, quote, named dispositions and default pull-request choices
   } finally { slot.lifecycle.unmount(); }
 });
 
+const verifiedWork = [
+  { commit: "a".repeat(40), location: "On main" },
+  { commit: "b".repeat(40), location: "In PR #12, merged" },
+  { commit: "c".repeat(40), location: "In PR #13, open: PR only" },
+  { commit: "d".repeat(40), location: "On branch draft-work, not merged: Local experiment" },
+];
+function verifiedCard(): Ask {
+  const ask = model(false, true);
+  if (ask.effect?.type !== "conclude") throw new Error("Expected a Conclude fixture");
+  return { ...ask, effect: { type: "conclude", draft: { ...ask.effect.draft, verifiedWork } } };
+}
+
+it("shows one location for every verified commit before answering Conclude", async () => {
+  const ask = verifiedCard();
+  const slot = renderSlot({ component: () => <AskCard ask={ask} /> } as never, {}, {});
+  try {
+    const rows = within(await slot.findByRole("list", { name: "Where verified work landed" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(verifiedWork.length);
+    for (const [index, row] of rows.entries()) {
+      expect(row.textContent).toContain(verifiedWork[index]!.commit.slice(0, 7));
+      expect(row.textContent).toContain(verifiedWork[index]!.location);
+    }
+  } finally { slot.lifecycle.unmount(); }
+});
+
 it("shows the Keeper's reason on a no-map closing card", async () => {
   const ask = model(true, false);
   const reason = "The alert was fixed upstream before we planned";
@@ -87,5 +112,10 @@ it.runIf(process.env.TAVERN_CLOSING_LAYOUT === "1")("renders closing cards for t
       markup[noPlan ? "early-no-map" : `${early ? "early" : "conclude"}-${withPRs ? "with-pr" : "no-pr"}`] = slot.container.innerHTML;
     } finally { slot.lifecycle.unmount(); }
   }
+  const verified = renderSlot({ component: () => <AskCard ask={verifiedCard()} /> } as never, {}, {});
+  try {
+    await verified.findByRole("list", { name: "Where verified work landed" });
+    markup["conclude-verified"] = verified.container.innerHTML;
+  } finally { verified.lifecycle.unmount(); }
   process.stdout.write("CLOSING_LAYOUT=" + JSON.stringify(markup) + "\n");
 });

@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS } from "../../shared/settings";
 import { IntakeLimits, limitMessage, type LimitValues } from "../../shared/limits";
 import { changeSummary, clip } from "./text";
 
+export const CHECKER_SNAPSHOT_EVIDENCE = "Tavern checker snapshot commit";
 export const ACTIONS = ["add", "split", "add_step", "list", "toggle", "update", "delete", "clear", "reorder", "reparent", "undo", "redo", "rules", "skill", "start", "done", "block", "reopen", "verify", "reject", "skip", "note", "link", "get", "settle", "wait"] as const;
 const shortId = z.string().regex(/^[0-9a-z]{2,8}$/);
 export const actionSchema = z.object({
@@ -313,7 +314,7 @@ export function applyAction(original: JournalEntry[], input: JournalAction, ctx:
         if (status === "doing" && !delegated(e)) for (const other of entries) if (other.id !== e.id && other.status === "doing" && !delegated(other)) setStatus(other, "todo");
         if (action.action === "verify" || action.action === "reject") {
           const evidence = [...action.evidence ?? []];
-          if (snapshotCommit) evidence.push({ kind: "note", ref: snapshotCommit, detail: "Tavern checker snapshot commit", exitCode: null });
+          if (snapshotCommit) evidence.push({ kind: "note", ref: snapshotCommit, detail: CHECKER_SNAPSHOT_EVIDENCE, exitCode: null });
           if (linkedCommit) evidence.push({ kind: "note", ref: linkedCommit, detail: "Tavern checked linked worktree commit", exitCode: null });
           e.review = { actor, at: ctx.now, evidence, reason: action.reason ?? null, previousNote: e.note, memberEvidenceAt: null }; touch(e);
         }

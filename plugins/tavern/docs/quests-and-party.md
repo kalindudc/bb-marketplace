@@ -51,6 +51,8 @@ Tavern gives scoped Pi threads the tools their class needs. The skill index incl
 | Stop quest | Quest page | Stops the quest's party, withdraws its open asks, and records an optional reason. Stopping a Keeper thread in chat only quiets its ticks. |
 | Send to the cellar | Finished quest page | Archives the quest and its party, plus the Keeper if it holds no other live work. Deleted quests can be restored from the Cellar at any time. |
 
+Before Conclude, Tavern checks commits a Warden verified or a Keeper accepted. It reads the project’s base branch, its local `origin` tracking branch, and the quest’s pull requests without fetching. If Tavern can’t confirm where a commit landed, the card says so. Work that hasn’t landed needs a separate merge ask or a reason to leave it unmerged, for example when you asked for a pull request only. Only you can conclude a side quest with unmerged work.
+
 ## Checking work and managing members
 
 Smiths and Wanderers who change files in their own worktrees commit as they go and leave no uncommitted work at the end of a turn. Keepers do the same when they build in their own worktree. When a member's branch falls behind or conflicts, its owner rebases or merges into it, keeps both intents, and reports what they resolved. Pushing, merging into a shared branch, and publishing still need their usual approvals. If your agent rules forbid commits, allow them in member worktrees so members can commit there and keep their work from being lost.

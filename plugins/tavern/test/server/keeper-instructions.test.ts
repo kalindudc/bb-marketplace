@@ -84,8 +84,12 @@ it("does not grow the integrated pre-F1 loaded instruction budget, including the
   const prSchemaDelta = Buffer.byteLength(JSON.stringify({ ...previousPr, action: selector, commentId, threadId: reviewThreadId, resolved })) -
     Buffer.byteLength(JSON.stringify({ ...previousPr, action: { ...selector, enum: selector.enum.filter(value => value !== "reply" && value !== "resolve") } }));
   expect(prSchemaDelta).toBeGreaterThan(0);
+  const wrap = registered.mock.calls.find(([tool]) => tool.name === "tavern_wrap")![0];
+  const { unmerged, ...previousWrap } = (wrap.parameters as { properties: Record<string, unknown> }).properties;
+  expect(unmerged).toMatchObject({ type: "object", required: ["reason"] });
+  const wrapSchemaDelta = Buffer.byteLength(JSON.stringify({ ...previousWrap, unmerged })) - Buffer.byteLength(JSON.stringify(previousWrap));
   const keeperInstructions = read("classes/keeper.md").replace(/^pi(?:Tools|Skills): [^\n]*\n/gm, "");
-  const bytes = prSchemaDelta + Buffer.byteLength(metadata + noteMetadata + keeperInstructions + skill) + structure + questSchemaDelta + replacementSchemaDelta + askSchemaDelta + waypointAskDelta + judgeBytes + checkpointDelta + permanentSlotDelta + tellDelta + answerSchemaDelta + Buffer.byteLength(`\n\nFree hands:\nNone\n${briefWarning}`);
+  const bytes = prSchemaDelta + wrapSchemaDelta + Buffer.byteLength(metadata + noteMetadata + keeperInstructions + skill) + structure + questSchemaDelta + replacementSchemaDelta + askSchemaDelta + waypointAskDelta + judgeBytes + checkpointDelta + permanentSlotDelta + tellDelta + answerSchemaDelta + Buffer.byteLength(`\n\nFree hands:\nNone\n${briefWarning}`);
   const withTickGuidance = bytes + Buffer.byteLength(`\n${MEMBER_CHECK_IN}\n${TICK_REPLY_GUIDANCE}`);
   if (process.env.TAVERN_MEASURE_KEEPER_TEXT === "1") process.stdout.write(`KEEPER_INSTRUCTIONS_BYTES=${withTickGuidance}\nMERGE_TARGET_SCHEMA_BYTES=${mergeTargetDelta}\n`);
   expect(withTickGuidance).toBeLessThanOrEqual(34754);

@@ -32,6 +32,7 @@ import { isCloseEffect, unsettledWaypointSchema, waiverLine, type PullRequestCho
 import { keeperRecoveryOptions, type AskEffect } from "./ask-effects";
 import { askNeedsUser } from "./attention";
 import { closeAnsweredPullRequests, previewPullRequests, recordPullRequestChoices, StaleClosingCard } from "./conclude-pull-requests";
+import { checkedCommitSubjects, previewVerifiedWork } from "./conclude-verified-work";
 import { tags } from "../shared/contract";
 import { Keeper, partyCounts, type PlanInput } from "./keeper/service";
 import { KeeperSuccessionCoordinator, SUCCESSION_METADATA } from "./keeper/succession";
@@ -4021,7 +4022,7 @@ export class TavernRuntime {
   async proposeWrap(
     threadId: string, id: string, outcome: string, left: string,
     next?: string[], results?: import("../shared/tale-results").TaleResults,
-    options: { reason?: string; fromSteer?: string } = {},
+    options: { reason?: string; fromSteer?: string; unmerged?: { reason: string } } = {},
   ) {
     const k = this.keeper;
     const story = { outcome, left, ...(next ? { next } : {}), ...(results ? { results } : {}) };
@@ -4036,6 +4037,10 @@ export class TavernRuntime {
     this.assertNoRunningSideQuest(id);
     this.away.wrapWindow(id);
     const pullRequests = await previewPullRequests(this, id);
+    const proof = k.closingProof(id);
+    const subjects = proof.summary.plan && proof.summary.waypoints.every(settled) ? checkedCommitSubjects(proof.entries) : [];
+    const questPRs = subjects.length ? k.store.pullRequestsForQuest(id) : [];
+    const { work: verifiedWork, hasUnmerged } = await previewVerifiedWork(this, k.store.runtime(threadId).projectId, threadId, subjects, questPRs, options.unmerged?.reason);
     return k.store.atomic(() => {
       const q = k.liveQuest(threadId, id);
       k.assertQuestNotHeld(id);
@@ -4043,18 +4048,22 @@ export class TavernRuntime {
       this.assertNoRunningSideQuest(id);
       const fromSteer = options.fromSteer ? k.closingSteer(q, options.fromSteer) : undefined;
       const reason = options.reason ?? (left.trim() || outcome.trim() || "The Keeper proposed closing before these waypoints settled.").slice(0, 500);
-      const summary = k.summary(id), noPlan = !summary.plan;
+      const { summary, entries } = k.closingProof(id), noPlan = !summary.plan;
       const unsettled = summary.waypoints.filter(w => !settled(w)).map(w => unsettledWaypointSchema.parse({ waypointId: w.id, title: w.title, state: w.state, reason }));
+      const early = noPlan || unsettled.length > 0;
+      if (!early && (!isDeepStrictEqual(subjects, checkedCommitSubjects(entries)) || (subjects.length && !isDeepStrictEqual(questPRs, k.store.pullRequestsForQuest(id)))))
+        throw new Error("Verified work or its pull requests changed. Propose Conclude again.");
       for (const ask of k.store.openAsks(threadId, id)) if (ask.kind === "conclude") k.withdrawAsk(ask.id, "plan-superseded");
       const phase = storedPhase(k.quest(id).phase);
       const returnTo: "scout" | "greenlight" | "build" = phase === "scout" || phase === "greenlight" ? phase : "build";
-      const early = noPlan || unsettled.length > 0;
       const [link] = k.store.leadLinksBy("childQuestId", q.id);
       const canKeepOwners = pullRequests.every(pr => pr.owner === "user" || pr.owner === threadId || !summary.members.some(m => m.threadId === pr.owner));
-      const lead = !early && returnTo === "build" && (q.checkPlanVersion ?? q.greenlitVersion) === q.planVersion &&
+      const requiresExplicit = !early && hasUnmerged;
+      const lead = !early && !requiresExplicit && returnTo === "build" && (q.checkPlanVersion ?? q.greenlitVersion) === q.planVersion &&
         !fromSteer && canKeepOwners && link?.state === "linked"
         ? { linkId: link.id, generation: link.generation, parentVersion: k.quest(link.parentQuestId).planVersion } : undefined;
-      const draft = { ...story, planVersion: q.planVersion, returnTo, pullRequests, ...(fromSteer ? { fromSteer } : {}), ...(lead ? { lead } : {}) };
+      const draft = { ...story, planVersion: q.planVersion, returnTo, pullRequests, ...(fromSteer ? { fromSteer } : {}), ...(lead ? { lead } : {}),
+        ...(!early && verifiedWork.length ? { verifiedWork, verifiedSubjects: subjects } : {}), ...(requiresExplicit ? { requiresExplicit: true as const } : {}) };
       const preview = noPlan ? "No quest map was written." : unsettled.map(waiverLine).join("; ");
       const ask = k.ask(threadId, {
         effect: early ? { type: "close-early", draft: { ...draft, unsettled, reason, ...(noPlan ? { noPlan: true } : {}) } } : { type: "conclude", draft },
@@ -4136,7 +4145,9 @@ export class TavernRuntime {
       const w = k.summary(id).waypoints.find(w => w.id === skip.waypointId);
       if (!w || !settled(w)) k.settle(threadId, { boardQuestId: id, as: "skipped", ...skip }, k.store.get("asks", ask.id)?.answer?.by === "user" ? ask.id : undefined);
     }
-    const summary = k.summary(id);
+    const { summary, entries } = k.closingProof(id);
+    if (effect.type === "conclude" && !isDeepStrictEqual(draft.verifiedSubjects ?? draft.verifiedWork?.map(work => work.commit) ?? [], checkedCommitSubjects(entries)))
+      throw new StaleClosingCard("The verified commits changed or were missing on this card. Ask for a fresh conclusion.");
     const open = summary.waypoints.filter(w => !settled(w));
     const approved = effect.type === "close-early" ? effect.draft.unsettled : [];
     if ((draft.planVersion !== undefined && draft.planVersion !== q.planVersion) ||

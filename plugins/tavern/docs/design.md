@@ -88,4 +88,4 @@ Tavern also keeps Durable memory for project notes that outlive a single quest (
 4. **Build.** The Keeper briefs a Smith with your verbatim words in a local worktree or placed machine. The Smith commits changes, runs tests, updates its linked Journal entry, and opens a draft pull request if needed.
 5. **Steer.** Any new requirement you send in chat routes as a steer and flags outdated member briefs until re-briefed.
 6. **Verify.** A Warden in a clean context, preferring another model family, re-runs checks on the submitted tree and verifies or rejects the linked Journal entry.
-7. **Conclude.** Once waypoints settle, the Keeper asks to Conclude. Your answer writes the tale, records character credits, and archives the party without committing, pushing, or merging for you.
+7. **Conclude.** Once waypoints settle, the Keeper checks where accepted or verified commits landed. Work that did not land needs a separate merge ask or an explicit reason to stay unmerged. The Conclude card shows the result for each commit. Answering it writes the tale, records character credits, and archives the party without committing, pushing, or merging for you.

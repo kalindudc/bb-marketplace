@@ -2709,7 +2709,12 @@ export class Keeper {
   summary(id: string, planVersion?: number): BoardQuestSummary {
     return this.readQuestSummary(id, planVersion);
   }
-  private readQuestSummary(id: string, planVersion?: number, submission?: { waypointId: string; entries: JournalEntry[] }, legacyEntries?: Map<string, JournalEntry[]>): BoardQuestSummary {
+  closingProof(id: string) {
+    const entries: JournalEntry[] = [];
+    const summary = this.readQuestSummary(id, undefined, undefined, undefined, checked => { entries.push(...checked); });
+    return { summary, entries };
+  }
+  private readQuestSummary(id: string, planVersion?: number, submission?: { waypointId: string; entries: JournalEntry[] }, legacyEntries?: Map<string, JournalEntry[]>, onChecked?: (entries: JournalEntry[]) => void): BoardQuestSummary {
     const current = this.quest(id);
     const q = planVersion === undefined ? current : { ...current, planVersion };
     const liveJournal = q.waypointJournal && !legacyEntries && q.planVersion === current.planVersion;
@@ -2854,6 +2859,7 @@ export class Keeper {
       if (!liveJournal && (state === "verified" || state === "accepted" || state === "waived" ||
         (w.check === "none" && state === "done")))
         creditable = linked.filter(entry => entry.evidence.length > 0);
+      if (state === "verified" || state === "accepted") onChecked?.(creditable);
       const madeBy = !recordsSubject && w.actor === "agent"
         ? [...new Set(creditable.filter(e => e.review?.kind !== "keeper-waypoint").map(e => e.threadId))] : [];
       const checkedBy = state === "verified" ? [...new Set(linked.flatMap(entry => {

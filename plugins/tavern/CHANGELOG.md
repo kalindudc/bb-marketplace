@@ -65,6 +65,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ### Fixed
 
+- Conclude shows where each checked commit landed. If any is still unmerged, your Keeper needs a separate merge ask or must say why it will stay that way. Only you can conclude a side quest with unmerged work. An older closing card that omits these commits needs to be proposed again.
 - If you ask for separate work, even a small task, the Keeper offers a side quest or a new Keeper thread instead of treating it as an aside.
 - For a primary checkout, a guarded Warden checks the submitted Git commit, or takes a tracked-files snapshot of uncommitted work, without including untracked files. Linked worktrees stay live with their dependencies. Tavern records a linked worktree's submitted commit with the verdict only if HEAD still matches and there are no tracked changes.
 - A Keeper can submit its own work on an unowned waypoint without revising the plan when no other maker has a linked entry. Rebrief a Warden with one waypoint to check another submission. If Tavern cannot bind the check, it still delivers the brief and explains what is missing.

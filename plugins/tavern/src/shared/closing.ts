@@ -16,11 +16,15 @@ export const closePullRequestSchema = pullRequestSchema.pick({ id: true, url: tr
 export type ClosePullRequest = z.infer<typeof closePullRequestSchema>;
 export const pullRequestChoicesSchema = z.array(z.object({ id: z.string().min(1).max(120), action: z.enum(["keep", "you", "close"]) }).strict());
 export type PullRequestChoices = z.infer<typeof pullRequestChoicesSchema>;
+const commitSubject = z.string().regex(/^[a-f0-9]{4,64}$/);
+const verifiedWorkSchema = z.object({ commit: commitSubject, location: z.string().min(1) });
+export type VerifiedWork = z.infer<typeof verifiedWorkSchema>;
 export const concludeDraftSchema = z.object({
   outcome: z.string(), left: z.string(), next: z.array(z.string()).optional(), results: taleResultsSchema.optional(),
   skipped: z.array(z.object({ waypointId: z.string(), reason: z.string() })).optional(),
   planVersion: z.number().int().nonnegative().optional(), returnTo: phase.optional(), fromSteer: closeSteerSchema.optional(),
-  pullRequests: z.array(closePullRequestSchema).optional(),
+  pullRequests: z.array(closePullRequestSchema).optional(), verifiedWork: z.array(verifiedWorkSchema).optional(),
+  verifiedSubjects: z.array(commitSubject).optional(), requiresExplicit: z.literal(true).optional(),
   lead: z.object({ linkId: z.string().min(1), generation: z.number().int().positive(), parentVersion: z.number().int().positive() }).optional(),
 });
 export const closeEarlyDraftSchema = concludeDraftSchema.extend({ unsettled: z.array(unsettledWaypointSchema), noPlan: z.literal(true).optional(), reason: z.string().min(1).optional() })

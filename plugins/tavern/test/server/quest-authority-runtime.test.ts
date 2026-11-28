@@ -73,13 +73,19 @@ it.each(["wrong-class", "too-many", "always-ask", "expired", "revoked"])("leaves
 });
 it("concludes only a fully verified quest, never one with skipped or unverified work", async () => {
   const f = setup(), q = await seedQuest(f.k, "lead", "Quest", "Quest");
-  f.k.plan("lead", planInput(q.id)); await f.runtime.answerAsk(f.k.store.openAsks("lead")[0]!.id, "approve", null, "page", true);
+  const plan = planInput(q.id);
+  f.k.plan("lead", { ...plan, waypoints: [{ ...plan.waypoints[0]!, optional: true }] });
+  await f.runtime.answerAsk(f.k.store.openAsks("lead")[0]!.id, "approve", null, "page", true);
   f.k.authority.preapprove(q.id, { greenlight: null, placement: false, conclude: true, endsAt: null }, receipt("preapproveQuest"));
   const ask = f.k.ask("lead", { boardQuestId: q.id, kind: "conclude", effect: { type: "conclude", draft: { outcome: "Done", left: "" } }, question: "Conclude?", why: "End", options: [{ id: "conclude", label: "Conclude", detail: "", recommended: false }], holds: [], meanwhile: "Wait" });
-  const summary = f.k.summary(q.id);
-  vi.spyOn(f.k, "summary").mockReturnValue({ ...summary, waypoints: summary.waypoints.map(w => ({ ...w, state: "skipped" })) });
+  const entry = waypointEntry("maker", q.id);
+  const entries = vi.spyOn(f.port, "linkedEntries").mockReturnValue([entry]);
   expect(f.k.authority.match(ask)).toBeNull();
-  vi.mocked(f.k.summary).mockReturnValue({ ...summary, waypoints: summary.waypoints.map(w => ({ ...w, state: "verified" })) });
+  entries.mockReturnValue([{ ...entry, review: { kind: "skip", actor: { kind: "agent", threadId: "lead" }, at: f.time(),
+    evidence: [], reason: "Optional work", previousNote: null, memberEvidenceAt: null } }]);
+  expect(f.k.summary(q.id).waypoints[0]?.state).toBe("skipped");
+  expect(f.k.authority.match(ask)).toBeNull();
+  entries.mockReturnValue([{ ...entry, status: "verified" }]);
   expect(f.k.authority.match(ask)?.optionId).toBe("conclude");
   await f.runtime.applyStandingAnswers(q.id);
   expect(f.k.quest(q.id).phase).toBe("done");

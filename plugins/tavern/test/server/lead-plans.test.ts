@@ -1,13 +1,14 @@
 // @vitest-environment node
 import { expect, it, vi } from "vitest";
 import { registerTools } from "../../src/server/tools";
+import { requireUserAct } from "../../src/server/authority";
 import { registerRpc } from "../../src/server/rpc";
 import { attention } from "../../src/server/attention";
 import { registerJournal } from "../../src/server/journal";
 import { SettingsStore } from "../../src/server/settings/store";
 import { InsightsReader } from "../../src/server/insights";
 import { setup } from "./runtime-fixture";
-import { planInput, putQuestFixture, seedQuest } from "./support";
+import { planInput, putQuestFixture, seedQuest, waypointEntry } from "./support";
 import { boardQuestDetailSchema, roomSchema } from "../../src/shared/contract";
 
 const brief = { outcome: "Coordinate two parallel tracks", mode: "make-it-work" as const, outOfScope: "No deployment", doneWhen: "Both checks pass", context: [], questions: [], timeboxMinutes: null };
@@ -51,6 +52,46 @@ async function fixture(parentCheck: "warden" | "keeper" | "none" = "none", journ
   const answer = (askId: string, optionId = "approve") => f.harness.invokeRpc("answerAsk", { askId, optionId, note: null, via: "page" });
   return { ...f, parent, lead, child, propose, decision, decide, answer };
 }
+
+it.each(["unmerged", "merged"] as const)("routes a side quest’s %s checked result to the right decision maker", async status => {
+  const f = await fixture();
+  try {
+    const plan = f.propose(1, "warden");
+    const approval = f.k.store.openAsks(f.lead.threadId, f.child.id)[0];
+    if (approval) await f.answer(approval.id);
+    else await f.decide(f.decision(plan.version));
+    const entry = waypointEntry("side-maker", f.child.id);
+    const commit = "a".repeat(40);
+    f.port.linkedEntries = id => id !== f.child.id ? [] : [{ ...entry, status: "verified",
+      evidence: [{ kind: "note", ref: `commit ${commit}`, detail: "", exitCode: null }] }];
+    expect(f.k.summary(f.child.id).waypoints[0]?.state).toBe("verified");
+    const wrap = (unmerged?: { reason: string }) => f.runtime.proposeWrap(f.lead.threadId, f.child.id, "Checked", "", undefined, undefined, { unmerged });
+    await expect(wrap()).rejects.toThrow(/merge ask/i);
+    expect(f.k.store.openAsks(f.lead.threadId, f.child.id)).toHaveLength(0);
+    if (status === "merged") {
+      f.k.store.recordPullRequest({ keeperThreadId: f.lead.threadId, boardQuestId: f.child.id, projectId: "project", url: "https://example.invalid/pr/12",
+        owner: "side-maker", forge: null, head: "side-work", base: "main", memberHead: commit, pushedHead: null, verifiedCommit: null, state: "merged" }, f.time());
+    } else {
+      f.k.authority.preapprove(f.child.id, { greenlight: null, placement: false, conclude: true, endsAt: null },
+        requireUserAct({ experimental_caller: { kind: "client" } } as never, "preapproveQuest"));
+    }
+    const accepted = await wrap(status === "unmerged" ? { reason: "This was a local experiment." } : undefined);
+    const ask = f.k.store.get("asks", accepted.askId!)!;
+    const concludeAsParent = () => f.runtime.answerLeadConclude("lead", ask.id, f.parent.id, "conclude", "Local work complete.",
+      { change: "Record the child result", audience: "The parent party", undo: "The child is finished" }, false);
+    expect(accepted).toMatchObject({ hiringKeeper: status === "merged" });
+    expect(ask.effect).toMatchObject({ type: "conclude", draft: { verifiedWork: [{ commit, location: status === "merged" ? "In PR #12, merged" : "Merge not confirmed: This was a local experiment." }] } });
+    if (status === "merged") await concludeAsParent();
+    else {
+      expect(attention(f.k.store, {}).items.some(item => item.id === ask.id)).toBe(true);
+      expect(f.k.authority.match(ask)).toBeNull();
+      await expect(concludeAsParent()).rejects.toThrow(/exact conclusion/i);
+      await f.answer(ask.id, "conclude");
+      expect(f.k.store.get("asks", ask.id)?.answer?.by).toBe("user");
+    }
+    expect(f.k.quest(f.child.id).phase).toBe("done");
+  } finally { f.k.store.db.close(); }
+});
 
 it("only the immediate parent can approve a fitting exact child plan, without a user ask or an automatic decision", async () => {
   const f = await fixture();

@@ -661,7 +661,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_wrap",
     "Reported the final summary",
-    "A quest NEVER concludes itself. Open a never-timed conclude ask: Conclude for a settled map, Close early otherwise. Give a reason for unfinished work and cite fromSteer if the user asked in chat. Tell what changed and what was proved in outcome; put remaining work in left and actions in next. Do not repeat the next list. Use results.figures and results.chart for a short summary. Check renderer blocks with check_ui and fix every error. If the check tool is absent, keep the block simple; do not ask the user for it. End with the ask directive. Do not write the tale directive or archive anyone before the user answers.",
+    "A quest NEVER concludes itself. Open a never-timed conclude ask: Conclude for a settled map, Close early otherwise. Explain unfinished work; cite fromSteer for chat requests. Use outcome for changes and proof, left for remaining work, next for actions. Don't repeat next. Summarize with results.figures and results.chart. Fix renderer errors with check_ui; without it keep blocks simple, never ask for it. End with the ask directive. Do not write the tale directive or archive anyone before the user answers.",
     limit => z.object({
       boardQuestId: id,
       outcome: limit.prose(z.string().min(1)),
@@ -669,6 +669,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
       results: taleResultsSchema.optional(),
       left: limit.prose(z.string()),
       reason: limit.prose(z.string().trim().min(1)).optional(),
+      unmerged: z.object({ reason: limit.prose(z.string().trim().min(1)) }).strict().optional(),
       fromSteer: id.optional(),
     }).strict(),
     async (input, threadId) => {
@@ -679,7 +680,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
         input.left,
         input.next,
         input.results,
-        { reason: input.reason, fromSteer: input.fromSteer },
+        { reason: input.reason, fromSteer: input.fromSteer, unmerged: input.unmerged },
       );
       if (!result.askId)
         return `Retold the returned quest.${result.pendingArchives.length ? ` Archiving ${result.pendingArchives.length} member(s) remains pending and will retry automatically.` : ""} Keep results.figures and results.chart as the short summary. Rich visuals are welcome in the final message: check each renderer block with its check tool when available (for example check_ui), and fix every error before sending. If the check tool is absent, keep the block simple; do not ask the user for it. Your final message is only the tale: lead with the answer, use Markdown lists or tables if useful. Do not repeat the next list; Tavern shows What to do now. Include no notes about your process or tools, and end on its own line:\n::tavern-tale{quest="${input.boardQuestId}"}`;
