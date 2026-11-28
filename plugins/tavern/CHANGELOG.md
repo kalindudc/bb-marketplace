@@ -4,13 +4,13 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
-### Changed
+## 0.3.1 (2026-11-28)
 
-- Live quests show the phase road and the drawn quest map again. The map starts at the next waypoint, with a vertical trail on phones and one click to see the full road. A short status line shows steps that need you even when there is no open ask. Returned and stopped quests keep their full map folded by default. The map and details remember how you left them.
+Live quests open with the drawn map and phase road again. The map starts at the next waypoint, becomes a vertical trail on phones, and lets you open the full route. Soft lantern highlights and icons bring back Tavern’s warmth. A short status line shows what needs you, even when there’s no open ask, and Tavern remembers which detail sections you opened. Finished and stopped quests keep the drawn map in a section that starts folded.
 
 ### Fixed
 
-- A merge waypoint assigned to your Keeper now settles after you approve its separate merge ask and the Keeper records the evidence. Existing plans that say `keeper` work without a revision. A side quest keeps its own result, and plan approval still does not approve the merge.
+- A merge waypoint assigned to your Keeper is accepted once you approve its separate merge ask and the Keeper records the evidence, without changing existing plans or treating plan approval as merge approval.
 
 ## 0.3.0 (2026-11-28)
 
