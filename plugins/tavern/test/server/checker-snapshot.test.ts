@@ -313,7 +313,16 @@ it("does not treat short hex or numeric notes as commits but accepts a seven-dig
   expect(evidenceCommit(note("1200"))).toBeUndefined();
   expect(evidenceCommit(note("added"))).toBeUndefined();
   expect(evidenceCommit(note("1234567"))).toBe("1234567");
-  expect(evidenceCommit(note("commit 1200"))).toBe("1200");
+  expect(evidenceCommit(note("commit 1200"))).toBeUndefined();
+});
+
+it.each([
+  ["Commit a new test", undefined],
+  ["commit add docs", undefined],
+  ["commit 1a2b3c4", "1a2b3c4"],
+] as const)("parses %s as a commit only when it names at least seven hex characters", (text, expected) => {
+  expect(evidenceCommit([{ kind: "note", ref: text, detail: "", exitCode: null }])).toBe(expected);
+  expect(evidenceCommit([{ kind: "command", ref: command, detail: text, exitCode: 0 }])).toBe(expected);
 });
 
 it("rejects an unresolvable named commit at submission and explains how to fix it", async () => {
