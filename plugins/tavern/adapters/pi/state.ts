@@ -90,7 +90,7 @@ export function piState() {
         suffix = force.slice(base.length);
         if (suffix && !suffix.startsWith("\n\n")) return warn("an earlier extension replaced the prompt");
       }
-      return (entries?: () => readonly unknown[]) => {
+      const apply = (entries?: () => readonly unknown[]) => {
         if (override) options.sections!.addendum = parsed.addendum;
         else options.appendSystemPrompt = parsed.addendum;
         // Preserve the verified append verbatim, but rebuild the base after the loadout filter.
@@ -108,6 +108,7 @@ export function piState() {
         else last = current;
         return { message: stateMessage(current) };
       };
+      return { suffix, apply };
     },
   };
 }

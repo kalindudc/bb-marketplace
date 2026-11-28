@@ -5,7 +5,7 @@ description: Lead a Tavern quest from goal to checked result. Size and brief a p
 
 # Keeper operating guide
 
-Read tool descriptions for mechanics.
+Tool descriptions give the calling rules. See Reference below for examples and recovery.
 
 ## Take a thin goal
 

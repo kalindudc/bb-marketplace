@@ -53,18 +53,18 @@ export function toolInput<S extends z.ZodType>(schema: S, operations?: readonly 
   }
   const required = [key];
   const properties: Record<string, JsonSchema> = {
-    [key]: { type: "string", enum: [...new Set(modes)], description: "Use only fields for the chosen operation." },
+    [key]: { type: "string", enum: [...new Set(modes)], description: "Use fields for this operation only." },
   };
   for (const [name, field] of fields) {
     const shapes = [...field.shapes.values()];
     const shape = shapes.length === 1 ? { ...shapes[0] } : { anyOf: shapes };
     if (field.required.length === branches.length) required.push(name);
     else delete shape.default;
-    properties[name] = {
-      ...shape,
-      description: [shape.description, field.required.length && `Required for ${field.required.join(", ")}.`,
-        field.optional.length && `Optional for ${field.optional.join(", ")}.`].filter(Boolean).join(" "),
-    };
+    const description = [shape.description,
+      field.required.length && field.required.length < branches.length && `Required for ${field.required.join(", ")}.`,
+      field.optional.length && field.optional.length < branches.length && `Optional for ${field.optional.join(", ")}.`,
+    ].filter(Boolean).join(" ");
+    properties[name] = { ...shape, ...(description && { description }) };
   }
   // Only the model sees the flat shape; the original branches still validate every call.
   const { $schema, $defs } = parameters;

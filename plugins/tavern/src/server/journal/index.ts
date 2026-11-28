@@ -42,7 +42,7 @@ export const registerJournal: RegisterJournal = (bb, db, deps) => {
     return deps.studyTool ? deps.studyTool(name, threadId, params, call) : call(() => {});
   };
   const tool = {
-    description: "Manage this thread's journal: checklist entries, steps, progress, evidence, blockers, undo and redo. Use skill or rules for the complete journal guide. A Keeper can verify a planned Keeper check or skip optional linked work. Active same-quest Wardens can verify or reject submissions within independence and snapshot rules. Use threadId to target authorized cross-thread actions.",
+    description: "Manage this thread's journal: steps, evidence, blockers, undo and redo. Use skill or rules for the complete journal guide. A Keeper can verify a planned Keeper check or skip optional linked work. Active same-quest Wardens can verify or reject under independence and snapshot rules. Use threadId for authorized cross-thread work.",
     instructions: JOURNAL_INSTRUCTIONS,
     presentation: { label: { pending: "Updating the journal", completed: "Updated the journal" } },
     // JSON Schema is the public SDK escape hatch when its bundled Zod differs from the package's Zod.

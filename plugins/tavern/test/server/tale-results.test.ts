@@ -45,16 +45,14 @@ it("refuses malformed tool results before changing a tale and gives the final-me
   expect(reply).toContain("no notes about your process or tools");
   expect(reply).toContain("Do not repeat the next list");
   const tool = f.harness.inspection.registrations.agentTools.find(tool => tool.name === "tavern_wrap")!;
-  expect(tool.description).toContain("check_ui");
-  expect(tool.description).toContain("fix every error");
+  expect(tool.description).toMatch(/fix renderer errors with check_ui/i);
   expect(reply).toContain("check_ui");
   expect(reply).toContain("fix every error");
-  for (const text of [tool.description, reply]) {
-    expect(text).toContain("check tool is absent");
-    expect(text).toContain("keep the block simple");
-    expect(text).toContain("do not ask the user");
-  }
-  expect(tool.description).toContain("Do not repeat the next list");
+  expect(tool.description).toMatch(/without it keep blocks simple, never ask for it/i);
+  expect(tool.description).toMatch(/don't repeat next/i);
+  expect(reply).toContain("check tool is absent");
+  expect(reply).toContain("keep the block simple");
+  expect(reply).toContain("do not ask the user");
 });
 it.each([{}, { figures: [] }, { chart: { title: "Broken" } }])("drops invalid stored results from wraps and retellings", async stored => {
   const f=setup();dbs.push(f.k.store.db);

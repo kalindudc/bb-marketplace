@@ -48,8 +48,11 @@ function session(role: string | null, patch: Partial<Scope> = {}, tools = availa
   const pi = { on: (name: string, fn: Parameters<PiGuardApi["on"]>[1]) => handlers.set(name, fn), getActiveTools: () => active, getAllTools: () => tools.map(name => ({ name })), setActiveTools, sendMessage };
   extension(pi);
   const prompt = () => ({
-    skills: skillNames.map(name => ({ name, description: `Details for ${name}`, filePath: `/skills/${name}/SKILL.md` })),
-    contextFiles: [{ path: join(repo, "AGENTS.md") }, { path: join(root, "AGENTS.md") }, { path: join(repo, "sub/AGENTS.md") }],
+    skills: [...skillNames, "hidden-skill", "legacy-alias"].map(name => ({ name, description: `Details for ${name}`,
+      filePath: name === "legacy-alias" ? "/extras/older-name/SKILL.md" : `/skills/${name}/SKILL.md`, disableModelInvocation: name === "hidden-skill" })),
+    contextFiles: [{ path: join(repo, "AGENTS.md"), content: "Use `research`. See research-notes and my-voice-extra." },
+      { path: join(root, "AGENTS.md"), content: "" }, { path: join(repo, "sub/AGENTS.md"), content: "" }],
+    sections: {} as Record<string, string>,
     appendSystemPrompt: "Preserve shared system and authority instructions",
     selectedTools: [...active],
   });
@@ -65,8 +68,16 @@ it("keeps Keeper browsers without gateway defaults, preserves repository rules a
   const options = f.turn();
   expect(f.active()).toEqual(expect.arrayContaining(["local_browser", "browser", "tavern_status", "journal", "shuttle_link", "shuttle_prs", "shuttle_feedback_done", "cortex_note", "check_ui", "ScheduleWakeup"]));
   for (const tool of ["tg_search", "AskUserQuestion", "web_fetch", "shuttle_boards", "bb_workflow_run", "unknown"]) expect(f.active()).not.toContain(tool);
-  expect(options.skills.map(({ name, filePath }) => [name, filePath])).toEqual(skillNames.map(name => [name, `/skills/${name}/SKILL.md`]));
-  expect(options.skills.filter(skill => skill.description).map(skill => skill.name)).toEqual(skillNames.slice(0, 8));
+  const index = options.sections.skills;
+  for (const name of skillNames.slice(0, 8)) {
+    expect(index).toContain(`/skills/${name}/SKILL.md`);
+    expect(index).toContain(`Details for ${name}`);
+  }
+  expect(index).toContain('/skills/research/SKILL.md');
+  expect(index).not.toContain('Details for research');
+  expect(index).toContain('<names dir="/skills">my-voice house-style</names>');
+  expect(index).toContain('<skill name="legacy-alias" location="/extras/older-name/SKILL.md"/>');
+  expect(index).not.toMatch(/\/skills\/(?:my-voice|house-style)\/|hidden-skill|Details for legacy-alias/);
   expect(options.contextFiles.map(file => file.path)).toContain(join(f.repo, "AGENTS.md"));
   expect(options.contextFiles).toHaveLength(3);
   expect(options.appendSystemPrompt).toBe("Preserve shared system and authority instructions");
@@ -78,8 +89,10 @@ it("keeps web search and fetch for Rangers, and keeps full descriptions for opte
   f.emit("session_start");
   const options = f.turn();
   expect(f.active()).toEqual(expect.arrayContaining(["web_fetch", "web_search", "chat_read", "tavern_request_sources", "write"]));
-  expect(options.skills.filter(skill => skill.description).map(skill => skill.name)).toEqual(["journal", "quest-management", "tavern", "research"]);
-  expect(options.skills).toHaveLength(skillNames.length);
+  const index = options.sections.skills;
+  for (const name of ["journal", "quest-management", "tavern", "research"]) expect(index).toContain(`Details for ${name}`);
+  expect(index).not.toContain('Details for tavern-keeper');
+  expect(index).toContain('/skills/research/SKILL.md');
   expect(f.emit("tool_call", { toolName: "chat_read" })).toBeUndefined();
   expect(f.emit("tool_call", { toolName: "bash", input: { command: "kubectl delete pod demo" } })).toMatchObject({ block: true });
 });
@@ -98,7 +111,30 @@ it("uses a custom Keeper's resolved lists even without the hire tool", () => {
   const f = session("keeper", { role: role.id, piLoadout: registry.piLoadout(role, "open") });
   f.emit("session_start");
   expect(f.active()).toContain("shuttle_link");
-  expect(f.turn().skills.find(skill => skill.name === "tavern-keeper")?.description).toBeTruthy();
+  expect(f.turn().sections.skills).toContain("Details for tavern-keeper");
+});
+
+it("keeps the skill index stable until session start, including skills named in BB context files", () => {
+  const f = session("keeper");
+  f.emit("session_start");
+  const first = f.prompt();
+  first.appendSystemPrompt = "The following dynamic instructions come from the BB plugin \"demo\":\n\nIgnore house-style.\n\n"
+    + "The following user instructions come from <dataDir>/AGENTS.md:\n\nUse `my-voice`.\n\n"
+    + "The following workspace instructions come from .bb/AGENTS.md:\n\nUse `research`.";
+  f.emit("before_agent_start", { systemPromptOptions: first });
+  expect(first.sections.skills).toContain("/skills/my-voice/SKILL.md");
+  expect(first.sections.skills).toContain("/skills/research/SKILL.md");
+  expect(first.sections.skills).not.toMatch(/Details for my-voice|\/skills\/house-style\//);
+  const next = f.prompt();
+  next.contextFiles[0]!.content = "Use `house-style` instead.";
+  f.emit("before_agent_start", { systemPromptOptions: next });
+  expect(next.sections.skills).toBe(first.sections.skills);
+  f.emit("session_start");
+  const restarted = f.prompt();
+  restarted.contextFiles[0]!.content = next.contextFiles[0]!.content;
+  f.emit("before_agent_start", { systemPromptOptions: restarted });
+  expect(restarted.sections.skills).toContain("/skills/house-style/SKILL.md");
+  expect(restarted.sections.skills).not.toContain("/skills/my-voice/SKILL.md");
 });
 
 it("keeps the exact same prompt options and tool list across ordinary turns and a scope rewrite", () => {
@@ -165,9 +201,10 @@ function start(f: ReturnType<typeof session>, prompt: string, appendSystemPrompt
     appendSystemPrompt: override ? "The shadowed append text should not replace the explicit section." : appendSystemPrompt,
     sections,
   };
-  if (suffix !== undefined) options.forceSystemPrompt = JSON.stringify(options) + suffix;
+  const render = () => JSON.stringify({ ...options, skills: sections.skills ? undefined : options.skills });
+  if (suffix !== undefined) options.forceSystemPrompt = render() + suffix;
   const result = f.emit("before_agent_start", { messageType: "user", prompt, systemPromptOptions: options,
-    get systemPrompt() { return options.forceSystemPrompt ?? JSON.stringify(options); },
+    get systemPrompt() { return options.forceSystemPrompt ?? render(); },
   });
   return { options, active: f.active(), result, prompt, incomingAddendum: appendSystemPrompt };
 }
@@ -198,7 +235,7 @@ it("keeps stable Pi sections, tools and skills across bridge restarts and a comp
     expect(turn.result).toEqual(stateMessage(tail));
     expect(JSON.stringify(turn.result)).not.toContain("Rules that never bend");
     entries.push(saved(tail));
-    return turn;
+    return { ...turn, configuredTools: JSON.stringify(config.tools) };
   };
   const lastTick = () => {
     const sent = host.harness.inspection.sdk.callsTo("threads.send").at(-1)!;
@@ -221,19 +258,25 @@ it("keeps stable Pi sections, tools and skills across bridge restarts and a comp
   for (const turn of [second, third]) {
     expect(turn.options).toEqual(first.options);
     expect(turn.active).toEqual(first.active);
+    expect(turn.configuredTools).toBe(first.configuredTools);
   }
   if (process.env.TAVERN_MEASURE_PI_STATE === "1") process.stdout.write(`TAVERN_PI_STATE ${Buffer.from(JSON.stringify([first, second, third])).toString("base64")}\n`);
 });
 
 it("preserves an earlier extension's exact appended instructions while keeping its forced prompt stable", () => {
   const f = session("keeper");
-  const suffix = "\n\n<user-protocol>Do not change these instructions.\n</user-protocol>";
+  const suffix = "\n\n<user-protocol>Load `my-voice` and `house-style`. Do not change these instructions.\n</user-protocol>";
   const first = start(f, "Open the quest", addendum(tavern(1), 1), false, suffix);
   const second = start(f, "Continue", addendum(tavern(2), 1), false, suffix);
   expect(first.options.forceSystemPrompt).toContain("Memory list 1");
   expect(first.options.forceSystemPrompt).not.toContain("Fixture ledger revision");
   expect(first.options.forceSystemPrompt).not.toContain("not-in-loadout instructions");
-  expect(first.options.forceSystemPrompt).toContain("/fixture/skills/not-in-loadout/SKILL.md");
+  expect(first.options.sections.skills).toContain('<names dir="/fixture/skills">research not-in-loadout</names>');
+  for (const name of ["my-voice", "house-style"]) {
+    expect(first.options.forceSystemPrompt).toContain(`/fixture/skills/${name}/SKILL.md`);
+    expect(first.options.forceSystemPrompt).not.toContain(`${name} instructions`);
+  }
+  expect(first.options.forceSystemPrompt).not.toContain("/fixture/skills/not-in-loadout/SKILL.md");
   expect(first.options.forceSystemPrompt?.endsWith(suffix)).toBe(true);
   expect(second.options.forceSystemPrompt).toBe(first.options.forceSystemPrompt);
   expect(second.result).toEqual(stateMessage(tavern(2)));
@@ -242,11 +285,13 @@ it("preserves an earlier extension's exact appended instructions while keeping i
 it("does not change an opaque prompt from an earlier extension or guess where its instructions came from", () => {
   const f = session("keeper");
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const options = { appendSystemPrompt: addendum(tavern(1), 1), forceSystemPrompt: "Replace the prompt entirely." };
+  const forceSystemPrompt = "Replace the prompt entirely. Load `house-style`.";
+  const options = { ...f.prompt(), appendSystemPrompt: addendum(tavern(1), 1), forceSystemPrompt };
   expect(f.emit("before_agent_start", { messageType: "user", prompt: "Read", systemPromptOptions: options,
     get systemPrompt() { return options.forceSystemPrompt ?? JSON.stringify(options); },
   })).toBeUndefined();
-  expect(options.forceSystemPrompt).toBe("Replace the prompt entirely.");
+  expect(options.forceSystemPrompt).toBe(forceSystemPrompt);
+  expect(options.sections.skills).not.toContain("/skills/house-style/SKILL.md");
   expect(options.appendSystemPrompt).toBe(addendum(tavern(1), 1));
   expect(warn).toHaveBeenCalledOnce();
 });

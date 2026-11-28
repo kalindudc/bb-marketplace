@@ -49,11 +49,15 @@ it("exposes object roots without top-level composition on every registered tool"
       tavern_ask: ["operation", ["open", "held-message", "merge", "withdraw"]],
       tavern_pull_request: ["action", ["ready", "close", "comment", "reply", "resolve", "draft"]],
     } as const;
+    const fieldsWithoutDescriptions: string[] = [];
     for (const [name, [key, values]] of Object.entries(selectors)) {
-      const root = tools.find(tool => tool.name === name)!.parameters as { properties: Record<string, unknown> };
+      const root = tools.find(tool => tool.name === name)!.parameters as { properties: Record<string, { description?: string }> };
       expect(root, name).toMatchObject({ required: expect.arrayContaining([key]), properties: { [key]: { enum: values } } });
-      for (const field of Object.values(root.properties)) expect(field, name).toMatchObject({ description: expect.stringMatching(/\S/) });
+      for (const [field, schema] of Object.entries(root.properties)) {
+        if (!schema.description?.trim()) fieldsWithoutDescriptions.push(`${name}.${field}`);
+      }
     }
+    expect(fieldsWithoutDescriptions.sort()).toEqual(["tavern_scope.member", "tavern_scope.memberThreadId"]);
   } finally {
     f.k.store.db.close();
   }

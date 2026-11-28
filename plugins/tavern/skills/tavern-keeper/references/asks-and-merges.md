@@ -6,7 +6,11 @@ Tool descriptions carry the calling contract. This reference holds the detailed 
 
 - **Clarifications:** Open a `decision` ask with no default for unresolved ambiguities so it survives compaction in Needs you. Options can be labels or objects. Use objects for stable IDs and a recommendation. Add `meanwhile` for work that can continue and `holds` for waypoints that must wait.
 - **Your moves:** Open an untimed `decision` ask with `waypointId` and `completeOn`, the option IDs that finish the move. Offer **Done** for a task. An answer outside `completeOn` leaves the move open. Never send the user to the Journal.
-- **Notes (`tavern_note`):** Pass `{"op":"add","kind":"fact","text":"Verbatim fact"}` as one flat object. Use `kind: "commitment"` with `dueAt` (Unix milliseconds), or `kind: "waiting-on-user"` with `action` and `need` (one sentence, at most 120 characters). Close a note with `{"op":"done","noteId":"ID"}`. Wrapping or stopping closes that quest's open promises and hand-backs.
+- **Notes (`tavern_note`):** Pass one flat object. `dueAt` is in Unix milliseconds; `need` is one sentence of at most 120 characters. Wrapping or stopping closes the quest's open promises and hand-backs.
+  - Fact: `{"op":"add","kind":"fact","text":"A fact verbatim"}`
+  - Commitment: `{"op":"add","kind":"commitment","text":"Test it","dueAt":4102444800000}`
+  - Hand-back: `{"op":"add","kind":"waiting-on-user","text":"Access","action":"Approve access","need":"Approve access."}`
+  - Close: `{"op":"done","noteId":"ID"}`
 - **Member waits:** A member can declare `wait: { condition, dueAt }` in `tavern_report`; it earns no stale strikes before `dueAt`, and Tavern wakes you when due.
 - **Outside gates (`tavern_gate`):** Record actual outside contact (who, when, channel, answer). Never sends a message or grants approval. Ticks warn only when a gate becomes ready or its warning changes.
 - **Defaults and consequential asks:** Only `decision` with explicit `reversible: true` may default at a stated time. `greenlight`, `merge`, `destructive`, `production`, `cluster-write`, `sends-as-you`, `drafts-as-you`, `credential`, `scope`, and `blocker` NEVER default.

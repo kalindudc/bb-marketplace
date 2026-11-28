@@ -112,6 +112,15 @@ it("starts with the smallest party before considering a lead", () => {
   expect(sections.get("Size the party")).toMatch(/side Keeper.*greenlit waypoint/);
   expect(body).toMatch(/Open one quest.*outside goal.*side quest or a new Keeper/);
 });
+it("keeps operation-specific requirements without repeating shared field descriptions", () => {
+  const scope = registrations.mock.calls.find(([tool]) => tool.name === "tavern_scope")![0].parameters;
+  expect(scope).toMatchObject({ required: ["operation"], properties: {
+    override: { description: "Required for override." },
+    repairGuard: { description: "Required for repair-guard." },
+  } });
+  expect((scope as { properties: { member: object } }).properties.member).not.toHaveProperty("description");
+});
+
 it("keeps the hand-back tool within the original 354-byte description budget", () => {
   expect(Buffer.byteLength(tools.get("tavern_note")!)).toBeLessThanOrEqual(354);
 });
@@ -204,18 +213,18 @@ it("teaches Keepers to use a choice card for work outside the current quest", ()
 
 describe("R11 tool rules remain at the tool boundary", () => {
   const rules: Record<string, RegExp[]> = {
-    tavern_tune: [/staleMinutes.*reportBatchSeconds/, /user pins/, /user-only budget/],
-    tavern_route: [/notes is REQUIRED on every route kind/, /goal itself is never a note/, /quest question, name its boardQuestId; this grants no authority/],
+    tavern_tune: [/staleMinutes.*reportBatchSeconds/, /tuning apply mode/, /user pins/, /user-only budget/],
+    tavern_route: [/notes is REQUIRED on every route kind/, /goal itself is never a note/, /quest question, name its boardQuestId; this grants no authority/, /proposals await the user's confirmation in the Ledger/i],
     tavern_note: [/fact verbatim/, /dueAt/, /not make promises only in chat/],
-    tavern_gate: [/never contacts a person/, /grants approval/],
+    tavern_gate: [/never contacts a person/, /grants approval/, /repetition is not consent to contact anyone/],
     tavern_quest: [/scout phase/, /journal/],
     tavern_reopen: [/returned or stopped/, /build with a greenlit plan, or scout without one/i, /Warden still verifies/],
-    tavern_hire: [/bounded brief/, /never-timed scope ask/, /brief stays queued/, /review budget/, /explicit approval/, /known maker journal entry/, /not request commands as tool names/],
+    tavern_hire: [/bounded brief/, /never-timed scope ask/, /brief stays queued/, /review budget/, /explicit approval/, /known maker journal entry/, /not request commands as tool names/, /prefer Pi for scoped hires/i, /never claim hooks are installed/],
     tavern_release: [/your own party/, /reason/, /reversible release.*Decided for you/],
     tavern_scope: [/Do not request tool or path grants for ordinary work/, /never-timed scope answer/, /not approval for a merge, deploy, delete, send or production action/],
     tavern_tell: [/your own members/, /never steer into a running tool/, /delivered, queued.*retrying.*blocked/],
     tavern_plan: [/explicit greenlight/, /questions/, /reversible:true only for fully reversible work/, /by-size.*one party slot/],
-    tavern_ask: [/Only kind decision with explicit reversible: true may carry a timed default/, /Merge, destructive, production, sends-as-you, credential, blocker, greenlight and cluster-write asks require an explicit answer/],
+    tavern_ask: [/Only kind decision with explicit reversible: true may carry a timed default/, /Merge, destructive, production, sends-as-you, credential, blocker, greenlight and cluster-write asks require an explicit answer/, /blocker with releaseCheckerHandoff:true/],
     tavern_decide: [/reversible decision/, /Never claim the user's consent without an answered ask/],
     tavern_rule: [/verbatim/, /active immediately/, /stay inactive until the user confirms/],
     tavern_status: [/bounded board state/, /reportId and character offset/],
@@ -234,7 +243,14 @@ it("names the user as the greenlight and detection-only approval authority", () 
   expect(tools.get("tavern_hire")).toContain("After the user approves, repeat with detectionOnlyAskId");
 });
 
-it("keeps the placement sentence at the end of hire instructions", () => {
-  expect(tools.get("tavern_hire")).toMatch(/tavern_placements with repo.*repo defaults to your own project.*placement is \{ruleId\}.*no fallback model.*first line names the repo, rule or pick and target\.$/);
+it("keeps hire placement rules at the tool and explains the result in the linked guide", () => {
+  const hire = tools.get("tavern_hire")!;
+  expect(hire).toMatch(/tavern_placements with repo.*repo defaults to your project.*placement is \{ruleId\}/);
+  expect(hire).toContain("no fallback model");
+  expect(hire).toContain("See tavern-keeper for placement and recovery.");
+  const placement = read("skills/tavern-keeper/references/scopes-and-placement.md");
+  expect(placement).toContain("first line of the hire result names the repo, rule or pick and target.");
+  expect(placement).toContain("The checker preset allows standard check runners there");
+  expect(placement).toContain("classes.<classId>.model");
   expect(tools.get("tavern_placements")).toMatch(/input schemas.*New machine per thread.*earlier Tavern picks.*recommendation.*allocates nothing/);
 });

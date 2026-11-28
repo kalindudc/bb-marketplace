@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { registerTools } from "../../src/server/tools";
 import { setup } from "./runtime-fixture";
@@ -22,12 +23,15 @@ it("requires the hand-back tool caller to say what it needs in at most 120 chara
   await expect(tool.execute({ ...input, need: "Approve my access request." }, context)).resolves.toContain("Approve my access request.");
 });
 
-it("creates the three notes advertised in the registered tool description", async () => {
+it("creates the three notes from the Keeper guide linked by the tool", async () => {
   const f = setup();
   const registered = vi.spyOn(f.bb.agents, "registerTool");
   registerTools(f.bb, f.runtime);
   const tool = registered.mock.calls.find(([spec]) => spec.name === "tavern_note")![0];
-  const examples = [...tool.description.matchAll(/\{"op":"add",[^{}]+\}/g)].map(([json]) => JSON.parse(json));
+  expect(tool.description).toContain("tavern-keeper");
+  expect(tool.description).not.toContain('{"op":"add"');
+  const guide = readFileSync(new URL("../../skills/tavern-keeper/references/asks-and-merges.md", import.meta.url), "utf8");
+  const examples = [...guide.matchAll(/\{"op":"add",[^{}]+\}/g)].map(([json]) => JSON.parse(json));
   expect(examples.map(note => note.kind)).toEqual(["fact", "commitment", "waiting-on-user"]);
   expect(tool.parameters).toMatchObject({ type: "object", required: ["op"], properties: {
     op: { enum: ["add", "done"] },

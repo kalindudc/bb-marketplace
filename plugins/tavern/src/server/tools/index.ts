@@ -141,7 +141,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_tune",
     "Adjusted quest pacing",
-    "Override staleMinutes and reportBatchSeconds for an active quest until it ends. Requires tuning mode apply and respects user pins. Change thread-wide pacing and memory in Settings, not here. The Ranger check-in interval is a user-only budget.",
+    "Set staleMinutes and reportBatchSeconds until this active quest ends. Requires tuning apply mode; respects user pins. Thread pacing and memory use Settings. Ranger check-in is a user-only budget.",
     z.object({ boardQuestId: id, values: sparseTunablesSchema, why: z.string().trim().min(1).max(2000) }).strict(),
     (input, threadId) => {
       k.guard(threadId, input.boardQuestId);
@@ -155,7 +155,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_route",
     "Read the user's message",
-    "Record how the oldest unrouted user message was read. notes is REQUIRED on every route kind: separate facts, promises and hand-backs with need (see tavern_note), or []. The goal itself is never a note. A steer can name one boardQuestId or several boardQuestIds when the user means multiple goals. Asides must not name quests. For a quest question, name its boardQuestId; this grants no authority. Record an explicit checker-handoff hold with checkerHandoffHold: { reason }. It stays held until a user control releases it; a reporting promise never releases it. Route queued messages before quest writes. steer: apply to every named quest; ask and change nothing if targets are unclear. A still-applicable steer or new-quest route survives later messages until its following Keeper turn ends; never re-route to regain it. question: answer from the ledger or knowledge without changing a quest. aside: asks for no work. A rule, question or aside alone does not block quest work. new-quest: open your first goal; offer a choice card for any request for work outside the current quest's goal, however small. Greetings and class selection are not goals. rule: save the user's standing rule verbatim with tavern_rule and source:message, active for this Keeper by default; global only when the user explicitly names all Keepers or all Tavern threads. Keeper proposals wait for ledger confirmation. Promises need dueAt in Unix milliseconds.",
+    "Route queued user messages oldest first, before quest writes. notes is REQUIRED on every route kind: facts, promises (dueAt in Unix ms), hand-backs (need), or []. The goal itself is never a note. Explicit checker hold: checkerHandoffHold:{reason}; only a user control releases it, not a promise. steer: apply to boardQuestId or all boardQuestIds; if unclear, ask and change nothing. A still-applicable steer or new-quest route lasts until the following Keeper turn ends; never re-route for authority. question: answer from ledger or knowledge without quest writes. For a quest question, name its boardQuestId; this grants no authority. aside: asks for no work; no quest IDs. A rule, question or aside alone doesn't block work. new-quest: open the first goal; use a choice card for work outside the current quest's goal, however small. Greetings and class choices aren't goals. rule: quote verbatim via tavern_rule source:message; this Keeper unless the user explicitly names all Keepers or all Tavern threads. Keeper proposals await the user's confirmation in the Ledger. See tavern-keeper.",
     limit => z.object({
       kind: z.enum(ROUTE_KINDS),
       boardQuestId: optionalQuest,
@@ -186,7 +186,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_note",
     "Recorded Keeper memory",
-    `Add flat JSON: ${noteExamples.join("; ")}. need ≤120 chars. ${closeNoteExample} closes. Do not make promises only in chat.`,
+    "Add flat JSON: record a fact verbatim, a commitment with dueAt (Unix ms), or waiting-on-user with action and need (≤120 chars). Close with op:done and noteId. Do not make promises only in chat. Examples: tavern-keeper.",
     z.discriminatedUnion("op", [
       z.discriminatedUnion("kind", [
         noteDraftSchema.options[0].safeExtend({ op: z.literal("add") }),
@@ -216,7 +216,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_gate",
     "Recorded outside-gate contact",
-    "Record who was asked, when, by what means and any answer for an outside waypoint in the current plan. This only records actual contact; it never contacts a person, sends as the user, or grants approval for a consequential action. After greenlight, unasked outside gates repeat in ticks until actual contact is recorded; that repetition is not consent to contact anyone.",
+    "Record actual contact on an outside waypoint in the current plan: who, when, how, answer. It never contacts a person, sends as the user or grants approval. After greenlight, ticks repeat unasked gates until contact is recorded; repetition is not consent to contact anyone.",
     gateInputSchema,
     (input, threadId) => k.memory.gate(threadId, input),
   );
@@ -244,7 +244,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_reopen",
     "Re-opened a board quest",
-    "Re-open one of your returned or stopped board quests to do deviations and follow-up commits without opening a new quest. Cite messageId of the user’s uncancelled, unused routed message, newer than the last phase transition; its quoted text is the receipt. The quest's plan version and its greenlight are kept. It returns to build with a greenlit plan, or scout without one. Refused for a live quest, and for an archived quest: bring it up from the cellar first. A Warden still verifies the deviation work before the next wrap.",
+    "Reopen your returned or stopped quest for deviations. Cite messageId of the user's uncancelled, unused routed message after the last phase change; its text is the receipt. Keep the plan and greenlight: build with a greenlit plan, or scout without one. Refuses live or archived quests; have the user restore archived work first. A Warden still verifies deviations before wrap.",
     z.object({ boardQuestId: id, messageId: id }),
     async (input, threadId) => {
       const quest = k.owned(threadId, input.boardQuestId);
@@ -264,7 +264,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_hire",
     "Hired a party member",
-    "Hire with a bounded brief. Include outcome, mode, bounds, done-when and context. A side Keeper needs its own greenlit waypoint; cite sideQuestAskId for an accepted outside goal. Side Keepers cannot hire Keepers. Rangers need numbered questions and a check-in interval; return evidence, not the deliverable. Widening scope opens a never-timed scope ask; the brief stays queued until approval. Only the user can lift the review budget on the quest page. Reversible tavern_decide exceeds: rangers allows one hire within keepers.partyMax. Scouts and errands may precede greenlight; staffing needs recorded greenlight, by default the user's explicit approval. A waypoint Warden needs a known maker journal entry. Give the maker, entries, trusted worktree and explicit check commands. The checker preset allows standard check runners there. Do not request commands as tool names; quote custom commands. Use one Warden for waypoints it can check independently. Repeat review limitations. Never widen scope for a missing maker root. Prefer Pi for scoped hires. Pi loadout adds exact installed skills and tools, not permissions. requestDetectionOnly:true asks without hiring. After the user approves, repeat with detectionOnlyAskId. Remote and scoped non-Pi hires only detect; never claim hooks are installed. Unknown models refuse before allocation; set classes.<classId>.model or the rule model in Where work runs. Report execution substitutions now. Obey the approved party and replacements per slot per plan version. Resting, released and stopped members free slots. Retry or release failed or unbriefed members before replacing. Scouts need no re-plan. Call tavern_placements with repo, classId and optional boardQuestId. repo defaults to your own project, or the Warden's maker repo for a Warden. placement is {ruleId} or {kind:\"current\"} for your repo only. Only the rule sets consent, inputs, models and forge. No pick uses the matching rule or stays here for your own repo; leads take no automatic rule. Cross-repo hires carry only the pushed default-branch tip. There is no fallback model. The first line names the repo, rule or pick and target.",
+    "Use a bounded brief: outcome, mode, bounds, done-when, context. Side Keeper: own greenlit waypoint; cite sideQuestAskId for an accepted outside goal. Side Keepers cannot hire Keepers. Rangers: numbered questions and check-in interval; evidence, not the deliverable. Widening opens a never-timed scope ask; the brief stays queued until approval. Only the user lifts the review budget. Reversible tavern_decide exceeds:rangers permits one hire within keepers.partyMax. Scouts and errands can precede greenlight; staffing needs recorded greenlight, by default the user's explicit approval. A waypoint Warden needs a known maker journal entry, trusted root and exact checks. Do not request commands as tool names; quote custom commands. Share Wardens only for independent checks; retain limitations. Never widen for a missing maker root. Prefer Pi for scoped hires. Loadout needs exact installed names and grants nothing. requestDetectionOnly:true asks without hiring. After the user approves, repeat with detectionOnlyAskId. Remote and scoped non-Pi only detect; never claim hooks are installed. Unknown model refuses before allocation; no fallback model. Report substitutions now. Stay within party and per-slot, per-plan-version replacement limits. Resting, released and stopped free slots; retry or release failed/unbriefed hires first. No re-plan for scouts. Call tavern_placements with repo and classId; repo defaults to your project (maker's repo for Wardens). placement is {ruleId} or {kind:\"current\"} for your repo only. Only the rule sets consent, inputs, models and forge. No pick: matching rule or stay in own repo; leads take no automatic rule. Cross-repo carries only pushed default-branch tip. See tavern-keeper for placement and recovery.",
     limit => z.object({
       classId: id,
       brief: briefFields(limit),
@@ -382,7 +382,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_scope",
     "Updated a member scope",
-    "Narrow or request scope for your own member with member (name or id) and reason. Do not request tool or path grants for ordinary work. Saved tool lists do not hide or block tools; path rules still affect Warden check isolation and Smith checkout binding. Use the typed ask for a held act; a scope override is not approval for a merge, deploy, delete, send or production action. tools.allow accepts tool names or patterns, never shell commands. A widening outside the user’s policy needs an explicit, never-timed scope answer. Initial briefs and re-briefs wait for any scope grant they depend on. Never deliver dependent work through another channel. Only the user's remember-for-this-repo choice persists a remote-qualified Git push rule. Use repairGuard:true only if a local Pi guard needs the user to restart it.",
+    "Narrow or request scope for your own member by name or ID with reason. Do not request tool or path grants for ordinary work. Saved tool lists don't hide or block; path rules bind Warden checks and Smith checkouts. tools.allow takes names/patterns, not commands. Widening beyond policy needs an explicit, never-timed scope answer; dependent briefs wait, never send them elsewhere. Use typed asks for held acts: scope is not approval for a merge, deploy, delete, send or production action. Only the user's remember-for-this-repo answer persists a remote-qualified Git push rule. repairGuard:true only for a local Pi guard needing user restart.",
     z.union([
       memberInput({ override: scopeOverrideSchema, reason: z.string().trim().min(1).max(500) }),
       memberInput({ repairGuard: z.literal(true) }),
@@ -442,7 +442,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_plan",
     "Wrote the quest map",
-    "Map owners, done-when, dependencies, lead times, review load, party and questions. Set reversible:true only for fully reversible work. List acts for pre-approval: read/workspace-write need relative paths; check needs a recognised command. Check: warden, keeper or none (agent), you (user mark), keeper (outside, tavern_gate). Warden slots name waypoints. Use explicit greenlight, Ranger exception, or by-size for one party slot. Side seats name one agent waypoint and member/Ranger limits. The hiring Keeper approves fitting child plans; wider or user-only plans ask the user. Schedules use server time; weekdays 0=Sun to 6=Sat. For a reversible check change, fromSteer cites the user's routed steer. Give cause on revisions. Emit the returned quest-map directive verbatim.",
+    "Map owners, done-when, dependencies, lead times, review load, party and questions. Set reversible:true only for fully reversible work. List acts for pre-approval: read/workspace-write by relative path, check by recognised command. Check: warden/keeper/none for agent, you for user, keeper (tavern_gate) for outside. Warden slots name waypoints. Use explicit greenlight, Ranger exception or by-size for one party slot. Side seat: one agent waypoint and member/Ranger limits. Hiring Keeper approves fitting child plans; user approves wider or user-only plans. Schedules: server time, 0=Sun to 6=Sat. For a reversible check change, fromSteer cites the user's routed steer. Give revision cause; emit quest-map directive verbatim.",
     planInputFields,
     async (input, threadId) => {
       const plan = await runtime.plan(threadId, input);
@@ -476,7 +476,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_ask",
     "Opened an ask",
-    "Use this, not native question tools. Only kind decision with explicit reversible: true may carry a timed default. Merge, destructive, production, sends-as-you, credential, blocker, greenlight and cluster-write asks require an explicit answer. Cluster writes need exact command, change, undo, runThreadId for members, and in-card approval then confirmation. Use shellGrant.heldEventId for held acts, heldCommunicationAskId for held messages (dismiss:true discards), and full drafts and recipients for sends. Checker handoff: blocker with releaseCheckerHandoff:true. Merge: mergeAskId, action ask-user or withdraw, reason. Open with replaces for stale ask IDs; withdraw with askId and reason. Chat and timers cannot approve; answers never execute acts or supply credentials.",
+    "Use this, not native question tools. Only kind decision with explicit reversible: true may carry a timed default. Merge, destructive, production, sends-as-you, credential, blocker, greenlight and cluster-write asks require an explicit answer. Cluster write: exact command, change, undo, member runThreadId, in-card approval then confirmation. Held act: shellGrant.heldEventId; held message: heldCommunicationAskId (dismiss:true discards); send: full draft and recipients. Checker hold: blocker with releaseCheckerHandoff:true. Merge: mergeAskId, action ask-user or withdraw, reason. Open with replaces (stale ask IDs); withdraw with askId and reason. Chat and timers cannot approve; answers never execute acts or supply credentials.",
     limit => {
       const ask = askFields(limit);
       return z.union([ask.pick({
@@ -552,7 +552,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_decide",
     "Recorded a decision",
-    "Record a reversible decision with Undo. Give text, why, reversible, unsure:false, change, audience and undo. For a plain call give options and coverageKind: route, rule or answer with coverageId, or plan with planVersion and waypointId. For answers use askId and optionId instead; source keeper answers your lane, source ask records the user's exact answer. Never claim the user's consent without an answered ask. Use leadPlan for a linked plan; exceeds: rangers permits one hire within the party ceiling.",
+    "Record a reversible decision with Undo: text, why, reversible, unsure:false, change, audience, undo. Own call: options and coverageKind with coverageId (route/rule/answer) or planVersion and waypointId (plan). Answer: askId and optionId; source keeper for your lane, ask for the user's exact answer. Never claim the user's consent without an answered ask. leadPlan for linked plan; exceeds:rangers permits one hire within the party ceiling.",
     decideInput,
     async (input, threadId) => {
       if (input.askId && input.optionId !== undefined && input.source === "keeper") {
@@ -640,7 +640,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_status",
     "Read the party\'s status",
-    "Read bounded board state. section=pending shows unrouted messages and pending member briefs. Page reports, asks, events or rules. Use reportId and character offset for the full report and brief. Use section=brief with offset for your saved brief or a member's brief if you are their Keeper. The summary lists released threads you can archive with tavern_release. member accepts a unique live name or thread ID. section=requests shows that member's frozen sources; page by sourceIndex and offset. section=placement shows machine rules and slots. Fetch omitted facts and re-read affected quests after a re-anchor.",
+    "Read bounded board state. Page reports/asks/events/rules; reportId and character offset fetch full report and brief. member takes unique live name or thread ID. Sections: pending (unrouted messages, pending briefs), brief (own or your member's, with offset), requests (member's frozen sources, sourceIndex and offset), placement (rules/slots). Summary lists released threads for tavern_release. Fetch omitted facts; re-read affected quests after re-anchor.",
     statusInput,
     ({ member, memberThreadId, ...input }, threadId, _project, _signal, _limit, refused) => {
       const reference = member ?? memberThreadId;
@@ -689,7 +689,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_report",
     "Filed a report",
-    "File a report and end your turn. Give a short headline. A Warden headline states the result, never a claim of independence; retain the review limitation. A report does not change waypoint progress; submit work and evidence in the journal. A side Keeper reports to its lead and cites sourceRouteId for a forwarded steer. Use wait with condition and dueAt for a reminder.",
+    "Give a short headline and end your turn. Warden: state result, never a claim of independence; retain limitations. A report does not change waypoint progress; submit work and evidence in journal. Side Keeper: report to lead, cite sourceRouteId for a forwarded steer. wait:{condition,dueAt} sets a reminder.",
     reportInput,
     async (input, threadId, _project, _signal, limit) => {
       const report = k.report(threadId, input, limit);

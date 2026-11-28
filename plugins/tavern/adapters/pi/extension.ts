@@ -96,7 +96,8 @@ export default function tavernGuard(pi: PiGuardApi): void {
     arm(scope);
   };
   const suppressed = new Set<string>();
-  const filterLoadout = (options?: PiPromptOptions) => {
+  let skillIndex: string | undefined;
+  const filterLoadout = (options?: PiPromptOptions, suffix?: string) => {
     const scope = lastLoadoutScope;
     if (!scope || !scope.piLoadout && !scope.tools.hide && !suppressed.size) return;
     const active = pi.getActiveTools(), selected = options?.selectedTools ?? active;
@@ -109,7 +110,7 @@ export default function tavernGuard(pi: PiGuardApi): void {
     }
     if (options?.selectedTools) options.selectedTools = allowed;
     if (allowed.length !== active.length || allowed.some((name, index) => active[index] !== name)) pi.setActiveTools(allowed);
-    if (options) trimPiPrompt(options, scope.piLoadout);
+    if (options) skillIndex = trimPiPrompt(options, scope.piLoadout, skillIndex, suffix);
   };
   const outsideLoadout = (scope: Scope | undefined, name: string) => scope && !allowPiTool(scope, name)
     ? { block: true, reason: `${BLOCK_MARKER} This tool is not in the Pi loadout. Use a listed tool or ask your Keeper to include it in a hire.\nTavern scope rule: pi-loadout` }
@@ -131,6 +132,7 @@ export default function tavernGuard(pi: PiGuardApi): void {
     worktree = undefined;
     localArm = undefined;
     suppressed.clear();
+    skillIndex = undefined;
     refresh();
     filterLoadout();
     if (ctx?.sessionManager) spend.backfill(ctx.sessionManager);
@@ -152,9 +154,9 @@ export default function tavernGuard(pi: PiGuardApi): void {
     refresh();
     const options = event?.systemPromptOptions;
     const moveState = lastLoadoutScope && options ? state.prepare(options, event) : undefined;
-    filterLoadout(options);
+    filterLoadout(options, moveState?.suffix);
     const manager = ctx?.sessionManager;
-    return moveState?.(manager && (() => liveEntries(manager)));
+    return moveState?.apply(manager && (() => liveEntries(manager)));
   });
   pi.on("tool_call", (event, ctx) => {
     const name = event.toolName ?? "unknown";
