@@ -95,7 +95,7 @@ export function applyPublishedConfig(
   return next;
 }
 
-/** defaults → <dataDir>/press/policy.json → <workspace>/.bb/press/policy.json */
+/** defaults → ~/.bb/press/policy.json → <workspace>/.bb/press/policy.json */
 export function resolveComposerConfig(
   cwd: string = process.cwd(),
   home: string = homedir(),
@@ -108,6 +108,6 @@ export function resolveComposerConfig(
   return config;
 }
 
-export function resolveThreadComposerConfig(cwd: string, threadId: string): ComposerConfig {
-  return applyPublishedConfig(resolveComposerConfig(cwd), readJson(composerConfigPath(cwd, threadId)));
+export function resolveThreadComposerConfig(cwd: string, storage: string): ComposerConfig {
+  return applyPublishedConfig(resolveComposerConfig(cwd), readJson(composerConfigPath(storage)));
 }

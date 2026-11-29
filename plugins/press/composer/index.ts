@@ -5,7 +5,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { convertToLlm, serializeConversation } from "@earendil-works/pi-coding-agent";
 import { parseSummaryModel, resolveThreadComposerConfig } from "./src/config.ts";
 import { extract, userGoal } from "./src/extract.ts";
-import { ledgerPath } from "./src/ledger-format.ts";
+import { composerDir, ledgerPath } from "./src/ledger-format.ts";
 import { mergeLedger, nodeLedgerIo, pruneSummaries, readLedger, writeLedger, writeSummary } from "./src/ledger.ts";
 import { assembleSummary, buildSummaryPrompt, parseResume, truncateConversation } from "./src/prompt.ts";
 import type { AnyMessage, ComposerRow, Ledger } from "./src/types.ts";
@@ -13,10 +13,9 @@ import type { AnyMessage, ComposerRow, Ledger } from "./src/types.ts";
 export const PRESS_COMPOSER_LOG_MAX_BYTES = 256_000;
 const INSTANCE_CHANNEL = "press-composer:instance";
 
-function log(cwd: string, event: string, detail: Record<string, unknown>): void {
+function log(dir: string, event: string, detail: Record<string, unknown>): void {
   try {
-    const dir = join(cwd, ".bb", "press");
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
     const at = new Date().toISOString();
     let line = `${JSON.stringify({ at, event, ...detail })}\n`;
     const path = join(dir, "composer.log");
@@ -47,14 +46,16 @@ function errorText(error: unknown): string {
 interface Prepared {
   started: number;
   ledger: Ledger;
-  cwd: string;
-  path: string;
   summary?: { id: string; model: string; resume: Ledger["resume"] };
 }
 
 export default function pressComposer(pi: ExtensionAPI): void {
   const threadId = process.env.BB_THREAD_ID;
-  if (!threadId) return;
+  const threadStorage = process.env.BB_THREAD_STORAGE;
+  if (!threadId || !threadStorage) return;
+  const storage = composerDir(threadStorage, threadId);
+  if (storage === null) return;
+  const ledgerFile = ledgerPath(storage);
 
   // Pi disposes event subscriptions on reload; a process-wide flag could disable the new copy.
   const claim = { registered: false };
@@ -72,8 +73,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
     description: "Compact this thread through Press, optionally with a focus",
     getArgumentCompletions: () => null,
     handler: async (args, ctx) => {
-      const cwd = ctx.cwd;
-      const config = resolveThreadComposerConfig(cwd, threadId);
+      const config = resolveThreadComposerConfig(ctx.cwd, storage);
       if (!config.enabled) {
         notify(ctx, "Press is disabled for this workspace (providers.pi.enabled is false).", "warning");
         return;
@@ -81,7 +81,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
       const focus = args.trim();
       const failed = (error: unknown) => {
         const message = errorText(error);
-        log(cwd, "command-failed", { error: message });
+        log(storage, "command-failed", { error: message });
         notify(ctx, `Press could not compact: ${message}`, "error");
       };
       try {
@@ -89,7 +89,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
         ctx.compact({
           ...(focus ? { customInstructions: focus } : {}),
           onComplete: (result) => {
-            log(cwd, "command-compacted", { tokensBefore: result.tokensBefore, focus: focus || null });
+            log(storage, "command-compacted", { tokensBefore: result.tokensBefore, focus: focus || null });
             notify(ctx, "Press compacted this thread.", "info");
           },
           onError: failed,
@@ -102,19 +102,18 @@ export default function pressComposer(pi: ExtensionAPI): void {
 
   pi.on("session_before_compact", async (event, ctx) => {
     pending = undefined;
-    const cwd = ctx.cwd;
     const started = Date.now();
     const { preparation, customInstructions, reason, signal } = event;
     if (signal.aborted) return;
 
     try {
-      const config = resolveThreadComposerConfig(cwd, threadId);
+      const config = resolveThreadComposerConfig(ctx.cwd, storage);
       if (!config.enabled) {
-        log(cwd, "disabled", {});
+        log(storage, "disabled", {});
         return;
       }
-      const path = ledgerPath(cwd, threadId);
-      const existing = await readLedger(nodeLedgerIo, path);
+      const saved = await readLedger(nodeLedgerIo, ledgerFile);
+      const existing = saved?.threadId === threadId ? saved : null;
       const messages = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages];
       const extracted = extract(messages as AnyMessage[], { threadId, previousFailures: existing?.state.testFailures });
       if (!existing?.state.goal) {
@@ -127,13 +126,13 @@ export default function pressComposer(pi: ExtensionAPI): void {
         }
       }
       const ledger = mergeLedger(existing, extracted);
-      const prepared: Prepared = { started, ledger, cwd, path };
+      const prepared: Prepared = { started, ledger };
       pending = prepared;
 
       const spec = config.model === null ? null : parseSummaryModel(config.model);
       const configured = spec ? ctx.modelRegistry.find(spec.provider, spec.modelId) : undefined;
       if (config.model !== null && !configured) {
-        log(cwd, "model-not-found", {
+        log(storage, "model-not-found", {
           reason, requested: config.model, problem: spec ? "not-found" : "invalid-spec", fallback: ctx.model?.id ?? null,
         });
         if (!warnedModels.has(config.model)) {
@@ -144,7 +143,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
       }
       const model = configured ?? ctx.model;
       if (!model) {
-        log(cwd, "no-model", { reason });
+        log(storage, "no-model", { reason });
         return;
       }
       const serialised = serializeConversation(convertToLlm(messages));
@@ -183,7 +182,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
       const retryReason = response.stopReason === "length" ? "summary-length"
         : response.stopReason === "stop" && !response.text ? "empty-summary" : null;
       if (retryReason && retryBudget > budget) {
-        log(cwd, retryReason, { reason, model: model.id, errorMessage: response.errorMessage, retrying: true });
+        log(storage, retryReason, { reason, model: model.id, errorMessage: response.errorMessage, retrying: true });
         response = await summarise(retryBudget);
       }
       if (response.stopReason !== "stop") {
@@ -213,7 +212,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
       };
     } catch (error) {
       const message = errorText(error);
-      log(cwd, "failed", { reason, error: message });
+      log(storage, "failed", { reason, error: message });
       notify(ctx, `Press: falling back to pi's own summary (${message})`, "warning");
       return;
     }
@@ -227,7 +226,7 @@ export default function pressComposer(pi: ExtensionAPI): void {
     const leaf = ctx.sessionManager.getLeafEntry();
     const entry = leaf?.type === "compaction" ? leaf : event.compactionEntry;
     const details = entry.details as { press?: { id?: unknown } } | undefined;
-    const { cwd, path, ledger, started, summary } = prepared;
+    const { ledger, started, summary } = prepared;
     const savedAt = Date.parse(entry.timestamp);
     const finishedAt = Number.isFinite(savedAt) ? savedAt : Date.now();
     const next: Ledger = { ...ledger, updatedAt: new Date(finishedAt).toISOString() };
@@ -239,9 +238,9 @@ export default function pressComposer(pi: ExtensionAPI): void {
         model: summary.model, ms: Date.now() - started, summaryPath: null, outcome: "ok",
       };
       try {
-        row.summaryPath = await writeSummary(cwd, threadId, row.id, entry.summary);
+        row.summaryPath = await writeSummary(storage, row.id, entry.summary);
       } catch (error) {
-        log(cwd, "summary-write-failed", { error: errorText(error) });
+        log(storage, "summary-write-failed", { error: errorText(error) });
       }
       next.resume = summary.resume ?? ledger.resume;
       next.compactions += 1;
@@ -249,24 +248,24 @@ export default function pressComposer(pi: ExtensionAPI): void {
     }
     let saved: Ledger;
     try {
-      saved = await writeLedger(nodeLedgerIo, path, next);
+      saved = await writeLedger(nodeLedgerIo, ledgerFile, next);
     } catch (error) {
-      log(cwd, "ledger-write-failed", { error: errorText(error) });
-      if (row) await pruneSummaries(cwd, threadId, [row], []).catch((cleanup) => {
-        log(cwd, "summary-prune-failed", { error: errorText(cleanup) });
+      log(storage, "ledger-write-failed", { error: errorText(error) });
+      if (row) await pruneSummaries(storage, [row], []).catch((cleanup) => {
+        log(storage, "summary-prune-failed", { error: errorText(cleanup) });
       });
       return;
     }
-    await pruneSummaries(cwd, threadId, next.history, saved.history).catch((error) => {
-      log(cwd, "summary-prune-failed", { error: errorText(error) });
+    await pruneSummaries(storage, next.history, saved.history).catch((error) => {
+      log(storage, "summary-prune-failed", { error: errorText(error) });
     });
-    if (row) log(cwd, "compacted", {
+    if (row) log(storage, "compacted", {
       id: row.id, reason: event.reason, model: row.model, tokensBefore: row.tokensBefore, tokensAfter: row.tokensAfter, ms: row.ms,
     });
   });
 
-  pi.on("session_compact_failed", (event, ctx) => {
+  pi.on("session_compact_failed", (event) => {
     pending = undefined;
-    log(ctx.cwd, "session_compact_failed", { reason: event.reason, aborted: event.aborted, errorMessage: event.errorMessage });
+    log(storage, "session_compact_failed", { reason: event.reason, aborted: event.aborted, errorMessage: event.errorMessage });
   });
 }

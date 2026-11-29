@@ -70,7 +70,7 @@ test("history yields to recent cross-span state before the ledger reaches 24 KB"
   ledger.history = Array.from({ length: 50 }, (_, i): ComposerRow => {
     const id = `press-00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
     return { id, at: NOW, finishedAt: Date.parse(NOW), point: "manual", tokensBefore: 165_575, tokensAfter: null,
-      model: "openrouter/anthropic/claude-sonnet-4.6", ms: 4_501, summaryPath: summaryRelativePath(threadId, id), outcome: "ok" };
+      model: "openrouter/anthropic/claude-sonnet-4.6", ms: 4_501, summaryPath: summaryRelativePath(id), outcome: "ok" };
   });
   const capped = capLedger(ledger);
   assert.ok(Buffer.byteLength(`${JSON.stringify(capped, null, 2)}\n`) <= 24_000);

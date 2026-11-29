@@ -104,13 +104,17 @@ Without `--thread`, `bb press policy set` writes the current thread's workspace 
 
 ## Files Press writes
 
+`$BB_THREAD_STORAGE` is BB's per-thread directory on the machine running pi. It usually resolves to `~/.bb/thread-storage/<threadId>`. Press never falls back to writing generated files in the checkout. The workspace `policy.json` remains an explicit project override.
+
 | File | What it holds |
 | --- | --- |
-| `<workspace>/.bb/press/threads/<id>/ledger.json` | The pi composer's constraints and extracted state, plus resume information and history for matching Press summaries that pi applied. The governor only reads it. The old workspace ledger is ignored, not migrated. |
-| `<workspace>/.bb/press/threads/<id>/composer.json` | The resolved summary model and budget, and whether to include the ledger block and resume contract in the summary. The governor writes it and the composer reads it. |
-| `<workspace>/.bb/press/threads/<id>/summaries/<id>.md` | Markdown summaries saved by the composer after pi applies them. The filename uses the composer's compaction ID. |
-| `<workspace>/.bb/press/composer.log` and `composer.log.1` in the same directory | Composer diagnostics. The log rotates at 256 KB. |
+| `$BB_THREAD_STORAGE/press/ledger.json` | The pi composer's constraints and extracted state, plus resume information and history for matching Press summaries that pi applied. The governor only reads it. |
+| `$BB_THREAD_STORAGE/press/composer.json` | The resolved summary model and budget, and whether to include the ledger block and resume contract in the summary. The governor writes it and the composer reads it. |
+| `$BB_THREAD_STORAGE/press/summaries/<id>.md` | Markdown summaries saved by the composer after pi applies them. The filename uses the composer's compaction ID. |
+| `$BB_THREAD_STORAGE/press/composer.log` and `composer.log.1` in the same directory | Per-thread composer diagnostics. The log rotates at 256 KB. |
 | `<dataDir>/plugins/press/data.db` | Press's SQLite database: compaction history and chat markers, decision log, agent hints, and per-thread overrides. The background sweep prunes decisions older than 14 days. |
+
+After upgrading, restart any pi sessions that still have the old composer loaded. Press does not migrate or remove existing checkout files. Previously linked summaries remain readable in their original checkout, and `bb press ledger` can show the old per-thread ledger until a new one is written. Before committing, move the old generated files out of the checkout or exclude them locally. Leave any intentional `.bb/press/policy.json` in place.
 
 ## Limits
 
@@ -130,4 +134,4 @@ With automatic compaction enabled, pi's threshold checks whether used tokens exc
 
 ## Development
 
-From this directory with dependencies installed, run `npx vitest run` (318 tests across 19 files). From `composer/`, run `npm test` (52 tests). See the [composer README](./composer/README.md) for the extension's configuration and tests.
+From this directory with dependencies installed, run `npm test`. Run `npm test` separately from `composer/` for the pi extension. See the [composer README](./composer/README.md) for the extension's configuration and tests.

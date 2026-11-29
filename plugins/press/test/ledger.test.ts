@@ -5,7 +5,7 @@ import * as ledgerApi from "../src/ledger";
 import type { ComposerRow, LedgerIo, PublishedComposer } from "../src/ledger";
 
 const at = "2026-11-22T00:00:00.000Z";
-const summaryPath = ".bb/press/threads/thr_a/summaries/press-abc.md";
+const summaryPath = "summaries/press-abc.md";
 const historyRow: ComposerRow = {
   id: "press-abc", at, finishedAt: Date.parse(at), point: "manual", tokensBefore: 209_544,
   tokensAfter: 3_227, model: null, ms: 78_600, summaryPath, outcome: "ok",
@@ -42,16 +42,16 @@ async function nodeIo(): Promise<{ io: LedgerIo; root: string }> {
 describe("per-thread ledger", () => {
   it("reads only the thread's ledger, never the legacy workspace file", async () => {
     const { io, root } = await nodeIo();
-    const path = ledgerApi.ledgerPath(root, "thr_a");
-    expect(path).toBe(join(root, ".bb/press/threads/thr_a/ledger.json"));
+    const storage = join(root, "thread-storage", "thr_a", "press");
+    const path = ledgerApi.ledgerPath(storage);
+    expect(path).toBe(join(storage, "ledger.json"));
     await io.mkdir(join(root, ".bb/press"));
     await io.write(join(root, ".bb/press/ledger.json"), JSON.stringify({ threadId: "thr_a", history: [historyRow] }));
     expect(await ledgerApi.readLedger(io, path)).toBeNull();
-    await io.mkdir(join(root, ".bb/press/threads/thr_a"));
+    await io.mkdir(storage);
     await io.write(path, JSON.stringify({ threadId: "thr_a", history: [historyRow] }));
     expect(await ledgerApi.readLedger(io, path)).toMatchObject({ threadId: "thr_a", history: [historyRow] });
-    expect(await ledgerApi.readLedger(io, ledgerApi.ledgerPath(root, "thr_b"))).toBeNull();
-    expect(() => ledgerApi.ledgerPath(root, "../thr_b")).toThrow();
+    expect(await ledgerApi.readLedger(io, ledgerApi.ledgerPath(join(root, "thread-storage", "thr_b", "press")))).toBeNull();
     await io.write(path, "{not JSON");
     expect(await ledgerApi.readLedger(io, path)).toBeNull();
   });
@@ -69,15 +69,27 @@ describe("per-thread ledger", () => {
     expect(ledgerApi.composerRows(ledger!)).toEqual([historyRow, { ...historyRow, id: "no-time", finishedAt: null }]);
   });
 
-  it("accepts only markdown files within the requested thread's summary directory", () => {
-    expect(ledgerApi.summaryFilePath("/repo", "thr_a", historyRow)).toBe(`/repo/${summaryPath}`);
-    expect(ledgerApi.summaryFilePath("/repo", "thr_a", { summaryPath: summaryPath.replaceAll("/", "\\") }))
-      .toBe(`/repo/${summaryPath}`);
-    expect(ledgerApi.summaryFilePath("/repo", "thr_b", historyRow)).toBeNull();
-    expect(ledgerApi.summaryFilePath("/repo", "../thr_a", historyRow)).toBeNull();
-    for (const path of [null, "", `/${summaryPath}`, ".bb/press/summaries/press-abc.md", ".bb/press/threads/thr_a/summaries/../x.md", ".bb/press/threads/thr_a/summaries/archive/x.md", `${summaryPath}.bak`]) {
-      expect(ledgerApi.summaryFilePath("/repo", "thr_a", { summaryPath: path })).toBeNull();
+  it("derives paths only from absolute host roots and valid IDs", () => {
+    const storage = ledgerApi.threadStoragePath("/bb/thread-storage", "thr_a");
+    expect(storage).toBe("/bb/thread-storage/thr_a");
+    expect(ledgerApi.threadStoragePath("/bb/thread-storage", "../thr_a")).toBeNull();
+    expect(ledgerApi.threadStoragePath("relative", "thr_a")).toBeNull();
+    expect(ledgerApi.composerDir(storage!, "thr_b")).toBeNull();
+    const press = ledgerApi.composerDir(storage!, "thr_a");
+    expect(press).toBe("/bb/thread-storage/thr_a/press");
+    expect(ledgerApi.summaryFilePath(press!, "press-abc")).toBe(`${press}/${summaryPath}`);
+    for (const id of ["", "../x", "archive/x", "archive\\x", "x.md"]) {
+      expect(ledgerApi.summaryFilePath(press!, id)).toBeNull();
     }
+  });
+
+  it("keeps Windows host paths absolute on a POSIX server", () => {
+    const storage = ledgerApi.threadStoragePath("C:\\bb\\thread-storage", "thr_a");
+    expect(storage).toBe("C:\\bb\\thread-storage\\thr_a");
+    const press = ledgerApi.composerDir(storage!, "thr_a");
+    expect(press).toBe("C:\\bb\\thread-storage\\thr_a\\press");
+    expect(ledgerApi.composerConfigPath(press!)).toBe("C:\\bb\\thread-storage\\thr_a\\press\\composer.json");
+    expect(ledgerApi.summaryFilePath(press!, "press-abc")).toBe("C:\\bb\\thread-storage\\thr_a\\press\\summaries\\press-abc.md");
   });
 });
 
@@ -86,9 +98,10 @@ describe("published composer config", () => {
 
   it("atomically replaces the config with unique sibling files and leaves the ledger alone", async () => {
     const { io, root } = await nodeIo();
-    const path = ledgerApi.composerConfigPath(root, "thr_a");
-    expect(path).toBe(join(root, ".bb/press/threads/thr_a/composer.json"));
-    const ledgerPath = ledgerApi.ledgerPath(root, "thr_a");
+    const dir = join(root, "thread-storage", "thr_a", "press");
+    const path = ledgerApi.composerConfigPath(dir);
+    expect(path).toBe(join(dir, "composer.json"));
+    const ledgerPath = ledgerApi.ledgerPath(dir);
     const tempPaths: string[] = [];
     const observed: Array<string | null> = [];
     const tracked = { ...io, async rename(from: string, to: string) {
@@ -111,12 +124,12 @@ describe("published composer config", () => {
     }
     expect(JSON.parse((await io.read(path))!)).toEqual(changed);
     expect(await io.read(ledgerPath)).toBe("only the composer can write this file");
-    expect(await io.read(ledgerApi.composerConfigPath(root, "thr_b"))).toBeNull();
+    expect(await io.read(ledgerApi.composerConfigPath(join(root, "thread-storage", "thr_b", "press")))).toBeNull();
   });
 
   it("preserves the previous config if the rename fails", async () => {
     const { io, root } = await nodeIo();
-    const path = ledgerApi.composerConfigPath(root, "thr_a");
+    const path = ledgerApi.composerConfigPath(join(root, "thread-storage", "thr_a", "press"));
     await ledgerApi.writeComposerConfig(io, path, config);
     await expect(ledgerApi.writeComposerConfig({ ...io, async rename() { throw new Error("rename failed"); } }, path, { ...config, model: null }))
       .rejects.toThrow("rename failed");

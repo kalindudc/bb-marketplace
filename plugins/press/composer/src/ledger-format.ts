@@ -1,33 +1,49 @@
 import { randomUUID } from "node:crypto";
-import { dirname, resolve } from "node:path";
+import { posix, win32 } from "node:path";
 import type { ComposerRow, Ledger, LedgerIo, PublishedComposer } from "./types.ts";
 
 const pathSegment = /^[\w-]+$/;
 
-function threadDir(threadId: string): string {
-  if (!pathSegment.test(threadId)) throw new Error("Invalid Press thread ID");
-  return `.bb/press/threads/${threadId}`;
+// The governor and pi may run on machines with different path separators.
+function hostPath(path: string) {
+  return /^[a-z]:[/\\]|^\\\\/i.test(path) ? win32 : posix;
 }
 
-export function ledgerPath(root: string, threadId: string): string {
-  return resolve(root, threadDir(threadId), "ledger.json");
+export function validThreadId(threadId: string): boolean {
+  return pathSegment.test(threadId);
 }
 
-export function composerConfigPath(root: string, threadId: string): string {
-  return resolve(root, threadDir(threadId), "composer.json");
+export function composerDir(threadStorage: string, threadId: string): string | null {
+  const paths = hostPath(threadStorage);
+  if (!validThreadId(threadId) || !paths.isAbsolute(threadStorage) || paths.basename(threadStorage) !== threadId) return null;
+  return paths.join(threadStorage, "press");
 }
 
-export function summaryRelativePath(threadId: string, id: string): string {
+export function threadStoragePath(root: string, threadId: string): string | null {
+  const paths = hostPath(root);
+  return validThreadId(threadId) && paths.isAbsolute(root) ? paths.join(root, threadId) : null;
+}
+
+export function legacyComposerDir(workspace: string, threadId: string): string | null {
+  const paths = hostPath(workspace);
+  return validThreadId(threadId) && paths.isAbsolute(workspace) ? paths.join(workspace, ".bb", "press", "threads", threadId) : null;
+}
+
+export function ledgerPath(dir: string): string {
+  return hostPath(dir).join(dir, "ledger.json");
+}
+
+export function composerConfigPath(dir: string): string {
+  return hostPath(dir).join(dir, "composer.json");
+}
+
+export function summaryRelativePath(id: string): string {
   if (!pathSegment.test(id)) throw new Error("Invalid Press summary ID");
-  return `${threadDir(threadId)}/summaries/${id}.md`;
+  return `summaries/${id}.md`;
 }
 
-export function summaryFilePath(root: string, threadId: string, row: { summaryPath?: string | null }): string | null {
-  if (!pathSegment.test(threadId) || typeof row.summaryPath !== "string") return null;
-  const prefix = `${threadDir(threadId)}/summaries/`;
-  const path = row.summaryPath.replaceAll("\\", "/");
-  if (!path.startsWith(prefix) || !/^[\w-]+\.md$/.test(path.slice(prefix.length))) return null;
-  return resolve(root, path);
+export function summaryFilePath(dir: string, id: string): string | null {
+  return pathSegment.test(id) ? hostPath(dir).join(dir, summaryRelativePath(id)) : null;
 }
 
 export function emptyLedger(threadId: string | null = null, now = new Date().toISOString()): Ledger {
@@ -111,7 +127,7 @@ export async function readLedger(io: LedgerIo, path: string): Promise<Ledger | n
 }
 
 export async function writeAtomic(io: LedgerIo, path: string, content: string): Promise<void> {
-  await io.mkdir(dirname(path));
+  await io.mkdir(hostPath(path).dirname(path));
   const temp = `${path}.${randomUUID()}.tmp`;
   await io.write(temp, content);
   await io.rename(temp, path);

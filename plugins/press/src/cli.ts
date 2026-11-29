@@ -4,7 +4,7 @@ import { resolvePolicy, settingsKeyOf, settingsOwnedPaths } from "./policy";
 import { threadRunning, type ThreadStatusView } from "./snapshot";
 import type { PressStore, DecisionRow } from "./store";
 import type { PressService } from "./service";
-import { composerRows, ledgerPath, readLedger } from "./ledger";
+import { composerRows, validThreadId } from "./ledger";
 import { composerPaths, ensureComposerInstalled } from "./installer";
 
 const json = { type: "boolean", description: "Print machine-readable JSON" } as const;
@@ -296,21 +296,16 @@ export function registerCli(bb: BbPluginApi, store: PressStore, service: PressSe
             if (workspace === null) {
               throw new PluginCliError("This thread has no workspace", {
                 code: "no_workspace",
-                hint: "The ledger lives in the thread's workspace; pick a thread with one.",
+                hint: "Pick a thread attached to a machine."
               });
             }
-            let path: string;
-            try {
-              path = ledgerPath(workspace.path, threadId);
-            } catch (error) {
-              throw new PluginCliError("This thread id cannot name a ledger", {
-                code: "invalid_thread",
-                hint: error instanceof Error ? error.message : String(error),
-              });
+            if (!validThreadId(threadId)) {
+              throw new PluginCliError("This thread id cannot name a ledger", { code: "invalid_thread" });
             }
-            const ledger = await readLedger(service.ledgerIo(workspace), path);
+            const { path, ledger } = await service.readThreadLedger(threadId, workspace);
             if (ledger === null) {
-              return { exitCode: 0, stdout: options.json ? `${JSON.stringify({ path, ledger: null }, null, 2)}\n` : `No ledger yet at ${path}.\n` };
+              const text = path === null ? "No ledger yet: thread storage is unavailable." : `No ledger yet at ${path}.`;
+              return { exitCode: 0, stdout: options.json ? `${JSON.stringify({ path, ledger: null }, null, 2)}\n` : `${text}\n` };
             }
             if (options.json) return { exitCode: 0, stdout: `${JSON.stringify({ path, ledger }, null, 2)}\n` };
             const lines = [

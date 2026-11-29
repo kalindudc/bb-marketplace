@@ -21,6 +21,8 @@ type QueuedEntry = PluginThreadEventPayloads["message.queued"]["entry"];
 
 export const threadId = "thr_test";
 export const root = "/workspace";
+export const storageRoot = "/remote/bb-data/thread-storage";
+export const pressDir = `${storageRoot}/${threadId}/press`;
 export const START = Date.parse("2026-11-22T01:00:00.000Z");
 
 function baseRow(at: number) {
@@ -121,6 +123,7 @@ export function harness(options: HarnessOptions = {}) {
     files.set(path, content);
     return { outcome: "written" as const, sha256: sha(content), sizeBytes: content.length };
   });
+  const getHost = vi.fn(async (_args: { hostId: string }): Promise<{ threadStorageRootPath: string | null }> => ({ threadStorageRootPath: storageRoot }));
   const recheck = vi.fn(async () => undefined);
   const invalidate = vi.fn();
   const invalidateAll = vi.fn();
@@ -136,6 +139,7 @@ export function harness(options: HarnessOptions = {}) {
         events: { list: listEvents },
       },
       environments: { get: vi.fn(async () => ({ path: root, hostId: "host_test" })) },
+      hosts: { get: getHost },
       files: {
         read, write,
         mkdir: vi.fn(async () => ({})),
@@ -166,7 +170,7 @@ export function harness(options: HarnessOptions = {}) {
 
   return {
     bb, service, store, clock, thread, current, rows, compactions, usage, files, settings,
-    compact, timeline, listEvents, context, read, write, recheck, invalidate, invalidateAll, log,
+    compact, timeline, listEvents, context, getHost, read, write, recheck, invalidate, invalidateAll, log,
     emit(name: string, payload: unknown) {
       const handler = handlers.get(name);
       if (handler === undefined) throw new Error(`no handler for ${name}`);

@@ -9,7 +9,10 @@ import {
 } from "./snapshot";
 import type { CompactionRow, PressStore } from "./store";
 import { requestCompaction, type CompactResult, type WorkspaceRef } from "./compact";
-import { composerConfigPath, composerRows, ledgerPath, readLedger, summaryFilePath, writeComposerConfig, type LedgerIo } from "./ledger";
+import {
+  composerConfigPath, composerDir, composerRows, ledgerPath, legacyComposerDir, readLedger, summaryFilePath,
+  summaryRelativePath, threadStoragePath, writeComposerConfig, type Ledger, type LedgerIo,
+} from "./ledger";
 import { normalizeSettings } from "./settings";
 import type { CompactionSummary, DecisionSummary, EffectivePoints, ThreadStatusDto } from "./contract";
 
@@ -115,6 +118,12 @@ export interface EvaluateResult {
   next: { point: string; reason: string | null } | null;
 }
 
+interface ComposerStorage {
+  dir: string;
+  rootPath: string;
+  hostId: string;
+}
+
 interface Hold {
   since: number;
   count: number;
@@ -142,6 +151,7 @@ export class PressService {
   private readonly sweepSeen = new Map<string, number>();
   private readonly policies = new Map<string, { at: number; workspace: string | null; policy: Policy }>();
   private readonly workspaces = new Map<string, { at: number; ref: WorkspaceRef | null }>();
+  private readonly hostStorageRoots = new Map<string, { at: number; rootPath: string }>();
   private readonly published = new Map<string, string>();
   /** The last warning per policy source, so a bad file or setting is reported when it changes, not on every resolution. */
   private readonly reported = new Map<string, string>();
@@ -399,15 +409,10 @@ export class PressService {
   private async attachComposerReports(threadId: string, thread: ThreadInfo): Promise<boolean> {
     const workspace = await this.workspaceOf(thread);
     if (workspace === null) return false;
-    let path: string;
-    try {
-      path = ledgerPath(workspace.path, threadId);
-    } catch (error) {
-      this.warn(`ledger path for ${threadId}`, error);
-      return false;
-    }
-    const ledger = await readLedger(this.ledgerIo(workspace), path);
-    if (ledger === null) return false;
+    const storage = await this.composerStorage(threadId, workspace);
+    if (storage === null) return false;
+    const ledger = await readLedger(this.ledgerIo(storage, storage.rootPath), ledgerPath(storage.dir));
+    if (ledger?.threadId !== threadId) return false;
     let changed = false;
     for (const row of composerRows(ledger)) {
       const at = row.finishedAt ?? Date.parse(row.at);
@@ -419,7 +424,7 @@ export class PressService {
         tokensAfter: row.tokensAfter,
         model: row.model,
         ms: row.ms,
-        summaryPath: summaryFilePath(workspace.path, threadId, row),
+        summaryPath: row.summaryPath === summaryRelativePath(row.id) ? summaryFilePath(storage.dir, row.id) : null,
       });
       if (attached !== null) changed = true;
     }
@@ -529,15 +534,17 @@ export class PressService {
   /** Write the thread's composer config (I-4), so the pi half sees the resolved settings; skipped when unchanged. */
   private async publishComposerConfig(threadId: string, workspace: WorkspaceRef, policy: Policy): Promise<void> {
     capped(this.seenThreads, threadId, workspace);
+    const storage = await this.composerStorage(threadId, workspace);
+    if (storage === null) return;
     const config = {
       model: policy.composer.model,
       maxSummaryTokens: policy.composer.maxSummaryTokens,
       ledger: policy.composer.ledger,
       resumeContract: policy.composer.resumeContract,
     };
-    const key = JSON.stringify({ root: workspace.path, ...config });
+    const key = JSON.stringify({ hostId: storage.hostId, dir: storage.dir, ...config });
     if (this.published.get(threadId) === key) return;
-    await writeComposerConfig(this.ledgerIo(workspace), composerConfigPath(workspace.path, threadId), {
+    await writeComposerConfig(this.ledgerIo(storage, storage.rootPath), composerConfigPath(storage.dir), {
       ...config,
       updatedAt: new Date(this.now()).toISOString(),
     });
@@ -583,10 +590,48 @@ export class PressService {
     }
   }
 
-  /** File operations against the thread's workspace, through `bb.sdk.files` so remote hosts work. */
-  ledgerIo(workspace: WorkspaceRef): LedgerIo {
+  private async composerStorage(threadId: string, workspace: WorkspaceRef): Promise<ComposerStorage | null> {
+    const { hostId } = workspace;
+    if (hostId === null) return null;
+    const cached = this.hostStorageRoots.get(hostId);
+    const cachedRoot = cached !== undefined && this.now() - cached.at < WORKSPACE_CACHE_MS ? cached.rootPath : null;
+    const rootPath = cachedRoot ?? await this.bb.sdk.hosts.get({ hostId })
+      .then((host) => host.threadStorageRootPath)
+      .catch((error) => {
+        this.warn(`composer storage on ${hostId} unavailable`, error);
+        return null;
+      });
+    if (rootPath == null) return null;
+    const threadPath = threadStoragePath(rootPath, threadId);
+    const dir = threadPath === null ? null : composerDir(threadPath, threadId);
+    if (dir === null) return null;
+    if (cachedRoot === null) capped(this.hostStorageRoots, hostId, { at: this.now(), rootPath });
+    return { dir, rootPath, hostId };
+  }
+
+  async readThreadLedger(threadId: string, workspace: WorkspaceRef): Promise<{ path: string | null; ledger: Ledger | null }> {
+    const storage = await this.composerStorage(threadId, workspace);
+    const path = storage === null ? null : ledgerPath(storage.dir);
+    if (storage !== null && path !== null) {
+      const ledger = await readLedger(this.ledgerIo(storage, storage.rootPath), path);
+      if (ledger?.threadId === threadId) return { path, ledger };
+    }
+    const legacyDir = legacyComposerDir(workspace.path, threadId);
+    if (legacyDir !== null) {
+      const legacyPath = ledgerPath(legacyDir);
+      const ledger = await readLedger(this.ledgerIo(workspace, workspace.path), legacyPath);
+      if (ledger?.threadId === threadId) return { path: legacyPath, ledger };
+    }
+    return { path, ledger: null };
+  }
+
+  ledgerIo(target: { hostId: string | null }, rootPath?: string): LedgerIo {
     const files = this.bb.sdk.files;
-    const routing = workspace.hostId !== null ? { hostId: workspace.hostId } : {};
+    const routing = {
+      ...(target.hostId === null ? {} : { hostId: target.hostId }),
+      ...(rootPath === undefined ? {} : { rootPath }),
+    };
+    const privateMode = rootPath === undefined ? {} : { mode: 0o600 };
     const read = async (path: string): Promise<string | null> => {
       try {
         const result = (await files.read({ path, ...routing })) as unknown as { content: string; contentEncoding?: string };
@@ -599,7 +644,7 @@ export class PressService {
     return {
       read,
       write: async (path, content) => {
-        await files.write({ path, content, ...routing, createParents: true });
+        await files.write({ path, content, ...routing, ...privateMode, createParents: true });
       },
       rename: async (from, to) => {
         // The host refuses to move onto an existing path, but a conditional write replaces a file
@@ -609,7 +654,7 @@ export class PressService {
           if (content === null) throw new Error(`staged file ${from} is missing`);
           const current = await read(to);
           const write = (expectedSha256: string | null) =>
-            files.write({ path: to, content, ...routing, createParents: true, expectedSha256 });
+            files.write({ path: to, content, ...routing, ...privateMode, createParents: true, expectedSha256 });
           let result = await write(current === null ? null : createHash("sha256").update(current).digest("hex"));
           if (result.outcome === "conflict") result = await write(result.currentSha256);
           if (result.outcome !== "written") throw new Error(`${to} changed while Press replaced it`);
@@ -658,7 +703,7 @@ export class PressService {
       this.store.setDecisionOutcome(input.decisionId, "cancelled", this.now(), "the thread was no longer idle");
       return { ok: false, error: "Wait until the thread is idle before compacting.", method: "refused" };
     }
-    if (input.workspace !== null) {
+    if (input.workspace !== null && current.providerId === "pi") {
       await this.publishComposerConfig(threadId, input.workspace, input.policy)
         .catch((error) => this.warn(`composer config publish for ${threadId} failed`, error));
     }
@@ -751,7 +796,7 @@ export class PressService {
     const workspace = await this.workspaceOf(thread);
     const policy = await this.policyFor(threadId, workspace);
     const mode = policy.mode;
-    if (workspace !== null) {
+    if (workspace !== null && thread.providerId === "pi") {
       await this.publishComposerConfig(threadId, workspace, policy)
         .catch((error) => this.warn(`composer config publish for ${threadId} failed`, error));
     }
@@ -1104,10 +1149,16 @@ export class PressService {
   /** The composer's summary of one compaction in the history, read from the workspace host. */
   async summary(threadId: string, compactionId: string): Promise<{ markdown: string | null }> {
     const row = this.store.compaction(compactionId);
-    if (row === null || row.threadId !== threadId || row.summaryPath === null) return { markdown: null };
+    if (row === null || row.threadId !== threadId || row.summaryPath === null || row.composerId === null) return { markdown: null };
     const workspace = await this.workspaceOfThread(threadId);
-    const io = this.ledgerIo(workspace ?? { hostId: null, path: "" });
-    return { markdown: await io.read(row.summaryPath) };
+    if (workspace === null) return { markdown: null };
+    const legacyDir = legacyComposerDir(workspace.path, threadId);
+    if (legacyDir !== null && row.summaryPath === summaryFilePath(legacyDir, row.composerId)) {
+      return { markdown: await this.ledgerIo(workspace, workspace.path).read(row.summaryPath) };
+    }
+    const storage = await this.composerStorage(threadId, workspace);
+    if (storage === null || row.summaryPath !== summaryFilePath(storage.dir, row.composerId)) return { markdown: null };
+    return { markdown: await this.ledgerIo(storage, storage.rootPath).read(row.summaryPath) };
   }
 
   async compactNow(threadId: string): Promise<{ ok: boolean; message: string }> {

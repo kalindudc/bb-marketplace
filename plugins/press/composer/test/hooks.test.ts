@@ -25,22 +25,29 @@ const response = (stopReason: AssistantMessage["stopReason"] = "stop", text = "T
 const user = (content: string): UserMessage => ({ role: "user", content, timestamp: 1 });
 
 function setup(t: TestContext, inBb = true, activeModel: NonNullable<ExtensionContext["model"]> = model) {
-  const root = mkdtempSync(fileURLToPath(new URL("../node_modules/.press-hooks-", import.meta.url)));
+  const temp = mkdtempSync(fileURLToPath(new URL("../node_modules/.press-hooks-", import.meta.url)));
+  const root = join(temp, "checkout");
+  mkdirSync(root);
   const previous = process.env.BB_THREAD_ID;
+  const previousStorage = process.env.BB_THREAD_STORAGE;
+  const storage = join(temp, "thread-storage", THREAD_ID);
+  process.env.BB_THREAD_STORAGE = storage;
   if (inBb) process.env.BB_THREAD_ID = THREAD_ID;
   else delete process.env.BB_THREAD_ID;
   t.after(() => {
     if (previous === undefined) delete process.env.BB_THREAD_ID;
     else process.env.BB_THREAD_ID = previous;
-    rmSync(root, { recursive: true, force: true });
+    if (previousStorage === undefined) delete process.env.BB_THREAD_STORAGE;
+    else process.env.BB_THREAD_STORAGE = previousStorage;
+    rmSync(temp, { recursive: true, force: true });
   });
-  const press = join(root, ".bb", "press");
-  const threadDir = join(press, "threads", THREAD_ID);
-  const path = join(threadDir, "ledger.json");
-  const configPath = join(threadDir, "composer.json");
-  const summaries = join(threadDir, "summaries");
+  const workspacePress = join(root, ".bb", "press");
+  const press = join(storage, "press");
+  const path = join(press, "ledger.json");
+  const configPath = join(press, "composer.json");
+  const summaries = join(press, "summaries");
   const log = join(press, "composer.log");
-  mkdirSync(threadDir, { recursive: true });
+  mkdirSync(press, { recursive: true });
   const events = new EventEmitter();
   const before: ExtensionHandler<SessionBeforeCompactEvent, SessionBeforeCompactResult>[] = [];
   const compact: ExtensionHandler<SessionCompactEvent>[] = [];
@@ -131,7 +138,7 @@ function setup(t: TestContext, inBb = true, activeModel: NonNullable<ExtensionCo
     writeFileSync(configPath, JSON.stringify({ model: null, maxSummaryTokens: 3000, ledger: true,
       resumeContract: true, updatedAt: stamp, ...settings }));
   };
-  return { path, configPath, summaries, log, press, ctx, before, compact, commands, requests, replies, warnings, attach,
+  return { path, configPath, summaries, log, workspacePress, ctx, before, compact, commands, requests, replies, warnings, attach,
     prepare, apply, fail, beforeEvent, publish, modelLookups, usageReads: () => usageReads };
 }
 
@@ -146,8 +153,12 @@ test("does not register Press or touch the workspace outside bb", async (t) => {
 
 test("reads the thread's published config, saves only after Pi applies, and records the original goal", async (t) => {
   const f = setup(t);
-  const legacy = join(f.press, "ledger.json");
-  writeFileSync(legacy, JSON.stringify({ composer: { model: "stale/legacy", maxSummaryTokens: 999 } }));
+  const legacyDir = join(f.workspacePress, "threads", THREAD_ID);
+  mkdirSync(legacyDir, { recursive: true });
+  const legacy = join(legacyDir, "composer.json");
+  const oldLedger = join(legacyDir, "ledger.json");
+  writeFileSync(legacy, JSON.stringify({ model: "stale/legacy", maxSummaryTokens: 999 }));
+  writeFileSync(oldLedger, JSON.stringify({ threadId: THREAD_ID, state: { goal: "Old checkout data" } }));
   f.publish({ model: "test/configured", maxSummaryTokens: 900, resumeContract: false });
   const config = readFileSync(f.configPath, "utf8");
   const result = await f.prepare(f.beforeEvent({ customInstructions: "Focus on ordering." }));
@@ -178,6 +189,36 @@ test("reads the thread's published config, saves only after Pi applies, and reco
   assert.equal(readFileSync(join(f.summaries, `${row.id}.md`), "utf8"), result.summary);
   assert.equal(readFileSync(f.configPath, "utf8"), config);
   assert.match(readFileSync(legacy, "utf8"), /stale\/legacy/);
+  assert.match(readFileSync(oldLedger, "utf8"), /Old checkout data/);
+  assert.deepEqual(readdirSync(legacyDir).sort(), ["composer.json", "ledger.json"]);
+});
+
+test("keeps the same ledger across a checkout change and never creates checkout metadata", async (t) => {
+  const f = setup(t);
+  const first = await f.prepare();
+  assert.ok(first);
+  await f.apply(first);
+  assert.ok(existsSync(f.log));
+  assert.equal(existsSync(f.workspacePress), false);
+  f.ctx.cwd = `${f.ctx.cwd}-other`;
+  mkdirSync(f.ctx.cwd);
+  const second = await f.prepare();
+  assert.ok(second);
+  await f.apply(second);
+  assert.equal(JSON.parse(readFileSync(f.path, "utf8")).compactions, 2);
+  assert.equal(existsSync(join(f.ctx.cwd, ".bb")), false);
+});
+
+test("does not register when BB thread storage is missing, relative, or for a different thread", (t) => {
+  const f = setup(t, false);
+  process.env.BB_THREAD_ID = THREAD_ID;
+  for (const storage of [undefined, `relative/${THREAD_ID}`, join(f.ctx.cwd, "thr_other")]) {
+    if (storage === undefined) delete process.env.BB_THREAD_STORAGE;
+    else process.env.BB_THREAD_STORAGE = storage;
+    f.attach();
+  }
+  assert.deepEqual(f.commands, []);
+  assert.equal(existsSync(f.workspacePress), false);
 });
 
 test("an identical summary uses the latest saved compaction when Pi emits the earlier match", async (t) => {
@@ -340,7 +381,8 @@ test("keeps an applied compaction row even if the summary directory is unwritabl
 
 test("workspace opt-out and lack of a thread model both decline the custom summary", async (t) => {
   const f = setup(t);
-  const policy = join(f.press, "policy.json");
+  mkdirSync(f.workspacePress, { recursive: true });
+  const policy = join(f.workspacePress, "policy.json");
   writeFileSync(policy, JSON.stringify({ providers: { pi: { enabled: false } } }));
   assert.equal(await f.prepare(), undefined);
   rmSync(policy);

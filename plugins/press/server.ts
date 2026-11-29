@@ -18,7 +18,7 @@ import { composerPaths, ensureComposerInstalled } from "./src/installer";
  * summaries: the Press composer extension does that, and keeps a per-thread ledger the governor reads.
  *
  * The settings page owns everything the UI can express; the resolved composer config is published
- * per thread (`<workspace>/.bb/press/threads/<id>/composer.json`) so the composer (a pi extension)
+ * per thread (`$BB_THREAD_STORAGE/press/composer.json`) so the composer (a pi extension)
  * sees it, and the composer itself is kept installed at `~/.pi/agent/extensions/press-composer/`
  * from this plugin's own `composer/` directory.
  */

@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { threadStatusSchema } from "../src/contract";
-import { composerConfigPath, emptyLedger, ledgerPath } from "../src/ledger";
-import { compactedEvent, compactionRow, harness, root, threadId, userRow } from "./service-fake";
+import { emptyLedger } from "../src/ledger";
+import { compactedEvent, compactionRow, harness, pressDir, root, storageRoot, threadId, userRow } from "./service-fake";
 
-const summaryRelative = `.bb/press/threads/${threadId}/summaries/press-1.md`;
+const summaryRelative = "summaries/press-1.md";
 
 /** A composer ledger with one applied compaction that finished at `finishedAt`. */
-function composerLedger(finishedAt: number) {
+function composerLedger(finishedAt: number, summaryPath = summaryRelative) {
   const ledger = emptyLedger(threadId, new Date(finishedAt).toISOString());
   ledger.history.push({
     id: "press-1", at: new Date(finishedAt - 70_000).toISOString(), finishedAt, point: "manual", tokensBefore: 209_544,
     // pi reports no usage until an assistant answers after the compaction, so the composer never knows this.
-    tokensAfter: null, model: "provider/model", ms: 70_000, summaryPath: summaryRelative, outcome: "ok",
+    tokensAfter: null, model: "provider/model", ms: 70_000, summaryPath, outcome: "ok",
   });
   return JSON.stringify(ledger);
 }
@@ -19,7 +19,7 @@ function composerLedger(finishedAt: number) {
 describe("Press UI data plane", () => {
   it("serves the status contract from the store, usage and policy alone", async () => {
     const h = harness({ usedTokens: 300_000 });
-    h.files.set(ledgerPath(root, threadId), composerLedger(h.clock.now()));
+    h.files.set(`${pressDir}/ledger.json`, composerLedger(h.clock.now()));
     const status = threadStatusSchema.parse(await h.service.buildThreadStatus(threadId));
     expect(status).toMatchObject({
       threadId, percent: 30, tokens: 300_000, window: 1_000_000, running: false, providerEnabled: true, mode: "auto", compacting: null, held: null,
@@ -28,7 +28,7 @@ describe("Press UI data plane", () => {
     });
     expect(status.estimateMs).toBeGreaterThan(0);
     expect(h.timeline).not.toHaveBeenCalled();
-    expect(h.read.mock.calls.map(([args]) => args.path)).not.toContain(ledgerPath(root, threadId));
+    expect(h.read.mock.calls.map(([args]) => args.path)).not.toContain(`${pressDir}/ledger.json`);
     expect(h.bb.sdk.threads.get).toHaveBeenCalledTimes(1);
   });
 
@@ -37,8 +37,8 @@ describe("Press UI data plane", () => {
     const landedAt = h.clock.now() - 60_000;
     h.rows.push(compactionRow(landedAt - 70_000, landedAt), userRow(landedAt + 5, "first-follow-up"));
     h.compactions.push(compactedEvent(42, landedAt + 2));
-    h.files.set(ledgerPath(root, threadId), composerLedger(landedAt - 100));
-    h.files.set(`${root}/${summaryRelative}`, "# Pressed context");
+    h.files.set(`${pressDir}/ledger.json`, composerLedger(landedAt - 100));
+    h.files.set(`${pressDir}/${summaryRelative}`, "# Pressed context");
     await h.service.syncThread(threadId, {});
 
     const status = threadStatusSchema.parse(await h.service.buildThreadStatus(threadId));
@@ -53,11 +53,21 @@ describe("Press UI data plane", () => {
     expect(status.boundaries).toEqual({ [String(landedAt + 5)]: 0, "message:first-follow-up": 0 });
 
     expect(await h.service.summary(threadId, row.id)).toEqual({ markdown: "# Pressed context" });
-    expect(h.read).toHaveBeenLastCalledWith({ path: `${root}/${summaryRelative}`, hostId: "host_test" });
+    expect(h.read).toHaveBeenLastCalledWith({ path: `${pressDir}/${summaryRelative}`, hostId: "host_test", rootPath: storageRoot });
     expect(await h.service.summary("thr_other", row.id)).toEqual({ markdown: null });
     expect(await h.service.summary(threadId, "cmp_missing")).toEqual({ markdown: null });
-    h.files.delete(`${root}/${summaryRelative}`);
+    h.files.delete(`${pressDir}/${summaryRelative}`);
     expect(await h.service.summary(threadId, row.id)).toEqual({ markdown: null });
+  });
+
+  it("does not expose summary paths other than the expected file for the report", async () => {
+    const h = harness();
+    const at = h.clock.now();
+    const { id } = h.store.recordLanding(threadId, { startedAt: at, finishedAt: at });
+    h.files.set(`${pressDir}/ledger.json`, composerLedger(at, "summaries/../composer.json"));
+    await h.service.syncThread(threadId, {});
+    expect(h.store.compaction(id)).toMatchObject({ composerId: "press-1", summaryPath: null });
+    expect(await h.service.summary(threadId, id)).toEqual({ markdown: null });
   });
 
   it("serves the lowest percent at which an enabled point may fire", async () => {
@@ -84,7 +94,7 @@ describe("Press UI data plane", () => {
 
   it("publishes the composer config per thread, and only when it changes", async () => {
     const h = harness({ usedTokens: 100_000, settings: { composerModel: "provider/fast" } });
-    const path = composerConfigPath(root, threadId);
+    const path = `${pressDir}/composer.json`;
     h.files.set(path, "{}");
     await h.service.evaluate(threadId, { origin: "idle" });
     expect(JSON.parse(h.files.get(path) ?? "null")).toMatchObject({
@@ -97,7 +107,42 @@ describe("Press UI data plane", () => {
     h.settings.composerModel = "provider/other";
     await h.service.republishComposerConfigs();
     expect(JSON.parse(h.files.get(path) ?? "null")).toMatchObject({ model: "provider/other" });
-    expect(h.files.has(ledgerPath(root, threadId))).toBe(false);
+    expect(h.files.has(`${pressDir}/ledger.json`)).toBe(false);
+    expect(h.getHost).toHaveBeenCalledWith({ hostId: "host_test" });
+    expect(h.write).toHaveBeenLastCalledWith(expect.objectContaining({ path, hostId: "host_test", rootPath: storageRoot, mode: 0o600 }));
+    expect([...h.files.keys()]).toEqual([path]);
+  });
+
+  it("does not fall back to checkout writes when host storage is unavailable", async () => {
+    const h = harness();
+    h.getHost.mockResolvedValue({ threadStorageRootPath: null });
+    await h.service.evaluate(threadId, { origin: "idle" });
+    await h.service.compactNow(threadId);
+    expect(h.write).not.toHaveBeenCalled();
+    expect(h.compact).toHaveBeenCalledOnce();
+  });
+
+  it("still records and publishes landed compactions when the host lookup fails", async () => {
+    const h = harness();
+    const at = h.clock.now() - 1_000;
+    h.compactions.push(compactedEvent(42, at));
+    h.getHost.mockRejectedValue(new Error("Host unavailable"));
+    await h.service.syncThread(threadId, {});
+    expect(h.store.compactionsOf(threadId, 1)[0]).toMatchObject({ outcome: "ok", landedAt: at });
+    expect(h.statusInvalidations()).toBeGreaterThan(0);
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it("still serves previously recorded checkout summaries without rewriting them", async () => {
+    const h = harness();
+    const at = h.clock.now();
+    const { id } = h.store.recordLanding(threadId, { startedAt: at, finishedAt: at });
+    const path = `${root}/.bb/press/threads/${threadId}/${summaryRelative}`;
+    h.store.attachComposer(threadId, { id: "press-1", at, tokensBefore: 10, tokensAfter: null, model: null, ms: null, summaryPath: path });
+    h.files.set(path, "# Legacy summary");
+    expect(await h.service.summary(threadId, id)).toEqual({ markdown: "# Legacy summary" });
+    expect(h.read).toHaveBeenLastCalledWith({ path, hostId: "host_test", rootPath: root });
+    expect(h.write).not.toHaveBeenCalled();
   });
 
   it("returns effective controls and overrides, and resets them", async () => {

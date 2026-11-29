@@ -2,6 +2,12 @@
 
 Notable changes to Press, newest first. Releases are tagged `press/vX.Y.Z` in this repository.
 
+## 0.2.2 (2026-11-29)
+
+### Fixed
+
+- Generated composer files now live in BB's thread storage instead of the project checkout. Workspace policy is unchanged, and old checkout files are left in place.
+
 ## 0.2.1 (2026-11-23)
 
 ### Fixed

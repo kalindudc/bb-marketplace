@@ -1,6 +1,6 @@
 # Press composer
 
-The composer is the pi extension that writes summaries for [Press](../README.md). It runs only when `BB_THREAD_ID` is set. Press installs it automatically by default; do not also install it through `pi install`. Run `bb press composer --status` to check for duplicates. An older copy may still run alongside the bundled one. Find its package source with `pi list` and remove it with `pi remove <source>` (add `--local` for a project install).
+The composer is the pi extension that writes summaries for [Press](../README.md). It runs only when BB provides both `BB_THREAD_ID` and the matching absolute `BB_THREAD_STORAGE` path. Press installs it automatically by default; do not also install it through `pi install`. Run `bb press composer --status` to check for duplicates. An older copy may still run alongside the bundled one. Find its package source with `pi list` and remove it with `pi remove <source>` (add `--local` for a project install).
 
 ## How it handles a compaction
 
@@ -22,17 +22,17 @@ The ledger block switch controls what appears in the summary; it does not turn o
 
 ## Files and limits
 
-| Path, relative to the workspace | What it holds |
+| Path, relative to `$BB_THREAD_STORAGE` | What it holds |
 | --- | --- |
-| `.bb/press/threads/<threadId>/ledger.json` | The composer's extracted constraints and state, plus resume information and history for matching Press summaries that pi applied. |
-| `.bb/press/threads/<threadId>/composer.json` | Settings published by the Press plugin. The composer only reads this file. |
-| `.bb/press/threads/<threadId>/summaries/<compactionId>.md` | Markdown saved after pi applies the matching summary. |
-| `.bb/press/composer.log` and `.bb/press/composer.log.1` | Workspace-wide JSON Lines diagnostics. The active file rotates before an append would put it over 256 KB (256,000 bytes); one rotated file is kept. |
+| `press/ledger.json` | The composer's extracted constraints and state, plus resume information and history for matching Press summaries that pi applied. |
+| `press/composer.json` | Settings published by the Press plugin. The composer only reads this file. |
+| `press/summaries/<compactionId>.md` | Markdown saved after pi applies the matching summary. |
+| `press/composer.log` and `press/composer.log.1` | Per-thread JSON Lines diagnostics. The active file rotates before an append would put it over 256 KB (256,000 bytes); one rotated file is kept. |
 
-The composer replaces the ledger and summary files atomically using uniquely named temporary files. It ignores the old workspace ledger at `.bb/press/ledger.json`; there is no migration.
+The composer replaces the ledger and summary files atomically using uniquely named temporary files. It does not read, migrate, or remove generated files from the old checkout location.
 
 The ledger keeps at most 40 distinct explicit constraints, with a 6 KB budget for their text. It favours recent constraints and retains the original user goal. A recognised passing test or successful rerun clears matching previous failures. The full ledger is capped at 24 KB (24,000 bytes), so it can keep fewer than the 50 allowed history rows. To fit the cap, the composer trims old history down to ten rows before trimming extracted state. If it still needs room, it can drop more history and constraints. It prunes summaries when their rows are dropped.
 
 ## Development
 
-With dependencies installed, run `npm test` from this directory. It runs 52 tests on Node 24, including the pi hook lifecycle, configuration, extraction, prompt, and ledger tests.
+With dependencies installed, run `npm test` from this directory. The suite runs on Node 24 and covers the pi hook lifecycle, configuration, extraction, prompt, and ledger tests.

@@ -30,21 +30,21 @@ export const nodeLedgerIo: LedgerIo = {
     }
   },
   async mkdir(path) {
-    await mkdir(path, { recursive: true });
+    await mkdir(path, { recursive: true, mode: 0o700 });
   },
 };
 
-export async function writeSummary(root: string, threadId: string, id: string, summary: string): Promise<string> {
-  const summaryPath = summaryRelativePath(threadId, id);
+export async function writeSummary(root: string, id: string, summary: string): Promise<string> {
+  const summaryPath = summaryRelativePath(id);
   await writeAtomic(nodeLedgerIo, resolve(root, summaryPath), summary);
   return summaryPath;
 }
 
-export async function pruneSummaries(root: string, threadId: string, previous: Ledger["history"], retained: Ledger["history"]): Promise<void> {
+export async function pruneSummaries(root: string, previous: Ledger["history"], retained: Ledger["history"]): Promise<void> {
   const keep = new Set(retained.map((row) => row.summaryPath));
   await Promise.all(previous.map(async (row) => {
-    if (keep.has(row.summaryPath) || row.summaryPath !== summaryRelativePath(threadId, row.id)) return;
-    const path = summaryFilePath(root, threadId, row);
+    if (keep.has(row.summaryPath) || row.summaryPath !== summaryRelativePath(row.id)) return;
+    const path = summaryFilePath(root, row.id);
     if (path) await rm(path, { force: true });
   }));
 }

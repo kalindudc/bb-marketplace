@@ -1,8 +1,8 @@
 import type { BbPluginApi, PluginCliContext } from "@get-bb/plugin-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { leafPaths, registerCli } from "../src/cli";
-import { emptyLedger, ledgerPath } from "../src/ledger";
-import { harness, root, threadId } from "./service-fake";
+import { emptyLedger } from "../src/ledger";
+import { harness, pressDir, root, threadId } from "./service-fake";
 
 type Registration = Parameters<BbPluginApi["cli"]["register"]>[0];
 
@@ -96,13 +96,19 @@ describe("bb press CLI", () => {
     const { h, run } = cli();
     const ledger = emptyLedger(threadId, "2026-11-22T00:00:00.000Z");
     ledger.constraints.push({ id: "c1", text: "Never push", source: "user", at: "2026-11-22T00:00:00.000Z" });
-    h.files.set(ledgerPath(root, threadId), JSON.stringify(ledger));
+    h.files.set(`${pressDir}/ledger.json`, JSON.stringify(ledger));
     const result = await run(["ledger"]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("[c1] Never push");
-    expect(result.stdout).toContain(ledgerPath(root, threadId));
+    expect(result.stdout).toContain(`${pressDir}/ledger.json`);
     h.files.set(`${root}/.bb/press/ledger.json`, JSON.stringify(emptyLedger("thr_legacy")));
-    h.files.delete(ledgerPath(root, threadId));
+    h.files.delete(`${pressDir}/ledger.json`);
     expect((await run(["ledger"])).stdout).toMatch(/No ledger yet/);
+    const oldPath = `${root}/.bb/press/threads/${threadId}/ledger.json`;
+    h.files.set(oldPath, JSON.stringify(ledger));
+    const legacy = await run(["ledger", "--json"]);
+    expect(legacy.exitCode).toBe(0);
+    expect(JSON.parse(legacy.stdout ?? "")).toEqual({ path: oldPath, ledger });
+    expect(h.write).not.toHaveBeenCalled();
   });
 });
