@@ -4,10 +4,13 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
+## 0.3.2 (2026-11-29)
+
+When you greenlight a plan or answer an ask, Tavern wakes the Keeper without waiting for its routine check. If the Keeper is busy, the answer arrives the next time the Keeper can act. **Allow one more review** wakes the Keeper too.
+
 ### Fixed
 
-- Greenlights and other explicit ask answers reach the Keeper without waiting for the routine tick cooldown. If the Keeper is busy, Tavern keeps the answer for the next eligible check. **Allow one more review** on the quest page also wakes the Keeper.
-- Keepers can cite an unchanged waypoint in the plan you greenlit or a steer that names one quest without repeating the quest ID. If a decision still cannot be recorded, Tavern says which reference to correct.
+- Keepers can record decisions using the references they name, including a waypoint that hasn’t changed since you greenlit it or an accepted steer that names one quest. They don’t have to repeat the quest ID when the reference makes it clear. A cancelled or still-queued steer no longer counts as coverage for a Keeper decision. If Tavern can’t use a reference, it says what to correct.
 
 ## 0.3.1 (2026-11-28)
 
