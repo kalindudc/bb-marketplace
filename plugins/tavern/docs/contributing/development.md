@@ -28,7 +28,7 @@ plugins/tavern/
 ## Runtime architecture and core invariants
 
 - **No separate daemon:** `server.ts` runs on bb's main server thread sharing its SQLite WAL database (`data.db`). Keep work non-blocking with async Git execution and frozen cached store reads (`src/server/freeze-json.ts`).
-- **One background loop:** A five-second sweep checks for news, stale work, retries, and deferred cleanup. Wake events such as reports and ask answers enter the same gated path. The sweep and the tick cooldown never start a turn just to repeat the Ledger.
+- **One background loop:** A five-second sweep checks for news, stale work, retries, and deferred cleanup. Wake events such as reports and ask answers enter the same gated path. Unread explicit answers can skip the routine cooldown, but not conversation or safety holds. A sweep never starts a turn just to repeat the Ledger.
 - **Native host worker (`host.ts`):** Bundled by `bb plugin build` as a self-contained Node 22 ESM artifact that executes Git transport, snapshot capture and carry, forge commands, and portable Pi guard setup on the target host.
 - **Stable Pi context:** `adapters/pi/` keeps Tavern’s class instructions in the system prompt and handles changing Tavern context separately for recognized prompts. Other providers and other plugins’ instructions are unchanged.
 - **Never edit shipped migrations:** bb validates shipped migration text verbatim (`SEED_QUEST_CHANGE_SEEN` has no trailing semicolon). Add new migrations instead.

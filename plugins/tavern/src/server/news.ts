@@ -9,6 +9,7 @@ export const NEWS = new Set([
   "tavern.members-interrupted",
   "report.filed",
   "review-budget.available",
+  "review.allowed",
   "journal.submitted",
   "journal.reviewed",
   "lead.summary",
@@ -69,6 +70,7 @@ export function isNewsEvent(event: Pick<TavernEvent, "type" | "actor" | "data">,
     NEWS.has(event.type) &&
     !(event.type === "reanchor.requested" && event.data.actionRequired !== true) &&
     !(event.type === "ask.answered" && event.data.optionId === "confirm-run") &&
+    !(event.type === "review.allowed" && event.data.askId != null) &&
     !(event.actor.kind === "agent" && event.actor.threadId === keeperId) &&
     !(event.type === "thread.archived" && event.data.keeperArchiveRequested === true)
   );
@@ -78,10 +80,9 @@ export function isNewsEvent(event: Pick<TavernEvent, "type" | "actor" | "data">,
  * Events that wake a Keeper through the gated tick outside the sweep: a report filed, a party formed (hires dispatched),
  * or an ask answered. Narrower than NEWS so event-driven wakes stay purposeful and do not fight brief delivery.
  */
-export const WAKE_NEWS = new Set(["handback.resolved", "report.filed", "review-budget.available", "journal.reviewed", "member.hired", "lead.plan-proposed", "lead.plan-approved", "lead.plan-refused", "ask.answered", "ask.defaulted", "scope.violation", "blocker.moved", "blocker.assigned"]);
+export const WAKE_NEWS = new Set(["handback.resolved", "report.filed", "review-budget.available", "review.allowed", "journal.reviewed", "member.hired", "lead.plan-proposed", "lead.plan-approved", "lead.plan-refused", "ask.answered", "ask.defaulted", "scope.violation", "blocker.moved", "blocker.assigned"]);
 
 /** Whether one event should wake this Keeper now (a hire it made itself does not need to wake it). */
 export function isWakeEvent(event: Pick<TavernEvent, "type" | "actor" | "data">, keeperId: string) {
-  if (event.type === "ask.answered" && event.data.optionId === "confirm-run" || event.type === "scope.violation" && event.data.mode === "watch") return false;
-  return WAKE_NEWS.has(event.type) && !(event.actor.kind === "agent" && event.actor.threadId === keeperId);
+  return WAKE_NEWS.has(event.type) && isNewsEvent(event, keeperId) && !(event.type === "scope.violation" && event.data.mode === "watch");
 }

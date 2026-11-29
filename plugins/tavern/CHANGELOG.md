@@ -4,6 +4,10 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
+### Fixed
+
+- Greenlights and other explicit ask answers reach the Keeper without waiting for the routine tick cooldown. If the Keeper is busy, Tavern keeps the answer for the next eligible check. **Allow one more review** on the quest page also wakes the Keeper.
+
 ## 0.3.1 (2026-11-28)
 
 Live quests open with the drawn map and phase road again. The map starts at the next waypoint, becomes a vertical trail on phones, and lets you open the full route. Soft lantern highlights and icons bring back Tavern’s warmth. A short status line shows what needs you, even when there’s no open ask, and Tavern remembers which detail sections you opened. Finished and stopped quests keep the drawn map in a section that starts folded.

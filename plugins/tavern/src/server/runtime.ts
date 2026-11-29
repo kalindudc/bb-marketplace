@@ -351,9 +351,8 @@ export class TavernRuntime {
       .filter(event => isNewsEvent(event, threadId)).length;
   }
   /**
-   * Wakes a Keeper for actionable news (a report filed, a party formed, an answer given): the attempt runs through the
-   * same gates as the sweep, so the cooldown and conversation holds still govern it. Single-flight per thread, so a
-   * burst of events wakes once.
+   * Wakes a Keeper for actionable news through the same gates as the sweep. Explicit answers skip routine pacing,
+   * not conversation holds. Single-flight per thread, so a burst of events wakes once.
    */
   wakeKeeper(threadId: string, reason: string): Promise<void> {
     if (this.succession.state.fence(threadId)) return Promise.resolve();

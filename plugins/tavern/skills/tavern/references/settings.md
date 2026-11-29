@@ -92,7 +92,7 @@ The main table uses snake_case paths for TOML. The Limits table uses the camelCa
 | `tuning.min_samples` | Sets how much evidence tuning needs before it suggests a change. | `20` | User; Granted |
 | `tuning.window_days` | Sets how many days of evidence tuning reads. | `30` | User; Granted |
 | `tuning.cooldown_days` | Sets how long to wait between automatic changes. | `7` | User; Granted |
-| `knobs.tick_seconds` | Sets the cooldown between Keeper ticks. A quiet sweep does not send a tick. | `60` | User; Granted; Tuned |
+| `knobs.tick_seconds` | Sets the cooldown for routine Keeper ticks. Your explicit answers need not wait for it. A quiet sweep does not send a tick. | `60` | User; Granted; Tuned |
 | `knobs.typing_hold_seconds` | Holds ticks while you type. | `45` | User; Plain; Tuned |
 | `knobs.after_message_hold_seconds` | Holds ticks for a time after your message. | `60` | User; Plain; Tuned |
 | `knobs.stale_minutes` | Sets how long a quiet member has before it is stale. A Keeper can set a bounded quest override. | `20` | User; Granted; Tuned |

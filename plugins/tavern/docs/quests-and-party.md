@@ -18,6 +18,8 @@ Using that evidence, the Keeper proposes a quest map with waypoints, owners, che
 
 Explicit approval is the default before planned building starts. Plans with only Rangers skip the staffing greenlight when they have no user or outside waypoint, though proposed budgets and weaker checks still ask.
 
+After you answer, Tavern can notify the Keeper without waiting for its routine check interval. If the Keeper is still working or Tavern is holding checks while you type or talk, it keeps your answer for the next check that can run.
+
 The drawn map shows every step, with its full title, owner, status, and check. The bold dashed road shows the unfinished chain with the most steps left, not an estimate. If the columns do not fit the available space, the map shows all steps in a vertical trail instead.
 
 Updated cards and the quest page show changes since the last plan, starting with the Keeper's note. Revisions show plan-level changes and mark edits inside the done-when sentences that changed.
@@ -87,7 +89,7 @@ A permanent member can have up to three daily or weekly schedules, set in the se
 ## Spend, review, and party limits
 
 - **Spend budget:** Set a dollar cap on the quest page or approve one with the plan. At the cap, Tavern holds new hires, briefs and scheduled rounds until you raise or remove it. Budgets count only measured spend (guarded local Pi receipts and Burn-reported sessions); uncovered remote sessions show as unknown, and already-admitted work can push spend past the cap.
-- **Review budget:** The **Reviews waiting for you** count in Progress and risk shows how much of your review budget is in use (default 3). Waypoints waiting for a checker or Keeper are listed separately and do not count toward this budget. A Smith plan shows the full queue before you approve it. If a hire is held, choose **Allow** on the ask to let the Keeper retry one hire, or **Wait** to leave hiring on hold until the queue has room and Tavern wakes the Keeper. You can also grant one hire with **Allow one more review** under **Progress and risk**. Tavern withdraws the ask when it is no longer needed.
+- **Review budget:** The **Reviews waiting for you** count in Progress and risk shows how much of your review budget is in use (default 3). Waypoints waiting for a checker or Keeper are listed separately and do not count toward this budget. A Smith plan shows the full queue before you approve it. If a hire is held, choose **Allow** on the ask to let the Keeper retry one hire, or **Wait** to leave hiring on hold until the queue has room and Tavern wakes the Keeper. **Allow one more review** under **Progress and risk** also grants one hire and notifies the Keeper. Tavern withdraws the ask when it is no longer needed.
 - **Party limits:** Settings enforce a hard per-Keeper party ceiling (default 5). Class limits and concurrent Ranger limits (default 3) are soft caps a Keeper can exceed by one with an undoable decision, never past the hard ceiling.
 
 ## Delegation, Always ask, and Undo brakes

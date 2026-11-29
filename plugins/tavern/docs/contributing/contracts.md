@@ -59,7 +59,7 @@ Effective values resolve in order (later wins): code defaults (`DEFAULT_SETTINGS
 
 | Control | Default | Range | Tunable or quest override |
 | --- | --- | --- | --- |
-| `knobs.tickSeconds` (cooldown between delivered ticks) | `60` s | `30–300` | Tunable |
+| `knobs.tickSeconds` (cooldown for routine ticks) | `60` s | `30–300` | Tunable |
 | `knobs.typingHoldSeconds` | `45` s | `15–180` | Tunable |
 | `knobs.afterMessageHoldSeconds` | `60` s | `15–180` | Tunable |
 | `knobs.staleMinutes` | `20` min | `10–120` | Tunable and quest override |

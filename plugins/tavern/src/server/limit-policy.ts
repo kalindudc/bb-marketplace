@@ -43,7 +43,7 @@ export class LimitPolicy {
       this.k.liveQuest(q.keeperThreadId, questId);
       const grant = { id: this.k.store.id("review"), surface, at: this.k.now(), usedBy: null };
       this.k.store.put("quests", q.id, { ...q, reviewAllowance: [...q.reviewAllowance ?? [], grant] });
-      this.k.store.event(this.k.now(), q.keeperThreadId, q.id, "review.allowed", "You allowed one more review.", { ...grant, ...(askId ? { askId } : {}) }, { kind: "user" });
+      this.k.store.event(this.k.now(), q.keeperThreadId, q.id, "review.allowed", `You allowed one more review for ${q.title}.`, { ...grant, boardQuestId: q.id, ...(askId ? { askId } : {}) }, { kind: "user" });
       this.clearReviewHold(q.id, "You already allowed one more review.");
       if (!askId) this.k.changed(q.keeperThreadId, q.id);
       return { ok: true as const };

@@ -662,10 +662,11 @@ export class TickLoop {
       if (!isLiveKeeper(this.k.store, member)) return;
       const rt = this.k.store.runtime(threadId);
       if (Math.max(rt.failureCount ?? 0, rt.tickRefusalCount ?? 0) >= this.runtime.config().keepers.failuresBeforeAsk || (rt.tickRetryAt ?? 0) > this.k.now()) return;
+      // An unread answer also backs the next sweep if its wake met a running turn or an older digest.
       if (
         rt.tickAt !== null &&
-        this.k.now() - rt.tickAt <
-          this.runtime.config().knobs.tickSeconds * 1000
+        this.k.now() - rt.tickAt < this.runtime.config().knobs.tickSeconds * 1000 &&
+        !this.k.store.hasUnreadUserAnswer(threadId, rt.cursor)
       ) {
         this.recordHeld(threadId, "cooldown");
         if (rt.heldAt === null) {
