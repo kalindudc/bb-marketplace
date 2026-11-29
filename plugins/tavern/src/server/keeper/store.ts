@@ -755,6 +755,12 @@ export class KeeperStore {
     }[];
     return rows.reverse().map((row) => JSON.parse(row.data) as Rule);
   }
+  soleOpenQuestId(keeperThreadId: string): string | undefined {
+    const rows = this.db.prepare(`SELECT id FROM tavern_records WHERE kind='quests' AND archived_at IS NULL
+      AND json_extract(data,'$.keeperThreadId')=? AND json_extract(data,'$.endedAt') IS NULL
+      AND json_extract(data,'$.phase') NOT IN ('done','stopped','stopping') LIMIT 2`).all(keeperThreadId) as { id: string }[];
+    return rows.length === 1 ? rows[0]!.id : undefined;
+  }
   checkerHeldQuests(keeperThreadId: string): BoardQuest[] {
     const rows = this.db.prepare(`SELECT data FROM tavern_records WHERE kind='quests'
       AND json_extract(data,'$.keeperThreadId')=?

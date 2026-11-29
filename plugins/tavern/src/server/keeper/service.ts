@@ -1297,6 +1297,11 @@ export class Keeper {
       return this.decide(threadId, { ...input, boardQuestId: ask.boardQuestId, sourceRef: ask.id,
         coveredBy: { kind: "answer", id: ask.id }, options: ask.options.map(option => option.label) });
     }
+    if (!input.askId && !input.leadPlan && input.unsure === false) {
+      const boardQuestId = input.boardQuestId === undefined ? this.decisionQuestId(threadId, input.coveredBy) : input.boardQuestId;
+      const sourceRef = input.source === "steer" && input.coveredBy?.kind === "route" ? input.sourceRef ?? input.coveredBy.id : input.sourceRef;
+      input = { ...input, boardQuestId, sourceRef };
+    }
     const quest = input.boardQuestId ? this.liveQuest(threadId, input.boardQuestId) : null;
     if (quest) this.guard(threadId, quest.id);
     if (input.askId) {
@@ -1321,43 +1326,81 @@ export class Keeper {
     return this.askForKeeperCall(threadId, input.boardQuestId ?? null, { type: "soft-limit", limit: input.exceeds, text: input.text, reason: input.why },
       "Allow one hire beyond the Ranger limit?", "Allow one hire", "Give the Keeper one Ranger exception for this hire; your party ceiling still applies.", "Do not give the Keeper an exception.", "The Keeper waits for your answer before using an exception.");
   }
+  private decisionQuestId(threadId: string, coverage: Decision["coveredBy"]) {
+    if (coverage?.kind === "plan") return this.store.soleOpenQuestId(threadId);
+    if (coverage?.kind === "route") {
+      const route = this.store.get("routes", coverage.id);
+      if (route?.keeperThreadId === threadId && (route.kind === "new-quest" || route.kind === "steer")) {
+        const ids = routeQuestIds(route);
+        if (ids.length === 1) return ids[0];
+      }
+    }
+    return undefined;
+  }
+  private checkDecisionRoute(threadId: string, questId: string | null, routeId: string, steerOnly = false) {
+    const route = this.store.get("routes", routeId);
+    if (route?.keeperThreadId !== threadId) throw new Error(`Route ${routeId} is not recorded for this Keeper. Cite your own route ID, not a message ID.`);
+    if (route.classSelectionOnly) throw new Error(`Route ${routeId} only selected a class. Cite a route covering the work itself.`);
+    const receipt = route.sourceMessageId && this.store.messageReceipt(threadId, route.sourceMessageId, true);
+    if (!receipt || receipt.thread_id !== threadId)
+      throw new Error(`Route ${routeId} has no accepted user message in this Keeper thread. Wait for the message to be accepted or cite other coverage.`);
+    if (route.sourceMessageId && this.store.messageWasCancelled(route.sourceMessageId))
+      throw new Error(`The user cancelled the message for route ${routeId}. Cite other coverage or ask the user.`);
+    if (steerOnly ? route.kind !== "steer" : !["aside", "new-quest", "steer"].includes(route.kind))
+      throw new Error(`Route ${routeId} is ${route.kind}, not ${steerOnly ? "a steer" : "an opening route, steer or aside"}. Cite a route of the right kind.`);
+    if (route.kind === "aside") {
+      if (questId) throw new Error(`Aside route ${routeId} only covers decisions outside a quest. Cite an opening route or steer for ${questId}.`);
+      return;
+    }
+    const ids = routeQuestIds(route);
+    if (!questId && ids.length > 1) throw new Error(`Route ${routeId} names multiple quests (${ids.join(", ")}); pass boardQuestId for this decision.`);
+    if (!questId && ids.length === 1) throw new Error(`Route ${routeId} names quest ${ids[0]}; pass that boardQuestId.`);
+    if (!questId) throw new Error(`Route ${routeId} is not linked to a quest. Cite a linked route or an aside for a decision outside a quest.`);
+    if (!ids.includes(questId)) throw new Error(`Route ${routeId} does not name quest ${questId}. Cite a route for the intended quest.`);
+  }
   private checkDecision(threadId: string, quest: BoardQuest | null, input: Parameters<Keeper["decide"]>[1]) {
     if (input.unsure === true) throw new Error("This is uncertain; ask the user instead of recording a decision.");
     const { coveredBy, options, consequence, unsure } = input;
     if (!coveredBy || !options || !consequence || unsure !== false) {
-      throw new Error("Give coveredBy, options, consequence and unsure:false, or ask the user.");
+      throw new Error("Give coverageKind and its receipt or plan fields, options, consequence and unsure:false, or ask the user.");
     }
     const questId = quest?.id ?? null;
-    let valid: boolean;
     switch (coveredBy.kind) {
-      case "route": {
-        const route = this.store.get("routes", coveredBy.id);
-        const receipt = route?.sourceMessageId && this.store.db.prepare("SELECT 1 FROM tavern_messages WHERE id=? AND thread_id=? AND accepted=2 AND length(trim(text))>0").get(route.sourceMessageId, threadId);
-        valid = !!receipt && route?.keeperThreadId === threadId && !route.classSelectionOnly &&
-          (questId === null ? route.kind === "aside" : ["new-quest", "steer"].includes(route.kind) && routeQuestIds(route).includes(questId));
-        break;
-      }
+      case "route": return this.checkDecisionRoute(threadId, questId, coveredBy.id);
       case "rule": {
         const rule = this.store.get("rules", coveredBy.id);
-        valid = !!rule?.active && (rule.scope === "global" ||
+        if (!rule?.active || !(rule.scope === "global" ||
           rule.scope === "keeper" && rule.scopeId === threadId ||
           rule.scope === "quest" && rule.scopeId === questId ||
-          rule.scope === "project" && rule.scopeId === this.store.runtime(threadId).projectId);
-        break;
+          rule.scope === "project" && rule.scopeId === this.store.runtime(threadId).projectId))
+          throw new Error(`Rule ${coveredBy.id} is not active here. Find a rule for this decision in tavern_status section=rules.`);
+        return;
       }
       case "answer": {
         const ask = this.store.get("asks", coveredBy.id);
-        valid = ask?.keeperThreadId === threadId && ask.boardQuestId === questId && ask.state === "answered" && ask.answer?.by === "user" && ask.effect?.type !== "quest-start";
-        break;
+        if (ask?.keeperThreadId !== threadId || ask.boardQuestId !== questId || ask.state !== "answered" || ask.answer?.by !== "user" || ask.effect?.type === "quest-start")
+          throw new Error(`Ask ${coveredBy.id} is not a user answer for this decision. Check boardQuestId and the answer in tavern_status section=asks.`);
+        return;
       }
       case "plan": {
-        const version = coveredBy.version;
-        const plan = quest && version === (quest.checkPlanVersion ?? quest.greenlitVersion) && this.store.get("plans", `${quest.id}:${version}`);
-        valid = !!plan && plan.waypoints.some(w => w.id === coveredBy.waypointId);
-        break;
+        if (!quest) throw new Error("Plan coverage needs a quest; pass boardQuestId from tavern_status.");
+        const { version, waypointId } = coveredBy;
+        const effective = quest.checkPlanVersion ?? quest.greenlitVersion;
+        if (effective === null) throw new Error(`Quest ${quest.id} has no plan in effect. Wait for greenlight or cite other coverage.`);
+        if (version !== effective && !(version === quest.greenlitVersion && version < effective))
+          throw new Error(`Plan v${version} is not in effect for quest ${quest.id}. Use planVersion ${effective} and its waypointId.`);
+        const plan = this.store.get("plans", `${quest.id}:${version}`);
+        if (!plan) throw new Error(`Plan v${version} is missing for quest ${quest.id}. Read tavern_status or cite other coverage.`);
+        const waypoint = plan.waypoints.find(w => w.id === waypointId);
+        if (!waypoint) throw new Error(`Plan v${version} has no waypoint ${waypointId} for quest ${quest.id}. Use a waypointId in that plan.`);
+        if (version !== effective) {
+          const current = this.store.get("plans", `${quest.id}:${effective}`);
+          if (!isDeepStrictEqual(waypoint, current?.waypoints.find(w => w.id === waypointId)))
+            throw new Error(`The waypoint ${waypointId} from plan v${version} changed or is absent in the plan in effect for quest ${quest.id}. Check planVersion ${effective} and use a waypointId there, or cite other coverage.`);
+        }
+        return;
       }
     }
-    if (!valid) throw new Error("coverageKind and coverageId (or legacy coveredBy) must name a real route, active rule or user answer here; for a plan use its approved planVersion and waypointId.");
   }
   private assertUnusedSoftLimitAnswer(sourceRef: string | null | undefined) {
     if (sourceRef && this.store.get("asks", sourceRef)?.effect?.type === "soft-limit")
@@ -2069,18 +2112,8 @@ export class Keeper {
         throw new Error(`Ask ${ask.id} was answered with optionId ${JSON.stringify(ask.answer.optionId)}. Record that exact ask and option.`);
     }
     if (input.source === "steer") {
-      const route = input.sourceRef
-        ? this.store.get("routes", input.sourceRef)
-        : null;
-      if (
-        !route ||
-        route.kind !== "steer" ||
-        route.keeperThreadId !== threadId ||
-        (questId !== null && !routeQuestIds(route).includes(questId))
-      )
-        throw new Error(
-          "Decision source must be a recorded steer for this quest",
-        );
+      if (!input.sourceRef) throw new Error("Use sourceRef for the recorded steer route ID, or use source keeper for your own decision.");
+      this.checkDecisionRoute(threadId, questId, input.sourceRef, true);
       if (!input.reversible)
         throw new Error("Consequential decisions require an answered user ask");
     }

@@ -553,7 +553,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_decide",
     "Recorded a decision",
-    "Record a reversible decision with Undo: text, why, reversible, unsure:false, change, audience, undo. Own call: options and coverageKind with coverageId (route/rule/answer) or planVersion and waypointId (plan). Answer: askId and optionId; source keeper for your lane, ask for the user's exact answer. Never claim the user's consent without an answered ask. leadPlan for linked plan; exceeds:rangers permits one hire within the party ceiling.",
+    "Record a reversible decision with Undo: text, why, reversible, unsure:false, change, audience, undo. Own call: boardQuestId, options, coverageKind with coverageId (route/rule/answer) or planVersion and waypointId (plan in effect, or greenlit with an unchanged waypoint). For source steer, give the accepted steer route as sourceRef or route coverageId. Answer: askId and optionId; source keeper for your lane, ask for the user's exact answer. Never claim the user's consent without an answered ask. leadPlan for linked plan; exceeds:rangers permits one hire within the party ceiling.",
     decideInput,
     async (input, threadId) => {
       if (input.askId && input.optionId !== undefined && input.source === "keeper") {

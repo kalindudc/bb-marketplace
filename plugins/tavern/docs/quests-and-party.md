@@ -24,6 +24,8 @@ The drawn map shows every step, with its full title, owner, status, and check. T
 
 Updated cards and the quest page show changes since the last plan, starting with the Keeper's note. Revisions show plan-level changes and mark edits inside the done-when sentences that changed.
 
+A Keeper can record a reversible decision against a waypoint in the plan in effect or against your greenlit version if that waypoint hasn't changed. It can also cite your accepted steer for the same quest. If the quest is unclear or the reference is no longer valid, Tavern names what the Keeper needs to correct. These references do not replace an answer on an ask for consequential work.
+
 When the Keeper needs you to finish a move, answer its ask instead of ticking a Journal entry. The ask shows which choices finish the move. Declining or choosing another direction leaves it open. Existing Journal entries still work.
 
 If work changes while a Keeper's own card is open, the Keeper can replace it with a new question or withdraw it with a reason. Tavern's cards, such as plan approval and scope changes, keep their own controls. The old card leaves **Need you** at once. Follow its replacement or read the reason under **Needs you → Past asks**. **Latest activity** links to that receipt. Withdrawal does not answer the question or finish a waypoint.

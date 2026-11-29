@@ -7,6 +7,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 ### Fixed
 
 - Greenlights and other explicit ask answers reach the Keeper without waiting for the routine tick cooldown. If the Keeper is busy, Tavern keeps the answer for the next eligible check. **Allow one more review** on the quest page also wakes the Keeper.
+- Keepers can cite an unchanged waypoint in the plan you greenlit or a steer that names one quest without repeating the quest ID. If a decision still cannot be recorded, Tavern says which reference to correct.
 
 ## 0.3.1 (2026-11-28)
 

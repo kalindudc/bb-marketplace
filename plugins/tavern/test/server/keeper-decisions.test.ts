@@ -7,7 +7,7 @@ import { TavernRuntime } from "../../src/server/runtime";
 import { registerJournal } from "../../src/server/journal";
 import { withMemberFixtures } from "./member-fixture";
 import { setup } from "./runtime-fixture";
-import { planInput, seedLegacyQuest, seedQuest, waypointEntry } from "./support";
+import { planInput, putQuestFixture, seedLegacyQuest, seedQuest, waypointEntry } from "./support";
 
 const databases: ReturnType<typeof setup>["k"]["store"]["db"][] = [];
 afterEach(() => { for (const db of databases.splice(0)) db.close(); });
@@ -42,11 +42,13 @@ it("saves the Keeper's structured check instead of discarding it at the tool bou
 });
 
 it.each([
-  { kind: "route", id: "nonexistent" }, { kind: "rule", id: "nonexistent" }, { kind: "answer", id: "nonexistent" },
-  { kind: "plan", version: 1, waypointId: "missing-waypoint" },
-])("refuses a false coverage citation: %j", async coveredBy => {
+  [{ kind: "route", id: "nonexistent" }, /Route nonexistent.*not recorded for this Keeper/i],
+  [{ kind: "rule", id: "nonexistent" }, /Rule nonexistent.*not active here/i],
+  [{ kind: "answer", id: "nonexistent" }, /Ask nonexistent.*not a user answer for this decision/i],
+  [{ kind: "plan", version: 1, waypointId: "missing-waypoint" }, /Plan v1.*no waypoint missing-waypoint/i],
+])("refuses a false coverage citation: %j", async (coveredBy, message) => {
   const f = await fixture();
-  await expect(f.decide({ coveredBy })).rejects.toThrow(/coveredBy.*(route|rule|answer|plan)/i);
+  await expect(f.decide({ coveredBy })).rejects.toThrow(message);
   expect(f.k.store.all("decisions")).toHaveLength(0);
 });
 
@@ -55,7 +57,7 @@ it("uses the opening route before greenlight, but not as proof for another quest
   const thin = seedLegacyQuest(f.k, "lead", "Scout another parser", "Scout");
   const opening = f.k.store.query("routes", "keeperThreadId", "lead", 50).find(route => route.boardQuestId === thin.id)!;
   await expect(f.decide({ boardQuestId: thin.id, coveredBy: { kind: "route", id: opening.id } })).resolves.toContain("Run the staging check");
-  await expect(f.decide({ coveredBy: { kind: "route", id: opening.id } })).rejects.toThrow(/coveredBy.*route/i);
+  await expect(f.decide({ coveredBy: { kind: "route", id: opening.id } })).rejects.toThrow(/Route .*does not name quest/i);
 });
 
 it("refuses uncertainty without answering or recording a decision", async () => {
@@ -81,6 +83,107 @@ it("uses flat coverage and consequence fields without claiming a user answer", a
   const f = await fixture();
   await f.decide({ coveredBy: undefined, consequence: undefined, source: undefined, coverageKind: "plan", planVersion: 1, waypointId: "w1", ...f.fields.consequence });
   expect(f.k.store.all("decisions")).toMatchObject([{ coveredBy: f.fields.coveredBy, consequence: f.fields.consequence, source: "keeper" }]);
+});
+
+const flatPlan = { coveredBy: undefined, coverageKind: "plan", planVersion: 1, waypointId: "w1" };
+
+async function steer(f: Awaited<ReturnType<typeof fixture>>, boardQuestIds = [f.q.id], accepted = true, rowId = "steer-row") {
+  f.k.receiveUser("lead", "Keep the check local", null, rowId, f.time(), accepted);
+  const result = await f.harness.behavior.invokeAgentTool("tavern_route", {
+    kind: "steer", boardQuestIds, summary: "Keep the check local", notes: [],
+  }, { threadId: "lead" });
+  return JSON.parse(result as string).id as string;
+}
+
+it("binds flat plan coverage to the sole open quest only when boardQuestId is omitted", async () => {
+  const f = await fixture();
+  await f.decide({ ...flatPlan, boardQuestId: undefined });
+  await expect(f.decide({ ...flatPlan, boardQuestId: null })).rejects.toThrow(/Plan coverage.*pass boardQuestId/i);
+  expect(f.k.store.all("decisions")).toMatchObject([{ boardQuestId: f.q.id, coveredBy: f.fields.coveredBy }]);
+});
+
+it("requires boardQuestId when plan or route coverage does not identify a single quest", async () => {
+  const f = await fixture();
+  const other = seedLegacyQuest(f.k, "lead", "Scout elsewhere", "Scout");
+  const routeId = await steer(f, [f.q.id, other.id]);
+  await expect(f.decide({ ...flatPlan, boardQuestId: undefined })).rejects.toThrow(/Plan coverage.*pass boardQuestId/i);
+  const flatRoute = { coveredBy: undefined, coverageKind: "route", coverageId: routeId };
+  await expect(f.decide({ ...flatRoute, boardQuestId: undefined })).rejects.toThrow(/Route .*names multiple quests.*pass boardQuestId/i);
+  expect(f.k.store.all("decisions")).toHaveLength(0);
+  await f.decide(flatRoute);
+  expect(f.k.store.all("decisions")).toMatchObject([{ boardQuestId: f.q.id }]);
+});
+
+it("does not infer a quest from a paginated list that hides a second open quest", async () => {
+  const f = await fixture();
+  seedLegacyQuest(f.k, "lead", "Scout elsewhere", "Scout");
+  for (let i = 0; i < 99; i++) {
+    const id = `returned-quest-${i}`;
+    putQuestFixture(f.k.store, id, { ...f.q, id, phase: "done", endedAt: f.time() });
+  }
+  await expect(f.decide({ ...flatPlan, boardQuestId: undefined })).rejects.toThrow(/Plan coverage.*pass boardQuestId/i);
+  expect(f.k.store.all("decisions")).toHaveLength(0);
+});
+
+it("preserves flat plan coverage with source steer and records the exact source route separately", async () => {
+  const f = await fixture();
+  const sourceRef = await steer(f);
+  await f.decide({ ...flatPlan, source: "steer", sourceRef });
+  await expect(f.decide({ ...flatPlan, source: "steer" })).rejects.toThrow(/sourceRef.*steer/i);
+  expect(f.k.store.all("decisions")).toMatchObject([{ boardQuestId: f.q.id, source: "steer", sourceRef, coveredBy: f.fields.coveredBy }]);
+});
+
+it("takes the quest and steer source from a single accepted route without asking for the ID twice", async () => {
+  const f = await fixture();
+  seedLegacyQuest(f.k, "lead", "Scout elsewhere", "Scout");
+  const routeId = await steer(f);
+  await f.decide({ boardQuestId: undefined, coveredBy: undefined, coverageKind: "route", coverageId: routeId, source: "steer" });
+  expect(f.k.store.all("decisions")).toMatchObject([{ boardQuestId: f.q.id, source: "steer", sourceRef: routeId, coveredBy: { kind: "route", id: routeId } }]);
+});
+
+it("accepts an aside only outside a quest, even if a legacy aside names one", async () => {
+  const f = await fixture();
+  f.k.receiveUser("lead", "Keep this note handy");
+  const aside = f.k.route("lead", { kind: "aside", summary: "A note", notes: [] });
+  const coverage = { coveredBy: undefined, coverageKind: "route", coverageId: aside.id };
+  await f.decide({ ...coverage, boardQuestId: undefined });
+  f.k.store.put("routes", aside.id, { ...aside, boardQuestId: f.q.id });
+  await expect(f.decide(coverage)).rejects.toThrow(/aside.*only.*outside a quest/i);
+  expect(f.k.store.all("decisions")).toMatchObject([{ boardQuestId: null }]);
+});
+
+it("will not record route coverage or attribute a plan-covered decision to a queued or cancelled steer", async () => {
+  const f = await fixture();
+  const routeId = await steer(f, [f.q.id], false);
+  const routeCoverage = { coveredBy: undefined, coverageKind: "route", coverageId: routeId };
+  const steerSource = { ...flatPlan, source: "steer", sourceRef: routeId };
+  await expect(f.decide(routeCoverage)).rejects.toThrow(/Route .*no accepted user message/i);
+  await expect(f.decide(steerSource)).rejects.toThrow(/Route .*no accepted user message/i);
+  f.k.receiveUser("lead", "Keep the check local", null, "steer-row", f.time(), true);
+  await f.decide(routeCoverage);
+  const cancelledId = await steer(f, [f.q.id], false, "cancelled-row");
+  f.k.cancelUser("lead", "cancelled-row");
+  await expect(f.decide({ ...routeCoverage, coverageId: cancelledId })).rejects.toThrow(/cancelled.*route/i);
+  await expect(f.decide({ ...steerSource, sourceRef: cancelledId })).rejects.toThrow(/cancelled.*route/i);
+  expect(f.k.store.all("decisions")).toHaveLength(1);
+});
+
+it("accepts the greenlit version for an unchanged waypoint, not one changed in a revision or still awaiting approval", async () => {
+  const f = await fixture();
+  for (const changeNote of ["Clarify the parser", "Add test notes"]) f.k.plan("lead", { ...f.plan, changeNote });
+  const w13 = { ...f.plan.waypoints[0]!, id: "w13" };
+  const addedReview = { ...f.plan, changeNote: "Add another check", waypoints: [...f.plan.waypoints, w13],
+    party: [...f.plan.party, { ...f.plan.party[0]!, characterId: null, waypointIds: [w13.id] }] };
+  f.k.plan("lead", addedReview);
+  f.k.answerAsk(f.k.store.openAsks("lead", f.q.id).find(a => a.kind === "greenlight")!.id, "approve", null, "page", "user");
+  f.k.plan("lead", { ...addedReview, changeNote: "Clarify the first check", waypoints: [{ ...addedReview.waypoints[0]!, title: "Check parser edge cases" }, w13] });
+  expect(f.k.quest(f.q.id)).toMatchObject({ greenlitVersion: 4, checkPlanVersion: 5 });
+  await f.decide({ ...flatPlan, planVersion: 4, waypointId: "w13" });
+  await expect(f.decide({ ...flatPlan, planVersion: 4 })).rejects.toThrow(/waypoint w1.*changed.*planVersion 5/i);
+  f.k.plan("lead", { ...addedReview, changeNote: "Drop the second Warden check", waypoints: [addedReview.waypoints[0]!, { ...w13, check: "keeper" }] });
+  expect(f.k.quest(f.q.id)).toMatchObject({ phase: "greenlight", planVersion: 6, checkPlanVersion: 5 });
+  await expect(f.decide({ ...flatPlan, planVersion: 6, waypointId: "w13" })).rejects.toThrow(/Plan v6.*not in effect.*planVersion 5/i);
+  expect(f.k.store.all("decisions").filter(d => d.text === f.fields.text)).toMatchObject([{ coveredBy: { kind: "plan", version: 4, waypointId: "w13" } }]);
 });
 
 it("accepts the old decision and coverage field names, without treating prose as a receipt", async () => {
