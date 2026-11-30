@@ -30,7 +30,7 @@ export class AlertRoute {
     }
   }
 
-  recordPush(threadId: string, askId: string | undefined, key: string | null, result: PushOutcome) {
+  recordPush(threadId: string | null, askId: string | undefined, key: string | null, result: PushOutcome) {
     const holdKey = key && result.outcome === "held" ? JSON.stringify([key, result.reason]) : null;
     if (holdKey && this.k.store.db.prepare("SELECT 1 FROM tavern_events WHERE type='alert.push' AND json_extract(data,'$.holdKey')=? LIMIT 1").get(holdKey)) return;
     this.k.store.event(this.k.now(), null, null, "alert.push", `Alert ${result.outcome}`, {
@@ -39,7 +39,7 @@ export class AlertRoute {
     if (result.outcome !== "held") this.changed();
   }
 
-  hold(threadId: string, askId: string | undefined, key: string | null, reason: HoldReason) {
+  hold(threadId: string | null, askId: string | undefined, key: string | null, reason: HoldReason) {
     this.recordPush(threadId, askId, key, { outcome: "held", reason });
   }
 

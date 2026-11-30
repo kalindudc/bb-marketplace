@@ -40,6 +40,7 @@ const PATHS = {
   moon: "M19 15A8 8 0 0 1 9 5a8 8 0 1 0 10 10Z",
   lantern: "M9 3.5h6M10 3.5V6M14 3.5V6M7 6h10v13H7ZM12 10v5M5 21h14",
   home: "M4 11 12 4l8 7M6 9.5V20h12V9.5",
+  raven: "M5 15L2 21l7-3h3l4-4V9l3-2-3-1-2-3h-3L9 5v4l-4 6Zm4 0 3-3m0-6h.01M16 9h6v6h-6m1-5 2 2 2-2M9 18v3m4-4v4m-6 0h8",
   pin: "M9 4h6l-1 6 3 3H7l3-3ZM12 13v7",
   thread: "M4 5h16v11H9l-5 4Z",
   lock: "M6.5 11h11v9h-11ZM9 11V8a3 3 0 0 1 6 0v3",

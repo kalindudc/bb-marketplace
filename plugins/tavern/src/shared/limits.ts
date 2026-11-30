@@ -18,6 +18,29 @@ export const LIMIT_FIELDS = {
     draftBodyChars: bound("Exact draft body", "characters", 8000, 32000, "Bounds the saved send-as-you preview that must be delivered intact for approval. Oversized drafts are refused, never shortened.", true),
     toolResultChars: { ...bound("Agent tool result size", "characters", 18000, 64000, "Protects model context from long tool results. Only the returned text is clipped; saved work stays intact.", true), min: 512 },
   },
+  ravens: {
+    keeperRavensPerHour: bound("Ravens per Keeper per hour", "ravens", 10, 1000, "Records excess ravens as not delivered instead of filling a Keeper’s queue."),
+    factsPerTick: bound("Raven facts per tick", "facts", 3, 100, "Bounds the number of raven and answer facts that ride a Keeper tick."),
+    lineChars: bound("Raven line length", "characters", 280, 16000, "Clips the addressed source line, never storing the rest of the conversation."),
+    linksPerRaven: { ...bound("Context links per raven", "links", 10, 100, "Keeps only this many unique context links in addition to the source link."), min: 0 },
+    linkChars: bound("Raven link length", "characters", 2048, 16000, "Rejects a read with an oversized source link or context link.", true),
+    itemsPerRead: bound("Raven items per read", "items", 50, 1000, "Rejects the whole read if the source returns too many items. The cursor does not advance."),
+    repliesPerRaven: bound("Replies per raven", "attempts", 10, 1000, "Caps attempts over the raven’s lifetime, including local replies and failed sends."),
+    keeperRepliesPerHour: bound("Raven replies per Keeper per hour", "attempts", 10, 1000, "Caps reply attempts in a rolling hour, including across a Keeper refresh."),
+    answersPerRaven: bound("Answers per raven", "answers", 10, 1000, "Records answers above this lifetime cap as not delivered."),
+    outputBytes: bound("Raven command output size", "bytes", 262_144, 4_194_304, "Stops a command that writes too many bytes to standard output.", true),
+    stderrBytes: { ...bound("Raven error snippet size", "bytes", 400, 4096, "Keeps a short, control-free excerpt of standard error on command failure.", true), min: 256 },
+    cursorBytes: bound("Raven cursor size", "bytes", 4096, 32768, "Refuses a cursor too large to safely pass to the reader’s environment.", true),
+    commandTimeoutMs: bound("Raven command timeout", "milliseconds", 20_000, 300_000, "Stops a reader, reply command, or help check that runs too long.", true),
+    hostGraceMs: bound("Raven host transport grace", "milliseconds", 10_000, 60_000, "Adds time for host discovery and transport beyond the executable timeout.", true),
+    readIntervalMs: bound("Raven read interval", "milliseconds", 30_000, 3_600_000, "Sets the delay between successful source reads before jitter.", true),
+    readJitterMs: { ...bound("Raven read jitter", "milliseconds", 5000, 3_600_000, "Varies the delay around the read interval so readers do not all run at once.", true), min: 0 },
+    backoffMinMs: bound("Raven first retry delay", "milliseconds", 15_000, 3_600_000, "Sets the first retry delay after a failed read, up to the largest retry delay.", true),
+    backoffMaxMs: bound("Raven largest retry delay", "milliseconds", 300_000, 3_600_000, "Caps exponential backoff after repeated reader failures.", true),
+    dedupeHours: bound("Raven dedupe window", "hours", 24, 720, "Suppresses repeats of accepted source items during this window.", true),
+    restatementRavens: bound("Open ravens in Keeper restatement", "ravens", 10, 1000, "Bounds how many previously delivered open ravens the Keeper sees when it re-anchors.", true),
+    restatementBytes: { ...bound("Raven restatement budget", "bytes", 800, 16000, "Bounds how much of the Keeper’s context is used to restate open ravens.", true), min: 256 },
+  },
 } as const;
 
 type Fields = typeof LIMIT_FIELDS;
@@ -49,6 +72,10 @@ const defaultGroups = Object.fromEntries(Object.entries(defaultSections).map(([g
 const patchSections = sections((key, rule) => valueSchema(key, rule).optional());
 export const limitsSettingsSchema = z.object(defaultGroups).strict().prefault({});
 export const limitsPatchSchema = z.object(patchSections).strict().partial();
+export const ravenCommandLimits = defaultSections.ravens.pick({
+  commandTimeoutMs: true, outputBytes: true, stderrBytes: true, cursorBytes: true, itemsPerRead: true, linkChars: true,
+});
+export type RavenCommandLimits = z.infer<typeof ravenCommandLimits>;
 
 export function limitMessage(key: string, value: number) {
   const area = key.startsWith("limits.") ? "Limits" : key.startsWith("attention.") ? "Your attention" : "Keepers and decisions";

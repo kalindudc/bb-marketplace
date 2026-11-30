@@ -15,7 +15,7 @@ import { heldQuests, isFinished, keeperStatus, phaseWord, pathProgress, releaseW
 export type QuestTarget = { kind: "waypoint" | "decision" | "report" | "ask" | "summary"; id: string };
 export const questTargetAnchor = ({ kind, id }: QuestTarget) => `tv-${kind}-${id}`;
 
-export type PageRoute = { kind: "room" | "map" | "characters" | "classes" | "closing" | "digest" | "returned" | "archive" | "insights" | "memory" | "answers" | "overrides" | "missing" } | { kind: "quest" | "tale" | "character" | "class"; id: string; summaryId?: string; askId?: string; target?: QuestTarget; scope?: string } | { kind: "machines"; rule?: string; hire?: string };
+export type PageRoute = { kind: "room" | "map" | "characters" | "classes" | "closing" | "digest" | "returned" | "archive" | "insights" | "memory" | "answers" | "overrides" | "missing" } | { kind: "quest" | "tale" | "character" | "class"; id: string; summaryId?: string; askId?: string; target?: QuestTarget; scope?: string } | { kind: "raven"; id: string } | { kind: "machines"; rule?: string; hire?: string };
 export function decodePageRoute(subPath: string): PageRoute {
   let parts: string[];
   try { parts = subPath.split("/").map(decodeURIComponent); } catch { return { kind: "missing" }; }
@@ -31,6 +31,7 @@ export function decodePageRoute(subPath: string): PageRoute {
     if (parts[2] === "ask") return { kind: "quest", id: parts[1], askId: parts[3] };
     if (parts[2] === "waypoint" || parts[2] === "decision" || parts[2] === "report") return { kind: "quest", id: parts[1], target: { kind: parts[2], id: parts[3] } };
   }
+  if (parts.length === 2 && parts[0] === "raven" && parts[1]) return { kind: "raven", id: parts[1] };
   if (parts.length === 2 && parts[1]) {
     const kind = parts[0];
     if (kind === "quest" || kind === "tale" || kind === "character" || kind === "class") return { kind, id: parts[1] };

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { settingsSchema, settingsPatchSchema, settingsUpdateSchema, sparseTunablesSchema, settingsEvidenceSchema, tuningSuggestionSchema,
   TUNABLE_KEYS, TUNABLES, QUEST_TUNABLE_KEYS, type SettingsPatch, type SettingsUpdate, type SettingsEvidence, type SettingsSnapshot,
@@ -261,7 +262,7 @@ export class SettingsStore {
       }),
     };
   }
-  private commit(revision: number, next: State, by: SettingDecision["by"], reason: string, evidence: SettingsEvidence | null = null, questId: string | null = null, threadId: string | null = null, reversible = true, repairMachines = false) {
+  private commit(revision: number, next: State, by: SettingDecision["by"], reason: string, evidence: SettingsEvidence | null = null, questId: string | null = null, threadId: string | null = null, reversible = true, repairMachines = false, ravenPreflight = false) {
     const why = reasonSchema.parse(reason);
     if (evidence !== null) settingsEvidenceSchema.parse(evidence);
     const result = this.db.transaction(() => {
@@ -273,7 +274,12 @@ export class SettingsStore {
       if (current.policy.state === "invalid" && !repairMachines && current.machine !== null)
         (persisted.user as Record<string, unknown>).machines = current.machine.value;
       else encodeSettingsToml(parsed, true);
-      this.validate(settingsSchema.parse(mergeSettings(settingsSchema.parse({}), parsed.user)));
+      const defaults = settingsSchema.parse({});
+      const beforeRavens = settingsSchema.parse(mergeSettings(defaults, current.value.user)).ravens;
+      const effective = settingsSchema.parse(mergeSettings(defaults, parsed.user));
+      const changedRavens = !isDeepStrictEqual(beforeRavens, effective.ravens);
+      if (changedRavens && !ravenPreflight) throw new Error("Change commands and the home Keeper in Settings, Ravens, or apply a setup proposal to check the commands.");
+      this.validate(effective);
       const undo = diff(current.value, parsed);
       if (!undo.length && !repaired) return null;
       const changes = displayChanges(current.value, parsed);
@@ -282,7 +288,7 @@ export class SettingsStore {
       const id = randomUUID(), at = this.now();
       this.db.prepare("INSERT INTO tavern_setting_changes(id,at,by,reason,evidence,quest_id,thread_id,changes,undo_data) VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id, at, by, why, evidence === null ? null : JSON.stringify(evidence), questId, threadId,
-          JSON.stringify(changes), JSON.stringify({ changes: undo, reversible: reversible && !repaired } satisfies UndoData));
+          JSON.stringify(changes), JSON.stringify({ changes: undo, reversible: reversible && !repaired && !changedRavens } satisfies UndoData));
       this.db.prepare("UPDATE tavern_settings SET revision=revision+1,data=? WHERE id=1").run(JSON.stringify(persisted));
       this.version.value++;
       const row = this.db.prepare("SELECT * FROM tavern_setting_changes WHERE id=?").get(id) as ChangeRow;
@@ -291,13 +297,13 @@ export class SettingsStore {
     if (result) this.notifyChanged();
     return result;
   }
-  update(input: SettingsUpdate, threadId: string | null = null) {
+  update(input: SettingsUpdate, threadId: string | null = null, ravenPreflight = false) {
     const parsed = settingsUpdateSchema.parse(input), current = this.state();
     if (current.revision !== parsed.revision) throw new SettingsConflict(current.revision);
     if (current.policy.state === "invalid" && (parsed.patch.machines && !own(parsed.patch.machines, "rules") || parsed.reset?.some(key => key.startsWith("machines."))))
       throw new Error("Repair machine placement with an explicit replacement rules array.");
     const next = patchState(current.value, parsed);
-    return this.commit(parsed.revision, next, "user", parsed.why, parsed.evidence ?? null, null, threadId, true, parsed.patch.machines?.rules !== undefined);
+    return this.commit(parsed.revision, next, "user", parsed.why, parsed.evidence ?? null, null, threadId, true, parsed.patch.machines?.rules !== undefined, ravenPreflight);
   }
   replace(user: SettingsPatch, pinned: SparseTunables, tuned: SparseTunables | undefined, revision: number, why: string, threadId: string | null = null) {
     const current = this.state();
@@ -306,7 +312,7 @@ export class SettingsStore {
   }
   applySetup(patch: SettingLayers, revision: number, why: string, threadId: string | null) {
     const current = this.state();
-    return this.commit(revision, setupLayers(current.value, patch), "user", why, null, null, threadId);
+    return this.commit(revision, setupLayers(current.value, patch), "user", why, null, null, threadId, true, false, true);
   }
   applyTuned(values: SparseTunables, why: string, evidence: SettingsEvidence, by: "tavern" | "user" = "tavern") {
     if (this.read().tuning.mode === "off") throw new Error("Tuning is off; only your settings and pins apply.");

@@ -39,6 +39,7 @@ import { registerReady } from "./ready";
 import { managePullRequest, pullRequestActionSchema } from "../pull-request-rules";
 import { refreshQuestPullRequests } from "../conclude-pull-requests";
 import { memoryToolInput } from "../../shared/memory";
+import { ravenId } from "../../shared/raven";
 import { SpawnedHireNeedsRecovery } from "../hires";
 import { argumentError, askArgumentError, askOptionsInput, decideInput, judgeInput, memberInput, reportInput } from "./arguments";
 import { toolInput } from "./parameters";
@@ -220,6 +221,21 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
     gateInputSchema,
     (input, threadId) => k.memory.gate(threadId, input),
   );
+  register("tavern_raven", "Handled a raven", "Take up, set aside or reply to an unverified raven. It never grants approval.",
+    limit => z.object({ ravenId, action: z.enum(["accept", "set-aside", "reply"]),
+      ...questNamesSchema.partial().shape, boardQuestId: id.optional(), reason: limit.prose(z.string().trim().min(1)).optional(),
+      text: limit.prose(z.string().trim().min(1)).optional(),
+    }).strict().refine(input => input.action === "accept"
+      ? !input.reason && !input.text && (input.boardQuestId ? !input.title && !input.short : !!input.title && !!input.short)
+      : !input.boardQuestId && !input.title && !input.short && (input.action === "set-aside" ? !!input.reason && !input.text : !!input.text && !input.reason),
+      "Accept with a quest ID or title and short name; set aside with reason; reply with text."),
+    async (input, threadId, _project, signal) => {
+      const card = `::tavern-raven{id="${input.ravenId}"}`;
+      if (input.action === "set-aside") { runtime.ravens.dismiss(threadId, input.ravenId, input.reason!); return card; }
+      if (input.action === "reply") return runtime.ravens.reply(threadId, input.ravenId, input.text!, signal);
+      const quest = await runtime.ravens.takeUp(threadId, input.ravenId, input.boardQuestId ? { boardQuestId: input.boardQuestId } : { title: input.title!, short: input.short! });
+      return { boardQuestId: quest.id, card, greenlight: "User greenlight required." };
+    });
   register(
     "tavern_quest",
     "Named a board quest",

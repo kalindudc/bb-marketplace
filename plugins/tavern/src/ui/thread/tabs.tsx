@@ -82,6 +82,8 @@ function HeldResume({ quest, showHold }: { quest: import("../../shared/contract"
   return <div className="lg-row"><span>{quest.title}</span><TimeAgo at={quest.held!.since} /><button type="button" className="btn sm" disabled={resume.isPending} onClick={() => void resume.mutate({ id: quest.id }).catch(setError)}>Resume</button>{showHold && activeHold(quest) && <button type="button" className="btn sm" disabled={release.isPending} onClick={() => void release.mutate({ boardQuestId: quest.id, holdId: activeHold(quest)!.id, via: "banner" }).catch(setError)}>Release checker handoff</button>}<QueryState error={error} /></div>;
 }
 
+import { RavenOrigin, RavensLedger } from "../page/ravens";
+
 export function LedgerTab({ threadId, params }: ExperimentalThreadTabProps & { params?: import("@get-bb/plugin-sdk/app").JsonValue | null }) {
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "ledger", input: { threadId } });
   const decor = experimental_useRpcQuery({ contract: rpcContract, method: "decor", input: { threadId } });
@@ -180,6 +182,7 @@ export function LedgerTab({ threadId, params }: ExperimentalThreadTabProps & { p
             <ul className="lg-rows">{data.keeperBlocks.map(block => <li key={block.id}><b>{block.question}</b> <span>{block.why}</span>
               <AlertAction action={{ kind: "tell", keeperThreadId: threadId, text: `Review the blocker “${block.question}” and tell me the next safe step.` }} /></li>)}</ul>
           </section>}
+          {!!data.ravens?.length && <RavensLedger ravens={data.ravens} />}
           {!!data.rangerCheckpoints?.length && <section className="lg-card" aria-label="Ranger check-ins">
             <h3>Ranger check-ins</h3>
             <ul className="lg-rows lg-briefs">{data.rangerCheckpoints.map(({ memberThreadId, boardQuestId, name, reportId, state }) => <li key={memberThreadId}>
@@ -205,6 +208,7 @@ export function LedgerTab({ threadId, params }: ExperimentalThreadTabProps & { p
               {q.phase === "stopping"
                 ? <p className="lg-move who-nobody lg-stopping" title={`Stopping · ${stoppingWords(q)}`}><span className="lbl">Stopping</span><span className="mt">{stoppingWords(q)}</span></p>
                 : <p className={`lg-move who-${q.move.who}`} title={q.move.text}><span className="lbl">{q.move.who === "you" ? "Your move" : q.move.who === "outside" ? "Waiting outside" : "Next"}</span>{q.move.askId ? <button type="button" className="lnk-btn act mt" onClick={() => revealAsk(threadId, q.move.askId!)} title={q.move.text}>Answer ask: {q.move.text}</button> : <span className="mt">{q.move.text}</span>}</p>}
+              {(q.pendingRavenId ?? q.plan?.fromRavenId ?? q.originRavenId) && <RavenOrigin id={(q.pendingRavenId ?? q.plan?.fromRavenId ?? q.originRavenId)!} />}
               {q.plan?.fromSteer && <Clamp className="lg-steer" lines={1} text={`From your steer, ${clockTime(q.plan.fromSteer.at)}: “${q.plan.fromSteer.text}”`} />}
               <GateRows waypoints={q.waypoints} />
               {registry.data && q.members.length > 0 && <PartyPicture ambientMotion={decor.data?.ambientMotion} repeatSeconds={decor.data?.repeatSeconds} members={q.members} quests={[q]} registry={registry.data} mini onOpen={id => navigate.toThread(id)} />}

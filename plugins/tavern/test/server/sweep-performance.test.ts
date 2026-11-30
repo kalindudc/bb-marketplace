@@ -113,6 +113,7 @@ it("bounds storage and host work in a steady sweep of 21 Keepers", async () => {
       threadGets: getCalls() - beforeGets,
     };
     console.info("steady sweep:", JSON.stringify(counts));
+    expect(statementCalls.filter(({ sql }) => sql.includes("'raven.arrived'")).map(({ sql }) => sql)).toEqual([]);
     expect(counts).toMatchObject({ repeatedPrepares: 0, settingsParses: 0, effectiveSettingsParses: 0, settingsReads: 0, identicalUpserts: 0 });
     expect(counts.statements).toBeLessThanOrEqual(410);
     expect(counts.maxRuntimeReads).toBeLessThanOrEqual(1);

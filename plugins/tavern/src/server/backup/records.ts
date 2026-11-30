@@ -5,6 +5,7 @@ import { SEED_QUEST_CHANGE_SEEN } from "../quest-change-attention";
 import { transitionQuest } from "../keeper/quest-lifecycle";
 import { z } from "zod";
 import { pullRequestSchema } from "../../shared/pull-request";
+import { ravenAnswerSchema, ravenSchema } from "../../shared/raven";
 import { serviceQuestRecordSchema, serviceVerdictSchema, serviceRecordStateSchema, taleKeepSchema, taleKeepKey } from "../../shared/service-record";
 import type { Database } from "../ports";
 import { databaseConnection } from "../prepared-database";
@@ -27,9 +28,9 @@ export const recordsSnapshotSchema = z.object({ format: z.literal("tavern-record
 export type RecordsSnapshot = z.infer<typeof recordsSnapshotSchema>;
 type Column = { name: string; type: string; notnull: number; pk: number; dflt_value: unknown };
 const legacyMemberSchema = memberSchema.extend({ state: z.union([memberSchema.shape.state, z.literal("done"), z.literal("stopped")]) });
-const recordSchemas: Record<string, z.ZodType> = { pullRequests: pullRequestSchema, taleDeliveries: taleDeliverySchema, taleDeliveryAttempts: taleDeliveryAttemptSchema, taleKeeps: taleKeepSchema, serviceRecords: serviceQuestRecordSchema, serviceVerdicts: serviceVerdictSchema, serviceRecordState: serviceRecordStateSchema, members: memberSchema, leadLinks: leadLinkSchema, leadPlans: leadPlanRecordSchema, quests: boardQuestSchema, plans: planSchema, asks: askSchema, decisions: decisionSchema, rules: ruleSchema, reports: reportSchema, summaries: summarySchema, routes: routeSchema, notes: keeperNoteSchema, gates: gateRecordSchema };
+const recordSchemas: Record<string, z.ZodType> = { ravens: ravenSchema, ravenAnswers: ravenAnswerSchema, pullRequests: pullRequestSchema, taleDeliveries: taleDeliverySchema, taleDeliveryAttempts: taleDeliveryAttemptSchema, taleKeeps: taleKeepSchema, serviceRecords: serviceQuestRecordSchema, serviceVerdicts: serviceVerdictSchema, serviceRecordState: serviceRecordStateSchema, members: memberSchema, leadLinks: leadLinkSchema, leadPlans: leadPlanRecordSchema, quests: boardQuestSchema, plans: planSchema, asks: askSchema, decisions: decisionSchema, rules: ruleSchema, reports: reportSchema, summaries: summarySchema, routes: routeSchema, notes: keeperNoteSchema, gates: gateRecordSchema };
 const jsonColumns = new Set(["data", "actor", "entry_ids", "before_data", "after_data", "snapshot", "changes", "undo_data", "evidence"]);
-const privateRecordKinds = new Set(["placementArtifactManifests", "stopAll", "scopeInputs"]);
+const privateRecordKinds = new Set(["placementArtifactManifests", "stopAll", "scopeInputs", "ravenSources", "ravenSeen"]);
 const privateAuthorityTables = ["tavern_placements", "tavern_source_snapshots", "tavern_placement_discoveries", "tavern_snapshot_owners"];
 // Setup proposals hold agent-named commands against a past settings revision; a restore never revives them.
 const excluded = new Set(["tavern_settings", "tavern_insight_meta", "tavern_setup_proposals", "tavern_spend_inputs", "tavern_memory_config", "tavern_dialogue_daily", "tavern_answer_tracking", "tavern_study_events", "tavern_study_state", ...privateAuthorityTables]);

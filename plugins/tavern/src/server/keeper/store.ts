@@ -3,7 +3,7 @@ import { pullRequestSchema, type PullRequest } from "../../shared/pull-request";
 import type { JournalTarget } from "../../shared/placement";
 import type { RequestSources } from "../../shared/request-source";
 import { liveMemberSql } from "../liveness";
-import { nonAlertEventSql } from "../news";
+import { isRavenNews, nonAlertEventSql } from "../news";
 import { consumesMemberWrite, type MemberEngagementData } from "../member-engagement";
 import type { Database } from "../ports";
 import { freezeJson } from "../freeze-json";
@@ -41,6 +41,10 @@ const eventQuestSql = `coalesce(tavern_events.board_quest_id, CASE tavern_events
 const visibleEventSql = `${nonAlertEventSql} AND NOT EXISTS (SELECT 1 FROM tavern_records q WHERE q.kind='quests' AND q.id=${eventQuestSql} AND q.archived_at IS NOT NULL)`;
 
 export interface Records {
+  ravens: import("../../shared/raven").Raven;
+  ravenAnswers: import("../../shared/raven").RavenAnswer;
+  ravenSources: import("../ravens/service").RavenSourceState;
+  ravenSeen: { at: number };
   keeperCharges: import("./succession-store").KeeperCharge;
   keeperSpendIntervals: { chargeId: string; threadId: string; from: number | null; until: number | null; activityAt?: number };
   keeperSuccessions: import("./succession-store").KeeperSuccession;
@@ -170,6 +174,7 @@ export interface HireIntent {
   };
 }
 export interface TickBatch {
+  ravenCursor?: number;
   id: string;
   threadId: string;
   text: string;
@@ -219,6 +224,7 @@ export interface PendingBrief {
   hostQueueId?: string | null;
 }
 export interface Runtime {
+  ravenCursor?: number;
   memberEngagement?: MemberEngagementData;
   placementExecution?: HireIntent["placementExecution"];
   piLoadoutOptIns?: HireIntent["loadout"];
@@ -352,10 +358,12 @@ type StoreView = {
   records: Map<string, Map<string, unknown>>;
   members?: Map<string, Member>;
   runtime: Map<string, { value: Runtime; json: string }>;
+  lastRavenNews?: number;
 };
 const views = new WeakMap<Database, StoreView>();
 
 const recordPageSize = 200;
+const ravenNewsTypes = "type IN ('raven.arrived','raven.assigned','raven.answer')";
 
 export class KeeperStore {
   private readonly view: StoreView;
@@ -395,6 +403,7 @@ export class KeeperStore {
     this.view.records.clear();
     this.view.runtime.clear();
     this.view.members = undefined;
+    this.view.lastRavenNews = undefined;
     return write();
   }
   removeLegacyRuntimeFields(threadId: string, fields: readonly string[]) {
@@ -1089,6 +1098,7 @@ export class KeeperStore {
         type === "scope.violation" ? "warn" : "info",
         `Tavern ${type} keeper=${keeperThreadId ?? "-"} quest=${boardQuestId ?? "-"}: ${text.slice(0, 200)}`,
       );
+    if (keeperThreadId !== null && isRavenNews(type)) this.view.lastRavenNews = undefined;
     this.onEvent?.({ keeperThreadId, boardQuestId, type, data, actor });
     return Number(result.lastInsertRowid);
   }
@@ -1138,6 +1148,33 @@ export class KeeperStore {
       `WHERE keeper_thread_id IN (${owners.map(() => "?").join(",")}) AND id>? ${visibleOnly ? `AND ${visibleEventSql}` : ""} ORDER BY id ASC LIMIT ?`,
       [...owners, after, limit],
     );
+  }
+  deliveredOpenRavens(threadId: string, through: number, limit: number) {
+    const owners = JSON.stringify(this.keeperEventOwners(threadId));
+    return (this.db.prepare(`SELECT r.data FROM tavern_events e
+      JOIN tavern_records r ON r.kind='ravens' AND r.id=json_extract(e.data,'$.ravenId')
+      WHERE e.keeper_thread_id IN (SELECT value FROM json_each(?)) AND e.id<=? AND e.type IN ('raven.arrived','raven.assigned')
+      AND json_extract(r.data,'$.keeperThreadId')=? AND json_extract(r.data,'$.state')='waiting'
+      ORDER BY e.id DESC LIMIT ?`).all(owners, through, threadId, limit) as { data: string }[])
+      .map(row => this.decode("ravens", row.data));
+  }
+  mayHaveRavenNews(after: number) {
+    const last = this.view.lastRavenNews ?? (this.db.prepare(`SELECT COALESCE(MAX(id),0) AS id FROM tavern_events
+      WHERE ${ravenNewsTypes} AND keeper_thread_id IS NOT NULL`).get() as { id: number }).id;
+    // Do not remember reads of events an enclosing transaction could roll back.
+    if (!this.db.inTransaction) this.view.lastRavenNews = last;
+    return last > after;
+  }
+  unreadRavenNews(threadId: string, after: number, limit: number) {
+    const owners = this.keeperEventOwners(threadId);
+    return this.readEvents(`WHERE ${this.ravenNewsFilter(owners)} ORDER BY id ASC LIMIT ?`, [...owners, after, limit]);
+  }
+  unreadRavenCount(threadId: string, after: number) {
+    const owners = this.keeperEventOwners(threadId);
+    return (this.db.prepare(`SELECT count(*) AS n FROM tavern_events WHERE ${this.ravenNewsFilter(owners)}`).get(...owners, after) as { n: number }).n;
+  }
+  private ravenNewsFilter(owners: string[]) {
+    return `keeper_thread_id IN (${owners.map(() => "?").join(",")}) AND id>? AND ${ravenNewsTypes}`;
   }
   hasUnreadUserAnswer(keeperThreadId: string, after: number) {
     const owners = this.keeperEventOwners(keeperThreadId);

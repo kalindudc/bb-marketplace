@@ -4,6 +4,10 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
+### Added
+
+- Send a raven, a short note from a source you configure. Tavern matches it to a live quest or brings it to your home Keeper. The Keeper can scout, propose a plan change, set it aside, or reply. The note stays unverified, and any plan it starts waits for your greenlight in Tavern.
+
 ## 0.3.2 (2026-11-29)
 
 When you greenlight a plan or answer an ask, Tavern wakes the Keeper without waiting for its routine check. If the Keeper is busy, the answer arrives the next time the Keeper can act. **Allow one more review** wakes the Keeper too.

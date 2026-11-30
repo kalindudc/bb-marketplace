@@ -321,6 +321,12 @@ export function rpcHandlers(
       return { ok: true };
     },
     askHistory: ({ threadId, cursor }) => askHistory(k.store, threadId, cursor),
+    raven: ({ id, threadId }) => {
+      const raven = k.store.get("ravens", id);
+      return raven && (!threadId || raven.keeperThreadId === k.succession.current(threadId)) ? raven : null;
+    },
+    ravenFacts: () => runtime.ravens.facts(),
+    dropWaitingRaven: ({ id }) => { runtime.ravens.dropWaiting(id); return null; },
     ledger: ({ threadId }): Ledger => {
       const snapshot = new AttentionSnapshot(k.store, { keeperThreadId: threadId });
       const history = decisions.history({ keeperThreadId: threadId }, null, 50);
@@ -341,6 +347,7 @@ export function rpcHandlers(
         keeperThreadId: threadId,
         memberBriefs,
         rangerCheckpoints: rangerCheckpointRows(k, threadId),
+        ravens: runtime.ravens.ledger(threadId),
         scheduledRounds: k.store.recentScheduledRounds(threadId),
         keeperBlocks,
         succession: runtime.succession.view(threadId),

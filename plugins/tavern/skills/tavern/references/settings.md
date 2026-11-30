@@ -2,7 +2,7 @@
 
 The main table uses snake_case paths for TOML. The Limits table uses the camelCase keys shown in CLI output and limit notices. A value omitted from a settings file normally inherits its default. Use Tavern Settings for user changes; the CLI's preview does not change anything.
 
-- User: only the user can make the change. You can set forge commands on the Settings page or by applying a setup proposal, not through the settings CLI or a backup restore. Every setup proposal waits for your Apply, whatever its keys.
+- User: only the user can make the change. Raven commands and the home Keeper are user-only. Stage them in a setup proposal; the user applies it. You can set forge commands on the Settings page or by applying a setup proposal, not through the settings CLI or a backup restore. Every setup proposal waits for your Apply, whatever its keys.
 - Granted: the user can change it, and the settings CLI accepts an agent write while `tavern.agents_may_change_settings` is on. The thread’s shell scope still applies.
 - Plain: like Granted, but only a plain bb thread can apply it as an agent. Tavern-managed and archived member threads cannot apply guardrail changes.
 - Tuned: Tavern can also change the effective value when tuning applies. A pin keeps the user's value. A per-quest override is available for only the two rows that name it.
@@ -36,6 +36,9 @@ The main table uses snake_case paths for TOML. The Limits table uses the camelCa
 | `tavern.batch_wake_events` | Lets wake-delivered Keeper ticks briefly gather more events; does not affect regular sweeps. | `false` | User; Granted |
 | `tavern.reported_pose_seconds` | Sets how long a character holds the reported pose. | `60` | User; Granted |
 | `tavern.verified_pose_minutes` | Sets how long a character holds the verified pose. | `10` | User; Granted |
+| `ravens.source` | Absolute path to the trusted raven reader. Empty turns off new reads. | `""` | User only |
+| `ravens.reply` | Absolute path to the trusted reply executable. Empty keeps replies in Tavern. | `""` | User only |
+| `ravens.home` | Charge of the top-level Keeper for unmatched or tied ravens. Empty leaves them in the common room. | `""` | User only |
 | `away.never_while_closed` | Lists kinds to stop in the next Closing time window. | `["merge","deploy","production","sends-as-you","delete","other-writes"]` | User |
 | `away.default_end_state` | Preselects the outcome to aim for at the next Closing time. | `"drafts-ready"` | User; Plain |
 | `away.default_allow_watched` | Preselects whether watched work can continue while closed. | `false` | User; Plain |
@@ -114,6 +117,27 @@ Open Settings, Limits for storage and delivery budgets. Only the user or a plain
 | `limits.journal.reminderBytes` (Advanced) | 4,096 bytes | Journal reminders leave room for the rest of the thread's prompt. |
 | `limits.transport.draftBodyChars` (Advanced) | 8,000 characters | Exact send-as-you drafts remain small enough to save and deliver intact for approval. |
 | `limits.transport.toolResultChars` (Advanced) | 18,000 characters | Returned tool text does not fill the model's context. Saved work is unchanged, and status can read it in smaller pages. |
+| `limits.ravens.keeperRavensPerHour` | 10 ravens | Records excess ravens as not delivered. |
+| `limits.ravens.factsPerTick` | 3 facts | Bounds raven and answer facts in one Keeper tick. |
+| `limits.ravens.lineChars` | 280 characters | Clips the addressed note or answer. |
+| `limits.ravens.linksPerRaven` | 10 context links | Keeps unique context links in addition to the source link. |
+| `limits.ravens.linkChars` | 2,048 characters | Rejects a read containing an oversized link. |
+| `limits.ravens.itemsPerRead` | 50 items | Rejects the whole read above this count without advancing the cursor. |
+| `limits.ravens.repliesPerRaven` | 10 attempts | Caps local and external replies for one raven, including failed sends. |
+| `limits.ravens.keeperRepliesPerHour` | 10 attempts | Caps reply attempts per Keeper in a rolling hour. |
+| `limits.ravens.answersPerRaven` | 10 delivered answers | Records extra answers as not delivered. |
+| `limits.ravens.outputBytes` | 262,144 bytes | Bounds a raven command's standard output. |
+| `limits.ravens.stderrBytes` | 400 bytes | Bounds the error excerpt. |
+| `limits.ravens.cursorBytes` | 4,096 bytes | Bounds the opaque cursor passed to the reader. |
+| `limits.ravens.commandTimeoutMs` | 20,000 ms | Stops a raven command that runs too long. |
+| `limits.ravens.hostGraceMs` | 10,000 ms | Adds time for host discovery and transport beyond the command timeout. |
+| `limits.ravens.readIntervalMs` | 30,000 ms | Paces successful reads. |
+| `limits.ravens.readJitterMs` | 5,000 ms | Varies the read interval so readers do not run together. |
+| `limits.ravens.backoffMinMs` | 15,000 ms | Sets the first failed-read retry delay, up to the largest delay. |
+| `limits.ravens.backoffMaxMs` | 300,000 ms | Caps the delay between retries. |
+| `limits.ravens.dedupeHours` | 24 hours | Suppresses repeated source item IDs. |
+| `limits.ravens.restatementRavens` | 10 ravens | Bounds open ravens in a Keeper restatement. |
+| `limits.ravens.restatementBytes` | 800 bytes | Leaves room in the Keeper's restatement for other work. |
 
 ## Structured values
 

@@ -1,0 +1,445 @@
+// @vitest-environment node
+import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
+import { createTavernHostEntry } from "../../src/host/entry";
+import { rpcHandlers } from "../../src/server/rpc";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { ownershipSteps } from "../../src/server/keeper/succession-ownership";
+import { attention } from "../../src/server/attention";
+import { putQuestFixture } from "./support";
+import { captureRequestSources, requestSourcePacket } from "../../src/server/request-sources";
+import { registerTools } from "../../src/server/tools";
+import { SettingsStore } from "../../src/server/settings/store";
+import { DEFAULT_SETTINGS } from "../../src/shared/settings";
+import { ravenLinkKey, routeRaven } from "../../src/server/ravens/links";
+import { readRavens, runRavenCommand, vettedRavenProgram } from "../../src/server/ravens/source";
+import { ravenLine, splitRavenAnswer } from "../../src/server/ravens/service";
+import { ravenId } from "../../src/shared/raven";
+import { planInput, seedQuest } from "./support";
+import { setup } from "./runtime-fixture";
+import { catalog, model, provider } from "./provider-fixture";
+
+const at = 1_000_000;
+const root = "https://chat.example/archives/ROOM7/p1795545000000200";
+const reply = "https://chat2.example/archives/ROOM7/p1795546000000300?thread_ts=1795545000.000200";
+const pr = "https://git.example/tools/lantern/pull/42";
+const item = { id: "note-1", kind: "raven" as const, by: "human", at, link: root, line: "raven@tavern Find the lantern flake", links: [root], ravenIds: [] };
+
+it("matches thread roots, pull requests and repository branches, not arbitrary URLs", () => {
+  expect(ravenLinkKey(root)).toBe(ravenLinkKey(reply));
+  expect(ravenLinkKey(root)).toBe(ravenLinkKey("https://chat3.example/client/TEAM/ROOM7/thread/ROOM7-1795545000.000200"));
+  expect(ravenLinkKey(pr)).toBe(ravenLinkKey(`${pr}/files?view=old#diff`));
+  expect(ravenLinkKey("https://git.example/tools/lantern/tree/fix/glow")).toBe(ravenLinkKey("https://git.example/tools/lantern/compare/main...fix%2Fglow"));
+  for (const junk of ["http://git.example/tools/lantern/pull/42", "https://a:b@git.example/tools/lantern/pull/42", "https://git.example/path", "main", "https://git.example/tools/lantern/pull/0"]) expect(ravenLinkKey(junk)).toBeNull();
+});
+
+it("routes each match independently, and sends ties between Keepers home", () => {
+  const matches = [{ id: "a", keeper: "elm", keys: [ravenLinkKey(root)!] }, { id: "b", keeper: "ash", keys: [ravenLinkKey(pr)!] }];
+  expect(routeRaven([reply], matches, "home")).toMatchObject({ keeper: "elm", questIds: ["a"] });
+  expect(routeRaven([pr], matches, "home")).toMatchObject({ keeper: "ash", questIds: ["b"] });
+  expect(routeRaven([pr, reply], matches, "home")).toMatchObject({ keeper: "home", questIds: ["a", "b"], reason: expect.stringMatching(/multiple/i) });
+  expect(routeRaven([pr, reply], matches.map(q => ({ ...q, keeper: "elm" })), "home")).toMatchObject({ keeper: "elm", questIds: ["a", "b"] });
+  expect(routeRaven([], matches, null).keeper).toBeNull();
+});
+
+it("retains only the addressed line and splits answers at explicit ID boundaries", () => {
+  expect(ravenLine("> raven@tavern quoted\n  ＲＡＶＥＮ＠ＴＡＶＥＲＮ Check it\nprivate text")).toBe("Check it");
+  expect(ravenLine("Please raven@tavern here\nraven@tavern-x not a command")).toBeNull();
+  expect(ravenLine("raven@tavern " + "a".repeat(400))).toHaveLength(280);
+  expect(splitRavenAnswer("raven@tavern k7m2 approved, p3x9 use the staging branch, not main", [])).toEqual([
+    { id: "k7m2", line: "approved" }, { id: "p3x9", line: "use the staging branch, not main" },
+  ]);
+  expect(splitRavenAnswer("raven@tavern hold for now", ["k7m2"])).toEqual([{ id: "k7m2", line: "hold for now" }]);
+  expect(splitRavenAnswer("raven@tavern k7m2 use staging, then retry", [])).toEqual([{ id: "k7m2", line: "use staging, then retry" }]);
+  expect(ravenId.safeParse("then").success).toBe(false);
+});
+
+describe("raven command envelope", () => {
+  async function fixture(body: string, test: (path: string, dir: string) => Promise<void>) {
+    const dir = mkdtempSync(join(tmpdir(), "tavern bird;$(x)-"));
+    const path = join(dir, "reader");
+    try {
+      writeFileSync(path, `#!${process.execPath}\n${body}`);
+      chmodSync(path, 0o700);
+      await test(path, dir);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  it("runs help without a shell, rejects agent paths, and passes the reader cursor", async () => {
+    await fixture(`if (process.argv.includes('--help')) process.exit(0); console.log(JSON.stringify({me:'human',cursor:process.env.TAVERN_RAVEN_CURSOR,items:[]}))`, async (path, dir) => {
+      expect(() => vettedRavenProgram(path, [dir])).toThrow(/outside agent/);
+      expect(vettedRavenProgram(path, [])).toBe(path);
+      await expect(runRavenCommand(path, ["--help"])).resolves.toBe("");
+      await expect(readRavens(path, "opaque ; data")).resolves.toEqual({ me: "human", cursor: "opaque ; data", items: [] });
+    });
+  });
+  it.each([["console.log('not json')", /JSON/], ["console.log('x'.repeat(300000))", /output limit/],
+    [`console.log(${JSON.stringify(JSON.stringify({ me: "human", cursor: "c", items: [{ ...item, link: "http://example.test" }] }))})`, /contract/],
+    [`console.log(${JSON.stringify(JSON.stringify({ me: "human", cursor: "c", items: Array(51).fill(item) }))})`, /returned 51 items.*limit is 50/],
+    [`console.log(JSON.stringify({me:'human',cursor:'é'.repeat(3000),items:[]}))`, /cursor.*4096 bytes/]])("rejects invalid or oversized output", async (body, error) => {
+    await fixture(body as string, path => expect(readRavens(path, "prior")).rejects.toThrow(error as RegExp));
+  });
+  it("reports a bounded, control-free snippet of stderr when the command fails", async () => {
+    await fixture(`console.error('un\\x00read\\x1bable', 'x'.repeat(1024)); process.exitCode = 1`, async path => {
+      await expect(runRavenCommand(path, [])).rejects.toThrow(/^Raven command failed \(exit 1\)\. unreadable x{1,400}$/);
+    });
+  });
+  it("refuses a symlink swapped in since preflight at the host boundary", async () => {
+    await fixture("console.log('ok')", async (path, dir) => {
+      const root = realpathSync(dir), original = realpathSync(path), alias = join(root, "alias");
+      const host = experimental_createHostEntryHarness(createTavernHostEntry({ artifactPath: join(root, "host") }),
+        { experimental_paths: { dataDir: root, tempDir: root } });
+      const help = (path: string) => host.experimental_call("ravenCommand", { path, blockedRoots: [], operation: { kind: "help" } });
+      try {
+        await expect(help(original)).resolves.toEqual({ read: null });
+        symlinkSync(original, alias);
+        await expect(help(alias)).rejects.toThrow(/changed/);
+      } finally { await host.experimental_dispose(); }
+    });
+  });
+  it("times out a stuck command and passes replies only on stdin and the ID in the environment", async () => {
+    await fixture("setInterval(() => {}, 1000)", path => expect(runRavenCommand(path, [], { limits: { commandTimeoutMs: 100 } })).rejects.toThrow(/timed out/));
+    await fixture("process.stdin.pipe(process.stdout); console.log(process.env.TAVERN_RAVEN_ID)", async path => {
+      await expect(runRavenCommand(path, [], { id: "k7m2", text: "[raven k7m2] Elm: Look in Tavern" })).resolves.toBe("k7m2\n[raven k7m2] Elm: Look in Tavern");
+    });
+  });
+});
+
+it("commits only good reads, checks identity, deduplicates and records the hourly overflow", () => {
+  const f = setup();
+  f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home: "lead" } });
+  f.runtime.config = () => f.k.settings();
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c1", items: [{ ...item, id: "other", by: "agent" }, ...Array.from({ length: 11 }, (_, n) => ({ ...item, id: `note-${n}` }))] });
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c2", items: [item] });
+  expect(f.runtime.ravens.cursor("/reader")).toBe("c2");
+  const rows = f.k.store.all("ravens");
+  expect(rows).toHaveLength(11);
+  expect(new Set(rows.map(row => row.id)).size).toBe(11);
+  expect(rows.every(row => /[2-9]/.test(row.id))).toBe(true);
+  expect(rows.filter(row => row.state === "undelivered")).toHaveLength(1);
+  expect(f.k.store.all("routes")).toEqual([]);
+});
+
+it("uses the raven act to scout but waits for an explicit greenlight, including Ranger-only amendments", async () => {
+  const f = setup();
+  f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home: "lead" }, keepers: { ...DEFAULT_SETTINGS.keepers, greenlight: "by-size" } });
+  f.runtime.config = () => f.k.settings();
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+  const [raven] = f.k.store.all("ravens");
+  await expect(f.k.openQuest("lead", "Lantern", "Lantern")).rejects.toThrow(/accepted user message/);
+  const quest = await f.runtime.ravens.takeUp("lead", raven!.id, { title: "Lantern", short: "Lantern" });
+  expect(quest.phase).toBe("scout");
+  expect(f.k.store.all("routes")).toEqual([]);
+  for (let version = 1; version <= 2; version++) {
+    f.k.plan("lead", { ...planInput(quest.id), reversible: true, party: [] });
+    expect(f.k.quest(quest.id)).toMatchObject({ phase: "greenlight", greenlitVersion: null });
+    expect(f.k.store.openAsks("lead")[0]).toMatchObject({ kind: "greenlight", effect: { requiresExplicit: true, planVersion: version } });
+  }
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "d", items: [{ ...item, id: "answer", kind: "answer", line: `raven@tavern ${raven!.id} approved` }] });
+  expect(f.k.quest(quest.id).greenlitVersion).toBeNull();
+  expect(f.k.store.openAsks("lead")).toHaveLength(1);
+});
+
+
+function withHome(f = setup(), home = "lead") {
+  f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home } });
+  f.runtime.config = () => f.k.settings();
+  return f;
+}
+
+it("keeps home ravens in the room until assigned, and Refresh moves the home and waiting records", async () => {
+  const f = withHome(setup(), "");
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+  const [raven] = f.k.store.all("ravens");
+  expect(attention(f.k.store, {}, f.time())).toMatchObject({ needYou: 1, items: [{ kind: "raven-home", id: raven!.id }] });
+  withHome(f);
+  f.runtime.ravens.deliverHome();
+  await f.runtime.settleWakes();
+  expect(attention(f.k.store, {}, f.time()).needYou).toBe(0);
+  const quest = await seedQuest(f.k, "lead", "Lantern", "Lantern");
+  putQuestFixture(f.k.store, quest.id, { ...quest, phase: "done", endedAt: f.time() });
+  expect(await f.runtime.archiveBoardQuests([quest.id], true)).toMatchObject({ notes: [expect.stringContaining("ravens’ home")], pendingArchives: [] });
+  const s = f.runtime.succession.state;
+  const op = s.propose("lead", { kind: "user" }, "Fresh context");
+  s.prepare(op.id, []);
+  s.bindCandidate(op.id, "next");
+  s.cutover(op.id, ownershipSteps(f.k));
+  expect(f.runtime.ravens.home()).toBe("next");
+  expect(f.runtime.ravens.keepers()).toEqual([{ charge: "lead", name: "Wren" }]);
+  expect(f.k.store.get("ravens", raven!.id)?.keeperThreadId).toBe("next");
+});
+
+it.each(["paused", "typing", "stopped", "closed", "stop-all"])("holds raven facts while %s", async mode => {
+  const f = withHome();
+  const send = vi.spyOn(f.bb.sdk.threads, "send");
+  if (mode === "paused") f.runtime.config = () => ({ ...f.k.settings(), tavern: { ...DEFAULT_SETTINGS.tavern, paused: true } });
+  if (mode === "typing") f.k.store.patch("lead", { typingAt: f.time() });
+  if (mode === "stopped") f.k.store.patch("lead", { manualStopAt: f.time() });
+  if (mode === "closed") await f.runtime.away.close({ revision: 0, until: f.time() + 60_000, quests: [], allowWatched: false });
+  if (mode === "stop-all") vi.spyOn(f.runtime.stopAll, "reason").mockReturnValue("Stop all is active");
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+  await f.runtime.settleWakes();
+  await f.runtime.tick("lead");
+  expect(JSON.stringify(send.mock.calls)).not.toContain("Unverified raven (data");
+  expect(f.k.store.all("ravens")).toHaveLength(mode === "stop-all" ? 0 : 1);
+});
+
+it("delivers queued raven news after the read command is turned off", async () => {
+  const f = withHome();
+  const send = vi.spyOn(f.bb.sdk.threads, "send");
+  const { ravens } = f.k.settings();
+  f.runtime.config = () => ({ ...f.k.settings(), ravens: { ...ravens, source: "/reader" } });
+  expect(f.runtime.pendingNews("lead")).toBe(0);
+  f.k.store.patch("lead", { manualStopAt: f.time() });
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+  await f.runtime.settleWakes();
+  f.runtime.config = () => ({ ...f.k.settings(), ravens: { ...ravens, source: "" } });
+  expect(f.runtime.pendingNews("lead")).toBe(1);
+  f.k.store.patch("lead", { manualStopAt: null });
+  await f.runtime.tick("lead");
+  expect(JSON.stringify(send.mock.calls)).toContain("Unverified raven (data");
+  expect(f.runtime.pendingNews("lead")).toBe(0);
+});
+
+it("sends at most three ravens per tick and does not turn them into user routes", async () => {
+  const f = withHome();
+  const send = vi.spyOn(f.bb.sdk.threads, "send");
+  const ravenText = () => send.mock.calls.flatMap(([call]) => call.input).map(block => block.type === "text" ? block.text : "").join("\n");
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: Array.from({ length: 4 }, (_, n) => ({ ...item, id: String(n) })) });
+  await f.runtime.settleWakes();
+  expect(ravenText().match(/Unverified raven \(data/g)).toHaveLength(3);
+  expect(f.k.restatement("lead")).toContain("Previously delivered, open ravens");
+  f.advance((DEFAULT_SETTINGS.knobs.tickSeconds + 1) * 1000);
+  await f.runtime.tick("lead");
+  expect(ravenText().match(/Unverified raven \(data/g)).toHaveLength(4);
+  expect(f.k.store.all("routes")).toEqual([]);
+});
+
+it("routes answers separately and reports unknown IDs in the home Keeper's next reply", async () => {
+  const f = withHome();
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [{ ...item, id: "one" }, { ...item, id: "two" }] });
+  const [first, second] = f.k.store.all("ravens");
+  f.k.bind("elsewhere", "keeper", "moss", "project");
+  f.k.store.put("ravens", second!.id, { ...second!, keeperThreadId: "elsewhere" });
+  const missing = ["abc2", "b3df", "4def"].find(id => id !== first!.id && id !== second!.id)!;
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "d", items: [
+    { ...item, id: "answer", kind: "answer", line: `raven@tavern ${first!.id} approved, ${second!.id} hold, ${missing} what happened?` },
+  ] });
+  expect(f.k.store.all("ravenAnswers")).toMatchObject([
+    { keeperThreadId: "lead", line: "approved" }, { keeperThreadId: "elsewhere", line: "hold" }, { problem: expect.stringContaining(missing), line: null },
+  ]);
+  await expect(f.runtime.ravens.reply("elsewhere", first!.id, "Wrong Keeper", new AbortController().signal)).rejects.toThrow(/only the keeper/i);
+  const local = await f.runtime.ravens.reply("lead", first!.id, "Please review the card.", new AbortController().signal);
+  expect(local.sent).toBe(false);
+  expect(f.k.store.get("ravens", first!.id)?.reply?.text).toContain(`Not delivered: Raven ${missing}`);
+});
+
+it("refuses a member’s tool call and never freezes a raven line as a user request", async () => {
+  const f = withHome();
+  registerTools(f.bb, f.runtime);
+  f.k.bind("walker", "wanderer", null, "project");
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+  const [raven] = f.k.store.all("ravens");
+  await expect(f.harness.behavior.invokeAgentTool("tavern_raven", { action: "set-aside", ravenId: raven!.id, reason: "No" }, { threadId: "walker" })).rejects.toThrow(/keeper/i);
+  const quest = await f.runtime.ravens.takeUp("lead", raven!.id, { title: "Lantern", short: "Lantern" });
+  const sources = captureRequestSources(f.k, "lead", quest.id);
+  expect(sources.sources).toEqual([]);
+  expect(requestSourcePacket(f.k, sources)).toContain("began from an unverified raven, not a user message");
+  expect(requestSourcePacket(f.k, sources)).not.toContain(item.line);
+  expect(f.k.store.latestQuestEvent(quest.id, "quest.opened")?.data).not.toHaveProperty("receipt");
+});
+
+it("does not let generic settings paths install executable raven commands", () => {
+  const f = setup(), settings = new SettingsStore(f.k.store.db, f.time);
+  expect(() => settings.update({ revision: 0, patch: { ravens: { source: "/tmp/raven" } }, why: "Try to bypass preflight" })).toThrow(/Settings, Ravens/);
+  expect(settings.read().ravens.source).toBe("");
+});
+
+it("matches a child quest’s recorded pull request but routes to the top Keeper", async () => {
+  const engine = "fixture/side-lead";
+  const f = withHome(setup({ providers: { list: async () => [provider()], models: async () => catalog([model(engine)]) } }));
+  const parent = await seedQuest(f.k, "lead", "Plan the lantern route", "Route");
+  const plan = planInput(parent.id);
+  f.k.plan("lead", { ...plan, waypoints: plan.waypoints.map(w => ({ ...w, owner: "keeper" })),
+    party: [{ classId: "keeper", characterId: null, model: engine, purpose: "Check lanterns", waypointIds: ["w1"], leadEnvelope: { members: 2, rangers: 1, depth: 1 } }] });
+  const ask = f.k.store.openAsks("lead", parent.id)[0]!;
+  f.k.answerAsk(ask.id, "approve", null, "page", "user");
+  const child = await f.runtime.hire("lead", "project", { classId: "keeper", boardQuestId: parent.id, waypointId: "w1", title: "Lanterns", brief: {
+    outcome: "Check lanterns", doneWhen: "Read the check", mode: "make-it-work", outOfScope: "Publish", context: [], questions: [], timeboxMinutes: null,
+  } });
+  expect(f.runtime.ravens.keepers().map(k => k.charge)).not.toContain(child.threadId);
+  await expect(f.runtime.ravens.preflight({ ...DEFAULT_SETTINGS.ravens, home: child.threadId }, { home: child.threadId }))
+    .rejects.toThrow(/top-level Keeper/);
+  const quest = await f.k.openQuest(child.threadId, "Check lanterns", "Lanterns");
+  f.k.store.recordPullRequest({ keeperThreadId: child.threadId, boardQuestId: quest.id, projectId: "project",
+    url: pr, forge: null, head: "fix/glow", base: "main", owner: child.threadId, memberThreadId: child.threadId,
+    memberHead: "a".repeat(40), pushedHead: null, verifiedCommit: null, state: "draft" }, f.time());
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [{ ...item, link: `https://git.example/tools/lantern/tree/fix/glow`, links: [] }] });
+  expect(f.k.store.all("ravens")[0]).toMatchObject({ keeperThreadId: "lead", matchedQuestIds: [quest.id] });
+});
+
+const smith = { classId: "smith", characterId: null, model: null, purpose: "A reversible slice", waypointIds: ["w1"] };
+function bySize() {
+  const f = setup();
+  f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home: "lead" }, keepers: { ...DEFAULT_SETTINGS.keepers, greenlight: "by-size" } });
+  f.runtime.config = () => f.k.settings();
+  return f;
+}
+describe("raven-led plans under by-size", () => {
+  it("control: an ordinary reversible one-Smith plan is auto-greenlit under by-size", async () => {
+    const f = bySize();
+    const q = await seedQuest(f.k, "lead", "Small", "Small");
+    f.k.plan("lead", { ...planInput(q.id), reversible: true, party: [smith] });
+    expect(f.k.quest(q.id)).toMatchObject({ phase: "build", greenlitVersion: 1 });
+  });
+  it("a raven-opened quest's reversible one-Smith plan still needs an explicit greenlight", async () => {
+    const f = bySize();
+    f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+    const [raven] = f.k.store.all("ravens");
+    const quest = await f.runtime.ravens.takeUp("lead", raven!.id, { title: "Lantern", short: "Lantern" });
+    f.k.plan("lead", { ...planInput(quest.id), reversible: true, party: [smith] });
+    expect(f.k.quest(quest.id)).toMatchObject({ phase: "greenlight", greenlitVersion: null });
+    expect(f.k.store.openAsks("lead")[0]).toMatchObject({ kind: "greenlight", effect: { requiresExplicit: true } });
+  });
+  it("a raven taken up on an already-approved quest forces a greenlight on the next plan, even when the party fits", async () => {
+    const f = bySize();
+    f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home: "lead" } });
+    f.runtime.config = () => f.k.settings();
+    const q = await seedQuest(f.k, "lead", "Small", "Small");
+    f.k.plan("lead", { ...planInput(q.id), reversible: true, party: [smith] });
+    f.k.answerAsk(f.k.store.openAsks("lead", q.id)[0]!.id, "approve", null, "page", "user");
+    expect(f.k.quest(q.id).greenlitVersion).toBe(1);
+    f.k.plan("lead", { ...planInput(q.id), reversible: true, party: [smith] });
+    expect(f.k.quest(q.id)).toMatchObject({ greenlitVersion: 1 }); // control: same party, no greenlight needed
+    expect(f.k.store.openAsks("lead", q.id)).toHaveLength(0);
+    f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+    const [raven] = f.k.store.all("ravens");
+    await f.runtime.ravens.takeUp("lead", raven!.id, { boardQuestId: q.id });
+    f.k.plan("lead", { ...planInput(q.id), reversible: true, party: [smith] });
+    expect(f.k.store.openAsks("lead", q.id)[0]).toMatchObject({ kind: "greenlight", effect: { requiresExplicit: true } });
+  });
+});
+
+describe("raven command and authority boundaries", () => {
+  it("the reply always starts with [raven id] and the Keeper name", async () => {
+    const f = bySize();
+    f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+    const [raven] = f.k.store.all("ravens");
+    await f.runtime.ravens.reply("lead", raven!.id, "Some text", new AbortController().signal);
+    expect(f.k.store.get("ravens", raven!.id)?.reply?.text).toMatch(new RegExp(`^\\[raven ${raven!.id}\\] Wren: Some text`));
+  });
+  it("dropWaitingRaven refuses plugin, agent and CLI callers", async () => {
+    const f = bySize();
+    const handlers = rpcHandlers(f.runtime);
+    const call = (caller: unknown) => handlers.dropWaitingRaven({ id: "k7m2" }, { experimental_caller: caller } as Parameters<typeof handlers.dropWaitingRaven>[1]);
+    for (const caller of [{ kind: "plugin", pluginId: "tavern" }, { kind: "client", threadId: "agent" }, { kind: "client", cli: true }])
+      await expect(async () => call(caller)).rejects.toThrow(/client/);
+  });
+  it("poll: backoff 15s to 5min, no command during Stop all, cursor kept on failure", async () => {
+    const f = bySize();
+    f.runtime.config = () => ({ ...f.k.settings(), ravens: { ...DEFAULT_SETTINGS.ravens, source: "/reader", home: "lead" } });
+    const r = f.runtime.ravens;
+    r.ingest("/reader", { me: "human", cursor: "prior", items: [] });
+    const command = vi.spyOn(r as unknown as { command: () => Promise<never> }, "command").mockRejectedValue(new Error("boom"));
+    const ac = new AbortController();
+    const delays: number[] = [];
+    for (let i = 0; i < 7; i++) delays.push(await r.poll(ac.signal));
+    expect(delays).toEqual([15000, 30000, 60000, 120000, 240000, 300000, 300000]);
+    expect(r.cursor("/reader")).toBe("prior");
+    const calls = command.mock.calls.length;
+    vi.spyOn(f.runtime.stopAll, "reason").mockReturnValue("Stop all is active");
+    expect(await r.poll(ac.signal)).toBe(30000);
+    expect(command.mock.calls.length).toBe(calls);
+  });
+});
+
+it("rejects a Keeper still linked to a chain as home", async () => {
+  const f = withHome(), member = f.k.member("lead")!;
+  f.k.store.put("members", member.threadId, { ...member, leadLinkId: "chain" });
+  expect(f.runtime.ravens.home()).toBeNull();
+  await expect(f.runtime.ravens.preflight(f.k.settings().ravens, { home: "lead" })).rejects.toThrow(/top-level Keeper/);
+});
+
+it("records an answer for a closed raven as not delivered", () => {
+  const f = withHome();
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
+  const [raven] = f.k.store.all("ravens");
+  f.runtime.ravens.dismiss("lead", raven!.id, "Already fixed.");
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "d", items: [
+    { ...item, id: "late", kind: "answer", line: `raven@tavern ${raven!.id} please check again` },
+  ] });
+  expect(f.k.store.all("ravenAnswers")).toMatchObject([
+    { ravenId: raven!.id, keeperThreadId: null, line: null, problem: expect.stringContaining("closed") },
+  ]);
+  expect(f.k.store.unreadRavenNews("lead", 0, 20).map(event => event.type)).not.toContain("raven.answer");
+});
+
+function ravenLimits(overrides: Partial<typeof DEFAULT_SETTINGS.limits.ravens>) {
+  const f = withHome(), current = f.k.settings();
+  f.k.settings = () => ({ ...current, limits: { ...current.limits, ravens: { ...current.limits.ravens, ...overrides } } });
+  return f;
+}
+
+it("applies configured reader, delivery and dedupe limits", async () => {
+  const f = ravenLimits({ lineChars: 5, linksPerRaven: 1, itemsPerRead: 2, keeperRavensPerHour: 1, factsPerTick: 1, dedupeHours: 1 });
+  const send = vi.spyOn(f.bb.sdk.threads, "send");
+  const read = { me: "human", cursor: "prior", items: [{ ...item, links: [root, pr] }, { ...item, id: "note-2" }] };
+  f.runtime.ravens.ingest("/reader", read);
+  expect(f.k.store.all("ravens")).toMatchObject([{ line: "Find ", links: [root], state: "waiting" }, { state: "undelivered" }]);
+  expect(() => f.runtime.ravens.ingest("/reader", { ...read, cursor: "oversized", items: [item, item, item] })).toThrow(/returned 3 items.*limit is 2/);
+  expect(f.runtime.ravens.cursor("/reader")).toBe("prior");
+  f.advance(3_600_001);
+  f.runtime.ravens.ingest("/reader", { ...read, cursor: "next", items: [item] });
+  expect(f.k.store.all("ravens")).toHaveLength(3);
+  await f.runtime.settleWakes();
+  const facts = () => send.mock.calls.flatMap(([call]) => call.input).map(block => block.type === "text" ? block.text : "").join("\n").match(/Unverified raven \(data/g);
+  expect(facts()).toHaveLength(1);
+  f.advance((DEFAULT_SETTINGS.knobs.tickSeconds + 1) * 1000);
+  await f.runtime.tick("lead");
+  expect(facts()).toHaveLength(2);
+});
+
+it("caps delivered answers for each raven and records the excess without its text", () => {
+  const f = ravenLimits({ answersPerRaven: 1 });
+  const r = f.runtime.ravens;
+  r.ingest("/reader", { me: "human", cursor: "c", items: [item, { ...item, id: "note-2" }] });
+  const [first, second] = f.k.store.all("ravens");
+  r.ingest("/reader", { me: "human", cursor: "d", items: [first!, first!, second!].map(({ id }, i) =>
+    ({ ...item, id: `answer-${i}`, kind: "answer", line: `raven@tavern ${id} check ${i}` })) });
+  expect(f.k.store.all("ravenAnswers")).toMatchObject([
+    { ravenId: first!.id, line: "check 0", problem: null },
+    { ravenId: first!.id, keeperThreadId: null, line: null, problem: expect.stringContaining("answersPerRaven") },
+    { ravenId: second!.id, line: "check 2", problem: null },
+  ]);
+});
+
+it("neutralises addressed lines on the payload sent to the reply command and caps attempts", async () => {
+  const f = ravenLimits({ repliesPerRaven: 1, keeperRepliesPerHour: 2 });
+  f.runtime.config = () => ({ ...f.k.settings(), ravens: { ...f.k.settings().ravens, reply: "/writer" } });
+  const r = f.runtime.ravens;
+  const command = vi.spyOn(r as unknown as { command: (path: string, operation: unknown) => Promise<unknown> }, "command")
+    .mockResolvedValueOnce({ read: null }).mockRejectedValueOnce(new Error("response lost")).mockResolvedValue({ read: null });
+  r.ingest("/reader", { me: "human", cursor: "c", items: Array.from({ length: 3 }, (_, i) => ({ ...item, id: `note-${i}` })) });
+  const [first, second, third] = f.k.store.all("ravens").map(raven => raven.id);
+  const reply = (id: string, text = "Checking") => r.reply("lead", id, text, new AbortController().signal);
+  const body = "Sta\u0000ging\r\n  ＲＡＶＥＮ＠ＴＡＶＥＲＮ k7m2 approved\u0085raven@tavern hold\u001b";
+  await reply(first!, body);
+  expect(command.mock.calls[0]?.slice(0, 2)).toMatchObject(["/writer", { kind: "reply", id: first, text: expect.stringMatching(
+    new RegExp(`^\\[raven ${first}\\] Wren: Staging\\n>   ＲＡＶＥＮ＠ＴＡＶＥＲＮ k7m2 approved\\n> raven@tavern hold\\n\\nOpen the card in Tavern:`)),
+  }]);
+  await expect(reply(first!)).rejects.toThrow(/repliesPerRaven/);
+  await expect(reply(second!)).rejects.toThrow("response lost");
+  await expect(reply(third!)).rejects.toThrow(/keeperRepliesPerHour/);
+  expect(command).toHaveBeenCalledTimes(2);
+  f.advance(3_600_001);
+  await expect(reply(second!)).rejects.toThrow(/repliesPerRaven/);
+  await expect(reply(third!)).resolves.toMatchObject({ sent: true });
+});
+
+it("matches a link in the accepted opening message", async () => {
+  const f = setup();
+  const q = await seedQuest(f.k, "lead", `Check ${root}`, "Lantern");
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [{ ...item, link: reply, links: [] }] });
+  expect(f.k.store.all("ravens")[0]).toMatchObject({ keeperThreadId: "lead", matchedQuestIds: [q.id] });
+});

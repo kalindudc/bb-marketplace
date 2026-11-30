@@ -11,6 +11,7 @@ import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } f
 import { getRpc, threadDecorCache } from "./state";
 import { motion } from "../kit/motion";
 import { SetupDirective } from "../page/setup";
+import { RavenView } from "../page/ravens";
 export function registerThreadSurfaces(app: PluginAppBuilder) {
     app.composer.customize({ id: "tavern-new-thread", scopes: ["new-thread"], banners: [{ id: "class-preview", chrome: "bare", component: ClassBanner }, { id: "names", chrome: "bare", component: NameMentionSwap }], experimental_popups: [{ id: "tavern-classes", label: "Pick a class (thread type)", component: ClassPickerPopover }], plusMenu: [{ id: "pick-class", label: "Choose a Tavern class", run: ({ composer }) => { composer.experimental_openPopup("tavern-classes"); } }], sendMenu: ["Keeper", "Wanderer", "Ranger", "Smith"].map(label => ({ id: `start-${label.toLowerCase()}`, label: `Start as ${label}`, description: "Use this class’s provider, model and role", run: async ({ composer }) => {
                 const registry = await getRpc().call("registry", {});
@@ -63,6 +64,7 @@ export function registerThreadSurfaces(app: PluginAppBuilder) {
     for (const kind of DIRECTIVE_IDS)
         app.slots.messageDirective({ id: kind, component: props => <DirectiveCard {...props} kind={kind}/> });
     app.slots.messageDirective({ id: "tavern-setup", component: SetupDirective });
+    app.slots.messageDirective({ id: "tavern-raven", component: ({ attributes, message }) => <RavenView id={attributes.id ?? ""} threadId={message.threadId} /> });
     registerRowCrests(app);
     // The motion coordinator lives for one frontend generation: its document and window listeners go when bb replaces or deactivates the bundle.
     app.contentScripts.register({ id: "tavern-motion", mount() { motion.activate(); return () => motion.dispose(); } });

@@ -7,6 +7,8 @@ import { forgeProfileSchema } from "./shared/placement-settings";
 import { pullRequestReviewerSchema, reviewCommentIdSchema, reviewThreadIdSchema } from "./shared/pull-request";
 import { setupLineSchema } from "./shared/setup";
 import { setupForgeInput } from "./shared/setup-forge";
+import { ravenId, ravenRead } from "./shared/raven";
+import { ravenCommandLimits } from "./shared/limits";
 import { memoryPreflightInput, memoryPreflightOutput, memoryRunInput, memoryRunOutput } from "./shared/memory";
 import { gitProgramPathSchema } from "./shared/git-program";
 import { nativeScopeVariablesSchema } from "./scope/host-env";
@@ -169,6 +171,13 @@ const hostOperations = defineRpcContract({
   },
   memoryPreflight: { input: memoryPreflightInput, output: memoryPreflightOutput },
   memoryRun: { input: memoryRunInput, output: memoryRunOutput },
+  ravenCommand: {
+    input: z.object({ path, blockedRoots: z.array(path), limits: ravenCommandLimits.prefault({}), operation: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("help") }), z.object({ kind: z.literal("read"), cursor: z.string() }),
+      z.object({ kind: z.literal("reply"), id: ravenId, text: z.string() }),
+    ]) }).strict(),
+    output: z.object({ read: ravenRead.nullable() }),
+  },
   setupForgeInspect: { input: setupForgeInput, output: z.array(setupLineSchema.extend({ resolvedPath: path.optional() })) },
   setupForgeProbe: { input: setupForgeInput, output: z.array(setupLineSchema) },
   forgePullRequest: {

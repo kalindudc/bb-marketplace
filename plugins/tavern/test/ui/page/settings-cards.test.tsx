@@ -14,17 +14,18 @@ import { registerPageSurfaces } from "../../../src/ui/page/register";
 import { settingsGroups } from "../../../src/ui/page/settings";
 import { richRoom } from "./scenes";
 const slots: RenderedSlot[]=[];
+const ravenFacts = () => ({ lastGoodRead: null, lastError: null, itemsToday: 0, keepers: [], undelivered: [] });
 beforeEach(()=>window.localStorage.clear());
 afterEach(()=>{for(const s of slots.splice(0))s.lifecycle.unmount();});
 async function section(id:string,view=structuredClone(settingsView),rpc:Record<string,(input: unknown)=>unknown>={}){
- const slot=renderSlot(settingsGroups.find(s=>s.id===id)!,{}, {pluginId:"tavern",experimental_rpcContract:{...rpcContract,...settingsContract,...backupContract,...memoryContract},rpc:{memorySettings:()=>({revision:0,config:{active:"builtin",profiles:[]}}),settings:()=>view,registry:()=>registry,backupList:()=>({dir:"/fixture/backups",keep:14,backups:[],error:null,dataBytes:0,exportLimitBytes:8388608}),...rpc},providers:{status:"ready",providers:[{id:"codex",displayName:"Codex",available:true}] as never}});
+ const slot=renderSlot(settingsGroups.find(s=>s.id===id)!,{}, {pluginId:"tavern",experimental_rpcContract:{...rpcContract,...settingsContract,...backupContract,...memoryContract},rpc:{ravenFacts,memorySettings:()=>({revision:0,config:{active:"builtin",profiles:[]}}),settings:()=>view,registry:()=>registry,backupList:()=>({dir:"/fixture/backups",keep:14,backups:[],error:null,dataBytes:0,exportLimitBytes:8388608}),...rpc},providers:{status:"ready",providers:[{id:"codex",displayName:"Codex",available:true}] as never}});
  slots.push(slot);return slot;
 }
 async function settingsPage(settings: () => typeof settingsView | Promise<typeof settingsView> = () => settingsView, rpc: Record<string, (input: unknown) => unknown> = {}) {
  const app = await loadPluginApp(async () => ({ default: definePluginApp(registerPageSurfaces) }));
  const slot = renderSlot(app.settingsSections[0]!, {}, {
   pluginId: "tavern", experimental_rpcContract: { ...rpcContract, ...settingsContract, ...backupContract, ...memoryContract, ...setupContract },
-  rpc: { settings, registry: () => registry, setupPending: () => [], setupProjects: () => [],
+  rpc: { settings, ravenFacts, registry: () => registry, setupPending: () => [], setupProjects: () => [],
    memorySettings: () => ({ revision: 1, config: { active: "builtin", profiles: [{ id: "test-notes", name: "Test notes", save: "/bin/save", find: "/bin/find", curate: "/bin/curate", timeoutSeconds: 15 }] } }),
    backupList: () => ({ dir: "/fixture/backups", keep: 14, backups: [], error: null, dataBytes: 0, exportLimitBytes: 8388608 }), ...rpc,
   },
@@ -70,6 +71,8 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(s.getByRole("spinbutton", { name: "Permanent member quiet window" })).toBeTruthy();
  filter("keepers.permanentQuietMinutes");
  expect(visible()).toEqual(["keepers.permanentQuietMinutes"]);
+ filter("ravens.reply");
+ expect(visible()).toEqual(["ravens.reply"]);
  filter("no-such-setting");
  expect(s.getByText("No settings match")).toBeTruthy();
  expect(results.querySelectorAll(".tv-settings-group:not([hidden])")).toHaveLength(0);
@@ -169,7 +172,7 @@ it.runIf(!!process.env.TAVERN_SEND_SETTINGS_MARKUP)("renders named rules for bro
 it("registers Setup first, kit descriptions for each section, and history last",async()=>{
  const s = await settingsPage();
  expect(s.getAllByRole("heading", { level: 2 }).map(h => h.textContent)).toEqual([
-  "Setup", "Tavern", "Your attention", "Keepers and decisions", "Limits", "Classes and models", "Scopes", "Where work runs",
+  "Setup", "Tavern", "Your attention", "Keepers and decisions", "Limits", "Classes and models", "Scopes", "Ravens", "Where work runs",
   "Memory profiles", "Atmosphere", "Closing time", "Journal", "Tuning", "Data and backups", "Settings history",
  ]);
  for (const group of s.container.querySelectorAll(".tv-settings-group")) {
@@ -231,6 +234,25 @@ it("finds an advanced limit by tool or refusal text and keeps it editable", asyn
  fireEvent.change(field, { target: { value: "12000" } });
  fireEvent.keyDown(field, { key: "Enter" });
  await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ patch: { limits: { intake: { proseChars: 12000 } } } })));
+});
+it("finds editable raven limits by key, label, help and tool name", async () => {
+ const update = vi.fn(() => ({ code: "ok", revision: settingsView.revision + 1, settings: settingsView, problems: [] }));
+ const page = await settingsPage(() => settingsView, { settingsUpdate: update });
+ const search = page.getByRole("searchbox", { name: "Search settings" });
+ for (const [query, label] of [
+  ["limits.ravens.cursor_bytes", "Raven cursor size"],
+  ["Raven largest retry delay", "Raven largest retry delay"],
+  ["rejects the whole read", "Raven items per read"],
+  ["tavern_raven", "Replies per raven"],
+ ] as const) {
+  fireEvent.change(search, { target: { value: query } });
+  expect((await page.findByRole("spinbutton", { name: label }) as HTMLInputElement).disabled).toBe(false);
+ }
+ const replies = page.getByRole("spinbutton", { name: "Replies per raven" });
+ expect((replies as HTMLInputElement).value).toBe("10");
+ fireEvent.change(replies, { target: { value: "2" } });
+ fireEvent.keyDown(replies, { key: "Enter" });
+ await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ patch: { limits: { ravens: { repliesPerRaven: 2 } } } })));
 });
 it("lets the user confirm a test alert and shows the last real failure separately", async () => {
  let route: import("../../../src/shared/alert-route").AlertRouteView = { proven: false, lastTest: null, lastFailure: { at: Date.now(), error: "Fixture delivery failed" } };

@@ -1,0 +1,43 @@
+import { z } from "zod";
+
+export const RAVEN_ID_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
+export const RAVEN_ID_PATTERN = `(?=[${RAVEN_ID_CHARS}]{0,3}[2-9])[${RAVEN_ID_CHARS}]{4}`;
+export const ravenId = z.string().length(4).regex(new RegExp(`^${RAVEN_ID_PATTERN}$`));
+export function httpsLink(value: string) {
+  if (!/^https:\/\//i.test(value) || /[\s\\\x00-\x1f\x7f]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.username || url.password ? null : url;
+  } catch { return null; }
+}
+const link = z.string().refine(value => httpsLink(value) !== null, "Use an HTTPS link without credentials.");
+export const ravenFields = z.object({
+  source: z.string(), reply: z.string(), home: z.string(),
+}).strict();
+
+export const ravenInput = z.object({
+  id: z.string().min(1), kind: z.enum(["raven", "answer"]), by: z.string().min(1), at: z.number().int().min(0).max(8_640_000_000_000_000), link,
+  line: z.string().nullable(), links: z.array(link), ravenIds: z.array(ravenId),
+}).strict();
+export const ravenRead = z.object({ me: z.string().min(1), cursor: z.string().refine(value => !value.includes("\0")), items: z.array(ravenInput) }).strict();
+export type RavenRead = z.infer<typeof ravenRead>;
+export type RavenInput = z.infer<typeof ravenInput>;
+
+export const ravenSchema = z.object({
+  id: ravenId, keeperThreadId: z.string().nullable(), at: z.number(), arrivedAt: z.number(), assignedAt: z.number().nullable(),
+  link, links: z.array(link), line: z.string().nullable(), matchedQuestIds: z.array(z.string()), reason: z.string(),
+  state: z.enum(["waiting-home", "waiting", "accepted", "set-aside", "undelivered"]), outcome: z.string().nullable(),
+  questId: z.string().nullable(),
+  reply: z.object({ text: z.string(), at: z.number(), sent: z.boolean() }).nullable(),
+});
+export type Raven = z.infer<typeof ravenSchema>;
+export const ravenAnswerSchema = z.object({
+  id: z.string(), ravenId: ravenId.nullable(), keeperThreadId: z.string().nullable(), at: z.number(), link,
+  line: z.string().nullable(), problem: z.string().nullable(), notifiedAt: z.number().optional(),
+});
+export type RavenAnswer = z.infer<typeof ravenAnswerSchema>;
+export const ravenFactsSchema = z.object({
+  lastGoodRead: z.number().nullable(), itemsToday: z.number(), lastError: z.string().nullable(),
+  undelivered: z.array(z.object({ link, reason: z.string() })),
+  keepers: z.array(z.object({ charge: z.string(), name: z.string() })),
+});

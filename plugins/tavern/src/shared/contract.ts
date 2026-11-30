@@ -1,5 +1,6 @@
 import { delegateRequestSchema, delegationKindSchema, preapprovalInputSchema, questAuthorityViewSchema } from "./quest-authority";
 import { attentionSchema, sinceVisitSchema } from "./attention";
+import { ravenFactsSchema, ravenId, ravenSchema } from "./raven";
 import { budgetCentsSchema, spendViewSchema } from "./spend";
 import { taleResultsSchema } from "./tale-results";
 import { characterServiceRecordSchema, taleLevelSchema } from "./service-record";
@@ -68,6 +69,7 @@ export const DECOR_BRIEF_CONTEXT_MAX = 200;
 export const tags = {
   registry: () => "tavern:registry",
   settings: () => "tavern:settings",
+  ravens: () => "tavern:ravens",
   thread: (threadId: string) => `tavern:thread:${threadId}`,
   journal: (threadId: string) => `tavern:journal:${threadId}`,
   identity: (threadId: string) => `tavern:identity:${threadId}`,
@@ -321,6 +323,7 @@ export const memberBriefRowSchema = z.object({
 export type MemberBriefRow = z.infer<typeof memberBriefRowSchema>;
 
 export const ledgerSchema = z.object({
+  ravens: z.array(ravenSchema).optional(),
   keeperBlocks: z.array(askSchema.pick({ id: true, question: true, why: true })).optional(),
   memberBriefs: z.array(memberBriefRowSchema).optional(),
   rangerCheckpoints: z.array(z.object({ memberThreadId: threadId, boardQuestId: z.string().nullable(), name: z.string(), reportId: z.string(), state: z.string() })).optional(),
@@ -517,10 +520,13 @@ export const rpcContract = defineContract({
     output: z.object({ asks: z.array(askSchema), nextCursor: z.string().nullable() }),
     tags: ({ threadId }: { threadId: string }) => [tags.thread(threadId)],
   },
+  raven: { input: z.object({ id: ravenId, threadId: z.string().optional() }).strict(), output: ravenSchema.nullable(), tags: () => [tags.ravens()] },
+  ravenFacts: { input: z.null(), output: ravenFactsSchema, tags: () => [tags.ravens(), tags.room(), tags.settings()] },
+  dropWaitingRaven: { input: z.object({ id: ravenId }).strict(), output: z.null(), tags: () => [tags.ravens(), tags.room()] },
   ledger: {
     input: z.object({ threadId }).strict(),
     output: ledgerSchema,
-    tags: ({ threadId }: { threadId: string }) => [tags.thread(threadId)],
+    tags: ({ threadId }: { threadId: string }) => [tags.thread(threadId), tags.ravens()],
   },
   routes: {
     input: z.object({ threadId }).strict(),

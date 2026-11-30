@@ -42,6 +42,7 @@ See the [documentation index](docs/README.md) for the user guides and contributo
 
 - [How Tavern works](docs/design.md) — architecture diagram, concepts, and end-to-end quest flow.
 - [Quests, party, and characters](docs/quests-and-party.md) — steering, side quests, controls, budgets, delegation, classes, and service records.
+- [Ravens](docs/ravens.md): Send outside notes to the right Keeper without granting approval.
 - [Safety and controls](docs/safety-and-controls.md) — scopes, Pi guard, send guard, cluster writes, `scopes.yml`, Closing time, and Stop all.
 - [Machines and forges](docs/machines-and-forges.md) — machine rules, per-class models, clean Git snapshots, and draft pull requests from home.
 - [Settings, memory, backups, and CLI](docs/settings-and-data.md) — Settings, guided setup, contextual speech, Durable memory, backups, and `bb tavern` commands.

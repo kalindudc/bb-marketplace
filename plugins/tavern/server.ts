@@ -146,9 +146,9 @@ export default async function tavern(bb: BbPluginApi) {
   registerTools(bb, runtime);
   const backups = createBackupService(bb, settings, runtime.registry, () => runtime.scopes?.clearGrantProjections());
   const setup = new SetupService(bb, settings, store, new SetupPreflight(bb, async (projectId, id) =>
-    (projectId === null ? runtime.snapshot() : await runtime.prepareRegistry(projectId)).classes.find(role => role.id === id)));
+    (projectId === null ? runtime.snapshot() : await runtime.prepareRegistry(projectId)).classes.find(role => role.id === id)), runtime.ravens.preflight.bind(runtime.ravens));
   const handlers = rpcHandlers(runtime);
-  bb.rpc.register(rpcContract, { ...handlers, ...settingsHandlers(settings, new SettingsFiles(settings), undefined, t => speech.problem(t)), ...setup.handlers(), ...backupHandlers(backups),
+  bb.rpc.register(rpcContract, { ...handlers, ...settingsHandlers(settings, new SettingsFiles(settings), undefined, t => speech.problem(t), runtime.ravens.preflight.bind(runtime.ravens)), ...setup.handlers(), ...backupHandlers(backups),
     ...insightsHandlers(insights), ...memoryHandlers(runtime),
     recordCardSignals: entries => { runtime.study.cards(entries); return null; },
   });
@@ -262,6 +262,14 @@ export default async function tavern(bb: BbPluginApi) {
   bb.events.on("message.queued", ({ entry }) => runtime.queued(entry));
   bb.events.on("message.dispatched", ({ entry }) => runtime.dispatched(entry));
   bb.events.on("message.cancelled", ({ entry }) => runtime.cancelled(entry));
+  bb.background.service("ravens", {
+    async start(signal) {
+      while (!signal.aborted) {
+        const delay = await runtime.ravens.poll(signal);
+        await pause(delay, signal);
+      }
+    },
+  });
   bb.background.service("keeper", {
     async start(signal) {
       await runtime.reconcile();

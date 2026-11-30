@@ -78,7 +78,10 @@ export const sparseTunablesSchema = tunablesSchema.partial();
 export type Tunables = z.infer<typeof tunablesSchema>;
 export type SparseTunables = Partial<Tunables>;
 
+import { ravenFields } from "./raven";
+
 export const GUARDRAIL_SETTING_KEYS = [
+  "ravens.*",
   "scopes.*", "away.*", "limits.*", "keepers.alwaysAsk", "keepers.greenlight", "keepers.partyMax", "keepers.decisionTimerMax",
   "machines.*", "tavern.agentsMayChangeSettings", "tavern.paused", "tavern.gitProgram", "tavern.piProgram", "tavern.speechExtensions", "tavern.speechInstructions", "tavern.speechRecentMessages", "attention.reviewBudget", "attention.notify", "attention.pushAnswers", "attention.quietHours", "tuning.mode",
   "data.studyRetentionDays", "data.studyFollowupSeconds",
@@ -157,6 +160,7 @@ const sections = {
   knobs: tunablesSchema.extend({ rangerTimeboxMaxMinutes: z.number().int().min(3).max(30) }),
 };
 export const settingsSchema = z.object({
+  ravens: ravenFields.default({ source: "", reply: "", home: "" }),
   limits: limitsSettingsSchema,
   tavern: sections.tavern.extend({ ...defaultNumbers(KNOB_FIELDS.tavern), characterQuietUntil: characterQuietUntilSchema.default(0), voiceBeforeOff: voiceBeforeOffSchema.default(DEFAULT_VOICE),
     contextualSpeech: speechFields.contextualSpeech.default(false), speechGapMinutes: speechGapMinutesSchema.default(SPEECH_GAP.default),
@@ -179,6 +183,7 @@ export const settingsSchema = z.object({
 }).strict();
 export const DEFAULT_SETTINGS = settingsSchema.parse({});
 export const settingsPatchSchema = z.object({
+  ravens: ravenFields.partial().optional(),
   limits: limitsPatchSchema.optional(),
   tavern: sections.tavern.partial().extend({ agentsMayChangeSettings: z.boolean().optional(), characters: z.boolean().optional(), ambientMotion: z.enum(["calm", "lively", "off"]).optional(), repeatSeconds: z.number().int().min(3).max(60).optional(), batchWakeEvents: z.boolean().optional(),
     lanternLight: z.boolean().optional(), lanternStrength: lanternStrengthSchema.optional(), lanternLightBb: z.boolean().optional(), gitProgram: gitProgramSettingSchema.optional(),

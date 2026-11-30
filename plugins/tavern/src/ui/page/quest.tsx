@@ -14,6 +14,7 @@ import { MemberSchedules } from "../kit/member-schedules";
 import { CheckerHold } from "./hold";
 import { usePanelState } from "./panel-state";
 import { Guardrails, History, OlderDecisions, ReportItem, RuleRow, useHistoryLines } from "./record";
+import { RavenOrigin } from "./ravens";
 import { CreditCard } from "./finished";
 import { AsksRecord, RecordFold, RulesAndAnchor } from "./quest-record";
 import { QuestBrief, useBriefFacts, type BriefDestination } from "./quest-brief";
@@ -235,6 +236,7 @@ export function QuestPage({ detail, registry, room, summaryId, askId, target, re
       <div className="tv-gh-l">
         <h1 className="tv-qtitle" data-content>{quest.title}</h1>
         {seat && <SideQuestParentLink parent={seat} />}
+        {(quest.pendingRavenId ?? quest.plan?.fromRavenId ?? quest.originRavenId) && <RavenOrigin id={(quest.pendingRavenId ?? quest.plan?.fromRavenId ?? quest.originRavenId)!} />}
         <PhaseStrip phase={stop.stopping ? "stopping" : quest.phase} tone={quest.phase === "stopped" ? "bad" : finished ? "done" : undefined} stoppedAt={roadStop.position} proven={roadStop.proven} />
         <div className="tv-facts">
           {finished ? <><StateMark tone={quest.phase === "done" ? "done" : "bad"}>{quest.phase === "done" ? "Returned" : stopper ? `Stopped by ${stopper}` : "Stopped"}</StateMark><span>{quest.phase === "done" ? "Took" : "Stopped after"} {durationWords((quest.endedAt ?? quest.updatedAt) - quest.createdAt)}</span></>

@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
+import { Keeper } from "../../src/server/keeper/service";
 import { KeeperStore } from "../../src/server/keeper/store";
 import { MIGRATIONS } from "../../src/server/migrations";
 import { transitionQuest, QUEST_TRANSITIONS, displayStage, nextNewsBy } from "../../src/server/keeper/quest-lifecycle";
 import type { BoardQuest } from "../../src/shared/schema";
-import { planInput } from "./support";
+import { fakePort, planInput } from "./support";
 
 function fixture(phase: BoardQuest["phase"] = "scout") {
   const db = new Database(":memory:");
@@ -18,7 +19,7 @@ function fixture(phase: BoardQuest["phase"] = "scout") {
 
 describe("quest lifecycle", () => {
   it("pins the allowed rows and records each cause atomically", () => {
-    expect([...new Set(QUEST_TRANSITIONS.map(row => row.cause))].sort()).toEqual(["approve", "approve-lead", "approve-lead-user", "auto-approve", "close", "close-early", "conclude", "conclude-lead", "conclude-open-at-upgrade", "conclude-withdrawn", "extensions", "hold", "keep-open", "open", "open-lead", "plan", "ranger-plan", "reopen", "replacement-plan", "resume", "stop", "stop-chain", "stopped", "undo"]);
+    expect([...new Set(QUEST_TRANSITIONS.map(row => row.cause))].sort()).toEqual(["approve", "approve-lead", "approve-lead-user", "auto-approve", "close", "close-early", "conclude", "conclude-lead", "conclude-open-at-upgrade", "conclude-withdrawn", "extensions", "hold", "keep-open", "open", "open-lead", "open-raven", "plan", "ranger-plan", "reopen", "replacement-plan", "resume", "stop", "stop-chain", "stopped", "undo"]);
     for (const row of QUEST_TRANSITIONS) {
       const { store, quest } = fixture(row.from ?? "scout");
       if (row.from === null) store.remove("quests", quest.id);
@@ -31,7 +32,21 @@ describe("quest lifecycle", () => {
         store.db.prepare("UPDATE tavern_records SET data=? WHERE id=?").run(JSON.stringify(quest), quest.id);
       }
       const actor = row.actors[0] === "user" ? { kind: "user" as const } : row.actors[0] === "agent" ? { kind: "agent" as const, threadId: "k" } : { kind: "tavern" as const };
-      const receipt = { kind: row.receipt, id: row.cause === "ranger-plan" ? "q:1" : "receipt" };
+      const receipt = { kind: row.receipt, id: row.cause === "ranger-plan" ? "q:1" : row.cause === "open-raven" ? "abc2" : "receipt" };
+      if (row.cause === "open-raven") {
+        expect(row).toEqual({ from: null, to: "scout", cause: "open-raven", actors: ["agent"], receipt: "raven", event: "quest.opened" });
+        expect(() => transitionQuest(store, quest, row.to, row.cause, actor, receipt, 2)).toThrow(/Keeper’s own waiting raven/);
+        expect(store.events("k")).toEqual([]);
+        new Keeper(store, fakePort()).bind("k", "keeper", null, "project");
+        quest.originRavenId = receipt.id;
+        store.put("ravens", receipt.id, {
+          id: receipt.id, keeperThreadId: "k", at: 1, arrivedAt: 1, assignedAt: 1, link: "https://example.com/note", links: [],
+          line: "Check the lantern", matchedQuestIds: [], reason: "Routed home", state: "waiting", outcome: null, questId: null, reply: null,
+        });
+        const before = store.events("k");
+        expect(() => transitionQuest(store, quest, row.to, row.cause, { kind: "agent", threadId: "foreign" }, receipt, 2)).toThrow(/Keeper’s own waiting raven/);
+        expect(store.events("k")).toEqual(before);
+      }
       const patch = row.cause === "ranger-plan" ? { checkPlanVersion: 1 } : undefined;
       if (patch) {
         expect(() => transitionQuest(store, quest, row.to, row.cause, actor, receipt, 2, { patch })).toThrow(/recorded Ranger-only plan/);
@@ -61,7 +76,8 @@ describe("quest lifecycle", () => {
       const event = store.events("k", 0, 10).at(-1)!;
       expect(event.data.phase).toEqual({ from: row.from, to: row.to });
       expect(event.actor).toEqual(actor);
-      expect(event.data.receipt).toEqual(receipt);
+      if (row.cause === "open-raven") expect(event.data.ravenId).toBe(receipt.id);
+      else expect(event.data.receipt).toEqual(receipt);
     }
   });
   it("refuses every unlisted move, wrong actor and wrong receipt", () => {

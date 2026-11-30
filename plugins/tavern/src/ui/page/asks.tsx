@@ -9,6 +9,7 @@ import type { Registry } from "./common";
 import { CheckerHold } from "./hold";
 import { NeedAction, NeedCard } from "./need-card";
 import { jumpTo } from "./rail";
+import { RavenHomeForm } from "./ravens";
 
 export const KIND: Record<Ask["kind"], string> = { greenlight: "greenlight", decision: "decision", conclude: "conclude", production: "production", "cluster-write": "cluster write", merge: "merge", destructive: "destructive", "sends-as-you": "sends as you", "drafts-as-you": "draft as you", blocker: "blocker", credential: "credential", scope: "scope change" };
 export function heldTitles(ask: Ask, quest: BoardQuestSummary | null | undefined) { return ask.holds.map((id) => quest?.waypoints.find((w) => w.id === id)?.title ?? "Unlisted waypoint"); }
@@ -28,7 +29,7 @@ function useWide(query: string) {
 }
 
 const GROUPS = [
-  ["ask", "Asks"], ["hold", "Holds"], ["hand-back", "Handed back to you"], ["rule", "Rules to confirm"],
+  ["ask", "Asks"], ["hold", "Holds"], ["hand-back", "Handed back to you"], ["rule", "Rules to confirm"], ["raven-home", "Ravens waiting for a home"],
 ] as const;
 const SHOWN = 3;
 const isNeed = (item: AttentionItem) => GROUPS.some(([kind]) => kind === item.kind);
@@ -69,6 +70,7 @@ export function NeedsYouQueue({ room, registry }: { room: Room; registry: Regist
     const held = ask ? heldTitles(ask, quest) : [];
     return <NeedCard key={`${item.kind}:${item.id}`} item={item} keeper={keeper} questTitle={quest?.title} registry={registry}
       facts={ask && <><span>Ask: {KIND[ask.kind]}</span>{held.length > 0 ? <span>Holds: {held.join(", ")}</span> : ask.why && <span>Consequence: {ask.why}</span>}</>}>
+      {item.ravenHome && <RavenHomeForm id={item.id} home={item.ravenHome} />}
       {ask && <AskForm ask={ask} first={index === 0} />}
       {item.kind === "hold" && quest?.checkerHandoffHold?.id === item.id && <CheckerHold quest={quest} asks={room.asks} queue card />}
       {item.kind === "held" && <HeldByYou id={item.id} />}

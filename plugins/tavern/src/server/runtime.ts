@@ -41,7 +41,7 @@ import { checkerAssignments, validatePartyCharacters } from "./assignments";
 import { Registry, type RegistrySnapshot } from "./registry";
 import { TickLoop } from "./tick";
 import { isNotFound } from "./host-errors";
-import { isNewsEvent, isWakeEvent } from "./news";
+import { isNewsEvent, isWakeEvent, isRavenNews } from "./news";
 import { loopCall } from "./loop-call";
 import { classSelectionOnly, inputText, isUser, tickId, userInputText } from "./dispatch";
 import {
@@ -130,6 +130,7 @@ export const KEEPER_TOOLS = [
   "tavern_wrap",
   "tavern_tune",
   "tavern_refresh_keeper",
+  "tavern_raven",
 ];
 function rangerRun(state: Runtime, report: Report) {
   const { rangerBox: box } = state;
@@ -175,7 +176,10 @@ import { authorize, commitUserAct, type UserActReceipt } from "./authority";
 import { isScoutClass, storedPhase, transitionQuest, workingSeats } from "./keeper/quest-lifecycle";
 import { TavernMemory } from "./memory";
 
+import { Ravens } from "./ravens/service";
+
 export class TavernRuntime {
+  readonly ravens = new Ravens(this);
   readonly stopAll = new StopAll(this);
   private memoryState: TavernMemory | undefined;
   get memory() { return this.memoryState ??= new TavernMemory(this); }
@@ -242,6 +246,7 @@ export class TavernRuntime {
       if (previous.keepers.alwaysAsk.includes("merge") !== next.keepers.alwaysAsk.includes("merge")) this.scopes?.refreshMergeApprovals();
     }
     this.reviewCache = null;
+    if (previous?.ravens.home !== next.ravens.home) this.ravens.deliverHome();
     if (!isDeepStrictEqual(previous?.scopes.sendTools, next.scopes.sendTools)) {
       if (previous) invalidateDrafts(this.keeper, approvedDrafts(this.keeper));
       this.scopes?.refreshCommunication();
@@ -348,7 +353,8 @@ export class TavernRuntime {
   pendingNews(threadId: string): number {
     const rt = this.keeper.store.runtime(threadId);
     return this.keeper.store.unreadEvents(threadId, rt.cursor, 200, true)
-      .filter(event => isNewsEvent(event, threadId)).length;
+      .filter(event => !isRavenNews(event.type) && isNewsEvent(event, threadId)).length +
+      (this.keeper.store.mayHaveRavenNews(rt.ravenCursor ?? 0) && !this.away.cleanupHeld() ? this.keeper.store.unreadRavenCount(threadId, rt.ravenCursor ?? 0) : 0);
   }
   /**
    * Wakes a Keeper for actionable news through the same gates as the sweep. Explicit answers skip routine pacing,
@@ -3138,6 +3144,7 @@ export class TavernRuntime {
     }
   }
   private keeperStayReason(threadId: string) {
+    if (this.ravens.home() === threadId) return "it is your ravens’ home";
     if (this.keeper.store.query("leadLinks", "parentKeeperThreadId", threadId, 500).some(holdsLeadSeat)) return "it still has a lead in its party";
     if (this.keeper.store.all("quests").some(q => q.keeperThreadId === threadId && q.deletedAt == null && q.archivedAt == null)) return "it has another quest on the board";
     if (this.keeper.store.all("members").some(member => member.keeperThreadId === threadId && member.errand && member.state !== "failed" && isLiveMember(this.keeper.store, member))) return "it has an errand out";
@@ -4191,10 +4198,10 @@ export class TavernRuntime {
     k.changed(threadId, id);
     return { members: membersToArchive, closeIds: pullRequests.closeIds };
   }
-  async push(threadId: string, title: string, body: string, askId?: string, kind: "ask" | "answer" = "ask") {
+  async push(threadId: string | null, title: string, body: string, askId?: string, kind: "ask" | "answer" = "ask") {
     const attention = this.config().attention;
     if (kind === "answer" && !attention.pushAnswers) return;
-    const id = kind === "ask" ? askId ?? this.keeper.store.openAsks(threadId).find(ask => ask.question === title && ask.why === body)?.id : undefined;
+    const id = kind === "ask" ? askId ?? (threadId ? this.keeper.store.openAsks(threadId).find(ask => ask.question === title && ask.why === body)?.id : undefined) : undefined;
     const ask = id ? this.keeper.store.get("asks", id) : null;
     if (ask && (ask.state !== "open" || !askNeedsUser(this.keeper.store, ask))) return;
     const notificationId = id ? this.away.notificationKey(id) : null;
@@ -4215,7 +4222,7 @@ export class TavernRuntime {
       this.notifiedAsks.add(notificationId);
       if (this.notifiedAsks.size > LIMITS.notificationDedupe) this.notifiedAsks.delete(this.notifiedAsks.values().next().value!);
     }
-    const result = await this.alerts.deliver(title, body, threadId);
+    const result = await this.alerts.deliver(title, body, threadId ?? undefined);
     this.alerts.recordPush(threadId, id, notificationId, result);
     if (result.outcome === "sent" && notificationId) this.away.markNotified(notificationId);
     if (result.outcome === "failed") this.bb.log.info(`Tavern ${kind} push unavailable: ${result.error}`);

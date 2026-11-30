@@ -24,6 +24,8 @@ export const AUTHORITY = {
   settingsFile: explicit, settingsApplySuggestion: explicit, settingsEndOverride: explicit, backupRestore: explicit,
   guardInstall: explicit, guardUninstall: explicit,
   releaseHold: explicit,
+  dropWaitingRaven: explicit,
+  openQuestFromRaven: { level: "keeper", proof: "assigned open raven; plans need explicit user greenlight" },
   openQuest: words, reopenQuest: words, weakenChecks: words, steerDecision: words,
   holdQuestFromMessage: words, resumeQuestFromMessage: words,
   keepMember: keeper, releaseMember: keeper, defaultDecision: keeper, acceptWaypoint: keeper, skipWaypoint: keeper, reopenWaypoint: keeper, exceedParty: keeper, exceedRangers: keeper,

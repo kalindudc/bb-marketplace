@@ -15,7 +15,7 @@ export function ownershipSteps(k: Keeper): readonly RebindStep[] {
     const quests = db.prepare("SELECT id FROM tavern_records WHERE kind='quests' AND json_extract(data,'$.keeperThreadId')=?").all(predecessor) as { id: string }[];
     for (const { id } of quests) store.put("quests", id, { ...store.get("quests", id)!, keeperThreadId: successor });
     store.writeRecords(`UPDATE tavern_records SET data=json_set(data,'$.keeperThreadId',?)
-      WHERE (kind='members' OR kind IN ('plans','notes','gates','gateReminders','decisions','reports','summaries','autoGreenlights','scopeRequests','scopeViolations','awayHolds','rules'))
+      WHERE (kind='members' OR kind IN ('plans','notes','gates','gateReminders','decisions','reports','summaries','autoGreenlights','scopeRequests','scopeViolations','awayHolds','rules','ravens','ravenAnswers'))
         AND json_extract(data,'$.keeperThreadId')=?`, successor, predecessor);
     store.writeRecords(`UPDATE tavern_records SET data=json_set(data,'$.scopeId',?)
       WHERE kind='rules' AND json_extract(data,'$.scope')='keeper' AND json_extract(data,'$.scopeId')=?`, successor, predecessor);
@@ -70,8 +70,8 @@ export function ownershipSteps(k: Keeper): readonly RebindStep[] {
   }
 
   function unreadTicks({ predecessor, successor }: Cutover) {
-    const { cursor, heldNewsCursors, factContinuation, tickAt } = store.runtime(predecessor);
-    store.patch(successor, { cursor, heldNewsCursors, factContinuation, tickAt, reanchor: "Keeper succession", reanchorVersion: 1 });
+    const { cursor, ravenCursor, heldNewsCursors, factContinuation, tickAt } = store.runtime(predecessor);
+    store.patch(successor, { cursor, ravenCursor, heldNewsCursors, factContinuation, tickAt, reanchor: "Keeper succession", reanchorVersion: 1 });
     const pendingTick = store.pendingTick(predecessor);
     if (pendingTick) {
       if (pendingTick.sendPending) throw new Error("Confirm the predecessor's outstanding tick delivery before refreshing.");

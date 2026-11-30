@@ -194,6 +194,14 @@ it("returns strict JSON from EVERY registered RPC with optional record fields ab
     answerAsk: () => call("answerAsk", { askId: f.ask.id, optionId: "yes", via: "page" }),
     searchAnswers: () => call("searchAnswers", { query: "" }),
     unansweredMessages: () => call("unansweredMessages", { boardQuestId: f.q.id }),
+    raven: () => call("raven", { id: "k7m2", threadId: "lead" }),
+    ravenFacts: () => call("ravenFacts", null),
+    dropWaitingRaven: async () => {
+      f.k.store.put("ravens", "k7m2", { id: "k7m2", keeperThreadId: null, at: 0, arrivedAt: 0, assignedAt: null,
+        state: "waiting-home", reason: "No home", link: "https://example.test/raven", links: [], line: "Look into it",
+        matchedQuestIds: [], outcome: null, questId: null, reply: null });
+      return call("dropWaitingRaven", { id: "k7m2" });
+    },
     olderSummaries: () => call("olderSummaries", { boardQuestId: f.q.id, beforeId: "absent" }),
     summary: () => call("summary", { id: "absent", threadId: "lead" }),
     markVisitSeen: () => call("markVisitSeen", { summaryIds: [], changeIds: ["quest-change:999"] }),

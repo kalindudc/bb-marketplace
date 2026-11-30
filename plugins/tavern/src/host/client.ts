@@ -3,7 +3,7 @@ import { hostContract, type HostInput, type HostMethod, type HostOutput } from "
 import { scopeDeliveryFileSchema } from "../scope/schema";
 
 export interface HostPort {
-  call<M extends HostMethod>(hostId: string, method: M, input: HostInput<M>, options?: { signal?: AbortSignal }): Promise<HostOutput<M>>;
+  call<M extends HostMethod>(hostId: string, method: M, input: HostInput<M>, options?: { signal?: AbortSignal; timeoutMs?: number }): Promise<HostOutput<M>>;
   onWorkerExit(listener: (event: { hostId: string }) => void): () => void;
 }
 export function hostCallTimeoutMs(method: HostMethod, input: { networkTimeoutMs?: number }): number {
@@ -24,7 +24,7 @@ export function installHostGitProgram(bb: Pick<BbPluginApi, "hosts" | "sdk">, re
 export function createHostPort(bb: Pick<BbPluginApi, "hosts">): HostPort {
   const client = bb.hosts.experimental_client({ contract: hostContract });
   return {
-    async call<M extends HostMethod>(hostId: string, method: M, input: HostInput<M>, options?: { signal?: AbortSignal }) {
+    async call<M extends HostMethod>(hostId: string, method: M, input: HostInput<M>, options?: { signal?: AbortSignal; timeoutMs?: number }) {
       if (!hostId) throw new Error("Tavern host calls require an explicit host id.");
       if (method === "registerEndpoint" && hostContract.registerEndpoint.input.parse(input).endpoint.hostId !== hostId)
         throw new Error("The registered endpoint host must match the authenticated target host.");
@@ -35,7 +35,7 @@ export function createHostPort(bb: Pick<BbPluginApi, "hosts">): HostPort {
         if (scopeDeliveryFileSchema.parse(JSON.parse(delivery.scopeFileJson)).workspaceBinding.hostId !== hostId)
           throw new Error("The delivered workspace host must match the authenticated target host.");
       }
-      const timeoutMs = hostCallTimeoutMs(method, "networkTimeoutMs" in input ? input : {});
+      const timeoutMs = options?.timeoutMs ?? hostCallTimeoutMs(method, "networkTimeoutMs" in input ? input : {});
       const call = { hostId, timeoutMs, signal: options?.signal };
       const policy = programPolicies.get(bb), program = policy?.read();
       if (policy && program && hostId === await policy.primaryHost()) {

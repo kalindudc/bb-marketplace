@@ -8,6 +8,7 @@ type Row = { from: StoredPhase | null; to: StoredPhase; cause: string; actors: A
 const rows = (from: Row["from"][], to: StoredPhase[], cause: string, actors: Actor["kind"][], receipt: string, event: string): Row[] => from.flatMap(f => to.map(t => ({ from: f, to: t, cause, actors, receipt, event })));
 export const QUEST_TRANSITIONS: readonly Row[] = [
   ...rows([null], ["scout"], "open", ["agent"], "user-message", "quest.opened"),
+  ...rows([null], ["scout"], "open-raven", ["agent"], "raven", "quest.opened"),
   ...rows([null], ["scout"], "open-lead", ["agent"], "hire", "quest.opened"),
   ...rows(["scout", "build"], ["greenlight"], "plan", ["agent"], "plan", "plan.proposed"),
   ...rows(["scout", "greenlight"], ["build"], "ranger-plan", ["agent"], "plan", "plan.proposed"),
@@ -83,6 +84,13 @@ export function assertQuestTransition(store: KeeperStore, quest: BoardQuest, to:
     const from = current ? storedPhase(current.phase) : null;
     const row = QUEST_TRANSITIONS.find(r => r.from === from && r.to === to && r.cause === cause && r.actors.includes(actor.kind) && r.receipt === receipt.kind);
     if (!row || !receipt.id.trim()) throw new Error(`Quest lifecycle refuses ${from} to ${to} for ${cause}`);
+    if (cause === "open-raven") {
+      const raven = store.get("ravens", receipt.id);
+      if (raven?.state !== "waiting" || raven.keeperThreadId !== quest.keeperThreadId ||
+          quest.originRavenId !== raven.id || actor.kind !== "agent" || actor.threadId !== raven.keeperThreadId ||
+          store.get("members", actor.threadId)?.role !== "keeper")
+        throw new Error("Opening a raven quest requires the Keeper’s own waiting raven.");
+    }
     if (cause === "open-lead") {
       const member = store.get("members", quest.keeperThreadId);
       const link = member?.leadLinkId ? store.get("leadLinks", member.leadLinkId) : null;
@@ -167,7 +175,7 @@ export function transitionQuest(store: KeeperStore, quest: BoardQuest, to: Phase
     }
     authorised.add(result);
     store.put("quests", quest.id, result);
-    store.event(at, quest.keeperThreadId, quest.id, row.event, options.text ?? `${quest.title}: ${from ?? "new"} to ${to}`, { ...options.data, ...(to === "stopped" ? { closure: result.outcome } : {}), cause, phase: { from, to }, stripPlanVersion: result.planVersion, receipt }, actor);
+    store.event(at, quest.keeperThreadId, quest.id, row.event, options.text ?? `${quest.title}: ${from ?? "new"} to ${to}`, { ...options.data, ...(to === "stopped" ? { closure: result.outcome } : {}), cause, phase: { from, to }, stripPlanVersion: result.planVersion, ...(cause === "open-raven" ? { ravenId: receipt.id } : { receipt }) }, actor);
     if (from === "held") cursors[quest.id] = { ...cursors[quest.id]!, through: store.eventSequence(quest.keeperThreadId) };
     if (to === "held" || from === "held") store.patch(quest.keeperThreadId, { heldNewsCursors: cursors });
     return result;

@@ -1,8 +1,8 @@
 import type { BbPluginApi, ExperimentalPluginRpcHandlersWithContext, ExperimentalPluginRpcHandlerContext } from "@get-bb/plugin-sdk";
 import { KeeperStore } from "../keeper/store";
-import { userActHandlers, requireUserAct } from "../authority";
+import { userActHandlers, requireUserAct, commitUserAct } from "../authority";
 import { z } from "zod";
-import { QUEST_TUNABLE_KEYS, settingsContract, type SettingDecision, type TavernSettings } from "../../shared/settings";
+import { DEFAULT_SETTINGS, QUEST_TUNABLE_KEYS, settingsContract, type SettingDecision, type TavernSettings } from "../../shared/settings";
 import { exportToml } from "./toml";
 import { SettingsConflict, type SettingsStore } from "./store";
 import { importSettings, type SettingsFiles, type SettingsPreview } from "./files";
@@ -10,7 +10,8 @@ import { gitProgramProblem } from "../../shared/git-safety";
 import { SpeechAttempts } from "../strip-dialogue";
 
 export function settingsHandlers(store: SettingsStore, files: SettingsFiles, validate?: (settings: TavernSettings) => void,
-  speechProblem?: (settings: TavernSettings["tavern"]) => string | null): ExperimentalPluginRpcHandlersWithContext<typeof settingsContract> {
+  speechProblem?: (settings: TavernSettings["tavern"]) => string | null,
+  ravenPreflight?: (settings: TavernSettings["ravens"], patch: Partial<TavernSettings["ravens"]>, signal?: AbortSignal) => Promise<void>): ExperimentalPluginRpcHandlersWithContext<typeof settingsContract> {
   if (validate) store.setValidator(validate);
   const requireClient = (context?: ExperimentalPluginRpcHandlerContext) => {
     return requireUserAct(context, "settingsUpdate");
@@ -54,7 +55,21 @@ export function settingsHandlers(store: SettingsStore, files: SettingsFiles, val
   }
   return userActHandlers({
     settings: () => view(),
-    settingsUpdate: (input, context) => { requireClient(context); return mutate(() => store.update(input)); },
+    settingsUpdate: (input, context) => {
+      const authority = requireClient(context);
+      const ravenPatch = { ...input.patch.ravens };
+      for (const key of ["source", "reply", "home"] as const)
+        if (input.reset?.includes(`ravens.${key}`)) ravenPatch[key] = DEFAULT_SETTINGS.ravens[key];
+      if (!Object.keys(ravenPatch).length || !ravenPreflight) return mutate(() => store.update(input));
+      const current = store.snapshot();
+      if (current.revision !== input.revision) return mutate(() => { throw new SettingsConflict(current.revision); });
+      const signal = context?.experimental_signal;
+      return ravenPreflight({ ...current.effective.ravens, ...ravenPatch }, ravenPatch, signal)
+        .then(() => mutate(() => {
+          signal?.throwIfAborted();
+          return commitUserAct(records, store.now, authority, () => store.update(input, null, true));
+        }), error => mutate(() => { throw error; }));
+    },
     settingsUndo: (input, context) => { requireClient(context); return mutate(() => store.undo(input.id, input.why, input.revision)); },
     settingsExport: input => ({ toml: exportToml(store.snapshot(), input.withTuned) }),
     settingsImport: (input, context) => { if (input.apply) requireClient(context); return preview(() => importSettings(store, input.toml, input.apply, input.revision, input.why)); },

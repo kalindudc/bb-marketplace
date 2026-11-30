@@ -337,7 +337,11 @@ export function renderRestatement(
     const reference = row.command && row.cwd ? ` heldEventId=${JSON.stringify(row.threadId + ":" + row.eventId)}` : "";
     return [`${boundedData(k.name(member), 45, "…")}: Held ${row.act}; needs a ${ask} ask.${reference}`];
   }))];
+  const { restatementRavens, restatementBytes } = k.settings().limits.ravens;
+  const deliveredRavenCursor = k.store.runtime(threadId).ravenCursor ?? 0;
+  const ravens = deliveredRavenCursor ? k.store.deliveredOpenRavens(threadId, deliveredRavenCursor, restatementRavens) : [];
   const parts = [
+    ...(ravens.length ? [section("Previously delivered, open ravens (unverified)", ravens.map(r => `${r.id}: ${quoted(r.line || "No line; open the source link")}; ${r.link}`), restatementBytes, "more ravens; see the Ledger")] : []),
     ...(held.length ? [section("Recently held shell acts", held, 700, "more holds; see the Ledger")] : []),
     ...(watch ? [watch] : []),
     ...(undoLanes.length ? [section("Undo record", undoLanes.map(keeperUndoLaneWords), priorities ? 800 : 1600, "more kinds; see the Ledger or call tavern_status")] : []),

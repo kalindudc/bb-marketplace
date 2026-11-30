@@ -9,6 +9,7 @@ import { UNSEEN_SUMMARY_SQL } from "./summaries";
 import { unseenQuestChanges } from "./quest-change-attention";
 import { usd } from "../shared/spend";
 import { currentAskNames } from "./quest-names";
+import { waitingForRavenHome } from "./ravens/service";
 
 export const DECIDED_FOR_YOU_SQL = "(json_extract(r.data,'$.source')='keeper' OR json_type(r.data,'$.checkChange')='object')";
 
@@ -89,7 +90,7 @@ function outstandingHold(quest: BoardQuest, releases: ReadonlySet<string>) {
 export function attentionCount(store: KeeperStore) {
   const { quests, asks, notes, rules, releases } = readNeeds(store, attentionRows(store, {}));
   const live = new Map<string, boolean>();
-  let count = asks.length + notes.length + rules.length;
+  let count = asks.length + notes.length + rules.length + Number(waitingForRavenHome(store).length > 0);
   for (const quest of quests) {
     if (!live.has(quest.keeperThreadId)) {
       const keeper = store.get("members", quest.keeperThreadId);
@@ -153,6 +154,12 @@ export class AttentionSnapshot {
         seen: false,
       });
     };
+    if (roomFields) {
+      const waiting = waitingForRavenHome(store), first = waiting[0];
+      if (first) add({ id: first.id, kind: "raven-home", questId: null, keeperThreadId: null, since: first.arrivedAt,
+        title: "A raven is waiting for a home Keeper", action: "Choose a Keeper",
+        ravenHome: { count: waiting.length, line: first.line, link: first.link, reason: first.reason } });
+    }
     for (const ask of this.asks) add({ id: ask.id, kind: "ask", questId: ask.boardQuestId, keeperThreadId: ask.keeperThreadId, title: ask.question, action: "Answer", since: ask.createdAt });
     for (const q of quests) {
       if (keeper(q.keeperThreadId)?.state === "archived") continue;
@@ -191,7 +198,8 @@ export class AttentionSnapshot {
     const counts: AttentionCounts = { ask: 0, hold: 0, "hand-back": 0, rule: 0, stopped: 0 };
     const roomCounts = withItems && !scope.keeperThreadId && !scope.boardQuestId;
     if (roomCounts) for (const item of need) {
-      if (fromStoppedKeeper(item)) counts.stopped++;
+      if (item.kind === "raven-home") counts["raven-home"] = 1;
+      else if (fromStoppedKeeper(item)) counts.stopped++;
       else if (item.kind === "ask" || item.kind === "hold" || item.kind === "hand-back" || item.kind === "rule") counts[item.kind]++;
     }
     return { ...(roomCounts ? { counts } : {}), items: withItems ? [...need.slice(0, needLimit), ...(newLimit > 0 ? [...summaries.slice(-newLimit), ...calls.slice(-newLimit), ...changes.slice(-newLimit)] : []), ...held] : [], needYou: need.length, new: summaries.length + calls.length, heldByYou: held.length, decided: calls.length, summaries: summaries.length, changedQuests: changes.length, oldest: need[0]?.since ?? null };

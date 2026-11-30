@@ -34,6 +34,7 @@ async function fixture({ missing = false, failed = false, modelOffered = true, r
   const probe = vi.fn(async (_input: unknown) => failed ? [{ key: "machines.forges.0.open", status: "fail", message: "Probe failed with exit code 7." }] : []);
   const inspect = vi.fn(async (_input: unknown) => missing ? [{ key: "machines.forges.0.open", status: "fail", message: "Script does not exist." }] : [{ key: "machines.forges.0.open", status: "pass", message: "Executable file outside agent workspaces.", resolvedPath: "/opt/bin/real-open-draft" as string | undefined }]);
   const models = vi.fn(async () => ({ modelLoadError: null, models: modelOffered ? [{ model: "next", id: "engine/next", isDefault: true, supportedReasoningEfforts: [] }] : [] }));
+  const ravenHelp = vi.fn(async (_input: unknown) => { if (failed) throw new Error("Raven help check failed."); return { read: null }; });
   const { bb, harness } = createFakePluginHost({ pluginId: "tavern", experimental_declaredIconNames: ["tavern"], experimental_hostEntry: true, sdk: {
     projects: { list: async () => [{ sources: [{ hostId: "home", path: "/registered-checkout" }] }] },
     system: { config: async () => ({ primaryHostId: "home" }) },
@@ -44,6 +45,7 @@ async function fixture({ missing = false, failed = false, modelOffered = true, r
   }, experimental_callHostRpc: async ({ method, input }) => {
     if (method === "setupForgeInspect") return inspect(input);
     if (method === "setupForgeProbe") return probe(input);
+    if (method === "ravenCommand") return ravenHelp(input);
     throw new Error("Unexpected native call: " + method);
   } });
   cleanups.push(() => harness.lifecycle.dispose());
@@ -57,8 +59,32 @@ async function fixture({ missing = false, failed = false, modelOffered = true, r
   const rpc = harness.behavior.callRpc;
   const read = () => rpc("settings", null);
   const events = () => new KeeperStore(bb.storage.database()).events().filter(e => e.type === "authority.acted" && (e.data as { act?: string }).act?.startsWith("setup"));
-  return { run, propose, rpc, read, inspect, probe, models, events, db: bb.storage.database() };
+  return { run, propose, rpc, read, inspect, probe, ravenHelp, models, events, db: bb.storage.database() };
 }
+
+it("stages raven commands without running either program, and probes both on Apply", async () => {
+  const f = await fixture();
+  const p = await f.propose('[ravens]\nsource = "/opt/bin/read-ravens"\nreply = "/opt/bin/reply-raven"\n',
+    { "ravens.source": "Read outside notes", "ravens.reply": "Reply privately" });
+  expect(f.ravenHelp).not.toHaveBeenCalled();
+  expect(await f.read()).toMatchObject({ effective: { ravens: { source: "", reply: "" } } });
+  const unavailable = await f.rpc("setupApply", { id: p.id });
+  expect(unavailable).toMatchObject({ state: "applied" });
+  expect(f.ravenHelp.mock.calls.map(([call]) => call)).toMatchObject(
+    ["/opt/bin/read-ravens", "/opt/bin/reply-raven"].map(path => ({
+      path, operation: { kind: "help" }, blockedRoots: expect.arrayContaining(["/registered-checkout", "/storage", "/shared-checkout"]),
+      limits: { commandTimeoutMs: 20_000, itemsPerRead: 50, cursorBytes: 4096, outputBytes: 262_144, stderrBytes: 400, linkChars: 2048 },
+    })),
+  );
+  expect(await f.read()).toMatchObject({ effective: { ravens: { source: "/opt/bin/read-ravens" } } });
+});
+
+it("refuses to enable a reader when help fails", async () => {
+  const f = await fixture({ failed: true });
+  const result = await f.rpc("settingsUpdate", { revision: 0, patch: { ravens: { source: "/opt/bin/read-ravens" } }, why: "Enable notes" });
+  expect(result).toMatchObject({ code: "invalid", problems: [{ message: expect.stringContaining("Raven help check failed") }] });
+  expect(await f.read()).toMatchObject({ effective: { ravens: { source: "" } } });
+});
 
 it("proposes without a settings grant, does not probe before Apply, and applies a preset as one patch and one user receipt", async () => {
   const f = await fixture();

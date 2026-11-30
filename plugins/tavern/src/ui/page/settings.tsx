@@ -18,6 +18,7 @@ import { settingLabel } from "./settings-label";
 import { SETUP_CALLER_NOTICE } from "../../shared/setup";
 import { alertRouteContract, type AlertRouteView, type HoldReason } from "../../shared/alert-route";
 import { insightsContract } from "../../shared/insights";
+import { rpcContract } from "../../shared/contract";
 import { WardenQualitySection } from "./warden-quality";
 import { MemorySettings } from "./memory-settings";
 import { gitProgramSettingSchema, piProgramSettingSchema } from "../../shared/git-program";
@@ -839,6 +840,7 @@ const LIMIT_TOPICS: Record<LimitGroup, { title: string; tools: string }> = {
   intake: { title: "Saved work", tools: "tavern_plan tavern_hire tavern_status tavern_ask tavern_report tavern_route tavern_settle journal" },
   journal: { title: "Journal", tools: "journal" },
   transport: { title: "Delivery", tools: "tavern_ask tavern_status" },
+  ravens: { title: "Raven limits", tools: "tavern_raven" },
 };
 const LIMIT_ROWS = (Object.keys(LIMIT_TOPICS) as LimitGroup[]).flatMap(topic =>
   Object.entries(LIMIT_FIELDS[topic]).map(([name, rule]) => ({ topic, key: `limits.${topic}.${name}` as LimitSettingKey, rule })));
@@ -858,15 +860,55 @@ function LimitsSection() {
     };
     return <>
       <SettingsCard title="Saved work" hint="Limits that bound how much Tavern keeps, separate from how cards display it." glyph="file">
-        {LIMIT_ROWS.filter(item => !item.rule.advanced).map(row)}
+        {LIMIT_ROWS.filter(item => item.topic !== "ravens" && !item.rule.advanced).map(row)}
       </SettingsCard>
       <details className="tv-set-advanced tv-card tv-limit-advanced">
-        <FoldSummary><strong>Advanced limits</strong><span className="tag">{LIMIT_ROWS.filter(item => item.rule.advanced).length}</span></FoldSummary>
+        <FoldSummary><strong>Raven limits</strong></FoldSummary>
+        <p className="tv-set-intro">Set how often Tavern reads outside notes and how much it delivers.</p>
+        {LIMIT_ROWS.filter(item => item.topic === "ravens").map(row)}
+      </details>
+      <details className="tv-set-advanced tv-card tv-limit-advanced">
+        <FoldSummary><strong>Advanced limits</strong><span className="tag">{LIMIT_ROWS.filter(item => item.topic !== "ravens" && item.rule.advanced).length}</span></FoldSummary>
         <p className="tv-set-intro">Technical limits for prompts and delivery. Exact paths, commands and drafts stay intact in saved work.</p>
-        {LIMIT_ROWS.filter(item => item.rule.advanced).map(row)}
+        {LIMIT_ROWS.filter(item => item.topic !== "ravens" && item.rule.advanced).map(row)}
       </details>
     </>;
   }}</Shell>;
+}
+
+function RavenSettingsForm({ current, api }: { current: SettingsView["effective"]["ravens"]; api: Api }) {
+  const facts = experimental_useRpcQuery({ contract: rpcContract, method: "ravenFacts", input: null });
+  const [draft, setDraft] = useState(current);
+  const change = (key: keyof typeof draft, value: string) => setDraft(prior => ({ ...prior, [key]: value }));
+  const edited = Object.fromEntries((["source", "reply", "home"] as const).filter(key => draft[key] !== current[key]).map(key => [key, draft[key]]));
+  return <SettingsCard title="Source and home Keeper" hint="Read short notes from a source you trust. A raven never carries approval." glyph="raven" guardrail>
+    <form onSubmit={event => { event.preventDefault(); void api.save({ ravens: edited }); }}>
+      <Row label="Read command" setting="ravens.source" search="ravens.source read executable poll" help="Absolute path to an executable outside agent checkouts and thread storage. Leave empty to turn ravens off." control={id => <input id={id} type="text" className="tv-in" value={draft.source} autoComplete="off" onChange={event => change("source", event.target.value)} />} />
+      <Row label="Reply command" setting="ravens.reply" search="ravens.reply send executable" help="Optional executable. Leave empty to keep Keeper replies in Tavern." control={id => <input id={id} type="text" className="tv-in" value={draft.reply} autoComplete="off" onChange={event => change("reply", event.target.value)} />} />
+      <Row label="Home Keeper" setting="ravens.home" search="ravens.home charge picker" help="Ravens with no clear match go here. Refresh Keeper carries this setting to the successor." control={id => <select id={id} className="tv-select" value={draft.home} onChange={event => change("home", event.target.value)}>
+        <option value="">None</option>
+        {draft.home && !facts.data?.keepers.some(k => k.charge === draft.home) && <option value={draft.home}>Current home (unavailable)</option>}
+        {facts.data?.keepers.map(keeper => <option key={keeper.charge} value={keeper.charge}>{keeper.name}</option>)}
+      </select>} />
+      <div className="tv-raven-links"><button type="submit" className="btn sm pri" disabled={api.pending || !Object.keys(edited).length}>Apply</button>
+        <span className="m">Changing a command runs its <code>--help</code> check first.</span></div>
+    </form>
+    {facts.error && <p className="tv-problem" role="alert">Could not read raven health: {facts.error.message}</p>}
+    {facts.data && <div className="tv-set-row" data-settings-row="raven health items today last good read last error not delivered">
+      <div>
+        <p>Last good read: {facts.data.lastGoodRead === null ? "None" : new Date(facts.data.lastGoodRead).toLocaleString()}. Items today: {facts.data.itemsToday}.</p>
+        {facts.data.lastError && <p role="status">Last error: {facts.data.lastError}</p>}
+        <details><summary>Not delivered ({facts.data.undelivered.length})</summary>
+          {facts.data.undelivered.length > 0 && <ul>{facts.data.undelivered.map((item, i) => <li key={i}><a href={item.link} target="_blank" rel="noreferrer">Open source</a> · {item.reason}</li>)}</ul>}
+        </details>
+      </div>
+    </div>}
+  </SettingsCard>;
+}
+
+function RavensSection() {
+  const api = useTavernSettings();
+  return <Shell api={api}>{data => <RavenSettingsForm key={JSON.stringify(data.effective.ravens)} current={data.effective.ravens} api={api} />}</Shell>;
 }
 
 export const SETTINGS_SECTIONS = [
@@ -874,9 +916,10 @@ export const SETTINGS_SECTIONS = [
   { id: "tavern", title: "Tavern", intro: "Pause work and choose how new threads start.", component: TavernSection },
   { id: "attention", title: "Your attention", intro: "Choose your review budget, notifications and quiet hours.", component: AttentionSection },
   { id: "keepers", title: "Keepers and decisions", intro: "Set what Keepers may decide and how they check in.", component: KeepersSection },
-  { id: "limits", title: "Limits", intro: "Find a limit by its name, tool or refusal. Changes apply to new calls, not saved work. Only you can change these limits.", component: LimitsSection },
+  { id: "limits", title: "Limits", intro: "Find a limit by its name, tool or refusal. Changes apply to new calls, not saved work. Tavern-managed threads cannot change these limits.", component: LimitsSection },
   { id: "classes", title: "Classes and models", intro: "Choose the agent, model and thinking each class uses.", component: ClassesSection },
   { id: "scopes", title: "Scopes", intro: "Set the guardrails on what members may touch.", component: ScopesSection },
+  { id: "ravens", title: "Ravens", intro: "Choose which outside notes can reach your Keepers.", component: RavensSection },
   ...(PLACEMENT_RPC_LIVE ? [{ id: "machines", title: "Where work runs", intro: "Choose the machines and environments that may host work.", component: MachineCard }] as const : []),
   { id: "memory-profiles", title: "Memory profiles", intro: "Choose where Tavern classes save and find durable notes.", component: MemorySettings },
   { id: "atmosphere", title: "Atmosphere", intro: "How the tavern looks and feels: its characters, their speech and its motion.", component: AtmosphereSection },

@@ -27,7 +27,7 @@ it("documents each fixed reference key exactly once and gives its current defaul
     const key = entry.key!.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
     const consent = ["keepers.alwaysAsk", "away.neverWhileClosed", "machines.forges", "scopes.sendTools", "tavern.gitProgram", "tavern.piProgram", "tavern.speechExtensions", "tavern.speechInstructions", "tavern.speechRecentMessages"];
     expect(entry.authority).toMatch(/^User\b/);
-    expect(entry.authority.includes("Plain")).toBe(isGuardrailSetting(key) && !consent.includes(key));
+    expect(entry.authority.includes("Plain")).toBe(isGuardrailSetting(key) && !consent.includes(key) && !key.startsWith("ravens."));
     expect(entry.authority.includes("Granted")).toBe(!isGuardrailSetting(key));
   }
 });

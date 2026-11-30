@@ -8,11 +8,18 @@ import { setup } from "./runtime-fixture";
 import { planInput, seedQuest } from "./support";
 
 describe("protective limits", () => {
-  it("keeps the catalog small and rejects removed field-by-field settings", () => {
+  it("defines defaults for every supported limit and rejects removed field-by-field settings", () => {
     expect(DEFAULT_SETTINGS.limits).toEqual({
       intake: { proseChars: 16000, briefPromptBytes: 32000 },
       journal: { entriesMax: 200, noteKeepChars: 2000, reminderBytes: 4096 },
       transport: { draftBodyChars: 8000, toolResultChars: 18000 },
+      ravens: {
+        keeperRavensPerHour: 10, factsPerTick: 3, lineChars: 280, linksPerRaven: 10, linkChars: 2048, itemsPerRead: 50,
+        repliesPerRaven: 10, keeperRepliesPerHour: 10, answersPerRaven: 10,
+        outputBytes: 262_144, stderrBytes: 400, cursorBytes: 4096, commandTimeoutMs: 20_000, hostGraceMs: 10_000,
+        readIntervalMs: 30_000, readJitterMs: 5000, backoffMinMs: 15_000, backoffMaxMs: 300_000, dedupeHours: 24,
+        restatementRavens: 10, restatementBytes: 800,
+      },
     });
     expect(settingsPatchSchema.safeParse({ limits: { plans: { waypointsMax: 4 } } }).success).toBe(false);
   });

@@ -789,6 +789,32 @@ export class Keeper {
     if (opened) this.changed(threadId, quest.id);
     return quest;
   }
+  async openQuestFromRaven(threadId: string, ravenId: string, title: string, short: string, assertRunning: () => void) {
+    this.require(threadId, "keeper");
+    await this.journal.prepare(threadId);
+    const quest = this.store.atomic(() => {
+      assertRunning();
+      const member = this.require(threadId, "keeper");
+      if (member.role !== "keeper" || member.leadLinkId) throw new Error("A raven opens a quest only with its top-level Keeper.");
+      if (this.store.query("quests", "keeperThreadId", threadId, -1).some(isOpenQuest))
+        throw new Error("This Keeper already has a live quest. Take the raven up as a change to your quest, ask where it belongs, or set it aside.");
+      const raven = this.store.get("ravens", ravenId);
+      if (raven?.keeperThreadId !== threadId || raven.state !== "waiting") throw new Error("Name your own waiting raven.");
+      authorize("openQuestFromRaven", { level: "keeper", receipt: ravenId });
+      const now = this.now(), actor = { kind: "agent" as const, threadId };
+      const opened: BoardQuest = {
+        id: this.store.id("quest"), keeperThreadId: threadId, title, short, phase: "scout", originRavenId: ravenId,
+        planVersion: 0, greenlitVersion: null, waypointJournal: true, createdAt: now, updatedAt: now, endedAt: null, archivedAt: null,
+      };
+      transitionQuest(this.store, opened, "scout", "open-raven", actor, { kind: "raven", id: ravenId }, now, { text: `Opened ${title} from a raven` });
+      this.store.put("ravens", ravenId, { ...raven, state: "accepted", questId: opened.id, outcome: `Opened a scouting quest: ${title}.` });
+      this.store.event(now, threadId, opened.id, "raven.accepted", `Taken up as ${title}.`, { ravenId }, actor);
+      this.journal.edit(threadId, { op: "add", descriptions: [`Quest: ${title} (${opened.id})`], parentId: null }, actor);
+      return opened;
+    });
+    this.changed(threadId, quest.id);
+    return quest;
+  }
   offerQuestStart(threadId: string, routeId: string, parentQuestId?: string) {
     return this.store.atomic(() => {
       const member = this.require(threadId, "keeper");
@@ -979,8 +1005,11 @@ export class Keeper {
         "fromSteer must name an applicable, unexpired steer route for this quest",
       );
     this.guard(threadId, q.id);
+    const previous = q.planVersion > 0 ? this.store.get("plans", `${q.id}:${q.planVersion}`) : null;
+    const fromRavenId = q.pendingRavenId ?? q.originRavenId ?? (previous && previous.version > (q.greenlitVersion ?? 0) ? previous.fromRavenId : undefined);
     const plan = planSchema.parse({
       ...input,
+      fromRavenId,
       version: q.planVersion + 1,
       createdAt: this.now(),
       fromSteer: r ? { routeId: r.id, at: r.messageAt, text: (r.sourceMessageId && this.store.messageText(r.sourceMessageId) || r.userText || r.summary).slice(0, 300) } : null,
@@ -1004,7 +1033,6 @@ export class Keeper {
       visited.add(id);
     };
     for (const id of ids) visit(id);
-    const previous = q.planVersion > 0 ? this.store.get("plans", `${q.id}:${q.planVersion}`) : null;
     const approved = q.greenlitVersion === null ? null : this.store.get("plans", `${q.id}:${q.greenlitVersion}`);
     const priorSlots = new Map([...approved?.party ?? [], ...previous?.party ?? []].flatMap(slot => {
       const id = slot.permanent?.decisionId;
@@ -1034,9 +1062,9 @@ export class Keeper {
     const spendProposal = proposesBudget ? { planVersion: plan.version, cents: plan.spendBudgetCents! }
       : plan.spendBudgetCents !== undefined && plan.spendBudgetCents === previousBudget ? q.spendProposal : null;
     const rangers = rangerOnlyPlan(plan);
-    const needsGreenlight = leadPath.length > 0 || !rangers && (approved === null || !partyFits(plan, approved)) || weakensChecks && !steer || proposesBudget;
+    const needsGreenlight = !!fromRavenId || leadPath.length > 0 || !rangers && (approved === null || !partyFits(plan, approved)) || weakensChecks && !steer || proposesBudget;
     const automatic =
-      needsGreenlight && !weakensChecks && !leadPath.length && !plan.party.some(slot => slot.leadEnvelope || slot.permanent) &&
+      needsGreenlight && !fromRavenId && !weakensChecks && !leadPath.length && !plan.party.some(slot => slot.leadEnvelope || slot.permanent) &&
       this.settings().keepers.greenlight === "by-size" &&
       plan.reversible &&
       plan.party.length === 1 &&
@@ -1058,7 +1086,8 @@ export class Keeper {
         else this.carryWaypointAcceptances(q, plan, diff);
       }
       this.store.put("plans", `${q.id}:${plan.version}`, plan);
-      const updated = { ...q, planVersion: plan.version, ...(spendProposal || q.spendProposal ? { spendProposal: spendProposal ?? null } : {}), ...(leadPath.length ? { greenlitVersion: null, checkPlanVersion: undefined } : !needsGreenlight ? { checkPlanVersion: plan.version } : {}), updatedAt: this.now() };
+      const { pendingRavenId: _pendingRaven, ...quest } = q;
+      const updated = { ...quest, pendingRavenId: undefined, planVersion: plan.version, ...(spendProposal || q.spendProposal ? { spendProposal: spendProposal ?? null } : {}), ...(leadPath.length ? { greenlitVersion: null, checkPlanVersion: undefined } : !needsGreenlight ? { checkPlanVersion: plan.version } : {}), updatedAt: this.now() };
       const data = { version: plan.version, routeId: r?.id ?? null };
       if (needsGreenlight && storedPhase(q.phase) !== "greenlight") {
         transitionQuest(this.store, q, "greenlight", "plan", { kind: "agent", threadId }, { kind: "plan", id: `${q.id}:${plan.version}` }, this.now(), { patch: updated, text: `Plan v${plan.version}`, data });
@@ -1102,7 +1131,7 @@ export class Keeper {
         });
       }
       if (leadPath.length) proposeLeadPlan(this, q, plan, leadPath);
-      else if (needsGreenlight && !automatic) this.askGreenlight(q, plan, weakensChecks ? "This plan reduces the checks you approved. Review its checks before it can proceed." : "Staffing requires your explicit greenlight.", weakensChecks);
+      else if (needsGreenlight && !automatic) this.askGreenlight(q, plan, fromRavenId ? "This plan came from an unverified raven and needs your greenlight." : weakensChecks ? "This plan reduces the checks you approved. Review its checks before it can proceed." : "Staffing requires your explicit greenlight.", !!fromRavenId || weakensChecks);
       if (!needsGreenlight && (!rangers || steer)) {
         this.decide(threadId, {
           boardQuestId: q.id,
@@ -1169,10 +1198,10 @@ export class Keeper {
       effect: { type: "greenlight", planVersion: plan.version, ...(requiresExplicit ? { requiresExplicit: true } : {}), ...(schedules.length ? { scheduledSlots: schedules } : {}) },
       boardQuestId: q.id,
       kind: "greenlight",
-      question: requiresExplicit ? `Approve the updated checks for ${q.title}, plan v${plan.version}?` : `Form the party for ${q.title}, plan v${plan.version}?`,
+      question: plan.fromRavenId ? `Greenlight plan v${plan.version} for ${q.title} from a raven?` : requiresExplicit ? `Approve the updated checks for ${q.title}, plan v${plan.version}?` : `Form the party for ${q.title}, plan v${plan.version}?`,
       why: plan.party.some(slot => slot.permanent) ? `${why} The quest map lists permanent slots and their reasons.` : why,
       options: [
-        { id: "approve", label: requiresExplicit ? "Approve the updated plan" : "Form the party", recommended: true, detail: "Approve this plan version" },
+        { id: "approve", label: plan.fromRavenId ? "Greenlight this plan" : requiresExplicit ? "Approve the updated plan" : "Form the party", recommended: true, detail: "Approve this plan version" },
         { id: "revise", label: "Revise the plan", recommended: false, detail: "Keep scouting; do not staff" },
       ],
       meanwhile: "Keep scouting and preparing private drafts.",

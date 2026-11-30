@@ -32,6 +32,8 @@ import { MemoryPage } from "./durable-memory";
 import { narrowTitle, useFoldedHeader, useNarrowTitle, usePageColumn } from "./page-title";
 import "./page.css";
 
+import { RavenView } from "./ravens";
+
 export function TavernSidebar({ subPath }: PluginNavPanelProps) {
   const pluginId = experimental_usePluginId();
   const room = experimental_useRpcQuery({ contract: rpcContract, method: "room", input: {} });
@@ -70,6 +72,7 @@ export function useTavernPageTitle({ subPath }: PluginNavPanelProps) {
     case "machines": return { title: "Where work runs" };
     case "memory": return { title: "Memory" };
     case "answers": return { title: "Search answers" };
+    case "raven": return { title: `Raven ${route.id}` };
     case "quest": return { breadcrumbs: [{ label: "Quests", to: root }, { label: quest ? questShortName(quest) : "Quest" }] };
     // The returned list holds stopped quests too; the first step says how this one ended.
     case "tale": return { breadcrumbs: [{ label: quest?.phase === "stopped" ? "Stopped" : "Returned", to: `${root}/returned` }, { label: quest ? questShortName(quest) : "Quest", to: `${root}/quest/${encodeURIComponent(route.id)}` }, { label: "The tale" }] };
@@ -179,6 +182,7 @@ export function TavernPage({ subPath }: PluginNavPanelProps) {
   else if (route.kind === "insights") body = <Surface.InsightsPage />;
   else if (route.kind === "memory") body = <Surface.MemoryPage />;
   else if (route.kind === "answers") body = <AnswersPage />;
+  else if (route.kind === "raven") body = <RavenView id={route.id} />;
   else if (route.kind === "overrides") body = <OverridesList />;
   else if (route.kind === "machines") body = <Surface.MachinesPage rule={route.rule} hire={route.hire} />;
   else if (!registry.data) { const sk = routeSkeleton(route, room.data); body = sk ? <PageLoad error={registry.error} retry={registry.refetch} {...sk} /> : <ReadState error={registry.error} retry={registry.refetch} />; }

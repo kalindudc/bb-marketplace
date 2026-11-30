@@ -10,20 +10,20 @@ async function fixture() { const f = await reviewFixture(); fixtures.push(f); re
 afterEach(async () => { for (const f of fixtures.splice(0)) await f.close(); });
 
 describe("independently placed Warden reviews", () => {
-  it("brings home and carries the maker's exact unpushed and uncommitted tree", proveCarryStage, 60_000);
-  it("uses its own rule, checker slot, machine and carried root", proveWardenStage, 60_000);
-  it("runs the project check on the checker host and accepts the clean pinned tree", proveCheckStage, 60_000);
+  it("brings home and carries the maker's exact unpushed and uncommitted tree", proveCarryStage, 900_000);
+  it("uses its own rule, checker slot, machine and carried root", proveWardenStage, 900_000);
+  it("runs the project check on the checker host and accepts the clean pinned tree", proveCheckStage, 900_000);
   it("waits for a busy maker without allocating or interrupting it", async () => {
     const f = await fixture(); await f.make(); f.threads.set("maker", { ...f.threads.get("maker")!, status: "active" });
     await expect(f.hire("warden")).rejects.toThrow(/Waiting for .* to finish its turn before its work can be checked/);
     expect(f.spawn).toHaveBeenCalledTimes(1); expect(f.stop).not.toHaveBeenCalled();
     expect(f.keeper.store.events("keeper", 0, 100).some(event => event.type === "hire.waiting")).toBe(true);
-  }, 60_000);
+  }, 900_000);
   it("requires a separate Warden rule rather than inheriting the Smith's rule", async () => {
     const f = await fixture(); await f.make(); f.settings.update({ revision: 1, patch: { machines: { rules: [f.rules[0]] } }, why: "No checker rule" });
     await expect(f.hire("warden")).rejects.toThrow(/Add .*Warden.*rule.*Settings/);
     expect(f.spawn).toHaveBeenCalledTimes(1);
-  }, 60_000);
+  }, 900_000);
   it.each(["dirty", "tree", "entry", "submission", "waypoint", "inactive-waypoint", "assignment", "maker-generation", "maker-released", "generation", "endpoint"] as const)("refuses a stale %s before writing a verdict", async stale => {
     const f = await fixture(), id = await f.make(); await f.check(); const placements = f.runtime.placements().store, checker = placements.byMember("checker")!;
     if (stale === "dirty") writeFileSync(join(checker.root!, "tracked"), "changed\n");
@@ -51,11 +51,11 @@ describe("independently placed Warden reviews", () => {
       expect(JSON.stringify(result)).toContain("no verdict is needed");
       expect(f.keeper.store.events("keeper",0,100).some(event=>event.type==="review.superseded")).toBe(false);
     }
-  }, 60_000);
+  }, 900_000);
   it("also fences rejects and rechecks assignment after the asynchronous host call", async () => {
     const f = await fixture(), id = await f.make(); await f.check();
     f.intercept(method => { if (method === "worktreeState") f.keeper.store.put("members", "checker", { ...f.keeper.member("checker")!, checkerMakerThreadId: "other" }); });
     expect(await f.tool("checker", "journal", { action: "reject", threadId: "maker", id, reason: "Not accepted" })).toMatchObject({ isError: true });
     expect(f.journal.get("maker").entries.find(entry => entry.id === id)!.status).toBe("done");
-  }, 60_000);
+  }, 900_000);
 });

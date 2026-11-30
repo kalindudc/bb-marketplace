@@ -18,6 +18,8 @@ Explicit plan approval is the default. Standing rules stay local to one Keeper u
 
 Act guard holds recognized sensitive acts before they run in local Pi and records ordinary calls without stopping them. On macOS, a narrow shell overlay protects Tavern files and the Warden’s assigned maker checkout. Warden check commands also run in a sandbox. Cluster writes need your approval and a separate immediate confirmation. Claude Code and Codex require an explicit detection-only exception and cannot prevent the original calls.
 
+[Ravens](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/docs/ravens.md) bring short notes from outside Tavern to the right Keeper. You choose the source and where unmatched notes go. They are leads, not approvals; plans still wait for your greenlight in Tavern.
+
 Machine rules in Settings let you place working members on dedicated machines through bb's providers, choose per-class models per rule, and open draft pull requests from home via GitHub or custom forge profiles. Settings also offers guided setup proposals, TOML export and import, Insights with Burn cost data when installed, and private server-local backups from the page or `bb tavern`.
 
 ## Current limits

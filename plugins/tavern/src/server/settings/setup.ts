@@ -106,7 +106,8 @@ type SetupRecord = { proposal: SetupProposal; scope: SetupScope; patch: Patch | 
 
 export class SetupService {
   private applying: string | null = null;
-  constructor(private readonly bb: BbPluginApi, private readonly settings: SettingsStore, private readonly keeper: KeeperStore, private readonly preflight: SetupPreflight) {}
+  constructor(private readonly bb: BbPluginApi, private readonly settings: SettingsStore, private readonly keeper: KeeperStore, private readonly preflight: SetupPreflight,
+    private readonly ravenPreflight?: import("../ravens/service").Ravens["preflight"]) {}
   private invalidate() { this.bb.rpc.experimental_invalidate(["tavern:setup"]); }
   private decode(json: string): SetupRecord {
     const saved = JSON.parse(json) as Omit<SetupRecord, "proposal"> & { proposal: Partial<Pick<SetupProposal, "classId" | "proposedAt" | "conflicts">> & Omit<SetupProposal, "classId" | "proposedAt" | "conflicts"> };
@@ -237,13 +238,21 @@ export class SetupService {
             lines.splice(0, lines.length, ...probes, ...lines.filter(line => !replaced.has(line.key)));
             if (lines.some(line => line.status === "fail")) return failed(lines);
           }
+          if (patch.user.ravens) {
+            if (!this.ravenPreflight) return failed([...lines, { key: "ravens", status: "fail", message: "Raven preflight is unavailable." }]);
+            try { await this.ravenPreflight(plan.snapshot.effective.ravens, patch.user.ravens, signal); }
+            catch (error) { signal?.throwIfAborted(); return failed([...lines, { key: "ravens", status: "fail", message: message(error) }]); }
+            signal?.throwIfAborted();
+            lines.push({ key: "ravens", status: "pass", message: "Raven settings passed preflight." });
+          }
           const latest = this.settings.patchSnapshot(), reviewed = this.view(record, latest);
           if (reviewed.state !== "pending") return reviewed;
           let applied: SetupProposal;
           try {
             const rebased = planPatch(latest, patch);
             const modelClasses = [...plan.checks.classes, ...plan.checks.rules.flatMap(({ rule }) => Object.keys(rule.classModels ?? {}))];
-            if (!isDeepStrictEqual(plan.checks, rebased.checks) || modelClasses.some(id =>
+            if (!isDeepStrictEqual(plan.checks, rebased.checks) ||
+                patch.user.ravens && !isDeepStrictEqual(plan.snapshot.effective.ravens, rebased.snapshot.effective.ravens) || modelClasses.some(id =>
               !isDeepStrictEqual(plan.snapshot.effective.classes[id], rebased.snapshot.effective.classes[id])))
               throw new Error("A setting used by preflight changed while the checks were running. Review a fresh proposal.");
             applied = this.settings.atomic(() => commitUserAct(this.keeper, this.settings.now, authority, () => {

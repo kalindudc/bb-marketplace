@@ -464,6 +464,7 @@ function planFields(limit: IntakeLimits) {
 export const planSchema = planFields(storedLimits).extend({
   version: z.number().int().positive(),
   createdAt: epochMs,
+  fromRavenId: id.optional(),
   fromSteer: z.object({ routeId: id, at: epochMs, text: z.string() }).nullable(),
   waypoints: z.array(waypointSchema).min(1),
   party: z.array(partySlotSchema),
@@ -510,6 +511,8 @@ export const questNamesSchema = z.object({
 });
 
 export const boardQuestSchema = z.object({
+  originRavenId: id.optional(),
+  pendingRavenId: id.optional(),
   waypointJournal: z.literal(true).optional(),
   delegations: z.array(delegationSchema).max(100).optional(),
   preapprovals: z.array(preapprovalSchema).max(100).optional(),
