@@ -520,7 +520,7 @@ export const rpcContract = defineContract({
     output: z.object({ asks: z.array(askSchema), nextCursor: z.string().nullable() }),
     tags: ({ threadId }: { threadId: string }) => [tags.thread(threadId)],
   },
-  raven: { input: z.object({ id: ravenId, threadId: z.string().optional() }).strict(), output: ravenSchema.nullable(), tags: () => [tags.ravens()] },
+  raven: { input: z.object({ id: ravenId, threadId: z.string().optional() }).strict(), output: ravenSchema.extend({ answerAsks: z.boolean().optional() }).nullable(), tags: () => [tags.ravens(), tags.settings()] },
   ravenFacts: { input: z.null(), output: ravenFactsSchema, tags: () => [tags.ravens(), tags.room(), tags.settings()] },
   dropWaitingRaven: { input: z.object({ id: ravenId }).strict(), output: z.null(), tags: () => [tags.ravens(), tags.room()] },
   ledger: {

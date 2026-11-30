@@ -34,7 +34,7 @@ async function fixture({ missing = false, failed = false, modelOffered = true, r
   const probe = vi.fn(async (_input: unknown) => failed ? [{ key: "machines.forges.0.open", status: "fail", message: "Probe failed with exit code 7." }] : []);
   const inspect = vi.fn(async (_input: unknown) => missing ? [{ key: "machines.forges.0.open", status: "fail", message: "Script does not exist." }] : [{ key: "machines.forges.0.open", status: "pass", message: "Executable file outside agent workspaces.", resolvedPath: "/opt/bin/real-open-draft" as string | undefined }]);
   const models = vi.fn(async () => ({ modelLoadError: null, models: modelOffered ? [{ model: "next", id: "engine/next", isDefault: true, supportedReasoningEfforts: [] }] : [] }));
-  const ravenHelp = vi.fn(async (_input: unknown) => { if (failed) throw new Error("Raven help check failed."); return { read: null }; });
+  const ravenHelp = vi.fn(async (_input: unknown) => { if (failed) throw new Error("Raven help check failed."); return { read: null, pin: { sha256: "a".repeat(64), mode: 0o700 } }; });
   const { bb, harness } = createFakePluginHost({ pluginId: "tavern", experimental_declaredIconNames: ["tavern"], experimental_hostEntry: true, sdk: {
     projects: { list: async () => [{ sources: [{ hostId: "home", path: "/registered-checkout" }] }] },
     system: { config: async () => ({ primaryHostId: "home" }) },
@@ -77,6 +77,23 @@ it("stages raven commands without running either program, and probes both on App
     })),
   );
   expect(await f.read()).toMatchObject({ effective: { ravens: { source: "/opt/bin/read-ravens" } } });
+  const pins = new KeeperStore(f.db).get("ravenProgramPins", "active");
+  expect(pins).toMatchObject({ source: { path: "/opt/bin/read-ravens", hostId: "home", pin: { sha256: "a".repeat(64), mode: 0o700 } },
+    reply: { path: "/opt/bin/reply-raven", hostId: "home", pin: { sha256: "a".repeat(64), mode: 0o700 } } });
+});
+
+it("can reapply the same command to approve new bytes, but changing the switch alone does not repin it", async () => {
+  const f = await fixture();
+  const path = "/opt/bin/read-ravens";
+  const pin = () => new KeeperStore(f.db).get("ravenProgramPins", "active")?.source?.pin;
+  expect(await f.rpc("settingsUpdate", { revision: 0, patch: { ravens: { source: path } }, why: "Set a reader" })).toMatchObject({ code: "ok", revision: 1 });
+  expect(pin()?.sha256).toBe("a".repeat(64));
+  f.ravenHelp.mockResolvedValue({ read: null, pin: { sha256: "b".repeat(64), mode: 0o755 } });
+  expect(await f.rpc("settingsUpdate", { revision: 1, patch: { ravens: { answerAsks: false } }, why: "Turn off answers" })).toMatchObject({ code: "ok", revision: 2 });
+  expect(pin()?.sha256).toBe("a".repeat(64));
+  expect(f.ravenHelp).toHaveBeenCalledTimes(1);
+  expect(await f.rpc("settingsUpdate", { revision: 2, patch: { ravens: { source: path } }, why: "Apply the reader again" })).toMatchObject({ code: "ok" });
+  expect(pin()).toEqual({ sha256: "b".repeat(64), mode: 0o755 });
 });
 
 it("refuses to enable a reader when help fails", async () => {

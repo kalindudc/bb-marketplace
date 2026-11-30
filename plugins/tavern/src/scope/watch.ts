@@ -8,6 +8,7 @@ import { scopeObservationBindingSchema, ScopeStore, type ScopeObservationBinding
 import type { ScopeHostBinding } from "./schema";
 import { prepareCall } from "./prepare";
 import { scopeForClass } from "./presets";
+import { ravenControlRoots } from "./control-files";
 import { guardedShellSource } from "./sandbox";
 import { bindWorktree, checkedWorktreeRoot, gitWorktreeRoot, needsWorktree, readerFallback } from "./worktree";
 
@@ -30,6 +31,7 @@ export interface WatchDeps {
   onMergeArmed?(threadId: string): void;
   drainCommunication?(threadId: string, idle?: boolean): Promise<void>;
   cwdForThread?(threadId: string): string | undefined;
+  ravenProgramPaths?(): readonly string[];
   remoteForThread?(threadId: string): RemoteScopeObservation | undefined;
   onObservationHold?(hold: ScopeObservationHold): void | Promise<void>;
 }
@@ -310,6 +312,8 @@ export function registerWatcher(bb: BbPluginApi, store: ScopeStore, deps: WatchD
         const calls = callsFromItem(item, deps.cwdForThread?.(threadId) || record.scope?.expectedWorktree || record.scope?.checks?.worktree || "");
         let unavailable = guardMissing || !!record.error || !record.scope, allowedAct = false;
         let scope = record.error ? scopeForClass("ranger") : record.scope ?? scopeForClass("ranger");
+        const ravenPrograms = deps.ravenProgramPaths?.();
+        if (ravenPrograms?.length) scope = { ...scope, controlRoots: [...scope.controlRoots ?? [], ...ravenControlRoots(ravenPrograms)] };
         let violation: Violation | undefined;
         if (needsWorktree(scope) || scope.writes.mode === "worktree") {
           try {

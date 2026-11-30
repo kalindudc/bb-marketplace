@@ -13,6 +13,7 @@ const keeperRule = new RegExp(keeperPattern), memberRule = new RegExp(memberPatt
 const protectsOverrides = (scope: Scope) => scope.role !== "keeper" && !scope.keeperClass;
 export const projectControl = (scope: Scope) => protectsOverrides(scope) ? memberPattern : keeperPattern;
 export const checkerSnapshotsPath = (dataDir: string) => join(dataDir, "checker-snapshots");
+export const ravenControlRoots = (programs: readonly string[] = []) => [...new Set(programs.flatMap(path => [path, dirname(path)]))];
 
 function checkoutRoot(cwd?: string): string | undefined {
   for (let dir = cwd; dir; dir = dirname(dir)) {

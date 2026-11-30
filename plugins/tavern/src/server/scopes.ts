@@ -111,6 +111,7 @@ export class BackendScopes {
       },
       narrowBoundScope: scope => runtime.away.narrowScope(scope),
       memoryCommandPaths: () => runtime.memory.commandPaths(),
+      ravenProgramPaths: () => runtime.ravens.controlPaths(),
       onScopeModeChanged: (threadId, mode) => this.scopeRefreshed(threadId, `Scope mode is now ${mode}.`),
       pullRequestPolicy: threadId => this.pullRequestPolicy(threadId),
       cwdForThread: (threadId) => this.cwd.get(threadId),
@@ -149,6 +150,12 @@ export class BackendScopes {
       onMergeArmed: threadId => this.refreshMergeApprovals(threadId),
       onShellGrantUsed: (threadId, id) => { this.recordGrantUse(threadId, id); this.syncGrants(threadId); },
     });
+  }
+  refreshRavenGuards() {
+    for (const row of this.api.status().threads) {
+      if (!row.hasTemplate || row.binding || row.hostScope || !this.api.localScopeRecord(row.threadId)) continue;
+      void this.api.rebindScope(row.threadId).catch(error => this.runtime.bb.log.warn(`Tavern raven file protection: ${String(error)}`));
+    }
   }
   refreshMemoryGuards() {
     for (const row of this.api.status().threads) this.api.refreshMemoryPolicy(row.threadId);

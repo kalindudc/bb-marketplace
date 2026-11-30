@@ -11,7 +11,7 @@ import { createTransport } from "./transport";
 import { draftPush, draftOpen, forgePullRequest } from "./forge";
 import { inspectSetupForges, probeSetupForges } from "./setup-forge";
 import { preflightMemory, runMemory } from "./memory";
-import { readRavens, runRavenCommand, vettedRavenProgram } from "../server/ravens/source";
+import { fingerprintRavenProgram, readRavens, runRavenCommand, vettedRavenProgram } from "../server/ravens/source";
 import { pushedBase } from "./pushed-base";
 import { snapshotWorktree } from "./snapshot";
 import { withGitProgram } from "../shared/git-safety";
@@ -80,10 +80,21 @@ export function createTavernHostEntry(options: TavernHostEntryOptions) {
       memoryPreflight: (input, context) => invoke(context, signal => preflightMemory(input, signal)),
       memoryRun: (input, context) => invoke(context, signal => runMemory(input, signal)),
       ravenCommand: ({ path, blockedRoots, operation, limits }, context) => invoke(context, async signal => {
-        const executable = vettedRavenProgram(path, blockedRoots, true);
-        if (operation.kind === "read") return { read: await readRavens(executable, operation.cursor, signal, limits) };
-        if (operation.kind === "help") await runRavenCommand(executable, ["--help"], { signal, limits });
-        else await runRavenCommand(executable, [], { signal, limits, id: operation.id, text: operation.text });
+        const inspect = () => fingerprintRavenProgram(vettedRavenProgram(path, blockedRoots, true));
+        const matches = (a: ReturnType<typeof inspect>, b: ReturnType<typeof inspect>) => a.sha256 === b.sha256 && a.mode === b.mode;
+        if (operation.kind === "help") {
+          const pin = inspect();
+          await runRavenCommand(path, ["--help"], { signal, limits });
+          if (!matches(pin, inspect())) throw new Error("The raven command changed during Apply; try again.");
+          return { read: null, pin };
+        }
+        const changed = () => new Error(`The raven ${operation.kind === "read" ? "reader" : "reply command"} changed since you applied it; apply again.`);
+        let pin: ReturnType<typeof inspect>;
+        try { pin = inspect(); }
+        catch { throw changed(); }
+        if (!matches(pin, operation.pin)) throw changed();
+        if (operation.kind === "read") return { read: await readRavens(path, operation.cursor, signal, limits) };
+        await runRavenCommand(path, [], { signal, limits, id: operation.id, text: operation.text });
         return { read: null };
       }),
       setupForgeInspect: (input, context) => invoke(context, () => inspectSetupForges(input)),

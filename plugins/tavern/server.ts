@@ -139,6 +139,7 @@ export default async function tavern(bb: BbPluginApi) {
     runtime.settingsChanged();
   };
   await registerScopeSettings(bb, runtime);
+  if (runtime.ravens.controlPaths().length) runtime.scopes?.refreshRavenGuards();
   runtime.spend.ledger.directory = join(dirname(db.name), "scopes");
   runtime.taleRenderer = new TaleCompanions(bb, keeper);
   bb.onDispose(() => runtime.taleRenderer?.settled());

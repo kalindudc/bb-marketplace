@@ -11,7 +11,7 @@ import { SpeechAttempts } from "../strip-dialogue";
 
 export function settingsHandlers(store: SettingsStore, files: SettingsFiles, validate?: (settings: TavernSettings) => void,
   speechProblem?: (settings: TavernSettings["tavern"]) => string | null,
-  ravenPreflight?: (settings: TavernSettings["ravens"], patch: Partial<TavernSettings["ravens"]>, signal?: AbortSignal) => Promise<void>): ExperimentalPluginRpcHandlersWithContext<typeof settingsContract> {
+  ravenPreflight?: import("../ravens/service").Ravens["preflight"]): ExperimentalPluginRpcHandlersWithContext<typeof settingsContract> {
   if (validate) store.setValidator(validate);
   const requireClient = (context?: ExperimentalPluginRpcHandlerContext) => {
     return requireUserAct(context, "settingsUpdate");
@@ -58,16 +58,16 @@ export function settingsHandlers(store: SettingsStore, files: SettingsFiles, val
     settingsUpdate: (input, context) => {
       const authority = requireClient(context);
       const ravenPatch = { ...input.patch.ravens };
-      for (const key of ["source", "reply", "home"] as const)
-        if (input.reset?.includes(`ravens.${key}`)) ravenPatch[key] = DEFAULT_SETTINGS.ravens[key];
+      for (const key of ["source", "reply", "home", "answerAsks"] as const)
+        if (input.reset?.includes(`ravens.${key}`)) Object.assign(ravenPatch, { [key]: DEFAULT_SETTINGS.ravens[key] });
       if (!Object.keys(ravenPatch).length || !ravenPreflight) return mutate(() => store.update(input));
       const current = store.snapshot();
       if (current.revision !== input.revision) return mutate(() => { throw new SettingsConflict(current.revision); });
       const signal = context?.experimental_signal;
       return ravenPreflight({ ...current.effective.ravens, ...ravenPatch }, ravenPatch, signal)
-        .then(() => mutate(() => {
+        .then(pins => mutate(() => {
           signal?.throwIfAborted();
-          return commitUserAct(records, store.now, authority, () => store.update(input, null, true));
+          return commitUserAct(records, store.now, authority, () => store.update(input, null, pins));
         }), error => mutate(() => { throw error; }));
     },
     settingsUndo: (input, context) => { requireClient(context); return mutate(() => store.undo(input.id, input.why, input.revision)); },

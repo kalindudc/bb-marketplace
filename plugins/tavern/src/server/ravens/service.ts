@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHostPort } from "../../host/client";
 import type { HostInput } from "../../host-contract";
 import { LIMIT_FIELDS, limitMessage, ravenCommandLimits, type LimitValues } from "../../shared/limits";
-import { RAVEN_ID_CHARS, RAVEN_ID_PATTERN, type Raven, type RavenAnswer, type RavenInput, type RavenRead } from "../../shared/raven";
+import { RAVEN_ID_CHARS, RAVEN_ID_PATTERN, type Raven, type RavenAnswer, type RavenInput, type RavenRead, type RavenProgramPins } from "../../shared/raven";
 import { questNamesSchema } from "../../shared/schema";
 import { tags } from "../../shared/contract";
 import type { TavernSettings } from "../../shared/settings";
@@ -12,6 +12,8 @@ import { isLiveKeeper, isOpenQuest } from "../liveness";
 import type { TavernRuntime } from "../runtime";
 import { questLinks, routeRaven } from "./links";
 import { cleanRavenDiagnostic, validateRavenRead } from "./source";
+import { assertRavenAskCurrent, canOfferRavenAsk, describeRavenAsk, ravenAskVersion, ravenOption, type RavenAskOffers } from "./asks";
+import { ravenAnswerReceipt } from "../authority";
 
 const hour = 3_600_000, day = 24 * hour;
 const address = /^[\t ]*raven@tavern(?=$|[\t ])/i;
@@ -28,14 +30,19 @@ export function ravenLine(text: string, limit = LIMIT_FIELDS.ravens.lineChars.de
   const line = firstLine(text);
   return line === undefined ? null : clipped(line.replace(address, ""), limit);
 }
-export function splitRavenAnswer(text: string, ids: string[], limit = LIMIT_FIELDS.ravens.lineChars.default) {
-  const line = ravenLine(text, limit);
+type AnswerPart = { id: string; line: string; handle?: string };
+export function splitRavenAnswer(text: string, ids: string[]): AnswerPart[] {
+  const addressed = firstLine(text);
+  const line = addressed?.replace(address, "").trim();
   if (!line) return [];
-  const markers = [...line.matchAll(new RegExp(`(?:^|[,;]\\s*)(${RAVEN_ID_PATTERN})(?=\\s|$)`, "g"))];
+  const markers = [...line.matchAll(new RegExp(`(?:^|[,;]\\s*)(${RAVEN_ID_PATTERN})(?:\\.([1-9]\\d*))?(?=\\s|$)`, "g"))];
   if (!markers.length) return ids.length === 1 ? [{ id: ids[0]!, line }] : [];
   if (markers[0]!.index !== 0) return [];
-  return markers.map((m, i) => ({ id: m[1]!, line: line.slice(m.index + m[0].length, markers[i + 1]?.index).trim() }));
+  return markers.map((m, i) => ({ id: m[1]!, ...(m[2] ? { handle: m[2] } : {}), line: line.slice(m.index + m[0].length, markers[i + 1]?.index).trim() }));
 }
+
+type RavenOperation = { kind: "help" } | { kind: "read"; cursor: string } | { kind: "reply"; id: string; text: string };
+type IncomingAskAnswer = { answer: RavenAnswer; part: AnswerPart; input: RavenInput; source: string; me: string; offer: RavenAskOffers | undefined; single: boolean };
 
 export type RavenSourceState = { cursor: string; at: number | null; error: string | null; failures: number; day: number; count: number };
 const emptyState: RavenSourceState = { cursor: "", at: null, error: null, failures: 0, day: 0, count: 0 };
@@ -48,6 +55,11 @@ export class Ravens {
   private get k() { return this.runtime.keeper; }
   private get store() { return this.k.store; }
   private config() { return this.runtime.config().ravens; }
+  private pin(key: "source" | "reply") { return this.store.get("ravenProgramPins", "active")?.[key]; }
+  private applyMessage(key: "source" | "reply") {
+    return `The raven ${key === "source" ? "reader" : "reply command"} needs approval. Apply it again in Settings, Ravens.`;
+  }
+  controlPaths() { const { source, reply } = this.config(); return [...new Set([source, reply].filter(Boolean))]; }
   private limits() { return this.runtime.config().limits.ravens; }
   private invalidate() { this.runtime.bb.rpc.experimental_invalidate([tags.ravens(), tags.room(), tags.attentionCount()]); }
   home(charge = this.config().home) {
@@ -68,8 +80,11 @@ export class Ravens {
     const state = this.sourceState(this.config().source);
     const undelivered = this.store.all("ravens").flatMap(r => r.state === "undelivered" ? [{ link: r.link, reason: r.outcome ?? r.reason }] : []);
     const answers = this.store.all("ravenAnswers").flatMap(a => a.problem ? [{ link: a.link, reason: a.problem }] : []);
+    const { source, reply } = this.config();
     return { lastGoodRead: state.at, itemsToday: state.day === Math.floor(this.k.now() / day) ? state.count : 0,
-      lastError: state.error, undelivered: [...undelivered, ...answers].reverse(), keepers: this.keepers() };
+      lastError: source && this.pin("source")?.path !== source ? this.applyMessage("source") : state.error,
+      replyError: !reply ? null : this.pin("reply")?.path !== reply ? this.applyMessage("reply") : this.store.get("ravenReplyErrors", digest(reply))?.error ?? null,
+      undelivered: [...undelivered, ...answers].reverse(), keepers: this.keepers() };
   }
   ledger(threadId: string) {
     const today = Math.floor(this.k.now() / day) * day;
@@ -157,27 +172,96 @@ export class Ravens {
     this.invalidate();
     return this.k.quest(quest.id);
   }
-  private addAnswer(input: RavenInput, { lineChars, answersPerRaven }: LimitValues["ravens"]) {
-    const parts = input.line === null ? [] : splitRavenAnswer(input.line, input.ravenIds, lineChars);
-    for (const part of parts.length ? parts : [{ id: null, line: null }]) {
+  private askQuest(raven: Raven) {
+    const id = raven.questId ?? (raven.matchedQuestIds.length === 1 ? raven.matchedQuestIds[0] : undefined);
+    const quest = id && this.store.get("quests", id);
+    return quest && isOpenQuest(quest) && quest.keeperThreadId === raven.keeperThreadId ? quest.id : null;
+  }
+  private openAsks(raven: Raven) {
+    const id = this.askQuest(raven);
+    return id && raven.keeperThreadId ? this.store.openAsks(raven.keeperThreadId, id).filter(canOfferRavenAsk) : [];
+  }
+  private addAnswer(source: string, me: string, input: RavenInput, { lineChars }: LimitValues["ravens"], pending: IncomingAskAnswer[]) {
+    const parts = input.line === null ? [] : splitRavenAnswer(input.line, input.ravenIds);
+    const distinct = new Set<string>();
+    for (const part of parts.length ? parts : [{ id: null, line: null, handle: undefined }]) {
+      if (part.id && distinct.has(part.id)) continue;
+      if (part.id) distinct.add(part.id);
+      const id = digest(source, me, input.id, part.id ?? "");
+      if (this.store.get("ravenAnswers", id)) continue;
       const raven = part.id && this.store.get("ravens", part.id);
       const owner = raven && isOpenRaven(this.k, raven) ? raven.keeperThreadId : null;
-      let keeperThreadId = owner && isLiveKeeper(this.store, this.k.member(owner), "present") ? owner : null;
-      let problem = keeperThreadId ? null : part.id ? `Raven ${part.id} is closed, unknown or has no receiving Keeper.` : "The answer did not name a raven ID.";
-      if (keeperThreadId) {
-        const { n } = this.store.db.prepare(`SELECT count(*) AS n FROM tavern_records WHERE kind='ravenAnswers'
-          AND json_extract(data,'$.ravenId')=? AND json_extract(data,'$.keeperThreadId') IS NOT NULL`).get(part.id) as { n: number };
-        if (n >= answersPerRaven) {
-          keeperThreadId = null;
-          problem = `Raven ${part.id} has reached its answer limit. ${limitMessage("limits.ravens.answersPerRaven", answersPerRaven)}`;
-        }
-      }
-      const id = this.store.id("raven-answer");
-      const answer: RavenAnswer = { id, ravenId: part.id, keeperThreadId, at: input.at, link: input.link, line: keeperThreadId ? part.line : null, problem };
-      this.store.put("ravenAnswers", id, answer);
-      this.store.event(this.k.now(), keeperThreadId ?? this.home(), null, problem ? "raven.undelivered" : "raven.answer",
-        problem ?? `Unverified answer for raven ${part.id}.`, { ravenAnswerId: id });
+      const keeperThreadId = owner && isLiveKeeper(this.store, this.k.member(owner), "present") ? owner : null;
+      const problem = keeperThreadId ? null : part.id ? `Raven ${part.id} is closed, unknown or has no receiving Keeper.` : "The answer did not name a raven ID.";
+      const answer: RavenAnswer = { id, ravenId: part.id, keeperThreadId, at: input.at, link: input.link, line: keeperThreadId && part.line !== null ? clipped(part.line, lineChars) : null, problem };
+      const offer = part.id ? this.store.get("ravenAskOffers", part.id) ?? undefined : undefined;
+      if (keeperThreadId && part.id && part.line !== null && input.typed === true && source === this.config().source && this.config().answerAsks && (offer || part.handle)) {
+        this.store.put("ravenAnswers", id, answer);
+        pending.push({ answer, part: { ...part, id: part.id, line: part.line }, input, source, me, offer, single: parts.filter(p => p.id === part.id).length === 1 });
+      } else this.contextAnswer(answer);
     }
+  }
+  private contextAnswer(answer: RavenAnswer) {
+    if (answer.keeperThreadId && answer.ravenId && !answer.applied) {
+      const now = this.k.now(), { contextAnswersPerRavenPerHour: limit } = this.limits();
+      const { n } = this.store.db.prepare(`SELECT count(*) AS n FROM tavern_records WHERE kind='ravenAnswers'
+        AND json_extract(data,'$.ravenId')=? AND json_extract(data,'$.contextDeliveredAt')>?`).get(answer.ravenId, now - hour) as { n: number };
+      if (n >= limit) {
+        this.store.put("ravenAnswers", answer.id, { ...answer, line: null,
+          problem: answer.problem ?? `Too many context answers reached this raven in the last hour. ${limitMessage("limits.ravens.contextAnswersPerRavenPerHour", limit)}` });
+        return;
+      }
+      answer = { ...answer, contextDeliveredAt: now };
+    }
+    this.store.put("ravenAnswers", answer.id, answer);
+    this.answerNews(answer);
+  }
+  private answerNews(answer: RavenAnswer) {
+    this.store.event(this.k.now(), answer.keeperThreadId ?? this.home(), null,
+      answer.keeperThreadId ? "raven.answer" : "raven.undelivered", answer.feedback ?? answer.problem ?? `Unverified answer for raven ${answer.ravenId}.`, { ravenAnswerId: answer.id });
+  }
+  private async applyAskAnswers(pending: IncomingAskAnswer[]) {
+    for (const { answer, part, input, source, me, offer, single } of pending) {
+      try {
+        this.runtime.stopAll.assertRunning();
+        if (this.config().source !== source || !this.config().answerAsks) throw new Error("The raven source or ask setting changed. Open the Tavern card.");
+        const raven = this.store.get("ravens", part.id);
+        if (!raven || !isOpenRaven(this.k, raven) || raven.keeperThreadId !== answer.keeperThreadId) throw new Error("This raven is no longer open with that Keeper.");
+        const asks = this.openAsks(raven);
+        const entries = offer?.source === source ? offer.entries : [];
+        const entry = part.handle ? entries.find(e => String(e.handle) === part.handle) :
+          entries.length === 1 && asks.length === 1 ? entries[0] : undefined;
+        const help = `Use raven@tavern ${part.id}${entry ? `.${entry.handle}` : ".<ask number>"} <option> from the current reply.`;
+        if (!single || Array.from(firstLine(input.line!) ?? "").length > this.limits().lineChars)
+          throw new Error(`Give one short choice for this raven. ${help}`);
+        const ask = asks.find(a => a.id === entry?.askId);
+        if (!entry || !ask || input.at <= entry.sentAt) throw new Error(`No current ask matches this answer. ${help}`);
+        assertRavenAskCurrent(ask, entry.version, input.at, this.k.now(), this.runtime.config(ask.boardQuestId).keepers.clusterGrantMinutes);
+        const option = ravenOption(ask, part.line);
+        if (!option) throw new Error(`That option is not unambiguous. ${help}`);
+        const receipt = ravenAnswerReceipt(input, me, ask.id, raven.id, entry.version);
+        if (!receipt) throw new Error("Only your own typed reply can answer an ask.");
+        const { answersPerRaven } = this.limits();
+        const { n } = this.store.db.prepare(`SELECT count(*) AS n FROM tavern_records WHERE kind='ravenAnswers'
+          AND json_extract(data,'$.ravenId')=? AND json_extract(data,'$.applied')=1`).get(raven.id) as { n: number };
+        if (n >= answersPerRaven) throw new Error(`Raven ${raven.id} has reached its ask answer limit. ${limitMessage("limits.ravens.answersPerRaven", answersPerRaven)}`);
+        const result = await this.runtime.answerAsk(ask.id, option.id, null, "raven", true, receipt.surface, receipt);
+        answer.applied = true;
+        this.store.put("ravenAnswers", answer.id, answer);
+        if (result.clusterGrantError) throw new Error(result.clusterGrantError);
+        if (!result.awaitingClusterConfirmation && !(ask.kind === "cluster-write" && option.id === "confirm-run"))
+          void this.runtime.wakeKeeper(ask.keeperThreadId, "user answered via raven");
+        else if (result.awaitingClusterConfirmation) {
+          const saved = { ...answer, line: null, feedback: "Your approval was recorded. To authorize one run, send a separate reply with the exact confirmation choice below." };
+          this.store.put("ravenAnswers", saved.id, saved);
+          this.answerNews(saved);
+        }
+      } catch (error) {
+        const problem = cleanRavenDiagnostic(error instanceof Error ? error.message : "The ask could not be answered.", this.limits().stderrBytes);
+        this.contextAnswer({ ...answer, problem });
+      }
+    }
+    this.invalidate();
   }
   ingest(path: string, read: RavenRead) {
     if (this.runtime.stopAll.reason()) return;
@@ -186,6 +270,7 @@ export class Ravens {
     const now = this.k.now(), date = Math.floor(now / day), prior = this.sourceState(path);
     const alreadyWaiting = this.store.db.prepare(`SELECT 1 FROM tavern_records WHERE kind='ravens' AND json_extract(data,'$.state')='waiting-home' LIMIT 1`).get();
     let firstWaiting: string | undefined, hasRaven = false;
+    const pending: IncomingAskAnswer[] = [];
     let count = prior.day === date ? prior.count : 0;
     this.store.atomic(() => {
       const expired = this.store.db.prepare(`SELECT id FROM tavern_records WHERE kind='ravenSeen' AND json_extract(data,'$.at')<=?`).all(now - limits.dedupeHours * hour) as { id: string }[];
@@ -197,7 +282,7 @@ export class Ravens {
         if (this.store.get("ravenSeen", seen)) continue;
         this.store.put("ravenSeen", seen, { at: now });
         count++;
-        if (input.kind === "answer") { this.addAnswer(input, limits); continue; }
+        if (input.kind === "answer") { this.addAnswer(path, result.me, input, limits, pending); continue; }
         const line = input.line === null ? null : ravenLine(input.line, limits.lineChars);
         if (input.line !== null && line === null) continue;
         hasRaven = true;
@@ -222,9 +307,13 @@ export class Ravens {
     if (!alreadyWaiting && firstWaiting)
       void this.runtime.push(null, "A raven is waiting for a home Keeper", "Choose a home Keeper or set the raven aside in Tavern's common room.", `raven-home:${firstWaiting}`)
         .catch(error => this.runtime.bb.log.warn(`Tavern raven alert: ${String(error)}`));
+    if (pending.length) return this.applyAskAnswers(pending);
   }
-  private async command(path: string, operation: HostInput<"ravenCommand">["operation"], signal?: AbortSignal) {
+  private async command(path: string, operation: RavenOperation, signal?: AbortSignal) {
     const { bb } = this.runtime, settings = this.limits();
+    const key = operation.kind === "read" ? "source" : operation.kind === "reply" ? "reply" : null;
+    const pinned = key ? this.pin(key) : null;
+    if (key && pinned?.path !== path) throw new Error(this.applyMessage(key));
     const limits = commandLimits.parse(settings);
     const timeoutMs = settings.commandTimeoutMs + settings.hostGraceMs;
     const deadline = AbortSignal.timeout(timeoutMs);
@@ -244,12 +333,33 @@ export class Ravens {
     if (operation.kind !== "help" && this.runtime.stopAll.reason()) throw new Error("Stop all is active.");
     if (operation.kind === "read" && this.config().source !== path || operation.kind === "reply" && this.config().reply !== path)
       throw new Error("The raven command changed before it ran.");
-    return createHostPort(bb).call(hostId, "ravenCommand", { path, operation, blockedRoots, limits }, { signal: bounded, timeoutMs });
+    let wire: HostInput<"ravenCommand">["operation"];
+    if (operation.kind === "help") wire = operation;
+    else {
+      if (!pinned || pinned.path !== path || pinned.hostId !== hostId) throw new Error(this.applyMessage(key!));
+      wire = { ...operation, pin: pinned.pin };
+    }
+    const result = await createHostPort(bb).call(hostId, "ravenCommand", { path, operation: wire, blockedRoots, limits }, { signal: bounded, timeoutMs });
+    if (key && JSON.stringify(pinned) !== JSON.stringify(this.pin(key))) throw new Error("The raven command approval changed while it was running.");
+    return { ...result, hostId };
   }
-  async preflight(next: TavernSettings["ravens"], patch: Partial<TavernSettings["ravens"]>, signal?: AbortSignal) {
+  async preflight(next: TavernSettings["ravens"], patch: Partial<TavernSettings["ravens"]>, signal?: AbortSignal): Promise<RavenProgramPins> {
     if (patch.home !== undefined && next.home && !this.keepers().some(keeper => keeper.charge === next.home)) throw new Error("Choose a current top-level Keeper for the home.");
-    if (patch.source !== undefined || patch.reply !== undefined)
-      for (const path of new Set([next.source, next.reply].filter(Boolean))) await this.command(path, { kind: "help" }, signal);
+    const pins: RavenProgramPins = {};
+    const checked = new Map<string, NonNullable<RavenProgramPins["source"]>>();
+    for (const key of ["source", "reply"] as const) {
+      if (patch[key] === undefined) continue;
+      const path = next[key];
+      if (!path) { pins[key] = null; continue; }
+      let value = checked.get(path);
+      if (!value) {
+        const { hostId, pin } = await this.command(path, { kind: "help" }, signal);
+        if (!pin) throw new Error("The host did not return a raven command fingerprint.");
+        checked.set(path, value = { path, hostId, pin });
+      }
+      pins[key] = value;
+    }
+    return pins;
   }
   async poll(signal: AbortSignal) {
     const path = this.config().source;
@@ -260,7 +370,7 @@ export class Ravens {
     try {
       const output = await this.command(path, { kind: "read", cursor: this.cursor(path) }, signal);
       if (!output.read) throw new Error("The raven reader did not return a result.");
-      if (!signal.aborted && path === this.config().source) this.ingest(path, output.read);
+      if (!signal.aborted && path === this.config().source) await this.ingest(path, output.read);
       const jitter = Math.min(readJitterMs, readIntervalMs - 1);
       return readIntervalMs + randomInt(-jitter, jitter + 1);
     } catch (error) {
@@ -278,14 +388,42 @@ export class Ravens {
     this.replying.add(threadId);
     try {
       const home = this.home() === threadId;
-      const notices = home ? this.store.all("ravenAnswers").filter(a => a.problem && a.notifiedAt === undefined) : [];
-      const path = this.config().reply;
+      const notices = this.store.all("ravenAnswers").filter(a => (a.problem || a.feedback) && a.notifiedAt === undefined &&
+        (a.keeperThreadId ? a.ravenId === id && a.keeperThreadId === threadId : home));
+      const { source, reply: path, answerAsks } = this.config();
       const member = this.k.require(threadId, "keeper");
       const relative = `/plugins/tavern/tavern/raven/${id}`;
       const app = this.runtime.bb.server?.experimental_appUrl;
       const card = app ? new URL(relative, app).href : relative;
       const name = this.k.name(member).split(lineBreak).join(" ").replace(/[\p{Cc}\p{Cf}]/gu, "");
-      const payload = `[raven ${id}] ${name}: ${replyBody(text)}\n\nOpen the card in Tavern: ${card}${notices.length ? `\nNot delivered: ${[...new Set(notices.map(a => a.problem))].join(" ")}` : ""}`;
+      const sentAt = this.k.now();
+      const priorOffer = this.store.get("ravenAskOffers", id);
+      let nextHandle = priorOffer?.nextHandle ?? 1;
+      const notice = (applied: boolean) => [...new Set(notices.filter(a => !!a.keeperThreadId === applied).map(a => a.problem).filter(Boolean))].join(" ");
+      const tail = (notice(false) ? `\nNot delivered: ${notice(false)}` : "") + (notice(true) ? `\nNot applied: ${notice(true)}` : "") +
+        notices.filter(a => a.feedback).map(a => `\n${a.feedback}`).join("");
+      const base = `[raven ${id}] ${name}: ${replyBody(text)}\n\nOpen the card in Tavern: ${card}`;
+      const heading = `\n\nOpen asks (reply with raven@tavern ${id}.<ask number> <option>):\n`;
+      const omitted = "\nSome asks did not fit. Open the Tavern card to review them.";
+      const asks = path && source && answerAsks && isOpenRaven(this.k, raven) ? this.openAsks(raven) : [];
+      const entries: RavenAskOffers["entries"] = [];
+      let listing = "";
+      const { askListingChars } = this.limits();
+      const budget = askListingChars - Array.from(base + heading + tail + omitted).length;
+      let used = 0;
+      for (const ask of asks) {
+        const version = ravenAskVersion(ask);
+        const previous = priorOffer?.entries.find(entry => priorOffer.source === source && entry.version === version);
+        const handle = previous?.handle ?? nextHandle;
+        const section = (listing ? "\n\n" : "") + replyBody(describeRavenAsk(id, ask, handle, this.runtime.config(ask.boardQuestId).keepers.clusterGrantMinutes));
+        const size = Array.from(section).length;
+        if (used + size > budget) continue;
+        if (!previous) nextHandle++;
+        listing += section;
+        used += size;
+        entries.push({ askId: ask.id, version, handle, sentAt: previous?.sentAt ?? sentAt });
+      }
+      const payload = base + (listing ? heading + listing : "") + (entries.length < asks.length ? omitted : "") + tail;
       signal.throwIfAborted();
       const { repliesPerRaven, keeperRepliesPerHour } = this.limits();
       const owners = JSON.stringify(this.store.keeperEventOwners(threadId));
@@ -296,12 +434,22 @@ export class Ravens {
       if (forRaven >= repliesPerRaven) throw new Error(`This raven has reached its reply limit. ${limitMessage("limits.ravens.repliesPerRaven", repliesPerRaven)}`);
       if (lastHour >= keeperRepliesPerHour) throw new Error(`This Keeper has reached its hourly reply limit. ${limitMessage("limits.ravens.keeperRepliesPerHour", keeperRepliesPerHour)}`);
       this.event("raven.reply-attempted", raven, "Raven reply attempted.", { kind: "agent", threadId });
-      if (path) await this.command(path, { kind: "reply", id, text: payload }, signal);
+      if (path) {
+        try {
+          await this.command(path, { kind: "reply", id, text: payload }, signal);
+          this.store.remove("ravenReplyErrors", digest(path));
+        } catch (error) {
+          this.store.put("ravenReplyErrors", digest(path), { error: cleanRavenDiagnostic(error instanceof Error ? error.message : "The raven reply failed.", this.limits().stderrBytes) });
+          this.invalidate();
+          throw error;
+        }
+      }
       const reply = { text: payload, at: this.k.now(), sent: !!path };
       this.store.atomic(() => {
         const current = this.store.get("ravens", id);
         if (!current) throw new Error("The raven disappeared while replying.");
         this.store.put("ravens", id, { ...current, reply });
+        if (priorOffer || entries.length) this.store.put("ravenAskOffers", id, { source, nextHandle, entries });
         this.event("raven.replied", current, path ? "Raven reply sent." : "Raven reply kept in Tavern.", { kind: "agent", threadId });
         for (const answer of notices) this.store.put("ravenAnswers", answer.id, { ...answer, notifiedAt: reply.at });
       });

@@ -45,7 +45,7 @@ export const questNeedYouCount = (quest: Pick<BoardQuestSummary, "attention">, _
 export function summaryCountWords(count: number) { return plural(count, "new answer"); }
 
 type Release = NonNullable<CheckerHandoffHold["release"]>;
-const RELEASE_VIA: Record<Release["via"], string> = { banner: "from the ask banner", page: "from the Tavern page", phone: "from your phone", chat: "in chat", cli: "from the command line" };
+const RELEASE_VIA: Record<Release["via"], string> = { banner: "from the ask banner", page: "from the Tavern page", phone: "from your phone", chat: "in chat", raven: "through your raven source", cli: "from the command line" };
 /** How a checker-handoff hold was released, in words: the path, and the Keeper's ask when answering it was the release. */
 export const releaseWords = (release: Release) => release.askId ? `by answering the Keeper's ask, ${RELEASE_VIA[release.via]}` : RELEASE_VIA[release.via];
 

@@ -1,12 +1,31 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, constants, fstatSync, openSync, readSync, statSync, type Stats } from "node:fs";
+import { z } from "zod";
 import { homedir } from "node:os";
 import { operatorScript, operatorScriptRoots } from "../../host/operator-script";
-import { ravenRead } from "../../shared/raven";
+import { httpsLink, ravenInput, ravenRead } from "../../shared/raven";
 import { limitMessage, ravenCommandLimits, type RavenCommandLimits } from "../../shared/limits";
 import { utf8Limit } from "../instructions";
 
 const defaults = ravenCommandLimits.parse({});
+const ravenEnvelope = ravenRead.extend({ items: z.array(z.unknown()) });
 export const vettedRavenProgram = (path: string, blockedRoots: string[], resolvedOnly = false) => operatorScript(path, operatorScriptRoots(blockedRoots), resolvedOnly);
+
+export function fingerprintRavenProgram(path: string) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = fstatSync(fd);
+    if (!before.isFile()) throw new Error("A raven command must be a regular executable file.");
+    if (before.mode & 0o022) throw new Error("A raven command cannot be group- or world-writable.");
+    const hash = createHash("sha256"), chunk = Buffer.alloc(64 * 1024);
+    for (let n; (n = readSync(fd, chunk)) > 0;) hash.update(chunk.subarray(0, n));
+    const matches = (after: Stats) => before.dev === after.dev && before.ino === after.ino && before.mode === after.mode &&
+      before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs;
+    if (!matches(fstatSync(fd)) || !matches(statSync(path))) throw new Error("The raven command changed during inspection.");
+    return { sha256: hash.digest("hex"), mode: before.mode & 0o7777 };
+  } finally { closeSync(fd); }
+}
 
 type Run = { cursor?: string; id?: string; text?: string; limits?: Partial<RavenCommandLimits>; signal?: AbortSignal };
 export function runRavenCommand(path: string, args: string[], { cursor, id, text, limits, signal }: Run = {}) {
@@ -77,14 +96,16 @@ function checkCursor(cursor: string, bytes: number) {
 export function validateRavenRead(json: unknown, { itemsPerRead, cursorBytes, linkChars }: RavenCommandLimits) {
   if (json && typeof json === "object" && "items" in json && Array.isArray(json.items) && json.items.length > itemsPerRead)
     throw new Error(`The raven reader returned ${json.items.length} items; the limit is ${itemsPerRead}. The cursor did not advance. ${limitMessage("limits.ravens.itemsPerRead", itemsPerRead)}`);
-  const result = ravenRead.safeParse(json);
+  const result = ravenEnvelope.safeParse(json);
   if (!result.success) throw new Error("Raven reader output does not match the source contract.");
   checkCursor(result.data.cursor, cursorBytes);
-  for (const item of result.data.items) {
-    if (item.link.length > linkChars || item.links.some(link => link.length > linkChars))
-      throw new Error(`The raven reader returned an oversized link. ${limitMessage("limits.ravens.linkChars", linkChars)}`);
-  }
-  return result.data;
+  const goodLink = (link: unknown): link is string => typeof link === "string" && link.length <= linkChars && httpsLink(link) !== null;
+  const items = result.data.items.flatMap(raw => {
+    if (!raw || typeof raw !== "object" || !("links" in raw) || !Array.isArray(raw.links)) return [];
+    const parsed = ravenInput.safeParse({ ...raw, links: raw.links.filter(goodLink) });
+    return parsed.success && goodLink(parsed.data.link) ? [parsed.data] : [];
+  });
+  return { ...result.data, items };
 }
 export async function readRavens(path: string, cursor: string, signal?: AbortSignal, limits = defaults) {
   const stdout = await runRavenCommand(path, [], { cursor, signal, limits });

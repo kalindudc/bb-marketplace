@@ -172,7 +172,7 @@ function checkerSnapshotProblem(providerId: string | null | undefined) {
 }
 const briefMessageId = (text: string) => /^\[Tavern brief\] id=([^\r\n]+)\n/.exec(text)?.[1];
 
-import { authorize, commitUserAct, type UserActReceipt } from "./authority";
+import { assertRavenAnswerReceipt, authorize, commitUserAct, type UserActReceipt } from "./authority";
 import { isScoutClass, storedPhase, transitionQuest, workingSeats } from "./keeper/quest-lifecycle";
 import { TavernMemory } from "./memory";
 
@@ -247,6 +247,7 @@ export class TavernRuntime {
     }
     this.reviewCache = null;
     if (previous?.ravens.home !== next.ravens.home) this.ravens.deliverHome();
+    if (previous?.ravens.source !== next.ravens.source || previous?.ravens.reply !== next.ravens.reply) this.scopes?.refreshRavenGuards();
     if (!isDeepStrictEqual(previous?.scopes.sendTools, next.scopes.sendTools)) {
       if (previous) invalidateDrafts(this.keeper, approvedDrafts(this.keeper));
       this.scopes?.refreshCommunication();
@@ -978,6 +979,11 @@ export class TavernRuntime {
     clientAction: boolean, surface: string, receipt: UserActReceipt | undefined, preapproved: boolean, pullRequestChoices: PullRequestChoices, keeperAnswer = false,
   ) {
     const askId = ask.id;
+    if (via === "raven") {
+      this.stopAll.assertRunning();
+      if (!clientAction || preapproved || !this.config().ravens.answerAsks) throw new Error("Ask answers from ravens are off.");
+      assertRavenAnswerReceipt(ask, receipt, this.keeper.now(), this.config(ask.boardQuestId).keepers.clusterGrantMinutes);
+    }
     if (ask.effect?.type === "release-hold" && !clientAction) throw new Error("Releasing a checker-handoff hold requires an explicit client action; the Keeper cannot answer it.");
     if (ask.effect?.type === "lead-plan" && !clientAction) throw new Error("A lead plan needs your explicit answer on the card.");
     if (ask.effect?.type === "quest-start" && !clientAction) throw new Error("Quest placement needs your explicit answer on the card.");
@@ -1056,6 +1062,7 @@ export class TavernRuntime {
         after.push(async () => { await this.resetQuietQueue(ask.keeperThreadId); await this.loop.recover(ask.keeperThreadId, true); });
       },
     };
+    if (via === "raven") this.stopAll.assertRunning();
     const mintClusterGrant = cluster && optionId === "confirm-run" && this.keeper.store.get("asks", askId)?.state === "open";
     try {
       this.keeper.answerAsk(askId, optionId, note, via, keeperAnswer ? "keeper" : preapproved ? "preapproval" : "user", surface, effects, receipt);

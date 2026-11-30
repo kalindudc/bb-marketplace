@@ -11,13 +11,15 @@ export function httpsLink(value: string) {
   } catch { return null; }
 }
 const link = z.string().refine(value => httpsLink(value) !== null, "Use an HTTPS link without credentials.");
+export const ravenProgramPin = z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), mode: z.number().int().min(0).max(0o7777) }).strict();
+export type RavenProgramPins = Partial<Record<"source" | "reply", { path: string; hostId: string; pin: z.infer<typeof ravenProgramPin> } | null>>;
 export const ravenFields = z.object({
-  source: z.string(), reply: z.string(), home: z.string(),
+  source: z.string(), reply: z.string(), home: z.string(), answerAsks: z.boolean(),
 }).strict();
 
 export const ravenInput = z.object({
   id: z.string().min(1), kind: z.enum(["raven", "answer"]), by: z.string().min(1), at: z.number().int().min(0).max(8_640_000_000_000_000), link,
-  line: z.string().nullable(), links: z.array(link), ravenIds: z.array(ravenId),
+  line: z.string().nullable(), links: z.array(link), ravenIds: z.array(ravenId), typed: z.boolean().optional(),
 }).strict();
 export const ravenRead = z.object({ me: z.string().min(1), cursor: z.string().refine(value => !value.includes("\0")), items: z.array(ravenInput) }).strict();
 export type RavenRead = z.infer<typeof ravenRead>;
@@ -33,11 +35,11 @@ export const ravenSchema = z.object({
 export type Raven = z.infer<typeof ravenSchema>;
 export const ravenAnswerSchema = z.object({
   id: z.string(), ravenId: ravenId.nullable(), keeperThreadId: z.string().nullable(), at: z.number(), link,
-  line: z.string().nullable(), problem: z.string().nullable(), notifiedAt: z.number().optional(),
+  line: z.string().nullable(), problem: z.string().nullable(), applied: z.literal(true).optional(), contextDeliveredAt: z.number().optional(), feedback: z.string().optional(), notifiedAt: z.number().optional(),
 });
 export type RavenAnswer = z.infer<typeof ravenAnswerSchema>;
 export const ravenFactsSchema = z.object({
-  lastGoodRead: z.number().nullable(), itemsToday: z.number(), lastError: z.string().nullable(),
+  lastGoodRead: z.number().nullable(), itemsToday: z.number(), lastError: z.string().nullable(), replyError: z.string().nullable().optional(),
   undelivered: z.array(z.object({ link, reason: z.string() })),
   keepers: z.array(z.object({ charge: z.string(), name: z.string() })),
 });

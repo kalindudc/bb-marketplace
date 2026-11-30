@@ -238,9 +238,10 @@ export class SetupService {
             lines.splice(0, lines.length, ...probes, ...lines.filter(line => !replaced.has(line.key)));
             if (lines.some(line => line.status === "fail")) return failed(lines);
           }
+          let pins: import("../../shared/raven").RavenProgramPins | undefined;
           if (patch.user.ravens) {
             if (!this.ravenPreflight) return failed([...lines, { key: "ravens", status: "fail", message: "Raven preflight is unavailable." }]);
-            try { await this.ravenPreflight(plan.snapshot.effective.ravens, patch.user.ravens, signal); }
+            try { pins = await this.ravenPreflight(plan.snapshot.effective.ravens, patch.user.ravens, signal); }
             catch (error) { signal?.throwIfAborted(); return failed([...lines, { key: "ravens", status: "fail", message: message(error) }]); }
             signal?.throwIfAborted();
             lines.push({ key: "ravens", status: "pass", message: "Raven settings passed preflight." });
@@ -256,7 +257,7 @@ export class SetupService {
               !isDeepStrictEqual(plan.snapshot.effective.classes[id], rebased.snapshot.effective.classes[id])))
               throw new Error("A setting used by preflight changed while the checks were running. Review a fresh proposal.");
             applied = this.settings.atomic(() => commitUserAct(this.keeper, this.settings.now, authority, () => {
-              const decision = this.settings.applySetup(patch, latest.revision, "Applied a Tavern setup proposal", record.proposal.threadId);
+              const decision = this.settings.applySetup(patch, latest.revision, "Applied a Tavern setup proposal", record.proposal.threadId, pins);
               if (!decision) throw new Error("The proposal did not change settings.");
               record.proposal = { ...record.proposal, preflight: lines, state: "applied", decisionId: decision.id };
               return this.save(record);

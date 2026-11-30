@@ -14,7 +14,7 @@ Every thread in bb also gets a Journal, which is a live checklist with steps, ev
 
 A Keeper is a lead thread that holds one goal for you. Keepers delegate by default and act directly within their quest only for tiny one-turn work or when you ask.
 
-A Keeper opens one board quest. A top-level Keeper without a live quest can take up an [unverified raven](ravens.md) and open a scouting quest. A raven can also lead to a new plan for an existing quest. Either way, that plan needs an explicit greenlight from you in Tavern. Ravens never count as your words or approval.
+A Keeper opens one board quest. A top-level Keeper without a live quest can take up an [unverified raven](ravens.md) and open a scouting quest. A raven can also lead to a new plan for an existing quest. Either way, that plan needs an explicit greenlight. A raven is not your approval; an authenticated typed reply to a listed ask can supply it.
 
 Tavern records whether your message is a steer, a question, an aside, a new goal or a standing rule. An aside asks for no work. Questions, asides and rules do not block work already underway. A request for work outside the quest's goal, however small, gets a choice card for a side quest or a new Keeper, not another quest in that thread. Refreshing a Keeper moves its existing quests and open requests to the new thread. Existing threads with multiple quests keep them.
 

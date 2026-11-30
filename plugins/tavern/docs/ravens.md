@@ -4,7 +4,7 @@ A raven is a short note from outside Tavern. It reaches a Keeper as an **unverif
 
 A note can start with `raven@tavern`, followed by what you want checked and a link. A source can also turn an action such as a reaction into a raven with no text. Tavern compares the links to live quests’ opening requests and steers, reports, journal evidence, pull requests, merge asks, and summaries. A matching quest’s top Keeper gets the raven. If different Keepers match, the home Keeper gets it and asks in Tavern if the context is unclear. If nothing matches, the raven goes home. If the home is unavailable or unset, the common room shows a Needs you card. Pick a Keeper or set the raven aside.
 
-The Keeper checks the source context. It can open a scouting quest if it has no live quest, make the next plan for one of its own quests raven-led, or set the raven aside with a reason. A raven-led plan always waits for your approval in Tavern, even if you normally allow automatic greenlights for small plans. A raven cannot answer an ask, release a hold, change a rule, resume a quest, or count as your words in a brief or decision.
+The Keeper checks the source context. It can open a scouting quest if it has no live quest, make the next plan for one of its own quests raven-led, or set the raven aside with a reason. A raven-led plan always waits for your explicit approval, even if you normally allow automatic greenlights for small plans. The raven itself cannot answer an ask or count as your words in a brief or decision. Only a separate typed reply from you can answer a listed ask.
 
 The Keeper’s chat card shows the line, links, and outcome. The Ledger shows waiting ravens and today’s outcomes. A quest or plan that came from one links back to its raven.
 
@@ -12,7 +12,7 @@ The Keeper’s chat card shows the line, links, and outcome. The Ledger shows wa
 
 In **Tavern Settings → Ravens**, choose a **Home Keeper** and enter the **Read command**. Leave the read command blank to turn off new reads. Choose an optional **Reply command** if you want the Keeper to reply outside Tavern. Without it, replies stay on the raven card. Tavern keeps the home Keeper out of the cellar and carries your choice over when you refresh the Keeper.
 
-Use absolute paths to executable files on bb’s primary host, outside project checkouts, agent environments, and thread storage. Enter the resolved path, not a shell command or a symlink. Changing the commands runs each configured program with `--help` before saving. Implement help as an exit-zero check that neither reads nor sends messages. Only you can change these settings. A setup proposal can stage `ravens.source`, `ravens.reply`, and `ravens.home`, but it only takes effect when you apply it. Imports, settings-file loads, the settings CLI, and backup restores do not authorize new raven programs.
+Use absolute paths to executable files on bb’s primary host, outside project checkouts, agent environments, and thread storage. Enter the resolved path, not a shell command or a symlink. Apply runs `--help` for each changed command and records its SHA-256 fingerprint and file mode. Commands cannot be group- or world-writable. Tavern checks the same primary host, path, fingerprint and mode before each run. If a file changes, inspect it and choose **Reapply commands**. This pins the files, not their interpreters, imports, or programs found through `PATH`. Tavern protects each program file and its containing folder in local guarded scopes; use a dedicated folder and run script interpreters in isolated mode (for example, `python3 -I`). Watch mode detects writes but cannot undo them. Implement help as an exit-zero check that neither reads nor sends messages. Only you can change these settings. **Answer asks from ravens** is on by default. Turn it off to keep outside replies as context. A setup proposal can stage `ravens.source`, `ravens.reply`, `ravens.home`, and `ravens.answer_asks`, but it only takes effect when you apply it. Imports, settings-file loads, the settings CLI, and backup restores do not authorize new raven programs.
 
 Settings shows the last successful read, the number of new source items today (UTC), the last error, and items that Tavern could not deliver. Stop all suspends reads. Ravens and answers wait for the regular Keeper delivery gates, including Pause Keepers, Closing time, typing holds, and a Keeper stopped by hand.
 
@@ -22,7 +22,7 @@ Tavern runs the command without a shell or arguments. By default it reads about 
 
 Return one JSON object. By default it must fit within 256 KiB and contain no more than 50 items. If the source returns too many items, Tavern says how many it received and rejects the whole read without advancing the cursor. Have the source return a page within the limit, with a cursor for the next page.
 
-Use a stable source item ID and treat `TAVERN_RAVEN_CURSOR` as opaque. It is empty on the first run and advances only after a good read. Use a short cursor without null characters; the default limit is 4,096 UTF-8 bytes. Tavern remembers accepted item IDs for 24 hours by default and checks each item’s `by` against `me`.
+Tavern drops malformed items or items with unusable source links, removes unusable context links, and advances the cursor for the remaining valid page. An invalid envelope or overfull page still fails the read. Use a stable source item ID and treat `TAVERN_RAVEN_CURSOR` as opaque. It is empty on the first run and advances only after a good read. Use a short cursor without null characters; the default limit is 4,096 UTF-8 bytes. Tavern remembers accepted item IDs for 24 hours by default and checks each item’s `by` against `me`.
 
 ```json
 {
@@ -32,6 +32,7 @@ Use a stable source item ID and treat `TAVERN_RAVEN_CURSOR` as opaque. It is emp
     "id": "note-42",
     "kind": "raven",
     "by": "reader-user",
+    "typed": true,
     "at": 1800000000000,
     "link": "https://chat.example/notes/42",
     "line": "raven@tavern Can you check why the lantern check fails?",
@@ -43,7 +44,7 @@ Use a stable source item ID and treat `TAVERN_RAVEN_CURSOR` as opaque. It is emp
 
 `at` is Unix time in milliseconds. Use HTTPS links without credentials. By default each link can have up to 2,048 characters and Tavern keeps up to 10 unique context links in addition to the source link. For a thread reply or reaction, include the thread root in the permalink or in `links` so it can match the original conversation. A `raven` may have `line: null` for a reaction. A text note must start its command line with `raven@tavern`, outside a quote. Tavern saves only the addressed line, rather than the surrounding conversation. By default it keeps 280 characters, assigns up to 10 ravens per Keeper in a rolling hour, and delivers up to three raven or answer facts per tick. Overflow at assignment is recorded as not delivered.
 
-The source is responsible for verifying authorship before it reports `by`. In a chat service, only count reactions the user actually made and notes or answers the user actually typed. Exclude bots, app-written messages, and Keeper replies. Tavern checks the source’s reported identity again, but cannot prove who typed an item.
+The source is responsible for verifying authorship before it reports `by`. In a chat service, only count reactions the user actually made and notes or answers the user actually typed. Exclude bots, app-written messages, and Keeper replies. Set `typed: true` only when the source verified the user typed the line. Do not set it for a reaction or text acquired another way. Tavern checks `by` against `me` and requires `typed: true` before applying an ask answer. Trust your reader as you would the client you use to answer asks.
 
 ## Reply and answer contract
 
@@ -53,7 +54,13 @@ By default Tavern allows 10 reply attempts per raven and 10 per Keeper in a roll
 
 To return an answer, the reader emits an item with `kind: "answer"`. For example, set `line` to `raven@tavern k7m2 approved, p3x9 use the staging branch` and `ravenIds` to `[]`. Separate parts with a comma or semicolon before the next ID. For a reply whose Raven ID comes from the surrounding conversation instead of the line, provide it in `ravenIds`. An ordinary four-letter word after a comma is not a new ID: `raven@tavern k7m2 use staging, then retry` is one answer.
 
-An answer goes to the Keeper holding that raven and is still unverified. The Keeper points you to the Tavern card. **Even “approved” never greenlights a plan from outside Tavern.** Unknown or closed IDs and answers above the per-raven cap (10 by default) are recorded as not delivered and noted in the home Keeper’s next reply.
+A sent Keeper reply lists open user asks from the raven’s quest, with the ask kind, question, choices, and any deadline. Only asks whose full details fit are listed. Commands, drafts, changes and undo instructions can be included in the private reply. Tavern never lists another Keeper’s asks or asks from another quest, Keeper- or Tavern-only asks, notice-only records, or communication holds still awaiting Keeper review. A raven without a matched or accepted quest has no asks to list. Reply with the raven ID, a dot, the ask’s number, and an option ID or label, for example `raven@tavern k7m2.2 Keep what we have`. You can omit the number when exactly one offered ask is still open. An unambiguous `approve`, `approved`, `yes` or `ok` selects its approval option; use the exact label or ID for other choices. If you reply in a thread where the source supplies the raven ID, you can omit the ID for a single open ask.
+
+Tavern applies your choice through the same checks as a card answer, records that it came from your configured source, and wakes the Keeper. This covers every card option, including placement and side-quest choices. A reply must be typed after the options were sent; it cannot answer a withdrawn, changed, previously answered or expired ask. Ambiguous replies are not applied; the Keeper’s next reply tells you how to choose. Concluding by raven keeps every pull request, just as a card answer with no pull request actions selected does. An applied ask answer returns you from Closing time as a card answer would; the initial approval of a cluster write still waits for its separate confirmation and does not return you.
+
+An ask that needs approval and immediate confirmation still needs two different typed messages. For a guarded cluster write, first approve the exact command. Wait for the Keeper to send the new confirmation option, then answer `Run it now` or `confirm-run` within the configured cluster window. Type exactly `Run it now` or `confirm-run` after the new handle, for example `raven@tavern k7m2.2 Run it now`. Loose words such as `approve`, `approved`, `yes`, and `ok` never confirm. Tavern does not combine the two steps in one message.
+
+The home Keeper reports unknown or closed IDs in its next reply. The per-raven lifetime cap is 10 applied ask answers by default. Refused choices and unverified context do not count towards it. Instead, Tavern delivers up to 10 context answers or refusal notices per raven in a rolling hour. Overflow is recorded without waking the Keeper.
 
 ## Tune the limits
 
@@ -69,7 +76,9 @@ Find these limits under **Settings → Limits → Raven limits** by label, help 
 | `items_per_read` | 50 source items |
 | `replies_per_raven` | 10 attempts |
 | `keeper_replies_per_hour` | 10 attempts |
-| `answers_per_raven` | 10 delivered answers |
+| `answers_per_raven` | 10 applied ask answers |
+| `context_answers_per_raven_per_hour` | 10 context answers or refusal notices |
+| `ask_listing_chars` | 4,000 characters for a reply with full asks |
 | `output_bytes` | 262,144 bytes of standard output |
 | `stderr_bytes` | 400 bytes for the error excerpt |
 | `cursor_bytes` | 4,096 UTF-8 bytes |

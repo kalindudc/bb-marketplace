@@ -879,10 +879,12 @@ function LimitsSection() {
 function RavenSettingsForm({ current, api }: { current: SettingsView["effective"]["ravens"]; api: Api }) {
   const facts = experimental_useRpcQuery({ contract: rpcContract, method: "ravenFacts", input: null });
   const [draft, setDraft] = useState(current);
-  const change = (key: keyof typeof draft, value: string) => setDraft(prior => ({ ...prior, [key]: value }));
-  const edited = Object.fromEntries((["source", "reply", "home"] as const).filter(key => draft[key] !== current[key]).map(key => [key, draft[key]]));
-  return <SettingsCard title="Source and home Keeper" hint="Read short notes from a source you trust. A raven never carries approval." glyph="raven" guardrail>
-    <form onSubmit={event => { event.preventDefault(); void api.save({ ravens: edited }); }}>
+  const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => setDraft(prior => ({ ...prior, [key]: value }));
+  const edited = Object.fromEntries((["source", "reply", "home", "answerAsks"] as const).filter(key => draft[key] !== current[key]).map(key => [key, draft[key]]));
+  const reapply = !Object.keys(edited).length && !!(current.source || current.reply);
+  const patch = reapply ? { source: current.source, reply: current.reply } : edited;
+  return <SettingsCard title="Source and home Keeper" hint="Choose a source you trust for outside notes and your typed replies." glyph="raven" guardrail>
+    <form onSubmit={event => { event.preventDefault(); void api.save({ ravens: patch }); }}>
       <Row label="Read command" setting="ravens.source" search="ravens.source read executable poll" help="Absolute path to an executable outside agent checkouts and thread storage. Leave empty to turn ravens off." control={id => <input id={id} type="text" className="tv-in" value={draft.source} autoComplete="off" onChange={event => change("source", event.target.value)} />} />
       <Row label="Reply command" setting="ravens.reply" search="ravens.reply send executable" help="Optional executable. Leave empty to keep Keeper replies in Tavern." control={id => <input id={id} type="text" className="tv-in" value={draft.reply} autoComplete="off" onChange={event => change("reply", event.target.value)} />} />
       <Row label="Home Keeper" setting="ravens.home" search="ravens.home charge picker" help="Ravens with no clear match go here. Refresh Keeper carries this setting to the successor." control={id => <select id={id} className="tv-select" value={draft.home} onChange={event => change("home", event.target.value)}>
@@ -890,14 +892,16 @@ function RavenSettingsForm({ current, api }: { current: SettingsView["effective"
         {draft.home && !facts.data?.keepers.some(k => k.charge === draft.home) && <option value={draft.home}>Current home (unavailable)</option>}
         {facts.data?.keepers.map(keeper => <option key={keeper.charge} value={keeper.charge}>{keeper.name}</option>)}
       </select>} />
-      <div className="tv-raven-links"><button type="submit" className="btn sm pri" disabled={api.pending || !Object.keys(edited).length}>Apply</button>
-        <span className="m">Changing a command runs its <code>--help</code> check first.</span></div>
+      <Row label="Answer asks from ravens" setting="ravens.answerAsks" search="approve decline confirmation typed reply external ask answers" help="Only a typed reply from you can answer an ask shown in a Keeper’s raven reply." control={id => <Toggle id={id} checked={draft.answerAsks} disabled={api.pending} onChange={value => change("answerAsks", value)} />} />
+      <div className="tv-raven-links"><button type="submit" className="btn sm pri" disabled={api.pending || !Object.keys(patch).length}>{reapply ? "Reapply commands" : "Apply"}</button>
+        <span className="m">Apply checks each command you change with <code>--help</code> and records its file fingerprint.</span></div>
     </form>
     {facts.error && <p className="tv-problem" role="alert">Could not read raven health: {facts.error.message}</p>}
     {facts.data && <div className="tv-set-row" data-settings-row="raven health items today last good read last error not delivered">
       <div>
         <p>Last good read: {facts.data.lastGoodRead === null ? "None" : new Date(facts.data.lastGoodRead).toLocaleString()}. Items today: {facts.data.itemsToday}.</p>
-        {facts.data.lastError && <p role="status">Last error: {facts.data.lastError}</p>}
+        {facts.data.lastError && <p role="status">Last read error: {facts.data.lastError}</p>}
+        {facts.data.replyError && <p role="status">Last reply error: {facts.data.replyError}</p>}
         <details><summary>Not delivered ({facts.data.undelivered.length})</summary>
           {facts.data.undelivered.length > 0 && <ul>{facts.data.undelivered.map((item, i) => <li key={i}><a href={item.link} target="_blank" rel="noreferrer">Open source</a> · {item.reason}</li>)}</ul>}
         </details>

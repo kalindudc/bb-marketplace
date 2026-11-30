@@ -4,7 +4,7 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { rpcContract } from "../../../src/shared/contract";
 import { ravenSchema } from "../../../src/shared/raven";
-import { RavenCard, RavensLedger, RavenHomeForm } from "../../../src/ui/page/ravens";
+import { RavenCard, RavensLedger, RavenHomeForm, RavenView } from "../../../src/ui/page/ravens";
 import { settingsView } from "../../../src/ui/page/fixtures-insights";
 import { emptyRoom, registry } from "../../../src/ui/page/fixtures";
 import { NeedsYouQueue } from "../../../src/ui/page/asks";
@@ -22,7 +22,16 @@ it("shows an unverified raven and the recorded outcome, with ordinary links", as
     expect(slot.getByText("Unverified")).toBeTruthy();
     expect(slot.getByText("Taken up for the next plan.")).toBeTruthy();
     expect(slot.getByRole("link", { name: "Open source" }).getAttribute("href")).toBe(raven.link);
-    expect(slot.getByText(/can’t answer asks/)).toBeTruthy();
+    expect(slot.getByText(/Only your typed reply to a listed ask/)).toBeTruthy();
+  } finally { slot.lifecycle.unmount(); }
+});
+
+it("says ask answers are off when the raven RPC reports them disabled", async () => {
+  const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({ id: "raven", path: "raven", title: "Raven", icon: "tavern", component: () => <RavenView id="k7m2" /> })) }));
+  const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { pluginId: "tavern", rpc: { raven: () => ({ ...raven, answerAsks: false }) } });
+  try {
+    expect(await slot.findByText(/Ask answers from ravens are off/)).toBeTruthy();
+    expect(slot.queryByText(/Only your typed reply/)).toBeNull();
   } finally { slot.lifecycle.unmount(); }
 });
 

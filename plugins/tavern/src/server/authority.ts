@@ -1,5 +1,7 @@
 import { PluginCliError, experimental_PluginRpcRefusal, type ExperimentalPluginRpcHandlerContext } from "@get-bb/plugin-sdk";
 import type { Ask } from "../shared/schema";
+import type { RavenInput } from "../shared/raven";
+import { assertRavenAskCurrent } from "./ravens/asks";
 import type { KeeperStore } from "./keeper/store";
 
 import { AUTHORITY, type Act, type AuthorityLevel } from "../shared/authority";
@@ -36,6 +38,20 @@ export function requireUserAct(context: ExperimentalPluginRpcHandlerContext | un
   return receipt;
 }
 export type UserActReceipt = { act: Act; surface: string; attribution: string; threadId?: string; grant?: string; references?: Record<string, string> };
+const ravenSurface = "user-configured raven source";
+export function ravenAnswerReceipt(input: RavenInput, me: string, askId: string, ravenId: string, version: string): UserActReceipt | undefined {
+  if (input.kind !== "answer" || input.typed !== true || input.by !== me) return;
+  authorize("answerAsk", { level: "user-explicit", receipt: ravenSurface });
+  return { act: "answerAsk", surface: ravenSurface, attribution: "typed by the user through the configured raven source",
+    references: { askId, ravenId, itemId: input.id, link: input.link, version, at: String(input.at) } };
+}
+export function assertRavenAnswerReceipt(ask: Ask, receipt: UserActReceipt | undefined, now: number, clusterGrantMinutes: number) {
+  const references = receipt?.references;
+  if (receipt?.act !== "answerAsk" || receipt.surface !== ravenSurface || receipt.threadId || references?.askId !== ask.id ||
+      !references.itemId || !references.link || !references.version || !/^\d+$/.test(references.at ?? ""))
+    throw new Error("A raven answer needs a receipt from your configured source.");
+  assertRavenAskCurrent(ask, references.version, Number(references.at), now, clusterGrantMinutes);
+}
 export function assertQuestStartAnswer(ask: Ask, receipt: UserActReceipt | undefined, by: NonNullable<Ask["answer"]>["by"], via: NonNullable<Ask["answer"]>["via"]) {
   if (by !== "user" || receipt?.act !== "answerAsk" || receipt.references?.askId !== ask.id || receipt.threadId || via === "cli" || via === "timer")
     throw new Error("Quest placement needs your explicit answer on this card.");

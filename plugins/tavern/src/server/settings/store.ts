@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { KeeperStore } from "../keeper/store";
+import type { RavenProgramPins } from "../../shared/raven";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { settingsSchema, settingsPatchSchema, settingsUpdateSchema, sparseTunablesSchema, settingsEvidenceSchema, tuningSuggestionSchema,
@@ -262,7 +264,7 @@ export class SettingsStore {
       }),
     };
   }
-  private commit(revision: number, next: State, by: SettingDecision["by"], reason: string, evidence: SettingsEvidence | null = null, questId: string | null = null, threadId: string | null = null, reversible = true, repairMachines = false, ravenPreflight = false) {
+  private commit(revision: number, next: State, by: SettingDecision["by"], reason: string, evidence: SettingsEvidence | null = null, questId: string | null = null, threadId: string | null = null, reversible = true, repairMachines = false, ravenPreflight?: RavenProgramPins) {
     const why = reasonSchema.parse(reason);
     if (evidence !== null) settingsEvidenceSchema.parse(evidence);
     const result = this.db.transaction(() => {
@@ -280,6 +282,15 @@ export class SettingsStore {
       const changedRavens = !isDeepStrictEqual(beforeRavens, effective.ravens);
       if (changedRavens && !ravenPreflight) throw new Error("Change commands and the home Keeper in Settings, Ravens, or apply a setup proposal to check the commands.");
       this.validate(effective);
+      if (ravenPreflight && Object.keys(ravenPreflight).length) {
+        for (const key of ["source", "reply"] as const) {
+          const pin = ravenPreflight[key];
+          if ((pin !== undefined || effective.ravens[key] !== beforeRavens[key]) && (pin?.path ?? "") !== effective.ravens[key])
+            throw new Error("A raven command changed during Apply; try again.");
+        }
+        const records = new KeeperStore(this.db);
+        records.put("ravenProgramPins", "active", { ...records.get("ravenProgramPins", "active"), ...ravenPreflight });
+      }
       const undo = diff(current.value, parsed);
       if (!undo.length && !repaired) return null;
       const changes = displayChanges(current.value, parsed);
@@ -297,7 +308,7 @@ export class SettingsStore {
     if (result) this.notifyChanged();
     return result;
   }
-  update(input: SettingsUpdate, threadId: string | null = null, ravenPreflight = false) {
+  update(input: SettingsUpdate, threadId: string | null = null, ravenPreflight?: RavenProgramPins) {
     const parsed = settingsUpdateSchema.parse(input), current = this.state();
     if (current.revision !== parsed.revision) throw new SettingsConflict(current.revision);
     if (current.policy.state === "invalid" && (parsed.patch.machines && !own(parsed.patch.machines, "rules") || parsed.reset?.some(key => key.startsWith("machines."))))
@@ -310,9 +321,9 @@ export class SettingsStore {
     if (user.tavern?.ambientMotion !== undefined) user = { ...user, tavern: { ...user.tavern, hearthFlicker: user.tavern.ambientMotion !== "off" } };
     return this.commit(revision, { ...current.value, user, pinned, tuned: tuned ?? current.value.tuned }, "user", why, null, null, threadId, true, true);
   }
-  applySetup(patch: SettingLayers, revision: number, why: string, threadId: string | null) {
+  applySetup(patch: SettingLayers, revision: number, why: string, threadId: string | null, ravenPreflight?: RavenProgramPins) {
     const current = this.state();
-    return this.commit(revision, setupLayers(current.value, patch), "user", why, null, null, threadId, true, false, true);
+    return this.commit(revision, setupLayers(current.value, patch), "user", why, null, null, threadId, true, false, ravenPreflight);
   }
   applyTuned(values: SparseTunables, why: string, evidence: SettingsEvidence, by: "tavern" | "user" = "tavern") {
     if (this.read().tuning.mode === "off") throw new Error("Tuning is off; only your settings and pins apply.");

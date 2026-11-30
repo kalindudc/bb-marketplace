@@ -323,7 +323,7 @@ export function rpcHandlers(
     askHistory: ({ threadId, cursor }) => askHistory(k.store, threadId, cursor),
     raven: ({ id, threadId }) => {
       const raven = k.store.get("ravens", id);
-      return raven && (!threadId || raven.keeperThreadId === k.succession.current(threadId)) ? raven : null;
+      return raven && (!threadId || raven.keeperThreadId === k.succession.current(threadId)) ? { ...raven, answerAsks: runtime.config().ravens.answerAsks } : null;
     },
     ravenFacts: () => runtime.ravens.facts(),
     dropWaitingRaven: ({ id }) => { runtime.ravens.dropWaiting(id); return null; },

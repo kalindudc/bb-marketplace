@@ -39,6 +39,7 @@ The main table uses snake_case paths for TOML. The Limits table uses the camelCa
 | `ravens.source` | Absolute path to the trusted raven reader. Empty turns off new reads. | `""` | User only |
 | `ravens.reply` | Absolute path to the trusted reply executable. Empty keeps replies in Tavern. | `""` | User only |
 | `ravens.home` | Charge of the top-level Keeper for unmatched or tied ravens. Empty leaves them in the common room. | `""` | User only |
+| `ravens.answer_asks` | Lets authenticated typed replies answer asks shown in a Keeper’s raven reply. Off leaves replies as context only. | `true` | User only |
 | `away.never_while_closed` | Lists kinds to stop in the next Closing time window. | `["merge","deploy","production","sends-as-you","delete","other-writes"]` | User |
 | `away.default_end_state` | Preselects the outcome to aim for at the next Closing time. | `"drafts-ready"` | User; Plain |
 | `away.default_allow_watched` | Preselects whether watched work can continue while closed. | `false` | User; Plain |
@@ -121,11 +122,13 @@ Open Settings, Limits for storage and delivery budgets. Only the user or a plain
 | `limits.ravens.factsPerTick` | 3 facts | Bounds raven and answer facts in one Keeper tick. |
 | `limits.ravens.lineChars` | 280 characters | Clips the addressed note or answer. |
 | `limits.ravens.linksPerRaven` | 10 context links | Keeps unique context links in addition to the source link. |
-| `limits.ravens.linkChars` | 2,048 characters | Rejects a read containing an oversized link. |
+| `limits.ravens.linkChars` | 2,048 characters | Drops an oversized context link or an item with an oversized source link. |
 | `limits.ravens.itemsPerRead` | 50 items | Rejects the whole read above this count without advancing the cursor. |
 | `limits.ravens.repliesPerRaven` | 10 attempts | Caps local and external replies for one raven, including failed sends. |
 | `limits.ravens.keeperRepliesPerHour` | 10 attempts | Caps reply attempts per Keeper in a rolling hour. |
-| `limits.ravens.answersPerRaven` | 10 delivered answers | Records extra answers as not delivered. |
+| `limits.ravens.answersPerRaven` | 10 applied answers | Counts only applied ask answers, not refused choices or context. |
+| `limits.ravens.contextAnswersPerRavenPerHour` | 10 context answers | Paces contextual replies and refused-choice notices to a Keeper without spending the applied-answer quota. |
+| `limits.ravens.askListingChars` | 4,000 characters | Skips asks when their full details do not fit with the reply. |
 | `limits.ravens.outputBytes` | 262,144 bytes | Bounds a raven command's standard output. |
 | `limits.ravens.stderrBytes` | 400 bytes | Bounds the error excerpt. |
 | `limits.ravens.cursorBytes` | 4,096 bytes | Bounds the opaque cursor passed to the reader. |

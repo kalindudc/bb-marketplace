@@ -1,4 +1,4 @@
-import { assertQuestStartAnswer, authorize, commitUserAct, type UserActReceipt } from "../authority";
+import { assertQuestStartAnswer, assertRavenAnswerReceipt, authorize, commitUserAct, type UserActReceipt } from "../authority";
 import { QuestAuthority } from "../quest-authority";
 import { MERGE_APPROVAL_MS } from "../merge-approvals";
 import { changeSpendBudget } from "../spend-budget";
@@ -1847,6 +1847,10 @@ export class Keeper {
   ) {
     const ask = this.store.get("asks", askId);
     if (!ask) throw new Error("Unknown ask");
+    if (via === "raven") {
+      if (by !== "user" || !this.settings().ravens.answerAsks) throw new Error("Ask answers from ravens are off.");
+      assertRavenAnswerReceipt(ask, receipt, this.now(), this.settings(ask.boardQuestId).keepers.clusterGrantMinutes);
+    }
     if (ask.effect && needsKeeperReview(ask.effect)) throw new Error("The Keeper must review the held communication first.");
     const heldCommunication = ask.effect?.type === "communication-hold" ? ask.effect.hold : undefined;
     if (ask.kind === "sends-as-you" && (by !== "user" || optionId === "delegate" || heldCommunication && !["acknowledge", "deny"].includes(optionId)))
@@ -1878,7 +1882,7 @@ export class Keeper {
     if (by === "preapproval" && (!standing || standing.optionId !== optionId)) throw new Error("No matching quest pre-approval");
     if (optionId === "delegate") {
       if (by !== "user" || !ask.boardQuestId || !ask.options.some(o => o.id === "delegate")) throw new Error("Only the user may delegate this quest kind");
-      this.authority.delegate(ask.boardQuestId, ask.kind as import("../../shared/quest-authority").DelegationKind, receipt ? { ...receipt, surface: via === "cli" ? receipt.surface : `${via} (client, unattested)` } : receipt!);
+      this.authority.delegate(ask.boardQuestId, ask.kind as import("../../shared/quest-authority").DelegationKind, receipt ? { ...receipt, surface: via === "cli" || via === "raven" ? receipt.surface : `${via} (client, unattested)` } : receipt!);
       this.store.put("asks", ask.id, { ...ask, lane: "keeper", options: ask.options.filter(o => o.id !== "delegate") });
       this.userAction(ask.keeperThreadId);
       this.changed(ask.keeperThreadId, ask.boardQuestId); return;
@@ -1944,7 +1948,7 @@ export class Keeper {
     const mergeApproval = ask.kind === "merge" && ask.effect?.type === "decision" && ask.target?.merge && optionId === "approve" &&
       (by === "keeper" && !ask.unsure || by === "user" && receipt?.act === "answerAsk" && via !== "cli" && via !== "timer") ?
       { expiresAt: this.now() + MERGE_APPROVAL_MS, ...(keeperSource.delegation ? { delegationId: keeperSource.delegation.id } : {}) } : undefined;
-    const answerData = { askId, optionId, answeredBy: by, ...(standing ? { preapproval: { id: standing.grant.id, at: standing.grant.at, surface: standing.grant.surface } } : {}), ...(by === "keeper" ? { keeperName: this.name(this.require(ask.keeperThreadId, "keeper")), ...keeperSource } : {}), ...(receipt ? { authority: receipt } : {}) };
+    const answerData = { askId, optionId, answeredBy: by, ...(via === "raven" ? { via } : {}), ...(standing ? { preapproval: { id: standing.grant.id, at: standing.grant.at, surface: standing.grant.surface } } : {}), ...(by === "keeper" ? { keeperName: this.name(this.require(ask.keeperThreadId, "keeper")), ...keeperSource } : {}), ...(receipt ? { authority: receipt } : {}) };
     commitUserAct(this.store, () => this.now(), receipt, () => {
       if (standing) this.authority.consume(standing);
       this.store.put("asks", ask.id, {
@@ -2002,7 +2006,7 @@ export class Keeper {
         },
         "review-allowance": () => {
           if (!ask.boardQuestId) throw new Error("A review allowance needs its quest.");
-          if (optionId === "allow") new LimitPolicy(this).allowReview(ask.boardQuestId, via === "cli" ? receipt!.surface : `${via} (client, unattested)`, ask.id);
+          if (optionId === "allow") new LimitPolicy(this).allowReview(ask.boardQuestId, via === "cli" || via === "raven" ? receipt!.surface : `${via} (client, unattested)`, ask.id);
         },
         "soft-limit": effect => {
           if (effect.type !== "soft-limit" || optionId !== "approve") return;

@@ -496,7 +496,7 @@ export const checkerHandoffHoldDraftSchema = z.object({ reason: z.string().trim(
 export const checkerHandoffHoldSchema = z.object({
   id, routeId: id, sourceMessageId: id, sourceText: z.string().max(2000),
   reason: z.string().min(1).max(1000), createdAt: epochMs,
-  release: z.object({ at: epochMs, via: z.enum(["banner", "page", "phone", "chat", "cli"]), askId: id.nullable() }).nullable(),
+  release: z.object({ at: epochMs, via: z.enum(["banner", "page", "phone", "chat", "cli", "raven"]), askId: id.nullable() }).nullable(),
 });
 export type CheckerHandoffHold = z.infer<typeof checkerHandoffHoldSchema>;
 
@@ -639,7 +639,7 @@ export function askFields(limit: IntakeLimits) {
   runThreadId: threadId.optional(),
   runThreadName: z.string().optional(),
   clusterGrantExpiresAt: epochMs.optional(),
-  clusterApproval: z.object({ at: epochMs, via: z.enum(["banner", "page", "phone", "chat"]), surface: z.string(), note: z.string().max(2000).nullable() }).optional(),
+  clusterApproval: z.object({ at: epochMs, via: z.enum(["banner", "page", "phone", "chat", "raven"]), surface: z.string(), note: z.string().max(2000).nullable() }).optional(),
   change: z.string().trim().min(1).max(600).optional(),
   undo: z.string().trim().min(1).max(600).optional(),
   lane: z.enum(["user", "keeper", "tavern"]).optional(),
@@ -683,7 +683,7 @@ export function askFields(limit: IntakeLimits) {
       preapproval: z.object({ id: z.string(), at: epochMs, surface: z.string() }).optional(),
       keeperAuthority: z.literal("keepers.alwaysAsk").optional(),
     draftDelegationId: id.optional(),
-      via: z.enum(["banner", "page", "phone", "chat", "cli", "timer", "tavern"]),
+      via: z.enum(["banner", "page", "phone", "chat", "cli", "timer", "tavern", "raven"]),
       at: epochMs,
     })
     .nullable(),

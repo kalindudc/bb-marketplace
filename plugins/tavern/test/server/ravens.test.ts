@@ -75,7 +75,6 @@ describe("raven command envelope", () => {
     });
   });
   it.each([["console.log('not json')", /JSON/], ["console.log('x'.repeat(300000))", /output limit/],
-    [`console.log(${JSON.stringify(JSON.stringify({ me: "human", cursor: "c", items: [{ ...item, link: "http://example.test" }] }))})`, /contract/],
     [`console.log(${JSON.stringify(JSON.stringify({ me: "human", cursor: "c", items: Array(51).fill(item) }))})`, /returned 51 items.*limit is 50/],
     [`console.log(JSON.stringify({me:'human',cursor:'é'.repeat(3000),items:[]}))`, /cursor.*4096 bytes/]])("rejects invalid or oversized output", async (body, error) => {
     await fixture(body as string, path => expect(readRavens(path, "prior")).rejects.toThrow(error as RegExp));
@@ -85,6 +84,33 @@ describe("raven command envelope", () => {
       await expect(runRavenCommand(path, [])).rejects.toThrow(/^Raven command failed \(exit 1\)\. unreadable x{1,400}$/);
     });
   });
+  it("pins both bytes and permissions across host reads and replies", async () => {
+    await fixture(`if (!process.argv.includes("--help")) console.log(JSON.stringify({me:"human",cursor:"new",items:[]}))`, async (path, dir) => {
+      const root = realpathSync(dir), executable = realpathSync(path);
+      const host = experimental_createHostEntryHarness(createTavernHostEntry({ artifactPath: join(root, "host") }),
+        { experimental_paths: { dataDir: root, tempDir: root } });
+      const base = { path: executable, blockedRoots: [] };
+      const help = () => host.experimental_call("ravenCommand", { ...base, operation: { kind: "help" } });
+      try {
+        const prepared = await help();
+        expect(prepared).toMatchObject({ pin: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/), mode: 0o700 } });
+        const read = () => host.experimental_call("ravenCommand", { ...base, operation: { kind: "read", cursor: "", pin: prepared.pin! } });
+        const reply = () => host.experimental_call("ravenCommand", { ...base, operation: { kind: "reply", id: "k7m2", text: "Hello", pin: prepared.pin! } });
+        await expect(read()).resolves.toMatchObject({ read: { cursor: "new" } });
+        chmodSync(executable, 0o755);
+        await expect(read()).rejects.toThrow(/reader changed since you applied it; apply again/i);
+        await expect(reply()).rejects.toThrow(/reply command changed since you applied it; apply again/i);
+        for (const mode of [0o720, 0o702]) {
+          chmodSync(executable, mode);
+          await expect(help()).rejects.toThrow(/group- or world-writable/);
+        }
+        chmodSync(executable, 0o700);
+        writeFileSync(executable, `#!${process.execPath}\nconsole.log("Changed")`);
+        await expect(read()).rejects.toThrow(/reader changed since you applied it; apply again/i);
+        await expect(reply()).rejects.toThrow(/reply command changed since you applied it; apply again/i);
+      } finally { await host.experimental_dispose(); }
+    });
+  });
   it("refuses a symlink swapped in since preflight at the host boundary", async () => {
     await fixture("console.log('ok')", async (path, dir) => {
       const root = realpathSync(dir), original = realpathSync(path), alias = join(root, "alias");
@@ -92,7 +118,7 @@ describe("raven command envelope", () => {
         { experimental_paths: { dataDir: root, tempDir: root } });
       const help = (path: string) => host.experimental_call("ravenCommand", { path, blockedRoots: [], operation: { kind: "help" } });
       try {
-        await expect(help(original)).resolves.toEqual({ read: null });
+        await expect(help(original)).resolves.toMatchObject({ read: null, pin: { mode: 0o700 } });
         symlinkSync(original, alias);
         await expect(help(alias)).rejects.toThrow(/changed/);
       } finally { await host.experimental_dispose(); }
@@ -104,6 +130,17 @@ describe("raven command envelope", () => {
       await expect(runRavenCommand(path, [], { id: "k7m2", text: "[raven k7m2] Elm: Look in Tavern" })).resolves.toBe("k7m2\n[raven k7m2] Elm: Look in Tavern");
     });
   });
+});
+
+it("advances past malformed items and links without discarding valid neighbors", () => {
+  const f = withHome();
+  f.runtime.ravens.ingest("/reader", { me: "human", cursor: "next", items: [
+    { ...item, id: "bad-link", link: "https://user:secret@example.test/" },
+    { ...item, id: "bad-shape", kind: "bad" },
+    { ...item, links: ["https://example.test:wrong/", "https://valid.example/ok"] },
+  ] } as never);
+  expect(f.runtime.ravens.cursor("/reader")).toBe("next");
+  expect(f.k.store.all("ravens")).toMatchObject([{ link: item.link, links: ["https://valid.example/ok"] }]);
 });
 
 it("commits only good reads, checks identity, deduplicates and records the hourly overflow", () => {
@@ -248,6 +285,19 @@ it("refuses a member’s tool call and never freezes a raven line as a user requ
   expect(requestSourcePacket(f.k, sources)).toContain("began from an unverified raven, not a user message");
   expect(requestSourcePacket(f.k, sources)).not.toContain(item.line);
   expect(f.k.store.latestQuestEvent(quest.id, "quest.opened")?.data).not.toHaveProperty("receipt");
+});
+
+it("keeps a configured command dormant without a stored pin and explains it in Settings", async () => {
+  const f = withHome();
+  const snap = f.k.settings();
+  f.k.settings = () => ({ ...snap, ravens: { ...snap.ravens, source: "/legacy/reader", reply: "/legacy/reply" } });
+  const inspect = vi.spyOn(f.bb.sdk.system, "config");
+  await f.runtime.ravens.poll(new AbortController().signal);
+  expect(f.runtime.ravens.facts()).toMatchObject({
+    lastError: expect.stringMatching(/reader needs approval.*Apply it again/),
+    replyError: expect.stringMatching(/reply command needs approval.*Apply it again/),
+  });
+  expect(inspect).not.toHaveBeenCalled();
 });
 
 it("does not let generic settings paths install executable raven commands", () => {
@@ -400,7 +450,7 @@ it("applies configured reader, delivery and dedupe limits", async () => {
   expect(facts()).toHaveLength(2);
 });
 
-it("caps delivered answers for each raven and records the excess without its text", () => {
+it("keeps unverified context separate from the applied ask answer quota", () => {
   const f = ravenLimits({ answersPerRaven: 1 });
   const r = f.runtime.ravens;
   r.ingest("/reader", { me: "human", cursor: "c", items: [item, { ...item, id: "note-2" }] });
@@ -409,9 +459,31 @@ it("caps delivered answers for each raven and records the excess without its tex
     ({ ...item, id: `answer-${i}`, kind: "answer", line: `raven@tavern ${id} check ${i}` })) });
   expect(f.k.store.all("ravenAnswers")).toMatchObject([
     { ravenId: first!.id, line: "check 0", problem: null },
-    { ravenId: first!.id, keeperThreadId: null, line: null, problem: expect.stringContaining("answersPerRaven") },
+    { ravenId: first!.id, line: "check 1", problem: null },
     { ravenId: second!.id, line: "check 2", problem: null },
   ]);
+});
+
+it("caps context answers by raven and arrival hour, even if the reader backdates them", () => {
+  const f = ravenLimits({ contextAnswersPerRavenPerHour: 1, answersPerRaven: 2 });
+  const r = f.runtime.ravens;
+  r.ingest("/reader", { me: "human", cursor: "a", items: [item, { ...item, id: "other-raven" }] });
+  const [first, second] = f.k.store.all("ravens");
+  const context = (id: string, itemId: string) => ({ ...item, id: itemId, kind: "answer" as const, at: 0, line: `raven@tavern ${id} details` });
+  r.ingest("/reader", { me: "human", cursor: "b", items: [
+    context(first!.id, "one"), context(first!.id, "extra"), context(second!.id, "other"),
+  ] });
+  const news = () => f.k.store.unreadRavenNews("lead", 0, 10).filter(event => event.type === "raven.answer");
+  expect(news()).toHaveLength(2);
+  expect(f.k.store.all("ravenAnswers")).toMatchObject([
+    { ravenId: first!.id, line: "details", problem: null },
+    { ravenId: first!.id, line: null, problem: expect.stringContaining("contextAnswersPerRavenPerHour") },
+    { ravenId: second!.id, line: "details", problem: null },
+  ]);
+  expect(r.cursor("/reader")).toBe("b");
+  f.advance(3_600_000);
+  r.ingest("/reader", { me: "human", cursor: "c", items: [context(first!.id, "next-hour")] });
+  expect(news()).toHaveLength(3);
 });
 
 it("neutralises addressed lines on the payload sent to the reply command and caps attempts", async () => {

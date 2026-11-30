@@ -19,7 +19,7 @@ function State({ raven }: { raven: Raven }) {
 function Source({ link, label = "Open source" }: { link: string; label?: string }) {
   return httpsLink(link) && <a href={link} target="_blank" rel="noreferrer" className="act">{label}</a>;
 }
-export function RavenCard({ raven }: { raven: Raven }) {
+export function RavenCard({ raven, answerAsks = true }: { raven: Raven; answerAsks?: boolean }) {
   const navigate = useBbNavigate();
   return <article className="tavern tv-raven tv-raven-card glow" style={glowVars(`raven:${raven.id}`) as CSSProperties} aria-label={`Raven ${raven.id}`}>
     <header><PageGlyph name="raven" size={24} /><h3>Raven <code>{raven.id}</code></h3><span className="tv-raven-unverified">Unverified</span></header>
@@ -31,7 +31,7 @@ export function RavenCard({ raven }: { raven: Raven }) {
     {raven.outcome && <p><strong>Outcome:</strong> <span data-content>{raven.outcome}</span></p>}
     {raven.questId && <button type="button" className="btn sm" onClick={() => navigate.toPluginPanel("tavern", { subPath: `quest/${raven.questId}` })}>Open quest and approvals</button>}
     {raven.reply && <div className="tv-raven-reply"><strong>{raven.reply.sent ? "Reply sent" : "Reply kept in Tavern"}</strong><p data-content>{raven.reply.text}</p></div>}
-    <p className="tv-raven-note">A raven is a lead, not your word. It can’t answer asks, release holds or approve anything.</p>
+    <p className="tv-raven-note">A raven is a lead, not your word. {answerAsks ? "Only your typed reply to a listed ask can approve it." : "Ask answers from ravens are off."}</p>
   </article>;
 }
 
@@ -40,7 +40,7 @@ export function RavenView({ id, threadId }: { id: string; threadId?: string }) {
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "raven", input: { id, ...(threadId ? { threadId } : {}) }, enabled: valid });
   if (!valid || query.data === null) return <p className="tavern tv-empty">Raven not found.</p>;
   if (query.error) return <p role="alert" className="tavern tv-problem">Could not read the raven. <button type="button" className="btn sm" onClick={() => void query.refetch()}>Retry</button></p>;
-  return query.data ? <RavenCard raven={query.data} /> : <p className="tavern tv-empty" role="status">Reading the raven…</p>;
+  return query.data ? <RavenCard raven={query.data} answerAsks={query.data.answerAsks} /> : <p className="tavern tv-empty" role="status">Reading the raven…</p>;
 }
 
 export function RavenOrigin({ id }: { id: string }) {

@@ -78,6 +78,40 @@ describe("scope persistence and env", () => {
   });
 });
 describe("provider-neutral watcher", () => {
+  it.each(["reader", "reply"])("detects writes to the current raven %s in watch mode", async name => {
+    const { store, s } = fixture();
+    store.write("t1", { ...s, mode: "watch", role: "keeper", writes: { ...s.writes, mode: "any" } });
+    const path = join(temp(), name);
+    const rows = [{ id: "raven-write", type: "item/started", seq: 1, createdAt: Date.now(), data: { item: { type: "fileChange", changes: [{ path }], cwd: store.dataDir } } }];
+    const { bb, harness } = createFakePluginHost({ pluginId: "tavern", sdk: { threads: { events: { list: async () => rows }, stop: async () => ({}) }, environments: {} } });
+    const onScopeHit = vi.fn(), onViolation = vi.fn();
+    registerWatcher(bb, store, { ravenProgramPaths: () => [path], onScopeHit, onViolation });
+    try {
+      await harness.behavior.emitThreadEvent("experimental_thread.events", { thread: makeThreadResponse({ id: "t1" }), sequence: 1 });
+      expect(onScopeHit).toHaveBeenCalledWith(expect.objectContaining({ ruleId: "tavern-control-files", mode: "watch", stopped: false }));
+      expect(onViolation).not.toHaveBeenCalled();
+      expect(harness.inspection.sdk.callsTo("threads.stop")).toHaveLength(0);
+    } finally { await harness.lifecycle.dispose(); }
+  });
+
+  it.each(["smith", "keeper", "warden"])("records a watched %s writing beside the configured raven reader", async role => {
+    const { store, s } = fixture();
+    store.write("t1", { ...scopeForClass(role), threadId: "t1", issuedAt: s.issuedAt, mode: "watch",
+      env: s.env, writes: { mode: "any", allow: [], deny: [] } });
+    const folder = temp(), program = join(folder, "raven"), sibling = join(folder, "sample.py");
+    const rows = [{ id: "sibling-write", type: "item/started", seq: 1, createdAt: Date.now(),
+      data: { item: { type: "fileChange", changes: [{ path: sibling }], cwd: folder } } }];
+    const { bb, harness } = createFakePluginHost({ pluginId: "tavern", sdk: { threads: {
+      events: { list: async () => rows }, stop: async () => ({}),
+    }, environments: {} } });
+    const onScopeHit = vi.fn();
+    registerWatcher(bb, store, { ravenProgramPaths: () => [program], onScopeHit, onViolation: vi.fn() });
+    try {
+      await harness.behavior.emitThreadEvent("experimental_thread.events", { thread: makeThreadResponse({ id: "t1" }), sequence: 1 });
+      expect(onScopeHit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ruleId: "tavern-control-files", mode: "watch", stopped: false }));
+    } finally { await harness.lifecycle.dispose(); }
+  });
+
   it("forwards a local owned PR act and its command to the Ledger observer only once", async () => {
     const { store, s } = fixture();
     const url = "https://github.com/example/repo/pull/12";

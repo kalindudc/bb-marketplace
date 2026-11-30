@@ -45,6 +45,9 @@ export interface Records {
   ravenAnswers: import("../../shared/raven").RavenAnswer;
   ravenSources: import("../ravens/service").RavenSourceState;
   ravenSeen: { at: number };
+  ravenAskOffers: import("../ravens/asks").RavenAskOffers;
+  ravenProgramPins: import("../../shared/raven").RavenProgramPins;
+  ravenReplyErrors: { error: string };
   keeperCharges: import("./succession-store").KeeperCharge;
   keeperSpendIntervals: { chargeId: string; threadId: string; from: number | null; until: number | null; activityAt?: number };
   keeperSuccessions: import("./succession-store").KeeperSuccession;

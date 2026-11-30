@@ -15,7 +15,7 @@ import { bindWorktree, needsWorktree } from "./worktree";
 import { ensureGuardInstalled, guardStatus, piAgentDir, type GuardOptions } from "./install";
 import { ScopePolicy, type PolicyOptions, type ProjectContext } from "./policy";
 import { bindChecks } from "./checker";
-import { checkerSnapshotsPath } from "./control-files";
+import { checkerSnapshotsPath, ravenControlRoots } from "./control-files";
 
 import { withMemoryCommandPolicy } from "./memory-policy";
 
@@ -135,7 +135,7 @@ export function registerScopes(bb: BbPluginApi, deps: ScopesDeps) {
     let scope = bindChecks(bindPaths(prepared, {
       home: deps.policyOptions?.home ?? homedir(),
       tmp: process.platform === "darwin" ? [...new Set(["/private/tmp", realPath(tmpdir())])] : [tmpdir()],
-      scopesDir: store.directory, ...paths, controlRoots,
+      scopesDir: store.directory, ...paths, controlRoots: [...controlRoots, ...ravenControlRoots(deps.ravenProgramPaths?.())],
     }, realPath));
     if (scope.checks) template = { ...template, checks: scope.checks };
     if (scope.expectedWorktree) template = { ...template, expectedWorktree: scope.expectedWorktree };

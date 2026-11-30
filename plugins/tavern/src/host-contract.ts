@@ -7,7 +7,7 @@ import { forgeProfileSchema } from "./shared/placement-settings";
 import { pullRequestReviewerSchema, reviewCommentIdSchema, reviewThreadIdSchema } from "./shared/pull-request";
 import { setupLineSchema } from "./shared/setup";
 import { setupForgeInput } from "./shared/setup-forge";
-import { ravenId, ravenRead } from "./shared/raven";
+import { ravenId, ravenProgramPin, ravenRead } from "./shared/raven";
 import { ravenCommandLimits } from "./shared/limits";
 import { memoryPreflightInput, memoryPreflightOutput, memoryRunInput, memoryRunOutput } from "./shared/memory";
 import { gitProgramPathSchema } from "./shared/git-program";
@@ -173,10 +173,10 @@ const hostOperations = defineRpcContract({
   memoryRun: { input: memoryRunInput, output: memoryRunOutput },
   ravenCommand: {
     input: z.object({ path, blockedRoots: z.array(path), limits: ravenCommandLimits.prefault({}), operation: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("help") }), z.object({ kind: z.literal("read"), cursor: z.string() }),
-      z.object({ kind: z.literal("reply"), id: ravenId, text: z.string() }),
+      z.object({ kind: z.literal("help") }), z.object({ kind: z.literal("read"), cursor: z.string(), pin: ravenProgramPin }),
+      z.object({ kind: z.literal("reply"), id: ravenId, text: z.string(), pin: ravenProgramPin }),
     ]) }).strict(),
-    output: z.object({ read: ravenRead.nullable() }),
+    output: z.object({ read: ravenRead.nullable(), pin: ravenProgramPin.optional() }),
   },
   setupForgeInspect: { input: setupForgeInput, output: z.array(setupLineSchema.extend({ resolvedPath: path.optional() })) },
   setupForgeProbe: { input: setupForgeInput, output: z.array(setupLineSchema) },

@@ -73,6 +73,8 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(visible()).toEqual(["keepers.permanentQuietMinutes"]);
  filter("ravens.reply");
  expect(visible()).toEqual(["ravens.reply"]);
+ filter("external ask answers");
+ expect(s.getByRole("switch", { name: "Answer asks from ravens" }).closest("[hidden]")).toBeNull();
  filter("no-such-setting");
  expect(s.getByText("No settings match")).toBeTruthy();
  expect(results.querySelectorAll(".tv-settings-group:not([hidden])")).toHaveLength(0);
@@ -82,6 +84,21 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(results.querySelector("#tavern-settings-title-atmosphere")?.closest("[hidden]")).toBeNull();
  expect({ ...localStorage }).toEqual(storage);
 });
+it("lets the user reapply current raven commands and shows why they stopped running", async () => {
+ const view = structuredClone(settingsView);
+ view.effective.ravens = { source: "/example/raven-reader", reply: "/example/raven-reply", home: "", answerAsks: true };
+ const save = vi.fn(() => ({ code: "ok", revision: view.revision, problems: [], settings: view }));
+ const s = await section("ravens", view, { settingsUpdate: save, ravenFacts: () => ({ ...ravenFacts(),
+  lastError: "The raven reader changed since you applied it; apply again.", replyError: "The raven reply command changed since you applied it; apply again.",
+ }) });
+ const apply = await s.findByRole("button", { name: "Reapply commands" });
+ expect(await s.findByText(/reader changed since you applied/)).toBeTruthy();
+ expect(s.getByText(/reply command changed since you applied/)).toBeTruthy();
+ if (process.env.TAVERN_CAPTURE_RAVENS === "1") process.stdout.write(`RAVEN_SETTINGS_CAPTURE=${Buffer.from(s.container.innerHTML).toString("base64")}\n`);
+ fireEvent.click(apply);
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ patch: { ravens: { source: "/example/raven-reader", reply: "/example/raven-reply" } } })));
+});
+
 it("edits contextual speech using ordinary Atmosphere settings and displays today's attempts", async () => {
  const save = vi.fn((input: unknown) => ({ code: "ok", revision: 1, problems: [], settings: null }));
  const s = await section("atmosphere", { ...settingsView, speechAttemptsToday: 7, speechProblem: "Pi refused to start: Refusing --no-extensions: this device requires an extension." }, { settingsUpdate: save });
