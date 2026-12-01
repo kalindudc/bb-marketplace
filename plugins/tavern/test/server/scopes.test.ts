@@ -220,6 +220,19 @@ describe("backend scope integration", () => {
     expect(() => f.k.decide("lead", { boardQuestId: f.q.id, askId: ask.id, optionId: "acknowledge", text: "Confirm", why: "Historic grant", reversible: true, source: "keeper" })).toThrow();
   });
 
+  it.each(["archivedAt", "deletedAt"] as const)("skips a retired checker during raven guard refresh (%s) and names the live failure", async field => {
+    const f = await fixture();
+    const scopes = f.runtime.scopes!;
+    f.k.bind("retired-checker", "warden", null, "project");
+    await scopes.api.writeScope("retired-checker", scopeForClass("warden"));
+    await scopes.api.writeScope("lead", scopeForClass("keeper"));
+    patchThreadFixture(f.k.store, "retired-checker", { [field]: f.time() });
+    const rebind = vi.spyOn(scopes.api, "rebindScope").mockRejectedValue(new Error("fixture missing worktree"));
+    scopes.refreshRavenGuards();
+    await vi.waitFor(() => expect(f.bb.log.warn).toHaveBeenCalledWith("Tavern raven file protection for lead: Error: fixture missing worktree"));
+    expect(rebind).toHaveBeenCalledExactlyOnceWith("lead");
+  });
+
   it("rebuilds a live scope on policy change and does not rewrite it for unchanged inputs", async () => {
     const f = await fixture();
     await f.runtime.hire("lead", "project", f.input);

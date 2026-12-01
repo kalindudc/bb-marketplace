@@ -152,9 +152,13 @@ export class BackendScopes {
     });
   }
   refreshRavenGuards() {
-    for (const row of this.api.status().threads) {
-      if (!row.hasTemplate || row.binding || row.hostScope || !this.api.localScopeRecord(row.threadId)) continue;
-      void this.api.rebindScope(row.threadId).catch(error => this.runtime.bb.log.warn(`Tavern raven file protection: ${String(error)}`));
+    const { store } = this.runtime.keeper;
+    for (const { threadId, hasTemplate, binding, hostScope } of this.api.status().threads) {
+      if (!hasTemplate || binding || hostScope || !this.api.localScopeRecord(threadId)) continue;
+      const member = store.get("members", threadId);
+      const host = member ? memberHost(store, member) : store.runtime(threadId);
+      if (member?.engagement === "archived" || host.archivedAt != null || host.deletedAt != null) continue;
+      void this.api.rebindScope(threadId).catch(error => this.runtime.bb.log.warn(`Tavern raven file protection for ${threadId}: ${String(error)}`));
     }
   }
   refreshMemoryGuards() {
