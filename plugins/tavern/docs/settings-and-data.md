@@ -9,7 +9,7 @@ Configure Tavern on the **Settings** page or with `bb tavern` commands. Search S
 | **Setup** | Start a guided setup agent thread and review pending setup proposals. |
 | **Tavern** | Pause every Keeper, choose a default class, set a direct local Git path (empty uses `PATH`), and control whether agents may edit non-guardrail settings. |
 | **Your attention** | Review budget (default 3), notifications (`consequential`, `all`, or `none`), answer alerts and page size, quiet hours, and **Send a test alert** to verify device delivery. |
-| **Keepers and decisions** | Plan greenlight (`explicit` or `by-size`), Always ask kinds, party ceilings, rest reminders, private nudges for unreported work, permanent-member quiet window, cluster expiry, refresh wait, and memory limits. |
+| **Keepers and decisions** | Plan greenlight (`explicit` or `by-size`), Always ask kinds (cluster writes, production, credentials, and sends by default; Keepers decide merges and destructive actions), party ceilings, rest reminders, private nudges for unreported work, permanent-member quiet window, cluster expiry, refresh wait, and memory limits. |
 | **Limits** | Storage and delivery budgets for long prose, briefs, the Journal, drafts, tool results, and [ravens](ravens.md#tune-the-limits). Search by setting, tool name, or a pasted `Limit:` notice. Changes apply to new calls, not saved work. |
 | **Classes and models** | Per-class provider, model, and reasoning overrides, plus Warden reopen counts and rates by model. |
 | **Scopes** | Scope mode (`enforce`, `watch`, or `off`) and `scopes.send_tools` patterns or prefixes. |
@@ -22,6 +22,8 @@ Configure Tavern on the **Settings** page or with `bb tavern` commands. Search S
 | **Tuning** | Deterministic pacing tuning (`off`, `suggest`, or `apply`), sample thresholds, and user pins. |
 | **Data and backups** | Insights and local study retention, the tool refusal follow-up window, auto-archive age, TOML import and export, and private backups (default retention 14). |
 | **Settings history** | Audit log of settings changes with Undo. |
+
+Settings exports include a TOML format marker. When older TOML, a backup from before one-step approvals, or an older Undo entry holds a non-empty **Always ask** list, Tavern adds cluster writes if missing. An explicitly empty list stays empty. Import and restore previews call out when a change lets the Keeper approve cluster writes.
 
 ## Guided setup and tuning
 

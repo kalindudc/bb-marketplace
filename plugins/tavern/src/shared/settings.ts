@@ -31,7 +31,7 @@ export const KNOB_FIELDS = {
     rangerMax: { default: 3, min: 1, max: 20, unit: "Rangers", label: "Rangers at once" },
     keepMaxHours: { default: 168, min: 1, max: 168, unit: "hours", label: "Longest keep for a party member" },
     registryWaitSeconds: { default: 30, min: 5, max: 120, unit: "seconds", label: "Wait for class files" },
-    clusterGrantMinutes: { default: 15, min: 1, max: 30, unit: "minutes", label: "Confirmed cluster command expires after" },
+    clusterGrantMinutes: { default: 15, min: 1, max: 30, unit: "minutes", label: "Cluster and Keeper send grants expire after" },
     successionRecoverySeconds: { default: 600, min: 30, max: 3600, unit: "seconds", label: "Wait for a fresh Keeper" },
     registryBlockerMinutes: { default: 5, min: 1, max: 60, unit: "minutes", label: "Ask me about a class-file problem after" },
   },
@@ -172,7 +172,7 @@ export const settingsSchema = z.object({
     defaultEndState: "drafts-ready", defaultAllowWatched: false, defaultWakeBlockers: true, defaultWakeProduction: false }),
   attention: sections.attention.extend({ pushAnswers: z.boolean().default(false), answerPageSize: sections.attention.shape.answerPageSize.default(ANSWER_PAGE_SIZE.default) })
     .prefault({ reviewBudget: 3, notify: "consequential", quietHours: null }),
-  keepers: sections.keepers.extend({ ...defaultNumbers(KNOB_FIELDS.keepers), unreportedNudges: z.boolean().default(true), alwaysAsk: alwaysAskSchema.default([...ALWAYS_ASK_KINDS]), chainMembers: sections.keepers.shape.chainMembers.default(12) })
+  keepers: sections.keepers.extend({ ...defaultNumbers(KNOB_FIELDS.keepers), unreportedNudges: z.boolean().default(true), alwaysAsk: alwaysAskSchema.default(["cluster-write", "production", "credential", "sends-as-you"]), chainMembers: sections.keepers.shape.chainMembers.default(12) })
     .prefault({ greenlight: "explicit", decisionTimerMax: 10080, partyMax: 5, staleStrikes: 2, restMinutes: 30 }),
   classes: sections.classes.default({}), scopes: sections.scopes.extend({ sendTools: sendToolsSchema.default([]) }).prefault({ mode: "enforce" }),
   machines: placementSettingsSchema.default({ maxMakers: 2, maxCheckers: 2, rules: [], forges: [] }),
@@ -216,7 +216,7 @@ export const settingsEvidenceSchema = z.object({ section: z.string().max(100), c
 }).strict();
 export type SettingsEvidence = z.infer<typeof settingsEvidenceSchema>;
 export const settingsProblemSchema = z.object({ line: z.number().int().nonnegative(), key: z.string(), message: z.string(), allowed: z.string().optional() });
-export const settingsChangeSchema = z.object({ key: z.string(), from: settingsJsonValueSchema, to: settingsJsonValueSchema, kind: z.enum(["set", "unset", "pin", "unpin"]) });
+export const settingsChangeSchema = z.object({ key: z.string(), from: settingsJsonValueSchema, to: settingsJsonValueSchema, kind: z.enum(["set", "unset", "pin", "unpin"]), notice: z.string().optional() });
 export type SettingsChange = z.infer<typeof settingsChangeSchema>;
 export function importSummary(changes: readonly SettingsChange[], applied = false) {
   const resets = changes.filter(change => change.kind === "unset").length, other = changes.length - resets;

@@ -73,10 +73,10 @@ it("shows that a new member's cluster guard will arm on its next session", async
   expect(slot.getByText("Ready for the member's next session")).toBeTruthy();
 });
 it.each([
-  ["armed", "armed", "Cluster writes require confirmation", false],
+  ["armed", "armed", "Cluster writes require approval", false],
   ["ready", "armed", "Ready for the member's next session", false],
   ["restart", "armed", "restart needed: cluster writes not prevented", true],
-  ["armed", "not-prevented", "Cluster writes require confirmation", true],
+  ["armed", "not-prevented", "Cluster writes require approval", true],
 ] as const)("puts %s cluster and %s send posture behind a shield", async (clusterGuard, sendGuard, words, warning) => {
   const decor = { ...fixtureDecor, characters: false, scope: { ...memberPanelDecor.scope!, clusterGuard, sendGuard } };
   const slot = renderSlot({ component: ThreadWidget }, { threadId: decor.threadId }, { rpc: { decor: () => decor, registry: () => fixtureRegistry } });

@@ -96,7 +96,7 @@ A permanent member can have up to three daily or weekly schedules, set in the se
 
 ## Delegation, Always ask, and Undo brakes
 
-On a greenlight or consequential ask card, you can delegate chosen kinds for that quest: production changes, merges, credentials, destructive actions, or named-target drafts. Delegated merges and production changes still require a Warden verdict on the exact commit or command, or a proven clean rebase. Cluster writes always ask you in two steps, and messages sent as you are never delegated.
+On a greenlight or consequential ask card, you can delegate chosen kinds for that quest: production changes, merges, credentials, destructive actions, or named-target drafts. Delegated merges and production changes still require a Warden verdict on the exact commit or command, or a proven clean rebase. Cluster writes and sends are not delegated per quest. **Settings > Keepers and decisions > Always ask** controls who approves each: you decide checked kinds, and the Keeper can approve one exact run of an unchecked kind. It records its check in quest activity.
 
 Your **Always ask** list in Settings sets which kinds come to you by default. Supported work on the quest’s own pull request isn’t a send as you. Readiness and reviewer requests still require the Warden’s verdict, and merges still follow the merge guard. See [Machines and forges](machines-and-forges.md#forge-profiles-and-draft-pull-requests-from-home) for which pull requests qualify. Every reversible call a Keeper makes appears in **Decided for you** with **Undo**. Undoing two of a Keeper's last ten calls of the same kind pauses that Keeper's autonomy for that kind across every quest until you press **Reset** in the Ledger.
 

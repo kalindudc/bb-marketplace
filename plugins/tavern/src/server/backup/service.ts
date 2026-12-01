@@ -12,7 +12,7 @@ import { SettingsConflict } from "../settings/store";
 import { fileHash } from "../settings/files";
 import { withoutForgeCommands } from "../settings/forge-cli";
 import { exportToml, previewToml } from "../settings/toml";
-import { MIGRATIONS } from "../migrations";
+import { ALWAYS_ASK_CLUSTER_SCHEMA, MIGRATIONS } from "../migrations";
 import { LIMITS } from "../limits";
 import { atomicWrite } from "../../scope/store";
 import { policySchema } from "../../scope/policy";
@@ -231,7 +231,8 @@ export class BackupService {
     const settings = this.options.settings.snapshot(), targets: Target[] = [], problems: string[] = [];
     const settingsFile = bundle.manifest.files.find(file => file.kind === "settings");
     const filtered = settingsFile ? withoutForgeCommands(bundle.files[settingsFile.path]!, settings) : null;
-    const parsed = settingsFile ? previewToml(filtered?.toml ?? bundle.files[settingsFile.path]!, settings) : null;
+    const legacySettings = bundle.manifest.schemaVersion < ALWAYS_ASK_CLUSTER_SCHEMA;
+    const parsed = settingsFile ? previewToml(filtered?.toml ?? bundle.files[settingsFile.path]!, settings, "replace", legacySettings) : null;
     if (parsed) problems.push(...parsed.problems.map(issue => `Settings line ${issue.line}, ${issue.key}: ${issue.message}`));
     const needsProjects = bundle.manifest.files.some(file => !file.effective && file.source === "project"), projects = needsProjects ? (await this.projects()).projects : [];
     for (const file of bundle.manifest.files) {
@@ -271,7 +272,7 @@ export class BackupService {
     }
     const previewHash = fileHash(JSON.stringify({ bundle: bundleHash(bundle), revision: settings.revision, files: targets.map(target => ({ path: target.path, logical: target.logical, before: target.before === null ? null : fileHash(target.before) })), records: data ? this.records.counts() : null }));
     const result: BackupRestore = { code: problems.length ? "invalid" : "preview", previewHash, settings: { changes: parsed?.changes ?? [] }, ...(filtered ? { skippedForgeProfiles: filtered.skipped } : {}), files: targets.map(target => ({ path: target.path, kind: target.kind, action: target.before === target.text ? "same" : target.before === null ? "add" : "change" })), records, problems };
-    return { result, targets, parsed, revision: settings.revision, data };
+    return { result, targets, parsed, revision: settings.revision, data, legacySettings };
   }
   async restore(input: { from: { name: string } | { bundle: string }; apply: boolean; previewHash?: string }, receipt?: UserActReceipt): Promise<BackupRestore> {
     const invalid = (error: unknown): BackupRestore => ({ code: "invalid", previewHash: "", settings: { changes: [] }, files: [], records: { action: "none", counts: {}, reason: null }, problems: [problem(error)] });
@@ -286,7 +287,7 @@ export class BackupService {
         commitUserAct(new KeeperStore(this.options.settings.db), () => this.options.settings.now(), receipt, () => this.options.settings.atomic(() => {
           if (plan.result.records.action === "restore" && plan.data) {
             this.options.beforeRecordsRestore?.();
-            this.records.restore(plan.data);
+            this.records.restore(plan.data, plan.legacySettings);
           }
           for (const target of plan.targets) {
             const latest = this.target(target.logical, target.text, target.kind);

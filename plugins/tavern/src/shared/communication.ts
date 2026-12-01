@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shellGrantTargetSchema } from "./shell-grant";
 
 const name = z.string().min(1).max(200);
 const id = z.string().min(1).max(120);
@@ -20,12 +21,13 @@ export const communicationPreviewSchema = z.object({
 export const communicationHoldSchema = communicationPreviewSchema.extend({
   id: z.uuid(), threadId: id, scopeIssuedAt: z.number().int().nonnegative(), at: z.number().int().nonnegative(),
   callDigest: digest.nullable(), rulesDigest: digest,
+  sendApproval: z.union([z.literal("tool"), z.object({ shell: shellGrantTargetSchema }).strict()]).optional(),
 }).strict();
 export type CommunicationHold = z.infer<typeof communicationHoldSchema>;
 export type CommunicationPreview = z.infer<typeof communicationPreviewSchema>;
 export const communicationReceiptSchema = z.object({
   askId: id, callDigest: digest, rulesDigest: digest, scopeIssuedAt: z.number().int().nonnegative(),
-  delegationId: id.optional(),
+  delegationId: id.optional(), act: z.literal("send").optional(), expiresAt: z.number().int().nonnegative().optional(),
 }).strict();
 export const communicationAuthoritySchema = z.object({
   questId: id.nullable(), active: z.boolean(), delegationIds: z.array(id).max(100), receipts: z.array(communicationReceiptSchema).max(100),

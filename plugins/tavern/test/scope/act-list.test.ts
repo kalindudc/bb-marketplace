@@ -115,7 +115,7 @@ it("keeps the draft exception for a named send pattern without waiving approval"
   expect(evaluate(base, call)).toMatchObject({ allow: false, ruleId: "closing-act" });
   const draft = { ...base, sendTools: [{ pattern: "mcp__mail__send_draft", act: "draft" as const }] };
   expect(evaluate(draft, call)).toMatchObject({ allow: false, ruleId: "draft-guard" });
-  expect(evaluate(draft, { ...call, draftApproved: true })).toMatchObject({ allow: true });
+  expect(evaluate(draft, { ...call, communicationApproved: "draft" })).toMatchObject({ allow: true });
 });
 
 it.each(["bb plugin install fixture", "bb settings set unrelated.option true", "bb machine create example", "bb automation create"])("only holds generic configuration or allocation at Closing time: %s", command => {

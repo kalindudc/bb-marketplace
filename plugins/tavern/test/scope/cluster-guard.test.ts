@@ -8,7 +8,7 @@ import { ScopeStore } from "../../src/scope/store";
 import { bindPaths } from "../../src/scope/paths";
 import { scopeForClass } from "../../src/scope/presets";
 import { publishShellGrants, readShellGrants, shellGrantTarget } from "../../src/scope/shell-grants";
-import { issueActGrant, actTargetDigest } from "../../src/scope/act-grants";
+import { issueActGrant, actTargetDigest, revokeActGrant } from "../../src/scope/act-grants";
 import { evaluate } from "../../src/scope/engine";
 import { fallbackActs } from "../../src/scope/acts";
 import { commandWritePaths, shellCommands } from "../../src/scope/shell";
@@ -40,6 +40,14 @@ it.each(["enforce", "watch", "off"] as const)("claims one exact pipeline in %s, 
   expect(f.call(command.replace("-n demo", "-n other"))).toMatchObject({ block: true });
   expect(f.call(command)).toBeUndefined();
   expect(f.call(command)).toMatchObject({ block: true });
+});
+it("fences a cluster grant even if revocation reaches the host before issue", () => {
+  const f = fixture();
+  revokeActGrant(f.file, "ask-1");
+  f.grant();
+  expect(f.call(command)).toMatchObject({ block: true });
+  f.grant({ askId: "ask-2" });
+  expect(f.call(command)).toBeUndefined();
 });
 it.each(["enforce", "watch", "off"] as const)("checks ordinary wrapper, alias and dynamic command forms in %s", mode => {
   const f = fixture("keeper", mode);

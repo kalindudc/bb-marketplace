@@ -14,7 +14,7 @@ type MemberScope = ThreadDecor["scope"];
 export type MemberIdentityProps = { member: Member; registry: Registry; briefSteer?: BriefSteer; scope?: MemberScope; compact?: boolean; finished?: boolean; violations?: ThreadDecor["violations"]; variant?: "chips"; onScopeDetails?: () => void };
 
 export function clusterGuardWords(scope: MemberScope) {
-  return scope?.clusterGuard === "armed" ? "Cluster writes require confirmation" :
+  return scope?.clusterGuard === "armed" ? "Cluster writes require approval" :
     scope?.clusterGuard === "ready" ? "Ready for the member's next session" :
     scope?.clusterGuard === "restart" ? "restart needed: cluster writes not prevented" :
     scope?.clusterGuard === "not-prevented" ? "cluster writes not prevented" : null;

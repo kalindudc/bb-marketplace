@@ -595,7 +595,7 @@ export const rpcContract = defineContract({
   clusterRunStatus: { input: z.object({ askId: id }).strict(), output: z.object({ guarded: z.boolean() }), tags: () => [tags.room()] },
   answerAsk: {
     input: z.object({ askId: id, optionId: z.string(), note: z.string().max(2000).nullable().default(null), via: z.enum(["banner", "page", "phone", "chat"]), pullRequestChoices: pullRequestChoicesSchema.optional() }).strict(),
-    output: ok.extend({ pullRequestErrors: z.array(z.string()).optional(), ask: askSchema.optional(), clusterGrantError: z.string().optional() }),
+    output: ok.extend({ pullRequestErrors: z.array(z.string()).optional(), clusterGrantError: z.string().optional() }),
   },
   // added by Builder B: display-only acknowledgement never undoes a decision or wakes its Keeper.
   markVisitSeen: {

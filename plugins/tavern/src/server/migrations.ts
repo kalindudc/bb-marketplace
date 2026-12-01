@@ -4,9 +4,19 @@ import { QUESTLOG_MIGRATIONS as JOURNAL_MIGRATIONS } from "./journal/migrations"
 import { JOURNAL_ACTION_PHRASES } from "./journal/action-phrases";
 import { studyMigration } from "./study-events";
 
+const legacyAlwaysAsk = (json: string, path: string) => `(json_type(${json},${path})='array'
+  AND json_array_length(${json},${path})>0 AND NOT EXISTS (SELECT 1 FROM json_each(${json},${path}) WHERE value='cluster-write'))`;
+const undoItem = (field: string) => `(json_extract(item.value,'$.path')='user.keepers.alwaysAsk' AND ${legacyAlwaysAsk("item.value", "'$." + field + "'")})`;
+export const MIGRATE_ALWAYS_ASK_UNDO = `UPDATE tavern_setting_changes SET undo_data=json_set(undo_data,'$.changes',(
+  SELECT json_group_array(json(CASE WHEN ${undoItem("to")} THEN json_insert(prior,'$.to[#]','cluster-write') ELSE prior END))
+  FROM (SELECT item.value, CASE WHEN ${undoItem("from")} THEN json_insert(item.value,'$.from[#]','cluster-write') ELSE item.value END AS prior
+    FROM json_each(undo_data,'$.changes') AS item ORDER BY item.key) AS item
+  ))
+  WHERE EXISTS (SELECT 1 FROM json_each(undo_data,'$.changes') AS item WHERE ${undoItem("from")} OR ${undoItem("to")})`;
+
 // Installed live on 2026-11-14: bb.storage.migrate applies statements by position, so the two frozen lists below must
-// never change. New statements from either subsystem go ONLY at the end of APPENDED, with a one-line comment.
-const APPENDED: string[] = [
+// never change. Append new statements at the end of MIGRATIONS, with a one-line comment.
+const BEFORE_CLUSTER_APPROVALS: string[] = [
   // added by Builder B: durable dispatch receipts, hire reservations and tick outbox; indexes for bounded hot-path reads.
   `CREATE TABLE tavern_messages (
     id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL,
@@ -156,8 +166,24 @@ const APPENDED: string[] = [
   studyMigration,
 ];
 
+// Old answers must not authorize a run under the new, single-answer policy.
+const CLUSTER_APPROVAL_MIGRATION = `INSERT INTO tavern_events(at,keeper_thread_id,board_quest_id,type,text,data,actor)
+     SELECT CAST(unixepoch() AS INTEGER)*1000,json_extract(data,'$.keeperThreadId'),json_extract(data,'$.boardQuestId'),
+       'ask.withdrawn','Cluster approvals changed. Open a new ask to allow one exact run.',
+       json_object('askId',id,'cause','cluster-stale-at-upgrade'),'{"kind":"tavern"}'
+       FROM tavern_records WHERE kind='asks' AND json_extract(data,'$.state')='open' AND json_extract(data,'$.kind')='cluster-write';
+   UPDATE tavern_records SET data=json_set(data,'$.state','withdrawn','$.withdrawnAt',CAST(unixepoch() AS INTEGER)*1000,
+     '$.withdrawnCause','cluster-stale-at-upgrade','$.withdrawnReason','Cluster approvals changed. Open a new ask to allow one exact run.')
+     WHERE kind='asks' AND json_extract(data,'$.state')='open' AND json_extract(data,'$.kind')='cluster-write';
+   UPDATE tavern_settings SET revision=revision+1,data=json_insert(data,'$.user.keepers.alwaysAsk[#]','cluster-write')
+     WHERE CASE WHEN json_valid(data) THEN ${legacyAlwaysAsk("data", "'$.user.keepers.alwaysAsk'")} ELSE 0 END;
+   ${MIGRATE_ALWAYS_ASK_UNDO};`;
+
+export const ALWAYS_ASK_CLUSTER_SCHEMA = JOURNAL_MIGRATIONS.length + KEEPER_MIGRATIONS.length + BEFORE_CLUSTER_APPROVALS.length + 1;
+
 export const MIGRATIONS: string[] = [
   ...JOURNAL_MIGRATIONS,
   ...KEEPER_MIGRATIONS,
-  ...APPENDED,
+  ...BEFORE_CLUSTER_APPROVALS,
+  CLUSTER_APPROVAL_MIGRATION,
 ];

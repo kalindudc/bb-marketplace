@@ -223,10 +223,11 @@ describe("Tavern settings sections", () => {
     const save = vi.fn(() => ok());
     const keepers = await section("keepers", { settingsUpdate: save });
     const group = within(await keepers.findByRole("group", {name:"Always ask"}));
-    expect(group.getByText("Cluster writes always ask you and cannot be delegated.")).toBeTruthy();
-    expect(group.getAllByRole("checkbox")).toHaveLength(5);
-    fireEvent.click(group.getByRole("checkbox", {name:"Merge"}));
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({patch:{keepers:{alwaysAsk:["production","credential","sends-as-you","destructive"]}}})));
+    expect(group.getByText("Keepers decide unchecked kinds unless they are unsure. Cluster writes and sends still need a separate approval for each run.")).toBeTruthy();
+    expect(group.getAllByRole("checkbox")).toHaveLength(6);
+    expect((group.getByRole("checkbox", { name: "Merge" }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(group.getByRole("checkbox", { name: "Cluster writes" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ patch: { keepers: { alwaysAsk: ["production", "credential", "sends-as-you"] } } })));
     const update = vi.fn((_input: { revision: number; patch: unknown; pins?: unknown; why: string }) => ok());
     const tuned = await section("tuned", { settingsUpdate: update });
     const row = (await tuned.findByText("Keeper tick interval")).closest("li")!;

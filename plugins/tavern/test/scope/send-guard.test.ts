@@ -11,6 +11,7 @@ import { bindPaths } from "../../src/scope/paths";
 import { DEFAULT_SETTINGS, settingsPatchSchema } from "../../src/shared/settings";
 import { readCommunicationHolds } from "../../src/scope/communication-holds";
 import { awaySelectionRule } from "../../src/scope/away-policy";
+import { publishShellGrants, shellGrantTarget, shellGrantUse } from "../../src/scope/shell-grants";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -118,7 +119,7 @@ it("matches configured shell prefixes on parsed tokens without matching lookalik
   for (const command of ["fixture-cli post room hi", "X=1 /usr/bin/fixture-cli post room hi", "bash -c 'fixture-cli post room hi'", "fixture-cli draft room hi"]) {
     expect(f.call("bash", { command }), command).toMatchObject({ block: true });
   }
-  expect(f.call("bash", { command: "fixture-cli draft room hi; fixture-cli post room hi" })).toMatchObject({ block: true, reason: expect.stringContaining("Agents do not send as you") });
+  expect(f.call("bash", { command: "fixture-cli draft room hi; fixture-cli post room hi" })).toMatchObject({ block: true, reason: expect.stringContaining("Sending as you needs an exact approval") });
   for (const command of ["fixture-cli read", "fixture-cli posts", "fixture-cli post --help", "echo 'fixture-cli post room hi'"]) {
     expect(f.call("bash", { command }), command).toBeUndefined();
   }
@@ -165,6 +166,46 @@ it("binds a draft receipt to exact arguments and refuses replay or Closing time"
   expect(f.call("fixture_create_draft", { ...args, message: "changed" })).toMatchObject({ block: true });
   expect(f.call("fixture_create_draft", { message: args.message, recipient: args.recipient })).toBeUndefined();
   expect(f.call("fixture_create_draft", args)).toMatchObject({ block: true });
+});
+
+it("lets a send receipt authorize only the same tool and exact input, once", () => {
+  const f = fixture("enforce");
+  const args = { recipient: "room-1", message: "fixture only" };
+  expect(f.call("fixture_post_message", args)).toMatchObject({ block: true });
+  const [hold] = readCommunicationHolds(f.file);
+  const receipt = { askId: "ask-send", act: "send" as const, callDigest: hold.callDigest!, rulesDigest: hold.rulesDigest, scopeIssuedAt: hold.scopeIssuedAt };
+  const scope = { ...f.scope, sendTools: policy, communicationAuthority: { questId: "quest-1", active: true, delegationIds: [], receipts: [receipt] } };
+  f.store.write("lead", { ...scope, shell: { ...scope.shell, deny: [awaySelectionRule("1".repeat(64), ["sends-as-you"])] } });
+  expect(f.call("fixture_post_message", args)).toMatchObject({ block: true });
+  f.store.write("lead", { ...scope, communicationAuthority: { ...scope.communicationAuthority, receipts: [{ ...receipt, expiresAt: Date.now() - 1 }] } });
+  expect(f.call("fixture_post_message", args)).toMatchObject({ block: true });
+  f.store.write("lead", scope);
+  expect(f.call("mcp__fixture__POST_MESSAGE", args)).toMatchObject({ block: true });
+  expect(f.call("fixture_post_message", { ...args, recipient: "room-2" })).toMatchObject({ block: true });
+  expect(f.call("fixture_post_message", { ...args, message: "changed" })).toMatchObject({ block: true });
+  expect(f.call("fixture_post_message", args)).toBeUndefined();
+  expect(f.call("fixture_post_message", args)).toMatchObject({ block: true });
+});
+
+it("claims a literal held shell send once and refuses compound or changed commands", () => {
+  const f = fixture("enforce");
+  const command = "slack post sample-room 'Fixture only'";
+  expect(f.call("bash", { command })).toMatchObject({ block: true });
+  const target = shellGrantTarget({ kind: "bash", toolName: "bash", cwd: f.root, input: { command } });
+  expect(readCommunicationHolds(f.file)[0]).toMatchObject({ sendApproval: { shell: target } });
+  publishShellGrants(f.file, f.scope, [{ id: "ask-expired", digest: target!.digest, scope: "once", expiresAt: Date.now() - 1 }]);
+  expect(f.call("bash", { command })).toMatchObject({ block: true });
+  publishShellGrants(f.file, f.scope, [{ id: "ask-shell", digest: target!.digest, scope: "once" }]);
+  for (const changed of [command + "; echo extra", command.replace("Fixture", "Changed"), command.replace("sample-room", "other-room")])
+    expect(f.call("bash", { command: changed })).toMatchObject({ block: true });
+  expect(f.call("bash", { command })).toBeUndefined();
+  expect(shellGrantUse(f.file, "ask-shell")).not.toBeNull();
+  expect(f.call("bash", { command })).toMatchObject({ block: true });
+  expect(f.call("bash", { command: "slack post sample-room --message-file note.txt" })).toMatchObject({ block: true });
+  expect(readCommunicationHolds(f.file).find(row => row.detail?.includes("note.txt"))).not.toHaveProperty("sendApproval");
+  const fromFile = "slack post sample-room --message fixture -F note.txt";
+  expect(f.call("bash", { command: fromFile })).toMatchObject({ block: true });
+  expect(readCommunicationHolds(f.file).find(row => row.detail === fromFile)).not.toHaveProperty("sendApproval");
 });
 
 it("defaults to no rules and distinguishes an omitted patch from clearing the list", () => {

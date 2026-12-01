@@ -67,7 +67,9 @@ export function claimObservedMerge(file: string, askId: string) {
   return grantDirectory(file) && markActGrant(file, askId, { observed: true });
 }
 export function revokeActGrant(file: string, askId: string, staleVerdict = false) {
-  if (grantDirectory(file)) markActGrant(file, askId, { revoked: true, ...(staleVerdict ? { staleVerdict: true } : {}) });
+  mkdirSync(directory(file), { mode: 0o700, recursive: true });
+  if (!grantDirectory(file)) throw new Error("The command grant directory is not an ordinary directory.");
+  markActGrant(file, askId, { revoked: true, ...(staleVerdict ? { staleVerdict: true } : {}) });
 }
 export const actReceiptLine = (askId: string, observation: string) => `Tavern command receipt: ${askId} ${observation}`;
 export function observedActReceipt(item: Record<string, unknown>) {

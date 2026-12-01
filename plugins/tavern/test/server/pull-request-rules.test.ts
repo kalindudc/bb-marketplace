@@ -197,13 +197,33 @@ it("only refreshes on explicit quest reads and dedupes concurrent ones", async (
   expect(f.inspect).toHaveBeenCalledTimes(1);
 });
 
-it.each(["setting", "delegation", "default", "unsure"] as const)("leaves external posts with the user for %s", async lane => {
+it("records the Keeper's exact external post decision when sends are not in Always ask", async () => {
   const f = await fixture();
   f.runtime.enableScopes({ installGuard: false, dataDir: process.env.TAVERN_TEST_FIXTURES });
-  if (lane === "setting") {
-    const settings = f.k.settings.bind(f.k);
-    vi.spyOn(f.k, "settings").mockImplementation(id => { const current = settings(id); return { ...current, keepers: { ...current.keepers, alwaysAsk: current.keepers.alwaysAsk.filter(k => k !== "sends-as-you") } }; });
-  }
+  const settings = f.k.settings.bind(f.k);
+  vi.spyOn(f.k, "settings").mockImplementation(id => {
+    const current = settings(id);
+    return { ...current, keepers: { ...current.keepers, alwaysAsk: current.keepers.alwaysAsk.filter(k => k !== "sends-as-you") } };
+  });
+  const post = vi.spyOn(f.runtime.placements().forge, "comment");
+  const url = "https://github.com/example/other/pull/2";
+  const command = `gh pr comment ${url} --body hi`;
+  const result = await f.change({ action: "draft", boardQuestId: f.q.id, operation: "comment", url, body: "hi", command });
+  const ask = f.k.store.query("asks", "boardQuestId", f.q.id).find(a => a.kind === "sends-as-you")!;
+  expect(ask).toMatchObject({ state: "answered", lane: "keeper" });
+  expect(ask.options.some(o => o.id === "delegate")).toBe(false);
+  const decisions = f.k.store.all("decisions").filter(d => d.askId === ask.id);
+  expect(decisions).toEqual([expect.objectContaining({ source: "keeper", askId: ask.id })]);
+  if (typeof result !== "string") throw new Error("Expected a JSON tool reply");
+  expect(JSON.parse(result)).toEqual({ decisionId: decisions[0]!.id, command, use: "Run this exact command once." });
+  expect(post).not.toHaveBeenCalled();
+  expect(f.review).not.toHaveBeenCalled();
+  expect(f.close).not.toHaveBeenCalled();
+});
+
+it.each(["delegation", "default", "unsure"] as const)("leaves external posts with the user for %s", async lane => {
+  const f = await fixture();
+  f.runtime.enableScopes({ installGuard: false, dataDir: process.env.TAVERN_TEST_FIXTURES });
   if (lane === "delegation") await expect(f.harness.invokeRpc("delegateQuest", { boardQuestId: f.q.id, kind: "sends-as-you", via: "page" }, client)).rejects.toThrow();
   const url = "https://github.com/example/other/pull/2";
   const command = `gh pr comment ${url} --body hi`;

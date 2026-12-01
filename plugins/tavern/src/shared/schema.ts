@@ -639,6 +639,7 @@ export function askFields(limit: IntakeLimits) {
   runThreadId: threadId.optional(),
   runThreadName: z.string().optional(),
   clusterGrantExpiresAt: epochMs.optional(),
+  sendGrantExpiresAt: epochMs.optional(),
   clusterApproval: z.object({ at: epochMs, via: z.enum(["banner", "page", "phone", "chat", "raven"]), surface: z.string(), note: z.string().max(2000).nullable() }).optional(),
   change: z.string().trim().min(1).max(600).optional(),
   undo: z.string().trim().min(1).max(600).optional(),
@@ -671,7 +672,7 @@ export function askFields(limit: IntakeLimits) {
   state: z.enum(["open", "answered", "defaulted", "withdrawn"]),
   draftApprovalInvalidated: z.literal(true).optional(),
   withdrawnAt: epochMs.nullable().optional(),
-  withdrawnCause: z.enum(["quest-stopped", "quest-returned", "plan-superseded", "keeper-archived", "turn-recovered", "scope-cleared", "backup-restored", "conclude-stale-at-upgrade", "closing-stale", "merge-moot", "no-longer-needed", "replaced", "keeper-withdrawn"]).nullable().optional(),
+  withdrawnCause: z.enum(["quest-stopped", "quest-returned", "plan-superseded", "keeper-archived", "turn-recovered", "scope-cleared", "backup-restored", "conclude-stale-at-upgrade", "cluster-stale-at-upgrade", "closing-stale", "merge-moot", "no-longer-needed", "replaced", "keeper-withdrawn"]).nullable().optional(),
   replacedByAskId: id.optional(),
   withdrawnReason: z.string().optional(),
   answer: z

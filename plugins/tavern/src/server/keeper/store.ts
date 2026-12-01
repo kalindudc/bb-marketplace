@@ -1185,7 +1185,7 @@ export class KeeperStore {
     return this.db.prepare(`SELECT 1 FROM tavern_events
       WHERE keeper_thread_id IN (${owners.map(() => "?").join(",")}) AND id>? AND type IN ('ask.answered','review.allowed')
       AND json_extract(actor,'$.kind')='user'
-      AND (CASE type WHEN 'ask.answered' THEN json_extract(data,'$.answeredBy')='user' AND json_extract(data,'$.optionId') IS NOT 'confirm-run'
+      AND (CASE type WHEN 'ask.answered' THEN json_extract(data,'$.answeredBy')='user' AND json_extract(data,'$.clusterRun') IS NOT 1 AND json_extract(data,'$.optionId') IS NOT 'confirm-run'
                      ELSE json_extract(data,'$.askId') IS NULL END)
       AND NOT EXISTS (SELECT 1 FROM tavern_records q WHERE q.kind='quests' AND q.id=tavern_events.board_quest_id
         AND (q.archived_at IS NOT NULL OR json_extract(q.data,'$.phase')='held'))

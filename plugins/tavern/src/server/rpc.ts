@@ -618,8 +618,8 @@ export function rpcHandlers(
     answerAsk: async ({ askId, optionId, note, via, pullRequestChoices }, context?: ExperimentalPluginRpcHandlerContext, receipt?: UserActReceipt) => {
       const result = await runtime.answerAsk(askId, optionId, note, via, context?.experimental_caller.kind === "client", receipt?.surface, receipt, false, pullRequestChoices);
       const ask = k.store.get("asks", askId)!;
-      if (!result.awaitingClusterConfirmation && !(ask.kind === "cluster-write" && optionId === "confirm-run")) wake(ask.keeperThreadId);
-      return { ok: true, ...(result.pullRequestErrors ? { pullRequestErrors: result.pullRequestErrors } : {}), ...(result.ask ? { ask: currentAskNames(k.store, result.ask) } : {}), ...(result.clusterGrantError ? { clusterGrantError: result.clusterGrantError } : {}) };
+      wake(ask.keeperThreadId);
+      return { ok: true, ...(result.pullRequestErrors ? { pullRequestErrors: result.pullRequestErrors } : {}), ...(result.clusterGrantError ? { clusterGrantError: result.clusterGrantError } : {}) };
     },
     markVisitSeen: ({ summaryIds, changeIds }) => {
       const now = k.now();

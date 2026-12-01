@@ -45,18 +45,17 @@ function expectLocalFieldsAbsent(value: object, fields: string[]) {
 const batchFields = ["sendPending", "resendCount", "lastSendAt", "measurements", "admittedResendCount"];
 const runtimeFields = ["tickDeliveryAskId", "tickRefusalCount", "queuedTickResetId", "tickRetryAt"];
 
-it("records both cluster answers in history but restores no pending approval or live expiry", () => {
+it("preserves a cluster answer in history without restoring a live grant", () => {
   const source = fixture(), restored = fixture(true);
   const ask = () => source.k.ask("lead", { kind: "cluster-write", effect: { type: "decision" }, question: "Apply the sample?", why: "Changes a cluster", target: { command: "kubectl apply -f sample.yaml" }, change: "Update the sample", options: [{ id: "approve", label: "Approve", detail: "", recommended: false }], meanwhile: "", holds: [] });
   const pending = ask(), done = ask();
   const receipt = requireUserAct({ experimental_caller: { kind: "client" } } as never, "answerAsk");
-  for (const row of [pending, done]) source.k.answerAsk(row.id, "approve", null, "page", "user", "page", {}, receipt);
-  source.k.answerAsk(done.id, "confirm-run", null, "banner", "user", "banner", {}, receipt);
+  source.k.answerAsk(done.id, "run-now", null, "banner", "user", "banner", {}, receipt);
   source.k.store.put("asks", done.id, { ...source.k.store.get("asks", done.id)!, clusterGrantExpiresAt: source.time() + 900_000 });
   restored.records.restore(source.records.capture());
   expect(restored.k.store.get("asks", pending.id)).toMatchObject({ state: "withdrawn", withdrawnCause: "backup-restored" });
   const history = restored.k.store.get("asks", done.id);
-  expect(history).toMatchObject({ state: "answered", clusterApproval: { via: "page" }, answer: { via: "banner" } });
+  expect(history).toMatchObject({ state: "answered", answer: { optionId: "run-now", via: "banner" } });
   expect(history).not.toHaveProperty("clusterGrantExpiresAt");
 });
 

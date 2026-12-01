@@ -493,7 +493,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_ask",
     "Opened an ask",
-    "Use this, not native question tools. Only kind decision with explicit reversible: true may carry a timed default. Merge, destructive, production, sends-as-you, credential, blocker, greenlight and cluster-write asks require an explicit answer. Cluster write: exact command, change, undo, member runThreadId, in-card approval then confirmation. Held act: shellGrant.heldEventId; held message: heldCommunicationAskId (dismiss:true discards); send: full draft and recipients. Checker hold: blocker with releaseCheckerHandoff:true. Merge: mergeAskId, action ask-user or withdraw, reason. Open with replaces (stale ask IDs); withdraw with askId and reason. Chat and timers cannot approve; answers never execute acts or supply credentials.",
+    "Use this, not native question tools. Only kind decision with explicit reversible: true may carry a timed default. Merge, destructive, production, sends-as-you, credential, blocker, greenlight and cluster-write asks require an explicit answer. Cluster write: exact command, change, undo, member runThreadId, one exact run approval. Held act: shellGrant.heldEventId; held message: heldCommunicationAskId (dismiss:true discards). Checker hold: blocker with releaseCheckerHandoff:true. Merge: mergeAskId, action ask-user or withdraw, reason. Open with replaces (stale ask IDs); withdraw with askId and reason. Chat and timers cannot approve; answers never execute acts or supply credentials.",
     limit => {
       const ask = askFields(limit);
       return z.union([ask.pick({
@@ -540,13 +540,14 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
       if ("heldCommunicationAskId" in input) {
         const ask = k.reviewHeldCommunication(threadId, input.heldCommunicationAskId, input.dismiss);
         if (!ask) return "Held message dismissed. Nothing was sent or drafted.";
-        return ask.lane === "user" ? `Held message reviewed.\n::tavern-ask{id="${ask.id}"}` : "Held message reviewed; use tavern_decide in your delegated lane.";
+        return ask.lane === "user" ? `Held message reviewed.\n::tavern-ask{id="${ask.id}"}` : `Held message ${ask.id} reviewed; use tavern_decide in your lane.`;
       }
       if (input.shellGrant) {
         if (input.waypointId || input.completeOn) throw new Error("A shell grant cannot close a user waypoint.");
         if (!runtime.scopes) throw new Error("Shell grants are unavailable.");
         if (input.proceedInMinutes != null) throw new Error("Shell grant asks never default.");
         const ask = runtime.scopes.askAct(threadId, { ...input.shellGrant, why: input.why, unsure: input.unsure, draft: input.draft, replaces: input.replaces });
+        if (ask.lane === "keeper") return `Shell grant ask ${ask.id} is in your lane. Use tavern_decide to answer and record your check.`;
         return `Ask recorded. Continue unrelated work. Write on its own line:\n::tavern-ask{id="${ask.id}"}`;
       }
       if (input.kind === "scope")
@@ -560,6 +561,8 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
       if (input.kind === "blocker" && !input.releaseCheckerHandoff)
         throw new Error("Handle the block first. If only the user can decide, use an untimed decision with the choices that would unblock it.");
       const ask = k.ask(threadId, { ...input, effect: { type: "decision" } });
+      if (ask.kind === "cluster-write" && ask.lane === "keeper")
+        return `Cluster ask ${ask.id} is in your lane. Use tavern_decide with source keeper and optionId ${JSON.stringify(ask.options[0]!.id)} or "deny"; record your check.`;
       if (ask.kind === "merge" && ask.lane === "keeper")
         return `Merge ask ${ask.id} is in the Keeper lane, not shown to the user. Use tavern_decide with source keeper after the Warden verdict, or hand it to the user with tavern_ask: mergeAskId "${ask.id}", action "ask-user", and reason.`;
       return `Ask recorded. Continue the work that does not depend on it. Write on its own line:\n::tavern-ask{id="${ask.id}"}`;
@@ -584,6 +587,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
           if (input.source !== "keeper") throw new Error("The hiring Keeper receives the child outcome as its own call.");
           return runtime.answerLeadConclude(threadId, input.askId, input.boardQuestId, input.optionId, input.why, input.consequence, input.unsure);
         }
+        if (ask?.kind === "cluster-write") return runtime.decideCluster(threadId, input);
         if (!input.unsure) await runtime.prepareActDecision(input.askId);
       }
       const result = k.decideOrAsk(threadId, input);

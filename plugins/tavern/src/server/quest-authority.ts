@@ -61,19 +61,19 @@ export class QuestAuthority {
   }
   baseLane(ask: Pick<Ask, "kind" | "boardQuestId" | "effect" | "sendTarget"> & { unsure?: boolean }): "user" | "keeper" {
     if (ask.effect && keeperOwnsBlock(ask.effect)) return "keeper";
-    if (ask.kind === "cluster-write" || ask.kind === "sends-as-you" || ask.unsure || !ask.boardQuestId) return "user";
+    if (ask.unsure || !ask.boardQuestId) return "user";
     const q = this.keeper.store.get("quests", ask.boardQuestId);
     if (!q || ["done", "stopping", "stopped"].includes(q.phase)) return "user";
     if (ask.effect?.type === "grant-shell-act" && ask.effect.target.act === "publish") return "keeper";
     if (ask.kind === "decision" && ask.effect?.type === "pull-request-draft" && ["edit", "close"].includes(ask.effect.operation))
       return this.keeper.settings(q.id).keepers.alwaysAsk.includes("sends-as-you") ? "user" : "keeper";
-    if (!QUEST_LANES[ask.kind as keyof typeof QUEST_LANES]?.delegatable) return "user";
+    if (!QUEST_LANES[ask.kind as keyof typeof QUEST_LANES]?.delegatable && !ALWAYS_ASK_KINDS.some(kind => kind === ask.kind)) return "user";
     const { delegation, keeperAuthority } = this.keeperDecisionSource(ask);
     return delegation || keeperAuthority ? "keeper" : "user";
   }
   keeperDecisionSource(ask: Pick<Ask, "kind" | "boardQuestId" | "sendTarget">) {
-    if (!ask.boardQuestId || ask.kind === "sends-as-you") return {};
-    const delegation = this.keeper.quest(ask.boardQuestId).delegations?.find(g => g.kind === ask.kind && this.active(g) &&
+    if (!ask.boardQuestId) return {};
+    const delegation = this.keeper.quest(ask.boardQuestId).delegations?.find(g => DELEGATABLE_KINDS.some(kind => kind === g.kind) && g.kind === ask.kind && this.active(g) &&
       (g.kind !== "drafts-as-you" || !this.revokingDraftDelegations.has(g.id) && !!ask.sendTarget && g.targets?.includes(ask.sendTarget)));
     if (delegation) return { delegation };
     const kind = ALWAYS_ASK_KINDS.find(kind => kind === ask.kind);
@@ -86,11 +86,11 @@ export class QuestAuthority {
     k.store.atomic(() => {
       for (const ask of k.store.openAsks()) {
         const kind = ALWAYS_ASK_KINDS.find(kind => kind === ask.kind);
-        if (!kind || kind === "sends-as-you" || prior.includes(kind) === next.includes(kind)) continue;
+        if (!kind || prior.includes(kind) === next.includes(kind)) continue;
         const lane = this.lane(ask);
         if (lane === (ask.lane ?? "user")) continue;
         const options = ask.options.filter(option => option.id !== "delegate");
-        if (lane === "user" && ask.boardQuestId) options.push(this.delegationOption(ask.keeperThreadId));
+        if (lane === "user" && ask.boardQuestId && DELEGATABLE_KINDS.some(kind => kind === ask.kind)) options.push(this.delegationOption(ask.keeperThreadId));
         k.store.put("asks", ask.id, { ...ask, options, lane });
         k.store.event(k.now(), ask.keeperThreadId, ask.boardQuestId, "ask.lane-changed", "Always ask changed the decision lane", { askId: ask.id, from: ask.lane ?? "user", to: lane }, { kind: "tavern" });
       }
@@ -181,6 +181,6 @@ export class QuestAuthority {
     const keeper = k.member(q.keeperThreadId);
     if (!keeper) throw new Error("The quest's Keeper record is missing.");
     const proposal = q.phase === "greenlight" && !q.spendBudget?.reached && q.spendProposal?.planVersion === q.planVersion ? q.spendProposal.cents : undefined;
-    return { keeperName: k.name(keeper), rows: [...DELEGATABLE_KINDS.map(kind => ({ kind, lane: shifted.has(kind) ? "user" as const : this.baseLane({ kind, boardQuestId: q.id }) })), { kind: "cluster-write", lane: QUEST_LANES["cluster-write"].lane }, { kind: "sends-as-you", lane: "user" as const }, ...["greenlight", "conclude"].map(kind => ({ kind, lane: q.preapprovals?.some(g => this.active(g) && (kind === "greenlight" ? g.greenlight : g.conclude)) ? "tavern" as const : "user" as const })), ...Object.entries(QUEST_LANES).filter(([, row]) => row.lane === "keeper").map(([kind, row]) => ({ kind, lane: row.lane }))], delegations: q.delegations ?? [], preapprovals: q.preapprovals ?? [], review: { used: k.store.query("members", "boardQuestId", q.id, 500).filter(m => m.classId === "warden").length, total: k.settings(q.id).attention.reviewBudget }, spendBudget: q.spendBudget?.cents ?? null, ...(proposal !== undefined && proposal !== q.spendBudget?.cents ? { spendProposal: proposal } : {}) };
+    return { keeperName: k.name(keeper), rows: [...DELEGATABLE_KINDS.map(kind => ({ kind, lane: shifted.has(kind) ? "user" as const : this.baseLane({ kind, boardQuestId: q.id }) })), ...(["cluster-write", "sends-as-you"] as const).map(kind => ({ kind, lane: this.lane({ kind, boardQuestId: q.id }) })), ...["greenlight", "conclude"].map(kind => ({ kind, lane: q.preapprovals?.some(g => this.active(g) && (kind === "greenlight" ? g.greenlight : g.conclude)) ? "tavern" as const : "user" as const })), ...Object.entries(QUEST_LANES).filter(([, row]) => row.lane === "keeper").map(([kind, row]) => ({ kind, lane: row.lane }))], delegations: q.delegations ?? [], preapprovals: q.preapprovals ?? [], review: { used: k.store.query("members", "boardQuestId", q.id, 500).filter(m => m.classId === "warden").length, total: k.settings(q.id).attention.reviewBudget }, spendBudget: q.spendBudget?.cents ?? null, ...(proposal !== undefined && proposal !== q.spendBudget?.cents ? { spendProposal: proposal } : {}) };
   }
 }

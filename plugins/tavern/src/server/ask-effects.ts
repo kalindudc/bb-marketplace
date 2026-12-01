@@ -76,7 +76,7 @@ export function applyAskEffect(effect: AskEffect, handlers: Partial<EffectHandle
   if (effect.type === "quest-start" && receipt.by !== "user") throw new Error("This quest placement needs your explicit answer.");
   if (effect.type === "lead-plan" && receipt.by !== "user") throw new Error("This lead plan needs your explicit answer.");
   if (receipt.by === "preapproval" && effect.type === "grant-shell-act") throw new Error("Pre-approval cannot issue a shell grant");
-  if (receipt.by === "keeper" && !row.keeperRecovery && effect.type !== "decision" && !(effect.type === "communication-hold" && effect.hold.act === "draft") && effect.type !== "pull-request-draft" && effect.type !== "grant-shell-act") throw new Error("Keeper answers cannot apply user-only transitions");
+  if (receipt.by === "keeper" && !row.keeperRecovery && effect.type !== "decision" && effect.type !== "communication-hold" && effect.type !== "pull-request-draft" && effect.type !== "grant-shell-act") throw new Error("Keeper answers cannot apply user-only transitions");
   authorize(receipt.by === "default" || receipt.by === "keeper" ? "defaultDecision" : row.act, { level: receipt.by === "default" || receipt.by === "keeper" ? "keeper" : "user-explicit", receipt: receipt.id });
   const handler = handlers[row.handler];
   if (!handler) {

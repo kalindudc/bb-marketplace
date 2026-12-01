@@ -49,26 +49,25 @@ it.each(["production", "merge", "destructive", "credential", "sends-as-you"] as 
   }
 });
 
-it("shows both steps on one card and tells a detection-only thread not to run", async () => {
-  const ask = { ...clusterAsk, runThreadId: "keeper-1", runThreadName: "Wren", options: [{ id: "approve", label: "Approve", detail: "", recommended: false }] };
-  const approve = { ...ask, clusterApproval: { at: 1000, via: "page" as const, surface: "client (unattested)", note: null }, options: [{ id: "confirm-run", label: "Confirm this run", detail: "", recommended: false }] };
-  const guarded = renderSlot({ component: AskCard }, { ask }, { experimental_rpcContract: rpcContract, rpc: { clusterRunStatus: () => ({ guarded: true }), answerAsk: (input: unknown) => rpcContract.answerAsk.input.parse(input).optionId === "approve" ? { ok: true, ask: approve } : { ok: true } } });
+it("takes one answer on a guarded card and disables the run on an unguarded card", async () => {
+  const ask = { ...clusterAsk, runThreadId: "keeper-1", runThreadName: "Wren", options: [{ id: "run-now", label: "Run it now", detail: "", recommended: false }] };
+  const calls: unknown[] = [];
+  const guarded = renderSlot({ component: AskCard }, { ask }, { experimental_rpcContract: rpcContract, rpc: {
+    clusterRunStatus: () => ({ guarded: true }), answerAsk: input => { calls.push(input); return { ok: true }; },
+  } });
   try {
-    const vote = await guarded.findByRole("radio", { name: "Approve" });
+    const vote = await guarded.findByRole("radio", { name: "Run it now" });
     await guarded.findByText("Wren");
     await waitFor(() => expect((vote as HTMLInputElement).disabled).toBe(false));
     fireEvent.click(vote);
-    fireEvent.click(await guarded.findByRole("button", { name: "Approve" }));
-    await guarded.findByRole("heading", { name: "Run it now?" });
-    expect(guarded.getByText(command)).toBeTruthy();
-    fireEvent.click(guarded.getByRole("radio", { name: "Confirm this run" }));
-    fireEvent.click(guarded.getByRole("button", { name: "Run it now" }));
+    fireEvent.click(await guarded.findByRole("button", { name: "Run it now" }));
     await guarded.findByText("Answered");
+    expect(calls).toMatchObject([{ askId: ask.id, optionId: "run-now" }]);
   } finally { guarded.lifecycle.unmount(); }
   const unguarded = renderSlot({ component: AskCard }, { ask }, { rpc: { clusterRunStatus: () => ({ guarded: false }) } });
   try {
     await unguarded.findByText(/This thread cannot be guarded/);
-    expect((unguarded.getByRole("radio", { name: "Approve" }) as HTMLInputElement).disabled).toBe(true);
+    expect((unguarded.getByRole("radio", { name: "Run it now" }) as HTMLInputElement).disabled).toBe(true);
   } finally { unguarded.lifecycle.unmount(); }
 });
 const greenlight = () => renderSlot({ component: AskCard }, { ask: fixtureGreenlight }, { rpc: {
@@ -79,33 +78,29 @@ const greenlight = () => renderSlot({ component: AskCard }, { ask: fixtureGreenl
 it("states the cluster write rule on both greenlight and delegation", async () => {
   const slot = greenlight();
   try {
-    expect(slot.getByText("Cluster writes always ask you, even after you approve the quest map.")).toBeTruthy();
+    expect(slot.getByText("Approving the quest map does not approve any cluster command.")).toBeTruthy();
     await slot.findByRole("heading", { name: "Authority on this quest" });
     const delegation = slot.getByText("Let Wren decide for this quest").closest("details")!;
-    expect(within(delegation).getByText("Cluster writes always ask you. Only you send messages.")).toBeTruthy();
+    expect(within(delegation).getByText("Always ask in Settings controls who can approve cluster writes and sends. Each approval covers one exact run.")).toBeTruthy();
   } finally { slot.lifecycle.unmount(); }
 });
 
 it.runIf(process.env.TAVERN_LAYOUT_HARNESS === "1")("renders the cluster ask, greenlight and settings fixtures", async () => {
   const { setup } = await import("../../server/runtime-fixture");
-  const { requireUserAct } = await import("../../../src/server/authority");
   const { k } = setup({}, process.cwd());
   const ask = k.ask("lead", { ...clusterAsk, boardQuestId: null, effect: { type: "decision" }, target: { command: "kubectl --context 'demo context' apply -f ./deployment-with-a-long-unbroken-name-for-the-cluster-approval-fixture.yaml --namespace=tools && helm --kube-context other -n apps upgrade release ./chart" } });
   const renderAsk = (value: typeof ask) => renderSlot({ component: AskCard }, { ask: value, onFold: () => {} }, { rpc: { clusterRunStatus: () => ({ guarded: true }) } });
   const cluster = renderAsk(ask);
-  k.answerAsk(ask.id, "approve", null, "page", "user", "client (unattested)", {}, requireUserAct({ experimental_caller: { kind: "client" } } as never, "answerAsk"));
-  const second = renderAsk(k.store.get("asks", ask.id)!);
   const plan = greenlight();
   const settings = renderSlot({ component: KeepersSection }, {}, { rpc: { settings: () => settingsView } });
   try {
     await plan.findByRole("heading", { name: "Authority on this quest" });
     await settings.findByRole("group", { name: "Always ask" });
     await waitFor(() => {
-      expect((cluster.getByRole("radio", { name: /^Approve/ }) as HTMLInputElement).disabled).toBe(false);
-      expect((second.getByRole("radio", { name: /^Run it now/ }) as HTMLInputElement).disabled).toBe(false);
+      expect((cluster.getByRole("radio", { name: /^Run it now/ }) as HTMLInputElement).disabled).toBe(false);
     });
-    expect(within(second.container).getByRole("radio", { name: /^Decline/ })).toBeTruthy();
+    expect(within(cluster.container).getByRole("radio", { name: /^Decline/ })).toBeTruthy();
     plan.getByText("Let Wren decide for this quest").closest("details")!.open = true;
-    process.stdout.write("LAYOUT_HARNESS=" + JSON.stringify(Object.fromEntries(Object.entries({ cluster, second, plan, settings }).map(([name, slot]) => [name, slot.container.innerHTML]))) + "\n");
-  } finally { for (const slot of [cluster, second, plan, settings]) slot.lifecycle.unmount(); }
+    process.stdout.write("LAYOUT_HARNESS=" + JSON.stringify(Object.fromEntries(Object.entries({ cluster, plan, settings }).map(([name, slot]) => [name, slot.container.innerHTML]))) + "\n");
+  } finally { for (const slot of [cluster, plan, settings]) slot.lifecycle.unmount(); }
 });

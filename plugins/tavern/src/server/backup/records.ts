@@ -1,6 +1,7 @@
 import { KeeperStore } from "../keeper/store";
 import { portableSuccession, type KeeperSuccession } from "../keeper/succession-store";
 import { JOURNAL_ACTION_PHRASES } from "../journal/action-phrases";
+import { MIGRATE_ALWAYS_ASK_UNDO } from "../migrations";
 import { SEED_QUEST_CHANGE_SEEN } from "../quest-change-attention";
 import { transitionQuest } from "../keeper/quest-lifecycle";
 import { z } from "zod";
@@ -105,11 +106,11 @@ export class BackupRecords {
       }
       if (row.kind === "keeperSuccessions") row.data = JSON.stringify(portableSuccession(JSON.parse(String(row.data)) as KeeperSuccession));
       if (row.kind !== "asks") continue;
-      const { clusterGrantExpiresAt, mergeApproval, ...ask } = askSchema.parse(JSON.parse(String(row.data)));
-      if (clusterGrantExpiresAt !== undefined || mergeApproval !== undefined) row.data = JSON.stringify(ask);
-      if (ask.effect?.type === "communication-hold" && ask.kind === "drafts-as-you" && ask.state === "answered")
-        row.data = JSON.stringify(askSchema.parse({ ...ask, effect: { ...ask.effect, hold: { ...ask.effect.hold, callDigest: null } } }));
-      if (ask.state === "open" && (ask.kind === "cluster-write" || deliveryAsks.get(ask.id) === ask.keeperThreadId || ask.effect?.type === "grant-shell-act" || ask.effect?.type === "communication-hold" && ask.kind === "drafts-as-you") ||
+      const { clusterGrantExpiresAt, sendGrantExpiresAt, mergeApproval, ...ask } = askSchema.parse(JSON.parse(String(row.data)));
+      if (clusterGrantExpiresAt !== undefined || sendGrantExpiresAt !== undefined || mergeApproval !== undefined) row.data = JSON.stringify(ask);
+      if (ask.effect?.type === "communication-hold" && (ask.kind === "drafts-as-you" || ask.kind === "sends-as-you") && ask.state === "answered")
+        row.data = JSON.stringify(askSchema.parse({ ...ask, effect: { ...ask.effect, hold: { ...ask.effect.hold, callDigest: null, sendApproval: undefined } } }));
+      if (ask.state === "open" && (ask.kind === "cluster-write" || deliveryAsks.get(ask.id) === ask.keeperThreadId || ask.effect?.type === "grant-shell-act" || ask.effect?.type === "communication-hold" && (ask.kind === "drafts-as-you" || ask.kind === "sends-as-you")) ||
         ask.state === "withdrawn" && ask.withdrawnCause === "backup-restored" && ask.withdrawnAt == null) {
         row.data = JSON.stringify(askSchema.parse({ ...ask, state: "withdrawn", withdrawnCause: "backup-restored", withdrawnAt: restoredAt }));
       }
@@ -227,13 +228,14 @@ export class BackupRecords {
     catch (error) { if (error !== rollback) throw error; }
     return snapshot;
   }
-  restore(input: unknown) {
+  restore(input: unknown, legacySettings = false) {
     const snapshot = this.checkRows(input, this.now());
     this.db.transaction(() => {
       if (!this.empty()) throw new Error("Records restore requires an empty Tavern database");
       const store = new KeeperStore(this.db);
       store.importRows(() => {
         this.insert(snapshot);
+        if (legacySettings) this.db.exec(MIGRATE_ALWAYS_ASK_UNDO);
         this.db.exec(JOURNAL_ACTION_PHRASES);
         if (!this.db.prepare("SELECT 1 FROM tavern_records WHERE kind='attentionSeen' AND id GLOB 'quest-change:[0-9]*' LIMIT 1").get())
           this.db.exec(SEED_QUEST_CHANGE_SEEN);

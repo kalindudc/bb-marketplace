@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { homeRebaseMatches } from "./act-patch";
 import { LimitPolicy } from "./limit-policy";
-import { approvedDrafts, invalidateDrafts } from "./communication";
+import { approvedCommunications, invalidateCommunications } from "./communication";
 import { hasLiveName, isKeeperIdentity, isLiveKeeper, isLiveMember, isOpenQuest } from "./liveness";
 import { StudyEvents, StudyRefusal } from "./study-events";
 import { StudyTurns } from "./study-turns";
@@ -173,6 +173,7 @@ function checkerSnapshotProblem(providerId: string | null | undefined) {
 const briefMessageId = (text: string) => /^\[Tavern brief\] id=([^\r\n]+)\n/.exec(text)?.[1];
 
 import { assertRavenAnswerReceipt, authorize, commitUserAct, type UserActReceipt } from "./authority";
+import { RUN_CLUSTER_ONCE } from "../shared/quest-authority";
 import { isScoutClass, storedPhase, transitionQuest, workingSeats } from "./keeper/quest-lifecycle";
 import { TavernMemory } from "./memory";
 
@@ -244,12 +245,16 @@ export class TavernRuntime {
     if (previous) {
       this.keeper.authority.applyAskPolicy(previous.keepers.alwaysAsk, next.keepers.alwaysAsk);
       if (previous.keepers.alwaysAsk.includes("merge") !== next.keepers.alwaysAsk.includes("merge")) this.scopes?.refreshMergeApprovals();
+      if (!previous.keepers.alwaysAsk.includes("cluster-write") && next.keepers.alwaysAsk.includes("cluster-write"))
+        this.revokeKeeperClusterApprovals();
+      if (!previous.keepers.alwaysAsk.includes("sends-as-you") && next.keepers.alwaysAsk.includes("sends-as-you"))
+        this.revokeKeeperSendApprovals();
     }
     this.reviewCache = null;
     if (previous?.ravens.home !== next.ravens.home) this.ravens.deliverHome();
     if (previous?.ravens.source !== next.ravens.source || previous?.ravens.reply !== next.ravens.reply) this.scopes?.refreshRavenGuards();
     if (!isDeepStrictEqual(previous?.scopes.sendTools, next.scopes.sendTools)) {
-      if (previous) invalidateDrafts(this.keeper, approvedDrafts(this.keeper));
+      if (previous) invalidateCommunications(this.keeper, approvedCommunications(this.keeper));
       this.scopes?.refreshCommunication();
     }
     if (previous?.keepers.alwaysAsk.includes("sends-as-you") !== next.keepers.alwaysAsk.includes("sends-as-you")) this.scopes?.refreshPullRequestPolicies();
@@ -410,6 +415,13 @@ export class TavernRuntime {
   async undoDecision(id: string, receipt?: UserActReceipt) {
     const approval = this.keeper.store.get("autoGreenlights", id), decision = this.keeper.store.get("decisions", id);
     if (decision?.pullRequestReady) return undoPullRequestReady(this, decision, receipt);
+    const ask = decision?.askId && !decision.undone ? this.keeper.store.get("asks", decision.askId) : null;
+    if (ask?.kind === "cluster-write" && ask.clusterGrantExpiresAt && ask.clusterGrantExpiresAt > this.keeper.now()) {
+      if (this.clusterGrantDeliveries) throw new Error("A cluster grant is still being delivered. Try Undo again when it settles.");
+      await this.revokeClusterApproval(ask);
+    }
+    if (ask?.effect?.type === "communication-hold" && ask.effect.hold.sendApproval === "tool" && ask.answer?.optionId === "approve")
+      await this.scopes?.fenceDraftReceipts([{ id: ask.id, threadId: ask.effect.hold.threadId }]);
     if (!approval || !decision) {
       commitUserAct(this.keeper.store, () => this.keeper.now(), receipt, () => this.keeper.undoDecision(id));
       if (decision?.permanentChange && !decision.undone && this.away.cleanupHeld()) await this.away.sweep();
@@ -876,16 +888,18 @@ export class TavernRuntime {
     }));
     this.keeper.syncShellGrants = threadId => this.scopes!.syncGrants(threadId);
     this.keeper.assertDraftApprovalOpen = () => {
-      if (this.closingClusterGate || this.away.store.snapshot().status.closed) throw new Error("Return from Closing time before approving this draft.");
+      this.stopAll.assertRunning();
+      if (this.config().tavern.paused) throw new Error("Tavern is paused.");
+      if (this.closingClusterGate || this.away.store.snapshot().status.closed) throw new Error("Return from Closing time before approving this communication.");
     };
     this.keeper.syncCommunication = (threadId, askId) => {
       this.scopes!.refreshCommunication(threadId);
-      if (askId) void this.notifyDraftApproved(threadId, askId).catch(error => this.bb.log.warn(`Tavern draft approval delivery ${threadId}: ${String(error)}`));
+      if (askId) void this.notifyCommunicationApproved(threadId, askId).catch(error => this.bb.log.warn(`Tavern draft approval delivery ${threadId}: ${String(error)}`));
     };
     this.scopes.refreshCommunication();
     this.scopes.refreshMergeApprovals();
   }
-  private async notifyDraftApproved(threadId: string, askId: string) {
+  private async notifyCommunicationApproved(threadId: string, askId: string) {
     const current = () => {
       const ask = this.keeper.store.get("asks", askId), member = this.keeper.member(threadId);
       return ask?.state === "answered" && !ask.draftApprovalInvalidated && ask.effect?.type === "communication-hold" && ask.effect.hold.threadId === threadId &&
@@ -898,7 +912,11 @@ export class TavernRuntime {
       await this.placements().ready.reconcileForThread(threadId);
       if (!current() || !this.scopes?.api.status().threads.some(row => row.threadId === threadId && row.hostScope === "acknowledged")) return;
     }
-    await this.bb.sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text: "Tavern recorded approval for the held draft. Repeat the exact call once; do not send the message.", mentions: [], visibility: "agent-only" }] });
+    const effect = this.keeper.store.get("asks", askId)?.effect;
+    const text = effect?.type === "communication-hold" && effect.hold.act === "send"
+      ? "Tavern approved one repeat of the exact held send. Do not change or retry it."
+      : "Tavern recorded approval for the held draft. Repeat the exact call once; do not send the message.";
+    await this.bb.sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text, mentions: [], visibility: "agent-only" }] });
   }
   private detectionCharacter(askId?: string) {
     const effect = askId ? this.keeper.store.get("asks", askId)?.effect : null;
@@ -911,27 +929,54 @@ export class TavernRuntime {
   }
   private clusterGrantDeliveries = 0;
   private closingClusterGate = false;
+  private revokeKeeperClusterApprovals() {
+    const k = this.keeper;
+    const rows = k.store.db.prepare(`SELECT id FROM tavern_records WHERE kind='asks'
+      AND json_extract(data,'$.kind')='cluster-write' AND json_extract(data,'$.answer.by')='keeper'
+      AND json_extract(data,'$.clusterGrantExpiresAt')>?`).all(k.now()) as { id: string }[];
+    for (const { id } of rows) {
+      const ask = k.store.get("asks", id)!;
+      void this.revokeClusterApproval(ask).catch(error => this.bb.log.warn(`Tavern cluster approval ${id}: ${String(error)}`));
+    }
+  }
+  private revokeKeeperSendApprovals() {
+    const k = this.keeper;
+    const rows = approvedCommunications(k).filter(({ id }) => {
+      const ask = k.store.get("asks", id);
+      return ask?.kind === "sends-as-you" && ask.answer?.by === "keeper";
+    });
+    if (rows.length) {
+      const fenced = this.scopes?.fenceDraftReceipts(rows);
+      invalidateCommunications(k, rows);
+      this.scopes?.refreshCommunication();
+      void fenced?.catch(error => this.bb.log.warn(`Tavern send receipt revocation: ${String(error)}`));
+    }
+    this.scopes?.revokeKeeperShellSends();
+  }
+  private async revokeClusterApproval(ask: Ask) {
+    if (!this.scopes) throw new Error("Tavern cannot reach the thread with an unused cluster approval. Wait for it to expire.");
+    try { await this.scopes.revokeClusterGrant(ask.runThreadId ?? ask.keeperThreadId, ask.id); }
+    catch { throw new Error("Tavern cannot revoke an approved cluster command on its host. Wait for the grant to expire."); }
+    const saved = this.keeper.store.get("asks", ask.id);
+    if (saved) this.keeper.store.put("asks", ask.id, { ...saved, clusterGrantExpiresAt: undefined });
+  }
   async closeAfterRevokingClusterGrants(close: () => void) {
     if (this.closingClusterGate || this.clusterGrantDeliveries)
-      throw new Error("A cluster command confirmation is still being recorded. Try Closing time again when it settles.");
+      throw new Error("A cluster command grant is still being delivered. Try Closing time again when it settles.");
     this.closingClusterGate = true;
     try {
       const rows = this.keeper.store.db.prepare("SELECT id FROM tavern_records WHERE kind='asks' AND json_extract(data,'$.clusterGrantExpiresAt') > ?").all(this.keeper.now()) as { id: string }[];
       for (const row of rows) {
         const ask = this.keeper.store.get("asks", row.id);
-        if (ask?.kind !== "cluster-write" || ask.answer?.optionId !== "confirm-run") continue;
-        if (!this.scopes) throw new Error("Tavern cannot reach the thread with an unused cluster approval. Wait for it to expire before closing.");
-        try { await this.scopes.revokeClusterGrant(ask.runThreadId ?? ask.keeperThreadId, ask.id); }
-        catch { throw new Error("Tavern cannot revoke a confirmed cluster command on its host. Wait for the grant to expire before closing."); }
-        this.keeper.store.put("asks", ask.id, { ...ask, clusterGrantExpiresAt: undefined });
+        if (ask?.kind === "cluster-write") await this.revokeClusterApproval(ask);
       }
-      const drafts = approvedDrafts(this.keeper);
-      if (drafts.length) await this.scopes?.fenceDraftReceipts(drafts);
+      const communications = approvedCommunications(this.keeper);
+      if (communications.length) await this.scopes?.fenceDraftReceipts(communications);
       this.keeper.store.atomic(() => {
         close();
-        invalidateDrafts(this.keeper, drafts);
+        invalidateCommunications(this.keeper, communications);
       });
-      if (drafts.length) this.scopes?.refreshCommunication();
+      if (communications.length) this.scopes?.refreshCommunication();
     } finally { this.closingClusterGate = false; }
   }
   async clusterRunStatus(ask: Ask) {
@@ -950,7 +995,7 @@ export class TavernRuntime {
     receipt?: UserActReceipt,
     preapproved = false,
     pullRequestChoices: PullRequestChoices = [],
-  ): Promise<{ pendingArchives: string[]; pullRequestErrors?: string[]; ask?: Ask; awaitingClusterConfirmation?: boolean; clusterGrantError?: string }> {
+  ): Promise<{ pendingArchives: string[]; pullRequestErrors?: string[]; clusterGrantError?: string }> {
     if (this.away.store.snapshot().status.closed && !clientAction && !preapproved) throw new Error("An away ask answer needs an explicit client action.");
     const ask = this.keeper.store.get("asks", askId);
     if (!ask) throw new Error("Unknown ask");
@@ -974,15 +1019,34 @@ export class TavernRuntime {
       await this.answerCurrentAsk(ask, optionId, note, "chat", false, "Keeper tool", undefined, false, [], true);
     } finally { done(); }
   }
+  async decideCluster(threadId: string, input: Parameters<Keeper["decideOrAsk"]>[1]) {
+    const k = this.keeper, ask = k.store.get("asks", input.askId!);
+    if (ask?.kind !== "cluster-write" || ask.keeperThreadId !== threadId || input.source !== "keeper" || !input.optionId)
+      throw new Error("A Keeper answer needs its own exact quest ask, kind and option.");
+    this.stopAll.assertRunning();
+    this.away.assertWork(ask.boardQuestId, threadId);
+    this.succession.state.assertMutable(threadId);
+    const done = this.succession.track(threadId);
+    try {
+      let decision: ReturnType<Keeper["decideOrAsk"]> | undefined;
+      const result = await this.answerCurrentAsk(ask, input.optionId, input.why, "chat", false, "Keeper tool", undefined, false, [], true,
+        () => {
+          if (k.store.get("asks", ask.id)?.state !== "open") throw new Error("This ask is no longer open.");
+          decision = k.decideOrAsk(threadId, input);
+        });
+      if (result.clusterGrantError) throw new Error(result.clusterGrantError);
+      return decision!;
+    } finally { done(); }
+  }
   private async answerCurrentAsk(
     ask: Ask, optionId: string, note: string | null, via: Exclude<NonNullable<Ask["answer"]>["via"], "tavern">,
-    clientAction: boolean, surface: string, receipt: UserActReceipt | undefined, preapproved: boolean, pullRequestChoices: PullRequestChoices, keeperAnswer = false,
+    clientAction: boolean, surface: string, receipt: UserActReceipt | undefined, preapproved: boolean, pullRequestChoices: PullRequestChoices, keeperAnswer = false, recordKeeperDecision?: () => void,
   ) {
     const askId = ask.id;
     if (via === "raven") {
       this.stopAll.assertRunning();
       if (!clientAction || preapproved || !this.config().ravens.answerAsks) throw new Error("Ask answers from ravens are off.");
-      assertRavenAnswerReceipt(ask, receipt, this.keeper.now(), this.config(ask.boardQuestId).keepers.clusterGrantMinutes);
+      assertRavenAnswerReceipt(ask, receipt, this.keeper.now());
     }
     if (ask.effect?.type === "release-hold" && !clientAction) throw new Error("Releasing a checker-handoff hold requires an explicit client action; the Keeper cannot answer it.");
     if (ask.effect?.type === "lead-plan" && !clientAction) throw new Error("A lead plan needs your explicit answer on the card.");
@@ -990,14 +1054,20 @@ export class TavernRuntime {
     if (isCloseEffect(ask.effect) && !clientAction && !(preapproved && ask.effect.type === "conclude")) throw new Error("Closing needs your explicit answer on the card.");
     if (pullRequestChoices.length && (!clientAction || !isCloseEffect(ask.effect) || optionId !== ask.effect.type)) throw new Error("Pull request choices need your explicit closing answer.");
     const wasOpen = ask.state === "open";
-    const cluster = ask.kind === "cluster-write" && optionId !== "deny";
-    if (cluster && wasOpen) {
-      if (!clientAction || receipt?.act !== "answerAsk" || via === "cli" || via === "timer")
-        throw new Error("Cluster writes require your explicit answer on the card.");
+    const clusterRun = ask.kind === "cluster-write" && optionId === RUN_CLUSTER_ONCE;
+    if (clusterRun && wasOpen) {
+      if (keeperAnswer ? this.keeper.authority.lane(ask) !== "keeper" : !clientAction || receipt?.act !== "answerAsk" || via === "cli" || via === "timer")
+        throw new Error(keeperAnswer ? "This ask belongs to the user; ask them to decide." : "Cluster writes require your explicit answer on the card.");
       if (!(await this.clusterRunStatus(ask)).guarded)
         throw new Error("This thread cannot be guarded. Run the command yourself or ask a guarded thread to run it.");
-      if (optionId === "confirm-run" && (this.closingClusterGate || this.away.store.snapshot().status.closed))
-        throw new Error("Return from Closing time before confirming this cluster write.");
+      const current = this.keeper.store.get("asks", askId);
+      if (!current || current.target?.command !== ask.target?.command || current.runThreadId !== ask.runThreadId)
+        throw new Error("The command or its runner changed. Open the current Tavern card.");
+      this.keeper.clusterRunner(ask.keeperThreadId, ask.boardQuestId, ask.runThreadId ?? ask.keeperThreadId);
+      this.stopAll.assertRunning();
+      if (this.config().tavern.paused) throw new Error("Tavern is paused.");
+      if (this.closingClusterGate || this.away.store.snapshot().status.closed)
+        throw new Error("Return from Closing time before approving this cluster write.");
     }
     const after: (() => Promise<unknown>)[] = [];
     let pendingArchives: string[] = [], pullRequestErrors: string[] = [];
@@ -1063,9 +1133,10 @@ export class TavernRuntime {
       },
     };
     if (via === "raven") this.stopAll.assertRunning();
-    const mintClusterGrant = cluster && optionId === "confirm-run" && this.keeper.store.get("asks", askId)?.state === "open";
+    const mintClusterGrant = clusterRun && this.keeper.store.get("asks", askId)?.state === "open";
     try {
-      this.keeper.answerAsk(askId, optionId, note, via, keeperAnswer ? "keeper" : preapproved ? "preapproval" : "user", surface, effects, receipt);
+      if (recordKeeperDecision) recordKeeperDecision();
+      else this.keeper.answerAsk(askId, optionId, note, via, keeperAnswer ? "keeper" : preapproved ? "preapproval" : "user", surface, effects, receipt);
     } catch (error) {
       if (error instanceof StaleClosingCard) {
         this.keeper.withdrawStaleClosing(ask, error.message);
@@ -1074,20 +1145,25 @@ export class TavernRuntime {
       throw error;
     }
     for (const apply of after) await apply();
-    if (cluster && optionId === "approve") return { pendingArchives, ask: this.keeper.store.get("asks", askId) ?? undefined, awaitingClusterConfirmation: true };
     if (mintClusterGrant) {
       const saved = this.keeper.store.get("asks", askId);
-      if (!saved?.answer || saved.answer.optionId !== "confirm-run" || !saved.target?.command) throw new Error("No confirmed exact cluster command.");
+      if (!saved?.answer || saved.answer.optionId !== RUN_CLUSTER_ONCE || !saved.target?.command) throw new Error("No approved exact cluster command.");
       const now = saved.answer.at, command = saved.target.command, threadId = saved.runThreadId ?? saved.keeperThreadId;
       const expiresAt = now + this.config(saved.boardQuestId).keepers.clusterGrantMinutes * 60_000;
       this.keeper.store.put("asks", askId, { ...saved, clusterGrantExpiresAt: expiresAt });
       this.clusterGrantDeliveries++;
       try {
         if (!this.scopes) throw new Error("No guarded scope is available.");
+        if (keeperAnswer && this.keeper.settings(saved.boardQuestId).keepers.alwaysAsk.includes("cluster-write"))
+          throw new Error("The user now decides cluster writes. Open a fresh ask.");
         await this.scopes.issueClusterGrant({ threadId, act: "cluster-write", targetDigest: actTargetDigest(command), target: command, scope: "once", askId, issuedAt: now, expiresAt, usedAt: null });
-        this.keeper.store.event(this.keeper.now(), saved.keeperThreadId, saved.boardQuestId, "ask.cluster-run-ready", "Confirmed cluster command is ready for the named thread.", { askId, threadId, command, expiresAt }, { kind: "tavern" });
+        if (keeperAnswer && (this.keeper.settings(saved.boardQuestId).keepers.alwaysAsk.includes("cluster-write") || !this.keeper.store.get("asks", askId)?.clusterGrantExpiresAt)) {
+          await this.revokeClusterApproval(saved);
+          throw new Error("The Keeper's cluster approval was revoked. Open a fresh ask.");
+        }
+        this.keeper.store.event(this.keeper.now(), saved.keeperThreadId, saved.boardQuestId, "ask.cluster-run-ready", "Approved cluster command is ready for the named thread.", { askId, threadId, command, expiresAt }, { kind: "tavern" });
         this.keeper.changed(saved.keeperThreadId, saved.boardQuestId);
-        void this.wakeKeeper(saved.keeperThreadId, "confirmed cluster write");
+        void this.wakeKeeper(saved.keeperThreadId, "approved cluster write");
       } catch (error) {
         const reason = (error instanceof Error ? error.message : String(error)).slice(0, 600);
         this.keeper.store.event(this.keeper.now(), saved.keeperThreadId, saved.boardQuestId, "ask.cluster-run-failed", "Tavern could not confirm grant delivery. Open a fresh ask after checking the guarded thread.", { askId, threadId, reason }, { kind: "tavern" });
@@ -1156,11 +1232,11 @@ export class TavernRuntime {
           catch (error) { this.bb.log.warn(`Tavern merge approval: ${String(error)}`); }
         });
       }
-      if (this.scopes && this.config().scopes.sendTools.some(rule => rule.act === "draft") &&
+      if (this.scopes && this.config().scopes.sendTools.length &&
           ["authority.revoked", "delegation.ended", "decision.undone", "quest.held", "quest.wrapped", "quest.stopping", "quest.stopped", "member.released"].includes(type)) {
         queueMicrotask(() => {
           try {
-            if (boardQuestId && ["quest.wrapped", "quest.stopping", "quest.stopped"].includes(type)) invalidateDrafts(keeper, approvedDrafts(keeper, boardQuestId));
+            if (boardQuestId && ["quest.wrapped", "quest.stopping", "quest.stopped"].includes(type)) invalidateCommunications(keeper, approvedCommunications(keeper, boardQuestId));
             this.scopes?.refreshCommunication(undefined, keeperThreadId);
           }
           catch (error) { this.bb.log.warn(`Tavern draft scope: ${String(error)}`); }

@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "smol-toml";
 import { z } from "zod";
-import { settingsSchema, settingsPatchSchema, sparseTunablesSchema, USER_ONLY_SPEECH_KEYS, TUNABLES, type SettingsSnapshot, type SettingsPatch, type SparseTunables,
+import { DEFAULT_SETTINGS, settingsSchema, settingsPatchSchema, sparseTunablesSchema, USER_ONLY_SPEECH_KEYS, TUNABLES, type SettingsSnapshot, type SettingsPatch, type SparseTunables,
   type SettingsChange } from "../../shared/settings";
 import { displayChanges } from "./store";
 import { LIMITS } from "../limits";
-import { decodeSettingsToml, encodeSettingsToml, SettingsTomlError, snake } from "./format";
+import { decodeSettingsToml, encodeSettingsToml, SETTINGS_TOML_FORMAT, SettingsTomlError, snake } from "./format";
 import { limitRule } from "../../shared/limits";
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
@@ -54,7 +54,7 @@ export function exportToml(snapshot: SettingsSnapshot, withTuned = false) {
   if (snapshot.placementPolicy?.state === "invalid") throw new Error("Machine placement policy is invalid. Repair it before exporting settings.");
   return encodeSettingsToml(snapshot, withTuned);
 }
-export function previewToml(source: string, snapshot: Pick<SettingsSnapshot, "user" | "pinned" | "tuned">, mode: "replace" | "patch" = "replace"): TomlPreview {
+export function previewToml(source: string, snapshot: Pick<SettingsSnapshot, "user" | "pinned" | "tuned">, mode: "replace" | "patch" = "replace", legacyBackup?: boolean): TomlPreview {
   const empty: TomlPreview = { user: {}, pinned: {}, changes: [], problems: [] };
   if (Buffer.byteLength(source) > LIMITS.tomlBytes) return { ...empty, problems: [{ line: 1, key: "", message: "Settings file is too large.", allowed: `At most ${LIMITS.tomlBytes} UTF-8 bytes` }] };
   let parsed: Record<string, unknown>;
@@ -64,6 +64,10 @@ export function previewToml(source: string, snapshot: Pick<SettingsSnapshot, "us
     return { ...empty, problems: [{ line: problem.line ?? 1, key: "", message: problem.message }] };
   }
   const lineFor = linesOf(source);
+  const marker = parsed.tavern_settings_format;
+  if (marker !== undefined && marker !== SETTINGS_TOML_FORMAT)
+    return { ...empty, problems: [{ line: lineFor(["tavern_settings_format"]), key: "tavern_settings_format", message: "Unsupported Tavern settings format." }] };
+  delete parsed.tavern_settings_format;
   let converted: Record<string, unknown>;
   try { converted = decodeSettingsToml(parsed); }
   catch (error) {
@@ -119,6 +123,9 @@ export function previewToml(source: string, snapshot: Pick<SettingsSnapshot, "us
   const pinned = validate(sparseTunablesSchema, pins, ["tuning", "pinned"]);
   const machine = hasTuned ? validate(sparseTunablesSchema, tuned, ["tuned"]) : undefined;
   if (problems.length || user === undefined || pinned === undefined) return { ...empty, problems };
+  const alwaysAsk = user.keepers?.alwaysAsk;
+  if ((legacyBackup ?? marker === undefined) && alwaysAsk?.length && !alwaysAsk.includes("cluster-write"))
+    alwaysAsk.push("cluster-write");
   for (const key of USER_ONLY_SPEECH_KEYS) {
     const previous = snapshot.user.tavern?.[key], incoming = user.tavern?.[key];
     if (incoming !== undefined && !isDeepStrictEqual(incoming, previous)) {
@@ -135,5 +142,11 @@ export function previewToml(source: string, snapshot: Pick<SettingsSnapshot, "us
   catch (error) { return { ...empty, problems: [{ line: 1, key: "", message: error instanceof Error ? error.message : String(error) }] }; }
   const before = { user: snapshot.user, pinned: snapshot.pinned, ...(hasTuned ? { tuned: snapshot.tuned } : {}) };
   const after = { user, pinned, ...(hasTuned ? { tuned: machine } : {}) };
-  return { user, pinned, ...(hasTuned ? { tuned: machine } : {}), changes: displayChanges(before, after), problems };
+  const changes = displayChanges(before, after);
+  const defaults = DEFAULT_SETTINGS.keepers.alwaysAsk;
+  if ((snapshot.user.keepers?.alwaysAsk ?? defaults).includes("cluster-write") && !(alwaysAsk ?? defaults).includes("cluster-write")) {
+    const change = changes.find(change => change.key === "keepers.alwaysAsk");
+    if (change) change.notice = "Keepers can approve cluster writes without asking you.";
+  }
+  return { user, pinned, ...(hasTuned ? { tuned: machine } : {}), changes, problems };
 }

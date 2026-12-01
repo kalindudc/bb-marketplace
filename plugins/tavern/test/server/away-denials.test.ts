@@ -31,10 +31,15 @@ describe("Closing time local denials", () => {
     expect(hasAwayDenials(changed, { ...window, version: 2 })).toBe(false);
   });
   it.each(["git merge feature", "gh pr merge 12", "git push origin feature", "dev deploy", "terraform apply", "kubectl --context production apply -f prod.yml", "slack send channel text", "rm -rf build", "find . -delete", "gh pr create --draft", "curl -X POST https://example.test"])("blocks named stop-list action before execution: %s", command => {
-    const decision = evaluate(narrowAwayScope(bound(), window), { kind: "bash", toolName: "bash", input: { command }, cwd });
-    expect(evaluate(narrowAwayScope(bound(), current()), { kind: "bash", toolName: "bash", input: { command }, cwd })).toEqual(decision);
-    const ruleId = ["git merge feature", "rm -rf build", "find . -delete"].includes(command) ? expect.stringMatching(/^away:/) : command.startsWith("slack send") ? "send-guard" : "closing-act";
+    const call = { kind: "bash" as const, toolName: "bash", input: { command }, cwd };
+    const decision = evaluate(narrowAwayScope(bound(), window), call);
+    expect(evaluate(narrowAwayScope(bound(), current()), call)).toEqual(decision);
+    const ruleId = ["git merge feature", "rm -rf build", "find . -delete"].includes(command) ? expect.stringMatching(/^away:/) : "closing-act";
     expect(decision).toMatchObject({ allow: false, ruleId });
+  });
+  it("still requires send approval outside Closing time", () => {
+    const call = { kind: "bash" as const, toolName: "bash", input: { command: "slack send channel text" }, cwd };
+    expect(evaluate(bound(), call)).toMatchObject({ allow: false, ruleId: "send-guard" });
   });
   it.each(["slack_send", "deploy_service", "delete_file", "merge_pr"])("blocks an outward or destructive tool: %s", toolName => {
     const call = { kind: "tool" as const, toolName, input: {}, cwd };

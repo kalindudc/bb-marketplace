@@ -2,7 +2,7 @@ import { assertQuestStartAnswer, assertRavenAnswerReceipt, authorize, commitUser
 import { QuestAuthority } from "../quest-authority";
 import { MERGE_APPROVAL_MS } from "../merge-approvals";
 import { changeSpendBudget } from "../spend-budget";
-import { DELEGATABLE_KINDS, preapprovalWords, type DelegationKind } from "../../shared/quest-authority";
+import { DELEGATABLE_KINDS, RUN_CLUSTER_ONCE, preapprovalWords, type DelegationKind } from "../../shared/quest-authority";
 import { clusterCommandTarget, fallbackActs } from "../../scope/acts";
 import { clusterWriteCommands } from "../../scope/engine";
 import { KeeperSuccessionStore } from "./succession-store";
@@ -1631,7 +1631,7 @@ export class Keeper {
         "A timed decision must explicitly declare reversible: true",
       );
     if (
-      input.kind === "sends-as-you" && input.effect.type !== "communication-hold" &&
+      input.kind === "sends-as-you" && input.effect.type === "decision" &&
       (!input.draft?.to || !input.draft.body)
     )
       throw new Error("Sends-as-you requires the complete recipient and draft");
@@ -1673,9 +1673,10 @@ export class Keeper {
     if (runner && (!exactCommand?.trim() || !input.change?.trim()))
       throw new Error("Cluster writes need the exact command and what it changes.");
     if (input.kind === "cluster-write" || (input.effect.type !== "grant-shell-act" && ["merge", "production"].includes(input.kind))) {
-      const detail = runner ? "Approve this exact command for the named thread. Nothing runs until you confirm."
-        : "Record approval for the exact act. This does not run it. In the Keeper lane, approval needs a current Warden verdict.";
-      input = { ...input, options: [{ id: "approve", label: runner ? "Approve" : "Approve the act", detail, recommended: false }, { id: "deny", label: "Decline the act", detail: "Do not authorize this act.", recommended: false }], effect: { type: "decision", outcomes: [{ optionId: runner ? "confirm-run" : "approve", outcome: "approve" }, { optionId: "deny", outcome: "decline" }] } };
+      const approve = runner
+        ? { id: RUN_CLUSTER_ONCE, label: "Run it now", detail: "Allow one run of this exact command by the named thread.", recommended: false }
+        : { id: "approve", label: "Approve the act", detail: "Record approval for the exact act. This does not run it. In the Keeper lane, approval needs a current Warden verdict.", recommended: false };
+      input = { ...input, options: [approve, { id: "deny", label: "Decline the act", detail: "Do not authorize this act.", recommended: false }], effect: { type: "decision", outcomes: [{ optionId: approve.id, outcome: "approve" }, { optionId: "deny", outcome: "decline" }] } };
     }
     if (input.kind === "merge" && input.target?.merge && input.effect.type === "decision") {
       const { repository, sourceBranch, pullRequest, targetBranch } = input.target.merge;
@@ -1811,7 +1812,9 @@ export class Keeper {
       this.changed(threadId, ask.boardQuestId);
       return null;
     }
-    if (!hold.target?.trim() || !hold.body?.trim() || hold.act === "draft" && !hold.callDigest)
+    const complete = !!hold.target?.trim() && !!hold.body?.trim();
+    const handoff = hold.act === "send" && !!hold.detail && !ask.options.some(option => option.id === "approve");
+    if (!complete && !handoff || hold.act === "draft" && !hold.callDigest)
       throw new Error("The held call does not contain an exact recipient and message. Ask the member for the missing details or dismiss the hold.");
     if (ask.boardQuestId) this.guard(threadId, ask.boardQuestId);
     this.clusterRunner(threadId, ask.boardQuestId, hold.threadId);
@@ -1849,18 +1852,18 @@ export class Keeper {
     if (!ask) throw new Error("Unknown ask");
     if (via === "raven") {
       if (by !== "user" || !this.settings().ravens.answerAsks) throw new Error("Ask answers from ravens are off.");
-      assertRavenAnswerReceipt(ask, receipt, this.now(), this.settings(ask.boardQuestId).keepers.clusterGrantMinutes);
+      assertRavenAnswerReceipt(ask, receipt, this.now());
     }
     if (ask.effect && needsKeeperReview(ask.effect)) throw new Error("The Keeper must review the held communication first.");
     const heldCommunication = ask.effect?.type === "communication-hold" ? ask.effect.hold : undefined;
-    if (ask.kind === "sends-as-you" && (by !== "user" || optionId === "delegate" || heldCommunication && !["acknowledge", "deny"].includes(optionId)))
-      throw new Error("Only the user can acknowledge or dismiss a send handoff.");
-    if (heldCommunication?.act === "draft" && optionId === "approve") {
+    if (heldCommunication && optionId === "approve") {
       this.assertDraftApprovalOpen();
-      if (by !== "keeper" && (by !== "user" || receipt?.act !== "answerAsk" || via === "timer")) throw new Error("Draft approval needs an explicit answer.");
-      if (!heldCommunication.callDigest) throw new Error("Tavern could not match this draft to exact arguments.");
+      if (by !== "keeper" && (by !== "user" || receipt?.act !== "answerAsk" || via === "timer")) throw new Error("Communication approval needs an explicit answer.");
+      if (!heldCommunication.callDigest || heldCommunication.act === "send" && (!heldCommunication.sendApproval || !heldCommunication.target?.trim() || !heldCommunication.body?.trim()))
+        throw new Error("Tavern could not match this communication to exact arguments.");
       this.clusterRunner(ask.keeperThreadId, ask.boardQuestId, heldCommunication.threadId);
     }
+    if (ask.effect?.type === "grant-shell-act" && ask.effect.target.act === "send" && optionId === "once") this.assertDraftApprovalOpen();
     if (ask.kind === "cluster-write" && by === "user" && (receipt?.act !== "answerAsk" || via === "timer" || via === "cli")) throw new Error("Cluster writes require your explicit answer on the card.");
     if (ask.effect?.type === "user-waypoint" && (by !== "user" || receipt?.act !== "answerAsk" || receipt.threadId || via === "cli" || via === "timer"))
       throw new Error("This waypoint needs your explicit answer on the card.");
@@ -1917,19 +1920,6 @@ export class Keeper {
       }
     }
     if (ask.boardQuestId && effect.type !== "retry-stop" && effect.type !== "quest-start") this.liveQuest(ask.keeperThreadId, ask.boardQuestId);
-    if (ask.kind === "cluster-write" && by === "user") {
-      if (optionId === "confirm-run" && !ask.clusterApproval) throw new Error("Approve the exact cluster command before confirming it.");
-      if (optionId === "approve" && via !== "cli" && via !== "timer") {
-        if (ask.clusterApproval) return;
-        const clusterApproval = { at: this.now(), via, surface: surface ?? "client (unattested)", note };
-        commitUserAct(this.store, () => this.now(), receipt, () => {
-          this.store.put("asks", ask.id, { ...ask, clusterApproval, options: [{ id: "confirm-run", label: "Run it now", detail: "Allow one run of this exact command.", recommended: false }, ...ask.options.filter(option => option.id === "deny")] });
-          this.store.event(this.now(), ask.keeperThreadId, ask.boardQuestId, "ask.cluster-approved", ask.question, { askId, clusterApproval }, { kind: "user" });
-        });
-        this.changed(ask.keeperThreadId, ask.boardQuestId);
-        return;
-      }
-    }
     if (!ask.options.some((o) => o.id === optionId)) {
       if (effect.type === "quest-start" && optionId === "side-quest" && effect.parentQuestId)
         throw new Error("The parent quest ended. Choose New Keeper thread to keep this goal.");
@@ -1948,13 +1938,21 @@ export class Keeper {
     const mergeApproval = ask.kind === "merge" && ask.effect?.type === "decision" && ask.target?.merge && optionId === "approve" &&
       (by === "keeper" && !ask.unsure || by === "user" && receipt?.act === "answerAsk" && via !== "cli" && via !== "timer") ?
       { expiresAt: this.now() + MERGE_APPROVAL_MS, ...(keeperSource.delegation ? { delegationId: keeperSource.delegation.id } : {}) } : undefined;
-    const answerData = { askId, optionId, answeredBy: by, ...(via === "raven" ? { via } : {}), ...(standing ? { preapproval: { id: standing.grant.id, at: standing.grant.at, surface: standing.grant.surface } } : {}), ...(by === "keeper" ? { keeperName: this.name(this.require(ask.keeperThreadId, "keeper")), ...keeperSource } : {}), ...(receipt ? { authority: receipt } : {}) };
+    const clusterRun = ask.kind === "cluster-write" && optionId === RUN_CLUSTER_ONCE;
+    const shellSend = by === "keeper" && effect.type === "grant-shell-act" && effect.target.act === "send" && optionId === "once" ? effect.target : undefined;
+    const approvedSend = by === "keeper" && heldCommunication?.act === "send" && optionId === "approve" ? heldCommunication : undefined;
+    const send = approvedSend ? { tool: approvedSend.tool, target: approvedSend.target, body: approvedSend.body, callDigest: approvedSend.callDigest,
+      ...(typeof approvedSend.sendApproval === "object" ? { command: approvedSend.sendApproval.shell.command, cwd: approvedSend.sendApproval.shell.cwd } : {}) }
+      : shellSend ? { tool: "bash", command: shellSend.command, cwd: shellSend.cwd } : undefined;
+    const sendGrantExpiresAt = send ? this.now() + this.settings(ask.boardQuestId).keepers.clusterGrantMinutes * 60_000 : undefined;
+    const answerData = { askId, optionId, answeredBy: by, ...(send ? { send } : {}), ...(clusterRun ? { clusterRun, target: ask.target, clusterTargets: ask.clusterTargets, undo: ask.undo } : {}), ...(via === "raven" ? { via } : {}), ...(standing ? { preapproval: { id: standing.grant.id, at: standing.grant.at, surface: standing.grant.surface } } : {}), ...(by === "keeper" ? { keeperName: this.name(this.require(ask.keeperThreadId, "keeper")), ...keeperSource } : {}), ...(receipt ? { authority: receipt } : {}) };
     commitUserAct(this.store, () => this.now(), receipt, () => {
       if (standing) this.authority.consume(standing);
       this.store.put("asks", ask.id, {
         ...ask,
         state: by === "default" ? "defaulted" : "answered",
         ...(mergeApproval ? { mergeApproval } : {}),
+        ...(sendGrantExpiresAt === undefined ? {} : { sendGrantExpiresAt }),
         answer: { optionId, note, via, by, at: this.now(), ...(keeperSource.keeperAuthority ? { keeperAuthority: keeperSource.keeperAuthority } : {}), ...(heldCommunication?.act === "draft" && keeperSource.delegation ? { draftDelegationId: keeperSource.delegation.id } : {}), ...(surface ? { surface } : {}), ...(standing ? { preapproval: { id: standing.grant.id, at: standing.grant.at, surface: standing.grant.surface } } : {}) },
       });
       applyAskEffect(effect, {
@@ -1971,10 +1969,14 @@ export class Keeper {
             this.liveQuest(ask.keeperThreadId, effect.parentQuestId);
           }
         },
+        "communication-hold": () => {
+          if (optionId === "approve" && heldCommunication?.act === "send" && typeof heldCommunication.sendApproval === "object" && (by === "user" || by === "keeper"))
+            issueShellGrant(this.store, ask, "once", by, this.now(), sendGrantExpiresAt);
+        },
         "grant-shell-act": () => {
           if (effect.type !== "grant-shell-act") return;
           if (by !== "keeper" && (by !== "user" || receipt?.act !== "answerAsk" || via === "timer")) throw new Error("A shell grant needs an explicit answer.");
-          if (optionId === "once" || optionId === "quest") issueShellGrant(this.store, ask, optionId, by, this.now());
+          if (optionId === "once" || optionId === "quest") issueShellGrant(this.store, ask, optionId, by, this.now(), sendGrantExpiresAt);
           if (effect.heldEventId) {
             const hold = this.store.get("scopeActObservations", effect.heldEventId);
             if (hold && hold.keeperThreadId === ask.keeperThreadId && hold.threadId === effect.memberThreadId)
@@ -2067,7 +2069,10 @@ export class Keeper {
     }, () => {
       if (by === "user") this.userAction(ask.keeperThreadId);
       if (effect.type === "grant-shell-act" && by !== "keeper") this.syncShellGrants(effect.memberThreadId);
-      if (heldCommunication?.act === "draft" && optionId === "approve" && by !== "keeper") this.syncCommunication(heldCommunication.threadId, askId);
+      if (heldCommunication && optionId === "approve" && by !== "keeper") {
+        if (heldCommunication.act === "send" && typeof heldCommunication.sendApproval === "object") this.syncShellGrants(heldCommunication.threadId);
+        this.syncCommunication(heldCommunication.threadId, askId);
+      }
       const target = askMemberTarget({ ...ask, effect });
       const stale = this.changedTags(ask.keeperThreadId, ask.boardQuestId);
       if (target && !stale.includes(tags.thread(target))) stale.push(tags.thread(target));
@@ -2197,7 +2202,7 @@ export class Keeper {
     const grant = keeperAskId ? this.store.get("shellGrants", keeperAskId) : null;
     if (grant) this.syncShellGrants(grant.memberThreadId);
     const answered = keeperAskId ? this.store.get("asks", keeperAskId) : null;
-    if (answered?.effect?.type === "communication-hold" && answered.effect.hold.act === "draft" && answered.answer?.optionId === "approve") this.syncCommunication(answered.effect.hold.threadId, answered.id);
+    if (answered?.effect?.type === "communication-hold" && answered.answer?.optionId === "approve") this.syncCommunication(answered.effect.hold.threadId, answered.id);
     this.changed(threadId, questId);
     return decision;
   }
@@ -2242,7 +2247,15 @@ export class Keeper {
       if (grantAtUndo?.state === "issued") settleShellGrant(this.store, grantAtUndo.id, "revoked", this.now(), "Undo revoked the Keeper’s shell grant.");
       if (d.askId && !shellGrant) {
         const ask = this.store.get("asks", d.askId);
-        if (ask?.answer?.by === "keeper" && ask.answer.optionId === d.optionId && (!ask.boardQuestId || isOpenQuest(this.quest(ask.boardQuestId)))) this.store.put("asks", ask.id, { ...ask, state: "open", answer: null, unsure: true, lane: "user" });
+        if (ask?.answer?.by === "keeper" && ask.answer.optionId === d.optionId && (!ask.boardQuestId || isOpenQuest(this.quest(ask.boardQuestId)))) {
+          if (ask.kind === "cluster-write" && d.optionId === RUN_CLUSTER_ONCE) {
+            this.store.put("asks", ask.id, { ...ask, clusterGrantExpiresAt: undefined });
+          } else if (ask.effect?.type === "communication-hold" && ask.effect.hold.sendApproval === "tool" && d.optionId === "approve") {
+            this.store.put("asks", ask.id, { ...ask, draftApprovalInvalidated: true });
+          } else {
+            this.store.put("asks", ask.id, { ...ask, state: "open", answer: null, unsure: true, lane: "user" });
+          }
+        }
       }
       if (q && (q.waypointJournal && d.waypointCall && this.journal.undoWaypoint(d.id) || affectsCurrentWaypoint))
         this.withdrawClosingForWaypointChange(q);

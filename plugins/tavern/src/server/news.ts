@@ -73,7 +73,7 @@ export function isNewsEvent(event: Pick<TavernEvent, "type" | "actor" | "data">,
   return (
     NEWS.has(event.type) &&
     !(event.type === "reanchor.requested" && event.data.actionRequired !== true) &&
-    !(event.type === "ask.answered" && event.data.optionId === "confirm-run") &&
+    !(event.type === "ask.answered" && (event.data.clusterRun === true || event.data.optionId === "confirm-run")) &&
     !(event.type === "review.allowed" && event.data.askId != null) &&
     !(event.actor.kind === "agent" && event.actor.threadId === keeperId) &&
     !(event.type === "thread.archived" && event.data.keeperArchiveRequested === true)

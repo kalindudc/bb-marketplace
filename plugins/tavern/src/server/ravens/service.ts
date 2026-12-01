@@ -236,7 +236,7 @@ export class Ravens {
           throw new Error(`Give one short choice for this raven. ${help}`);
         const ask = asks.find(a => a.id === entry?.askId);
         if (!entry || !ask || input.at <= entry.sentAt) throw new Error(`No current ask matches this answer. ${help}`);
-        assertRavenAskCurrent(ask, entry.version, input.at, this.k.now(), this.runtime.config(ask.boardQuestId).keepers.clusterGrantMinutes);
+        assertRavenAskCurrent(ask, entry.version, input.at, this.k.now());
         const option = ravenOption(ask, part.line);
         if (!option) throw new Error(`That option is not unambiguous. ${help}`);
         const receipt = ravenAnswerReceipt(input, me, ask.id, raven.id, entry.version);
@@ -249,13 +249,7 @@ export class Ravens {
         answer.applied = true;
         this.store.put("ravenAnswers", answer.id, answer);
         if (result.clusterGrantError) throw new Error(result.clusterGrantError);
-        if (!result.awaitingClusterConfirmation && !(ask.kind === "cluster-write" && option.id === "confirm-run"))
-          void this.runtime.wakeKeeper(ask.keeperThreadId, "user answered via raven");
-        else if (result.awaitingClusterConfirmation) {
-          const saved = { ...answer, line: null, feedback: "Your approval was recorded. To authorize one run, send a separate reply with the exact confirmation choice below." };
-          this.store.put("ravenAnswers", saved.id, saved);
-          this.answerNews(saved);
-        }
+        void this.runtime.wakeKeeper(ask.keeperThreadId, "user answered via raven");
       } catch (error) {
         const problem = cleanRavenDiagnostic(error instanceof Error ? error.message : "The ask could not be answered.", this.limits().stderrBytes);
         this.contextAnswer({ ...answer, problem });
@@ -415,7 +409,7 @@ export class Ravens {
         const version = ravenAskVersion(ask);
         const previous = priorOffer?.entries.find(entry => priorOffer.source === source && entry.version === version);
         const handle = previous?.handle ?? nextHandle;
-        const section = (listing ? "\n\n" : "") + replyBody(describeRavenAsk(id, ask, handle, this.runtime.config(ask.boardQuestId).keepers.clusterGrantMinutes));
+        const section = (listing ? "\n\n" : "") + replyBody(describeRavenAsk(id, ask, handle));
         const size = Array.from(section).length;
         if (used + size > budget) continue;
         if (!previous) nextHandle++;

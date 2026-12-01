@@ -26,7 +26,7 @@ import { BackendScopes } from "../../src/server/scopes";
 import { evaluate } from "../../src/scope/engine";
 import { armScope } from "../../src/scope/store";
 import { holdCommunication, readCommunicationHolds } from "../../src/scope/communication-holds";
-import { claimShellGrant } from "../../src/scope/shell-grants";
+import { claimShellGrant, shellGrantTarget } from "../../src/scope/shell-grants";
 import { AttentionSnapshot } from "../../src/server/attention";
 import { readStatus, statusInput } from "../../src/server/status";
 
@@ -199,10 +199,71 @@ describe("backend scope integration", () => {
     expect(scopes.api.localScopeRecord("child")!.scope.communicationAuthority).toBeUndefined();
     expect(f.k.store.get("asks", next.id)?.draftApprovalInvalidated).toBe(true);
   });
+  it.each(["named tool", "shell"] as const)("routes a held %s send to the Keeper after Always ask changes", async kind => {
+    const f = await fixture();
+    await f.runtime.hire("lead", "project", f.input);
+    const scopes = f.runtime.scopes!, original = f.runtime.config();
+    const rules = [{ pattern: "fixture_post", act: "send" as const, targetKey: "to" }];
+    let settings = { ...original, scopes: { ...original.scopes, sendTools: rules } };
+    vi.spyOn(f.runtime, "config").mockImplementation(() => settings);
+    vi.spyOn(f.k, "settings").mockImplementation(() => settings);
+    f.runtime.settingsChanged();
+    const local = scopes.api.localScopeRecord("child")!;
+    const command = "slack post fixture-room 'Fixture notice'";
+    const call = kind === "shell"
+      ? { kind: "bash" as const, toolName: "bash", input: { command }, cwd: f.work }
+      : { kind: "tool" as const, toolName: "fixture_post", input: { to: "fixture-room", text: "Fixture notice" }, cwd: f.work };
+    const target = kind === "shell" ? shellGrantTarget(call)! : null;
+    holdCommunication(local.file, local.scope, call,
+      { act: "send", tool: kind === "shell" ? "slack" : call.toolName, target: "fixture-room", body: "Fixture notice" }, target ? { shell: target } : "tool");
+    await scopes.drainCommunication("child");
+    const ask = f.k.store.openAsks("lead", f.q.id).find(item => item.kind === "sends-as-you")!;
+    f.k.reviewHeldCommunication("lead", ask.id);
+    const approve = () => f.k.decide("lead", { askId: ask.id, optionId: "approve", boardQuestId: f.q.id, source: "keeper", text: "Send fixture notice", why: "The recipient and exact notice match the plan.", reversible: true });
+    expect(() => approve()).toThrow(/belongs to the user/);
+    expect(f.k.store.get("asks", ask.id)?.state).toBe("open");
+    settings = { ...settings, keepers: { ...settings.keepers, alwaysAsk: [] } };
+    f.runtime.settingsChanged();
+    expect(f.k.store.get("asks", ask.id)).toMatchObject({ lane: "keeper", options: [{ id: "approve" }, { id: "deny" }] });
+    approve();
+    expect(f.k.store.get("asks", ask.id)?.answer).toMatchObject({ by: "keeper", keeperAuthority: "keepers.alwaysAsk" });
+    const activity = f.k.store.events("lead").find(event => event.type === "ask.answered" && event.data.askId === ask.id);
+    expect(activity?.data).toMatchObject({ send: { tool: kind === "shell" ? "slack" : "fixture_post", target: "fixture-room", body: "Fixture notice", ...(kind === "shell" ? { command } : {}) } });
+    const expiresAt = f.time() + original.keepers.clusterGrantMinutes * 60_000;
+    if (kind === "shell") {
+      expect(f.k.store.get("shellGrants", ask.id)).toMatchObject({ by: "keeper", scope: "once", target, memberThreadId: "child", expiresAt });
+    } else {
+      expect(scopes.api.localScopeRecord("child")!.scope.communicationAuthority?.receipts).toEqual([expect.objectContaining({ act: "send", askId: ask.id, expiresAt })]);
+    }
+    settings = { ...settings, keepers: { ...settings.keepers, alwaysAsk: ["sends-as-you"] } };
+    f.runtime.settingsChanged();
+    if (kind === "shell") expect(f.k.store.get("shellGrants", ask.id)?.state).toBe("revoked");
+    else expect(scopes.api.localScopeRecord("child")!.scope.communicationAuthority).toBeUndefined();
+    settings = { ...settings, keepers: { ...settings.keepers, alwaysAsk: [] } };
+    f.runtime.settingsChanged();
+    expect(scopes.api.localScopeRecord("child")!.scope.communicationAuthority).toBeUndefined();
+  });
+
+  it("routes a file-sourced or incomplete held shell send to the user without a run option", async () => {
+    const f = await fixture();
+    const scopes = f.runtime.scopes!;
+    await scopes.api.writeScope("lead", scopeForClass("keeper"));
+    const local = scopes.api.localScopeRecord("lead")!;
+    const settings = f.k.settings();
+    vi.spyOn(f.k, "settings").mockReturnValue({ ...settings, keepers: { ...settings.keepers, alwaysAsk: [] } });
+    const command = "slack post demo -F message.txt";
+    holdCommunication(local.file, local.scope, { kind: "bash", toolName: "bash", input: { command }, cwd: f.work },
+      { act: "send", tool: "slack", target: "demo", body: null, detail: command });
+    await scopes.drainCommunication("lead");
+    const ask = f.k.store.openAsks("lead").find(ask => ask.kind === "sends-as-you")!;
+    expect(f.k.reviewHeldCommunication("lead", ask.id)).toMatchObject({ lane: "user", options: [{ id: "acknowledge" }, { id: "deny" }] });
+    expect(f.k.store.get("shellGrants", ask.id)).toBeNull();
+  });
+
   it("keeps historic send delegations readable but does not let the Keeper use them", async () => {
     const f = await fixture();
     const config = f.runtime.config();
-    const settings = { ...config, keepers: { ...config.keepers, alwaysAsk: config.keepers.alwaysAsk.filter(kind => kind !== "sends-as-you") } };
+    const settings = { ...config, keepers: { ...config.keepers, alwaysAsk: ["sends-as-you" as const] } };
     vi.spyOn(f.runtime, "config").mockReturnValue(settings);
     vi.spyOn(f.k, "settings").mockReturnValue(settings);
     const grant = { id: "historic", kind: "sends-as-you" as const, surface: "page", at: f.k.now(), revokedAt: null, endedAt: null };
@@ -1020,9 +1081,11 @@ describe("backend scope integration", () => {
     await f.runtime.release("lead", "child", "No more calls", { kind: "decision", id: decision.id });
     expect(f.k.store.events("lead").filter(e => e.type === "grant.expired")).toHaveLength(1);
   });
-  it("requires the user for a merge grant and never offers an ordinary cluster grant", async () => {
+  it("requires the user when merge is in Always ask and never offers an ordinary cluster grant", async () => {
     const f = await fixture();
     await f.runtime.hire("lead", "project", f.input);
+    const settings = f.k.settings();
+    vi.spyOn(f.k, "settings").mockReturnValue({ ...settings, keepers: { ...settings.keepers, alwaysAsk: ["merge"] } });
     const ask = f.runtime.scopes!.askAct("lead", { memberThreadId: "child", command: `gh pr merge https://github.example.test/org/repo/pull/42 --merge --match-head-commit ${"a".repeat(40)}`, why: "Merge verified work." });
     expect(ask.kind).toBe("merge");
     expect(f.k.authority.lane(ask)).toBe("user");

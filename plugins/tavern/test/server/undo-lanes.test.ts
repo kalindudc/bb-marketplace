@@ -169,10 +169,10 @@ it("requires the user's reset and counts only undos after it, even at the same c
   expect((await f.ledger()).undoLanes).toEqual([{ kind: "credential", undone: 2, recent: 4 }]);
 });
 
-it("leaves every existing ask lane unchanged without undos", async () => {
+it("follows Always ask and explicit delegation in the absence of undos", async () => {
   const f = await fixture(1);
   const lane = (kind: Ask["kind"], unsure = false) => f.k.authority.lane({ kind, boardQuestId: f.q.id, unsure, sendTarget: "fixture-room" });
-  for (const kind of ASK_KINDS) expect(lane(kind)).toBe("user");
+  for (const kind of ASK_KINDS) expect(lane(kind)).toBe(kind === "merge" || kind === "destructive" ? "keeper" : "user");
   for (const kind of DELEGATABLE_KINDS) await f.harness.invokeRpc("delegateQuest", { boardQuestId: f.q.id, kind, via: "page", ...(kind === "drafts-as-you" ? { targets: ["fixture-room"] } : {}) }, client);
   for (const kind of ASK_KINDS) {
     expect(lane(kind)).toBe(DELEGATABLE_KINDS.some(delegatable => kind === delegatable) ? "keeper" : "user");

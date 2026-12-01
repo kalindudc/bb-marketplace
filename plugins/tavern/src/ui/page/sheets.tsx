@@ -190,7 +190,7 @@ function ClassDetailView({ cls, registry, panel, selection }: { cls: Registry["c
           : <RecordFold id={`class:${cls.id}.facts`} title="What it gets" open>{facts.data ? <p className="m small">Tavern has no facts for this class in this project.</p> : <FoldLoad error={facts.error} retry={facts.refetch} label="what it gets" lines={6} />}</RecordFold>}
         <RecordFold id={`class:${cls.id}.hiring`} title="Hiring" count={plural(cls.hires.length, "class")} open={false} preview={<p className="m small">May hire {cls.hires.join(", ") || "nobody"}{cls.greenlight === "explicit" ? <> · staffing needs your OK</> : cls.greenlight ? <> · {cls.greenlight}</> : null}</p>}>
           <dl className="tv-dl"><dt>May hire</dt><dd>{cls.hires.join(", ") || "Nobody"}</dd><dt>Staffing</dt><dd>{cls.greenlight === "explicit" ? <>Explicit <Vocabulary word="map" /></> : cls.greenlight ?? "No staffing policy"}</dd></dl>
-          <p className="m small">Consequential actions always need explicit approval. Production commands also need immediate confirmation.</p>
+          <p className="m small">Consequential actions need explicit approval. Always ask in Settings controls who decides.</p>
         </RecordFold>
         {chars.length > 0 && <RecordFold id={`class:${cls.id}.characters`} title="Characters" count={plural(chars.length, "character")} open={false} preview={charLinks}>{charLinks}</RecordFold>}
       </aside>

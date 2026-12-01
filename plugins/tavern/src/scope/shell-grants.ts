@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { isAbsolute } from "node:path";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { actsForCommand, pullRequestRoute, terraformProgram, typedPullRequestAct } from "./acts";
 import { shellGrantActSchema, type ShellGrantTarget } from "../shared/shell-grant";
@@ -14,7 +14,7 @@ import { prGrantIdSchema, type Scope } from "./schema";
 import { shellCommands, type ShellCommand } from "./shell";
 import { armedFile, atomicWrite, scopeArmedSchema } from "./store";
 
-const sidecarGrant = z.object({ id: prGrantIdSchema, digest: z.string().regex(/^[a-f0-9]{64}$/), scope: z.enum(["once", "quest"]) }).strict();
+const sidecarGrant = z.object({ id: prGrantIdSchema, digest: z.string().regex(/^[a-f0-9]{64}$/), scope: z.enum(["once", "quest"]), expiresAt: z.number().int().nonnegative().optional() }).strict();
 const sidecar = z.object({ version: z.literal(1), threadId: z.string(), issuedAt: z.number(), grants: z.array(sidecarGrant).max(100) }).strict();
 export type ShellGrantProjection = z.infer<typeof sidecarGrant>;
 type Binding = Pick<Scope, "threadId" | "issuedAt">;
@@ -72,7 +72,7 @@ export function scopeRestartReason(file: string, binding: Binding) {
   return session.legacyEnv.length ? `This session still has Tavern’s old ${session.legacyEnv.join(" and ")} environment settings.` : null;
 }
 
-export function shellGrantTarget(call: ScopeCall, parsed?: ShellCommand): ShellGrantTarget | null {
+export function shellGrantTarget(call: ScopeCall, parsed?: ShellCommand, recognizedSend = false): ShellGrantTarget | null {
   const source = call.input.command ?? call.input.cmd;
   if (!["bash", "Bash"].includes(call.toolName) || typeof source !== "string" || source.length > 8000 || /[\0\r\n`$]/.test(source) || !isAbsolute(call.cwd)) return null;
   try {
@@ -86,13 +86,18 @@ export function shellGrantTarget(call: ScopeCall, parsed?: ShellCommand): ShellG
     const route = pullRequestRoute(command, false);
     const acts = route ? [route] : actsForCommand(command);
     const act = acts[0];
-    if (acts.length !== 1 || !act || typedPullRequestAct(act) || act.kind === "configure" || act.kind === "allocate") return null;
-    const kind = shellGrantActSchema.safeParse(act.kind);
+    if (acts.length > 1 || act && (typedPullRequestAct(act) || act.kind === "configure" || act.kind === "allocate" || recognizedSend && act.kind !== "send") || !act && !recognizedSend) return null;
+    const kind = shellGrantActSchema.safeParse(act?.kind ?? "send");
     if (!kind.success) return null;
+    if (kind.data === "send" && command.argv.slice(1).some(arg => {
+      if (arg.startsWith("@") || /^-(?:[a-z]*F|f|i|a)|^--(?:body-file|message-file|text-file|attachment|attach|input|file)(?:=|$)/.test(arg)) return true;
+      const value = arg.startsWith("--") ? arg.split("=", 2)[1] : arg;
+      return !!value && existsSync(resolve(command.cwd, value));
+    })) return null;
     if (["gh", "dt"].includes(program) && group === "pr" && verb !== "create") {
       if (!prUrl(command.argv[3]) || !/\/pull\/[1-9]\d*$/.test(command.argv[3]) || command.argv.slice(4).some(arg => /^(?:--(?:body-file|input|add-reviewer|reviewer|repo|hostname)(?:=|$)|-[FrR])/.test(arg))) return null;
     }
-    if (act.kind === "merge" && program !== "git") {
+    if (kind.data === "merge" && program !== "git") {
       const head = command.argv.findIndex(word => word === "--match-head-commit");
       const equals = command.argv.find(word => word.startsWith("--match-head-commit="));
       if (program !== "gh" || !/^[a-f0-9]{40,64}$/.test(head >= 0 ? command.argv[head + 1] ?? "" : equals?.slice(20) ?? "") || command.argv.some(arg => arg === "--auto")) return null;
@@ -100,11 +105,11 @@ export function shellGrantTarget(call: ScopeCall, parsed?: ShellCommand): ShellG
     if (program === "curl" && command.argv.slice(1).some(arg => /^--(?:config|location(?:-trusted)?|resolve|connect-to|proxy|preproxy|next)(?:=|$)|^-[^-]*[KL]/.test(arg) || arg.startsWith("@"))) return null;
     const push = program === "git" && group === "push" ? pushSpec(command.argv) : null;
     const pushTargets = push ? call.pushTargets?.[command.cwd + "\0" + push.remote] : undefined;
-    if (push && (!pushTargets?.length || !push.refs.length || ["git-push-force", "git-push-target"].includes(act.ruleId))) return null;
-    if (push && act.kind === "merge" && !push.refs.every(ref => /^[a-f0-9]{40,64}:(?:refs\/heads\/)?(?:main|master)$/.test(ref))) return null;
+    if (push && (!pushTargets?.length || !push.refs.length || ["git-push-force", "git-push-target"].includes(act?.ruleId ?? ""))) return null;
+    if (push && kind.data === "merge" && !push.refs.every(ref => /^[a-f0-9]{40,64}:(?:refs\/heads\/)?(?:main|master)$/.test(ref))) return null;
     const cwd = realPath(call.cwd);
     const destinations = pushTargets && [...new Set(pushTargets)].sort();
-    return { act: kind.data, command: source, cwd, ...(destinations ? { destinations } : {}), digest: createHash("sha256").update(JSON.stringify([act.kind, cwd, source, destinations])).digest("hex") };
+    return { act: kind.data, command: source, cwd, ...(destinations ? { destinations } : {}), digest: createHash("sha256").update(JSON.stringify([kind.data, cwd, source, destinations])).digest("hex") };
   } catch { return null; }
 }
 
@@ -136,7 +141,7 @@ export function readShellGrants(file: string, binding: Binding, observationId?: 
   return projection.grants.filter(grant => {
     if (grant.scope === "quest") return true;
     const use = shellGrantUse(file, grant.id);
-    return use === null || use === observationId;
+    return use === null ? grant.expiresAt === undefined || grant.expiresAt > Date.now() : use === observationId;
   });
 }
 

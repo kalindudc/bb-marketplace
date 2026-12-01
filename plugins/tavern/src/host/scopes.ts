@@ -6,7 +6,7 @@ import { z } from "zod";
 import { hostContract, type Authority, type HostInput, type HostOutput } from "../host-contract";
 import { envForScope } from "../scope/env";
 import { blocked, communicationAct, evaluate, type ScopeCall } from "../scope/engine";
-import { acknowledgeCommunicationHolds, matchedDraftReceipt, readCommunicationHolds, revokeCommunicationReceipt } from "../scope/communication-holds";
+import { acknowledgeCommunicationHolds, matchedCommunicationReceipt, readCommunicationHolds, revokeCommunicationReceipt } from "../scope/communication-holds";
 import { issueActGrant, matchesActReceipt, revokeActGrant } from "../scope/act-grants";
 import { claimPullRequestGrant, pullRequestGrantAvailable } from "../scope/pr-grants";
 import { prepareCall as prepareFacts } from "../scope/prepare";
@@ -229,7 +229,7 @@ export class NativeScopes {
       const currentScope = this.intact(authority, record, error => { mismatch = error; });
       const mismatchedAct = mismatch && (communicationAct(currentScope, call) || mismatch.sendTools?.length && communicationAct({ ...currentScope, sendTools: mismatch.sendTools }, call));
       let decision = mismatchedAct ? blocked(toolName, "message-policy-mismatch", mismatch!.message)
-        : evaluate(currentScope, { ...call, scopeFile: file, draftApproved: !mismatch && matchedDraftReceipt(file, call, input.call.draftObservation), clusterWriteApproved, ...(clusterWriteApproved ? { clusterObservation: receipt } : {}), prGrantAvailable: id => !!observationId && pullRequestGrantAvailable(file, id, observationId) });
+        : evaluate(currentScope, { ...call, scopeFile: file, communicationApproved: mismatch ? undefined : matchedCommunicationReceipt(file, call, input.call.draftObservation), clusterWriteApproved, ...(clusterWriteApproved ? { clusterObservation: receipt } : {}), prGrantAvailable: id => !!observationId && pullRequestGrantAvailable(file, id, observationId) });
       if (decision.allow && decision.prGrant && !claimPullRequestGrant(file, decision.prGrant, observationId!) && !pullRequestGrantAvailable(file, decision.prGrant, observationId))
         decision = blocked(call.toolName, "pr-sends-as-you", "the one-use pull request exception was already used");
       check();

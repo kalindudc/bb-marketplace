@@ -8,7 +8,7 @@ import { communicationCallDigest, namedCommunication, sendRulesDigest } from "..
 import { claimCommunicationReceipt, holdCommunication, usedCommunicationReceipt } from "../../src/scope/communication-holds";
 import { scopeForClass } from "../../src/scope/presets";
 import { claimPullRequestGrant, pullRequestGrantAvailable, pullRequestReceiptLine } from "../../src/scope/pr-grants";
-import { armShellGrantCapability, claimShellGrant, oldScopeEnvironment, readShellGrants } from "../../src/scope/shell-grants";
+import { armShellGrantCapability, claimShellGrant, oldScopeEnvironment, readShellGrants, shellGrantTarget } from "../../src/scope/shell-grants";
 import { actReceiptLine, availableActGrant, claimActGrant, mergeGrantContext, revokeActGrant } from "../../src/scope/act-grants";
 import { realPath } from "../../src/scope/paths";
 import { sandboxCommand } from "../../src/scope/sandbox";
@@ -201,18 +201,24 @@ export default function tavernGuard(pi: PiGuardApi): void {
         return { block: true, reason: mismatch.message + " Nothing was sent or drafted." };
       const policy = scope.communicationAuthority;
       const closing = scope.shell.deny.some(rule => rule.id.startsWith("away:")) || scope.shell.deny.some(rule => rule.id === "cluster-write-while-away");
-      const draftReceipt = preview?.act === "draft" && event.toolCallId && !closing && policy?.active
-        ? policy.receipts.find(receipt => receipt.scopeIssuedAt === scope.issuedAt && receipt.rulesDigest === sendRulesDigest(scope.sendTools) &&
-            receipt.callDigest === communicationCallDigest(input) && (!receipt.delegationId || policy.delegationIds.includes(receipt.delegationId)) && !usedCommunicationReceipt(file, receipt.askId))
+      const canGrantShell = mode === "enforce" && !nativeReceipt && !legacyEnv.length && !!event.toolCallId && ["bash", "Bash"].includes(name);
+      const sendGrants = canGrantShell && preview?.act === "send" ? readShellGrants(file, scope) : undefined;
+      const communicationReceipt = preview && event.toolCallId && !closing && policy?.active
+        ? policy.receipts.find(receipt => (receipt.act ?? "draft") === preview.act && receipt.scopeIssuedAt === scope.issuedAt &&
+            (receipt.expiresAt === undefined || receipt.expiresAt > Date.now()) && receipt.rulesDigest === sendRulesDigest(scope.sendTools) && receipt.callDigest === communicationCallDigest(input) &&
+            (!receipt.delegationId || policy.delegationIds.includes(receipt.delegationId)) && !usedCommunicationReceipt(file, receipt.askId))
         : undefined;
       const refuse = (reason: string) => {
         if (!preview) return { block: true, reason };
-        try { holdCommunication(file, scope, input, preview); }
+        const shell = preview.act === "send" && canGrantShell && preview.target?.trim() && preview.body?.trim() ? shellGrantTarget(inspected, undefined, true) : null;
+        const sendApproval = shell ? { shell } : preview.act === "send" && named?.act === "send" && input.kind !== "bash" ? "tool" : undefined;
+        try { holdCommunication(file, scope, input, preview, sendApproval); }
         catch { return { block: true, reason: reason + " Tavern could not record the held call." }; }
         return { block: true, reason: preview.act === "draft" ? reason + " Tavern recorded this for the Keeper. Repeat the exact call only after approval." : reason };
       };
-      const callAuthority = { ...inspected, draftApproved: !!draftReceipt };
-      const authority = authorityDecision(scope, callAuthority);
+      const communicationApproved = communicationReceipt ? preview?.act : undefined;
+      const callAuthority = { ...inspected, communicationApproved, shellGrants: sendGrants };
+      const authority = authorityDecision(scope, callAuthority, false, preview ?? null);
       const grant = authority && !authority.allow && authority.ruleId === "cluster-write" && name.toLowerCase() === "bash" && event.toolCallId
         ? availableActGrant(file, scope.threadId, "cluster-write", source) : undefined;
       if (authority && !authority.allow && !grant) return authority.ruleId === "send-guard" || authority.ruleId === "draft-guard" ? refuse(authority.reason) : { block: true, reason: authority.reason.startsWith(BLOCK_MARKER) ? `${authority.reason}\nTavern scope rule: ${authority.ruleId}` : authority.reason };
@@ -227,22 +233,21 @@ export default function tavernGuard(pi: PiGuardApi): void {
         actReceipts.set(event.toolCallId!, actReceiptLine(grant.askId, observation));
         return true;
       };
-      const claimDraft = () => {
-        if (!draftReceipt) return true;
-        const observation = randomUUID();
-        if (!claimCommunicationReceipt(file, draftReceipt.askId, draftReceipt.callDigest, observation)) return false;
-        draftReceipts.set(event.toolCallId!, `Tavern draft receipt: ${draftReceipt.askId} ${observation}`);
+      const claimCommunication = () => {
+        if (!communicationReceipt) return true;
+        const observation = randomUUID(), act = communicationReceipt.act ?? "draft";
+        if (!claimCommunicationReceipt(file, communicationReceipt.askId, communicationReceipt.callDigest, observation, act, communicationReceipt.expiresAt)) return false;
+        draftReceipts.set(event.toolCallId!, `Tavern ${act} receipt: ${communicationReceipt.askId} ${observation}`);
         return true;
       };
-      const draftUsed = () => ({ block: true, reason: "[Tavern scope blocked] The draft approval was already used. Request a new approval. Nothing was drafted." });
       protectedCall = !!preview || !!grant;
       arm(scope);
       const mergeGrant = mode === "enforce" && !nativeReceipt && scope.role === "keeper" && event.toolCallId && name.toLowerCase() === "bash"
         ? availableActGrant(file, scope.threadId, "merge", source) : undefined;
       const call = inspected === input || mergeGrant ? prepareCall({ ...input, containment: contained ? "sandbox" : undefined }, { scope, mergeTarget: mergeGrant?.mergeTarget }) : inspected;
       if (call.mergeHeadChanged && mergeGrant) revokeActGrant(file, mergeGrant.askId);
-      const shellGrants = mode === "enforce" && !nativeReceipt && !legacyEnv.length && event.toolCallId && ["bash", "Bash"].includes(name) ? readShellGrants(file, scope) : undefined;
-      const decision = evaluate(mode === "watch" ? { ...scope, mode: "off" } : scope, { ...call, draftApproved: !!draftReceipt, clusterWriteApproved: !!grant, shellGrants, prGrantAvailable: id => !!event.toolCallId && pullRequestGrantAvailable(file, id) });
+      const shellGrants = sendGrants ?? (canGrantShell ? readShellGrants(file, scope) : undefined);
+      const decision = evaluate(mode === "watch" ? { ...scope, mode: "off" } : scope, { ...call, communicationApproved, clusterWriteApproved: !!grant, shellGrants, prGrantAvailable: id => !!event.toolCallId && pullRequestGrantAvailable(file, id) });
       if (!decision.allow) {
         if (decision.ruleId === "send-guard" || decision.ruleId === "draft-guard") return refuse(decision.reason);
         const context = decision.ruleId === "merge-approval" && call.merge ? mergeGrantContext(file, scope.threadId, source) : undefined;
@@ -267,7 +272,7 @@ export default function tavernGuard(pi: PiGuardApi): void {
         if (shellSource === undefined || wrapped === undefined || !claimShellGrant(file, scope, decision.shellGrant, receipt, [shellSource, wrapped])) return { block: true, reason: "[Tavern scope blocked] This shell grant has ended or was already used. Nothing was done." };
         shellReceipts.set(event.toolCallId!, `Tavern shell grant receipt: ${decision.shellGrant} ${receipt}`);
       }
-      if (!claimDraft()) return draftUsed();
+      if (!claimCommunication()) return { block: true, reason: "[Tavern scope blocked] This communication approval was already used. Request a new approval." };
       if (!claim()) return { block: true, reason: clusterWriteBlock(grant!.target, false, scope.role).reason };
       if (call.mergeMatches && mergeGrant) {
         const observation = randomUUID();

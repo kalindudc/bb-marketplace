@@ -145,39 +145,16 @@ it("cannot replay a processed item or use an old reply for a newly offered ask",
   expect(f.k.store.get("asks", second.id)?.state).toBe("open");
 });
 
-it("rejects a cluster confirmation after the approval window", async () => {
-  const f = await fixture(), issue = vi.fn(async () => {});
-  f.runtime.scopes = { clusterGuardArmed: async () => true, issueClusterGrant: issue, refreshMergeApprovals: vi.fn() } as never;
-  const ask = f.open("cluster-write", { target: { command: "kubectl --context demo apply -f lantern.yaml" } });
-  await f.offer();
-  await f.tell(`${f.id}.1 approved`);
-  expect(f.k.store.get("asks", ask.id)?.clusterApproval).toBeDefined();
-  await f.offer();
-  f.advance(DEFAULT_SETTINGS.keepers.clusterGrantMinutes * 60_000);
-  await f.tell(`${f.id}.2 confirm-run`);
-  expect(f.k.store.get("asks", ask.id)?.answer).toBeNull();
-  expect(issue).not.toHaveBeenCalled();
-  expect(await f.offer()).toContain("confirmation window has closed");
-});
-
-it("requires separate typed replies for guarded approval and immediate confirmation", async () => {
+it("answers a guarded cluster card in one authenticated reply and never reuses it", async () => {
   const f = await fixture();
   const issue = vi.fn(async () => {});
   f.runtime.scopes = { clusterGuardArmed: async () => true, issueClusterGrant: issue, refreshMergeApprovals: vi.fn() } as never;
-  const ask = f.open("cluster-write", { options: options.map(o => o.id === "approve" ? { ...o, label: "Approve" } : o),
-    target: { command: "kubectl --context demo apply -f lantern.yaml" }, change: "Update fixture", undo: "Restore fixture" });
-  expect(await f.offer()).toContain("kubectl --context demo apply -f lantern.yaml");
-  await f.tell(`${f.id}.1 confirm-run`);
-  expect(f.k.store.get("asks", ask.id)?.clusterApproval).toBeUndefined();
-  await f.tell(`${f.id}.1 approved; ${f.id}.1 confirm-run`, { itemId: "combined" });
-  expect(f.k.store.get("asks", ask.id)?.clusterApproval).toBeUndefined();
-  await f.tell(`${f.id}.1 approved`, { itemId: "first-step" });
-  expect(f.k.store.get("asks", ask.id)).toMatchObject({ state: "open", answer: null, clusterApproval: { via: "raven" } });
-  expect(issue).not.toHaveBeenCalled();
-  expect(await f.offer()).toContain(`${f.id}.2`);
-  await f.tell(`${f.id}.2 approved`);
-  expect(issue).not.toHaveBeenCalled();
-  await f.tell(`${f.id}.2 Run it now`);
-  expect(f.k.store.get("asks", ask.id)?.answer).toMatchObject({ optionId: "confirm-run", by: "user", via: "raven" });
+  const command = "kubectl --context demo --namespace tools apply -f lantern.yaml";
+  const ask = f.k.ask("lead", { kind: "cluster-write", boardQuestId: f.quest.id, question: "Apply the fixture?", why: "It is out of date.",
+    change: "Update fixture", undo: "Restore fixture", target: { command }, effect: { type: "decision" }, options, meanwhile: "Read the report.", holds: [] });
+  expect(await f.offer()).toContain("run-now: Run it now");
+  await f.tell(`${f.id}.1 Run it now`);
+  expect(f.k.store.get("asks", ask.id)?.answer).toMatchObject({ optionId: "run-now", by: "user", via: "raven" });
+  await f.tell(`${f.id}.1 Run it now`);
   expect(issue).toHaveBeenCalledTimes(1);
 });

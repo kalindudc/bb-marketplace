@@ -60,17 +60,6 @@ it("asks of another Keeper on the same quest are neither listed nor answerable",
   expect(f.k.store.get("asks", mine.id)?.state).toBe("answered");
 });
 
-it("two replies typed before either is processed do not make the two cluster steps", async () => {
-  const f = await fixture();
-  const issue = vi.fn(async () => {});
-  f.runtime.scopes = { clusterGuardArmed: async () => true, issueClusterGrant: issue, refreshMergeApprovals: vi.fn() } as never;
-  const ask = f.open("cluster-write", { options: options.map(o => o.id === "approve" ? { ...o, label: "Approve" } : o), target: { command: "kubectl --context demo apply -f lantern.yaml" }, change: "Update fixture", undo: "Restore fixture" });
-  await f.offer();
-  await f.tellBatch([`${f.id}.1 approved`, `${f.id}.1 Run it now`]);
-  expect(f.k.store.get("asks", ask.id)).toMatchObject({ state: "open", answer: null });
-  expect(issue).not.toHaveBeenCalled();
-});
-
 it("'yes' is not applied when two options both mean approve", async () => {
   const f = await fixture();
   const ask = f.open("decision", { options: [...options, { id: "b", label: "Accept with a twist", detail: "x", recommended: false }],
@@ -169,25 +158,6 @@ it("records the actual raven surface on a review allowance", async () => {
   expect(f.k.store.events().find(event => event.type === "review.allowed")?.data).toMatchObject({
     askId: ask.id, surface: "user-configured raven source",
   });
-});
-
-it("real cluster-write ask: a loose 'approved' must not be the confirmation", async () => {
-  const f = await fixture();
-  const issue = vi.fn(async () => {});
-  f.runtime.scopes = { clusterGuardArmed: async () => true, issueClusterGrant: issue, refreshMergeApprovals: vi.fn() } as never;
-  vi.spyOn(f.runtime, "wakeKeeper").mockResolvedValue();
-  const ask = f.k.ask("lead", { effect: { type: "decision" }, boardQuestId: f.quest.id, kind: "cluster-write", question: "Apply it?", why: "Needed",
-    target: { command: "kubectl --context demo apply -f sample.yaml" }, change: "Update the fixture.", undo: "Restore it.",
-    options: [{ id: "x", label: "X", detail: "x", recommended: false }], meanwhile: "Drafts", holds: [] } as never);
-  await f.offer();
-  await f.tell(`${f.id} approved`);
-  expect(f.k.store.get("asks", ask.id)?.clusterApproval).toBeDefined();
-  expect(await f.offer()).toContain("confirm-run: Run it now");
-  for (const word of ["approve", "approved", "yes", "ok"]) await f.tell(`${f.id}.2 ${word}`);
-  expect(f.k.store.get("asks", ask.id)).toMatchObject({ state: "open", answer: null });
-  expect(issue).not.toHaveBeenCalled();
-  await f.tell(`${f.id}.2 Run it now`);
-  expect(issue).toHaveBeenCalledTimes(1);
 });
 
 it("an offer made for one source cannot be answered through another source", async () => {

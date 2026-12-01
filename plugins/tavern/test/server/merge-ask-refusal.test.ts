@@ -26,6 +26,7 @@ async function fixture() {
 
 it.each(["delegation", "settings"] as const)("uses separate Keeper and user ask projections under %s authority", async authority => {
   const f = await fixture();
+  f.k.settings = () => ({ ...DEFAULT_SETTINGS, keepers: { ...DEFAULT_SETTINGS.keepers, alwaysAsk: ["merge"] } });
   expect((await f.open()).ask.lane).toBe("user");
   expect(new AttentionSnapshot(f.k.store).asks).toHaveLength(1);
   f.k.withdrawAsk(f.k.store.openAsks("lead", f.q.id)[0]!.id, "turn-recovered");

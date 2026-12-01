@@ -2,6 +2,7 @@ import { parse, stringify } from "smol-toml";
 import type { SettingsSnapshot } from "../../shared/settings";
 import { LIMITS } from "../limits";
 
+export const SETTINGS_TOML_FORMAT = 1;
 export const snake = (key: string) => key.replace(/[A-Z]/g, char => `_${char.toLowerCase()}`);
 const camel = (key: string) => key.replace(/_([a-z])/g, (_match, char: string) => char.toUpperCase());
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
@@ -54,7 +55,7 @@ export function encodeSettingsToml(snapshot: Pick<SettingsSnapshot, "user" | "pi
     result.tuning = { ...tuning, pinned: convert(snapshot.pinned, true) };
   }
   if (withTuned) result.tuned = convert(snapshot.tuned, true);
-  const text = `# Tavern settings. Unlisted values inherit defaults; tuned values are machine state.\n${stringify(result)}`;
+  const text = `# Tavern settings. Unlisted values inherit defaults; tuned values are machine state.\n${stringify({ tavern_settings_format: SETTINGS_TOML_FORMAT, ...result })}`;
   if (Buffer.byteLength(text) > LIMITS.tomlBytes) throw new Error(`Settings export exceeds ${LIMITS.tomlBytes} UTF-8 bytes. Shorten the placement rules or provider inputs.`);
   return text;
 }

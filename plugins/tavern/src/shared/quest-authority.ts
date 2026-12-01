@@ -1,7 +1,8 @@
 import { moveTime } from "./time";
 import { z } from "zod";
 import { draftTargetsSchema } from "./communication";
-export const ALWAYS_ASK_KINDS = ["production", "merge", "credential", "sends-as-you", "destructive"] as const;
+export const ALWAYS_ASK_KINDS = ["cluster-write", "production", "merge", "credential", "sends-as-you", "destructive"] as const;
+export const RUN_CLUSTER_ONCE = "run-now";
 export const DELEGATABLE_KINDS = ["production", "merge", "credential", "drafts-as-you", "destructive"] as const;
 export const CONSEQUENTIAL_ASK_KINDS = ["cluster-write", "sends-as-you", ...DELEGATABLE_KINDS] as const;
 export const delegationKindSchema = z.enum(["sends-as-you", ...DELEGATABLE_KINDS]);

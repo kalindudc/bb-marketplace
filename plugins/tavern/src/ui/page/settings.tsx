@@ -121,7 +121,7 @@ const NUMBER_HELP: Record<{ [G in keyof typeof KNOB_FIELDS]: keyof typeof KNOB_F
   rangerMax: "How many Rangers a Keeper may have at once before a recorded one-hire exception is needed.",
   keepMaxHours: "How far ahead a Keeper may reserve a party member for follow-up.",
   registryWaitSeconds: "How long Tavern waits for class files before letting your message through with the built-in Keeper.",
-  clusterGrantMinutes: "How long a confirmed cluster command can wait to run once before it needs a new ask.",
+  clusterGrantMinutes: "How long an approved cluster command or Keeper-approved send can wait before it needs a new ask.",
   successionRecoverySeconds: "How long Tavern checks an uncertain refresh before returning control to the current Keeper.",
   registryBlockerMinutes: "How long a member's class files can stay unavailable before Tavern asks the Keeper.",
   remindEveryMinutes: "The shortest gap between reminders for the same journal.",
@@ -490,7 +490,7 @@ export function AttentionSection() {
   </SettingsCard><AlertRouteCard /></>; }}</Shell>;
 }
 
-const ALWAYS_WORDS: Record<typeof ALWAYS_ASK_KINDS[number], string> = { production: "Production", merge: "Merge", credential: "Credentials", "sends-as-you": "Pull request edits and closes", destructive: "Delete what the quest did not make" };
+const ALWAYS_WORDS: Record<typeof ALWAYS_ASK_KINDS[number], string> = { "cluster-write": "Cluster writes", production: "Production", merge: "Merge", credential: "Credentials", "sends-as-you": "Send as you", destructive: "Delete what the quest did not make" };
 export function KeepersSection() {
   const api = useTavernSettings();
   return <Shell api={api}>{(d) => { const k = d.effective.keepers; return <><SettingsCard title="Delegated decisions" hint="Set the decisions and staffing a Keeper may handle." glyph="you" guardrail>
@@ -502,7 +502,7 @@ export function KeepersSection() {
     <div className="tv-set-row tv-set-ro" data-setting-keys="keepers.alwaysAsk">
       <fieldset className="tv-grpbox tv-away-stops" disabled={api.pending}><legend data-settings-copy>Always ask</legend>
         <p className="m small" data-settings-copy>Unchecked kinds go to the Keeper on every quest. It decides and records each one, or asks you when unsure. A merge or production change still needs a Warden’s check of the exact commit or command.</p>
-        <p className="m small" data-settings-copy>Cluster writes always ask you and cannot be delegated.</p>
+        <p className="m small" data-settings-copy>Keepers decide unchecked kinds unless they are unsure. Cluster writes and sends still need a separate approval for each run.</p>
         {ALWAYS_ASK_KINDS.map(kind => <label key={kind} className="tv-chk"><input type="checkbox" checked={k.alwaysAsk.includes(kind)}
           onChange={e => void api.save({ keepers: { alwaysAsk: ALWAYS_ASK_KINDS.filter(item => item === kind ? e.target.checked : k.alwaysAsk.includes(item)) } })} /><span>{ALWAYS_WORDS[kind]}</span></label>)}
       </fieldset><SettingDefault setting="keepers.alwaysAsk" />
@@ -755,7 +755,7 @@ export function TunedSection() {
 export function ChangeList({ changes, problems }: { changes: Change[]; problems: Problem[] }) {
   return <div className="tv-preview">
     {problems.length > 0 && <ul className="tv-problem" role="alert">{problems.map((p) => <li key={`${p.key}${p.line}`}>Line {p.line}, <b>{p.key}</b>: {p.message}{p.allowed ? ` (allowed: ${p.allowed})` : ""}</li>)}</ul>}
-    {changes.length === 0 && !problems.length ? <p className="m small">Nothing would change.</p> : <ul className="tv-changes">{changes.map((c) => <li key={c.key}><b title={c.key}>{settingLabel(c.key)}</b><span>{c.kind === "unset" ? "back to default" : <><b className="num">{knobValue(c.key, c.from)}</b> to <b className="num">{knobValue(c.key, c.to)}</b></>}{c.kind === "pin" ? " (pinned)" : c.kind === "unpin" ? " (unpinned)" : ""}</span></li>)}</ul>}
+    {changes.length === 0 && !problems.length ? <p className="m small">Nothing would change.</p> : <ul className="tv-changes">{changes.map((c) => <li key={c.key}><b title={c.key}>{settingLabel(c.key)}</b><span>{c.kind === "unset" ? "back to default" : <><b className="num">{knobValue(c.key, c.from)}</b> to <b className="num">{knobValue(c.key, c.to)}</b></>}{c.kind === "pin" ? " (pinned)" : c.kind === "unpin" ? " (unpinned)" : ""}{c.notice && <strong className="problem"> {c.notice}</strong>}</span></li>)}</ul>}
   </div>;
 }
 

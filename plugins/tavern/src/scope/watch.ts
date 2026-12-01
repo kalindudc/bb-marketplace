@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { hostContract, type HostOutput } from "../host-contract";
 import { BLOCK_MARKER, HELD_MARKER, blocked, evaluate, type Decision, type ScopeCall } from "./engine";
-import { matchedDraftReceipt, observedDraftReceipt } from "./communication-holds";
+import { matchedCommunicationReceipt, observedCommunicationReceipt } from "./communication-holds";
 import { ACT_KINDS, type ActKind } from "./acts";
 import { actAskKind } from "./act-routing";
 import { scopeObservationBindingSchema, ScopeStore, type ScopeObservationBinding, type ScopeObservationHold, type ScopeRecord, type Violation } from "./store";
@@ -223,8 +223,7 @@ export function registerWatcher(bb: BbPluginApi, store: ScopeStore, deps: WatchD
         }
         if (record.scope?.enforceFrom !== undefined && beganAt < record.scope.enforceFrom) { advance(); continue; }
         const rawCalls = callsFromItem(item, "");
-        const draft = providerId === "pi" ? observedDraftReceipt(resultTexts(item)) : undefined;
-        const draftObservation = draft ? draft.askId + " " + draft.observation : undefined;
+        const draftObservation = providerId === "pi" ? observedCommunicationReceipt(resultTexts(item)) : undefined;
         if (!rawCalls.length || row.type !== (providerId === "pi" ? "item/completed" : "item/started")) { advance(); continue; }
         const original = rawCalls.length === 1 && ["bash", "Bash"].includes(rawCalls[0].toolName) ? rawCalls[0].input.command ?? rawCalls[0].input.cmd : undefined;
         const command = typeof original === "string" && providerId === "pi" ? guardedShellSource(original) : original;
@@ -350,7 +349,7 @@ export function registerWatcher(bb: BbPluginApi, store: ScopeStore, deps: WatchD
             const mergeObserved = !guardMissing && scope.role === "keeper" && (receipt ? matchesActReceipt(record.file, threadId, "merge", source, receipt) &&
               deps.onMergeUsed?.(threadId, receipt.split(" ")[0]!, row.id, item.exitCode === 0) === true :
               !!prepared.merge && typeof source === "string" && deps.onObservedMerge?.(threadId, source, row.id, row.createdAt, item.exitCode === 0) === true);
-            decision = evaluate(scope, { ...prepared, mergeObserved, draftApproved: !guardMissing && matchedDraftReceipt(record.file, call, draftObservation), clusterWriteApproved, ...(clusterWriteApproved ? { clusterObservation: receipt } : {}), shellGrants: modeFor(threadId) === "watch" && providerId === "pi" && !record.binding ? readShellGrants(record.file, scope) : undefined, prGrantAvailable: grant => !guardMissing && pullRequestGrantAvailable(record.file, grant, id) });
+            decision = evaluate(scope, { ...prepared, mergeObserved, communicationApproved: guardMissing ? undefined : matchedCommunicationReceipt(record.file, call, draftObservation), clusterWriteApproved, ...(clusterWriteApproved ? { clusterObservation: receipt } : {}), shellGrants: modeFor(threadId) === "watch" && providerId === "pi" && !record.binding ? readShellGrants(record.file, scope) : undefined, prGrantAvailable: grant => !guardMissing && pullRequestGrantAvailable(record.file, grant, id) });
             if (decision.allow && decision.prGrant && !claimPullRequestGrant(record.file, decision.prGrant, id) && !pullRequestGrantAvailable(record.file, decision.prGrant, id))
               decision = blocked(call.toolName, "pr-sends-as-you", "the one-use pull request exception was already used");
           }

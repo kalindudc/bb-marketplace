@@ -45,12 +45,12 @@ export function ravenAnswerReceipt(input: RavenInput, me: string, askId: string,
   return { act: "answerAsk", surface: ravenSurface, attribution: "typed by the user through the configured raven source",
     references: { askId, ravenId, itemId: input.id, link: input.link, version, at: String(input.at) } };
 }
-export function assertRavenAnswerReceipt(ask: Ask, receipt: UserActReceipt | undefined, now: number, clusterGrantMinutes: number) {
+export function assertRavenAnswerReceipt(ask: Ask, receipt: UserActReceipt | undefined, now: number) {
   const references = receipt?.references;
   if (receipt?.act !== "answerAsk" || receipt.surface !== ravenSurface || receipt.threadId || references?.askId !== ask.id ||
       !references.itemId || !references.link || !references.version || !/^\d+$/.test(references.at ?? ""))
     throw new Error("A raven answer needs a receipt from your configured source.");
-  assertRavenAskCurrent(ask, references.version, Number(references.at), now, clusterGrantMinutes);
+  assertRavenAskCurrent(ask, references.version, Number(references.at), now);
 }
 export function assertQuestStartAnswer(ask: Ask, receipt: UserActReceipt | undefined, by: NonNullable<Ask["answer"]>["by"], via: NonNullable<Ask["answer"]>["via"]) {
   if (by !== "user" || receipt?.act !== "answerAsk" || receipt.references?.askId !== ask.id || receipt.threadId || via === "cli" || via === "timer")

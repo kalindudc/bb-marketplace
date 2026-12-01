@@ -37,7 +37,7 @@ import { actAskKind } from "../scope/act-routing";
 import { withMemoryCommandPolicy } from "../scope/memory-policy";
 import { prepareCall } from "../scope/prepare";
 import { shellCommunication } from "../scope/shell-communication";
-import { settleShellGrant } from "./shell-grants";
+import { settleShellGrant, shellGrantRunner } from "./shell-grants";
 import { isLiveKeeper, isLiveMember } from "./liveness";
 import { commitUserAct, type UserActReceipt } from "./authority";
 import { DEFAULT_SETTINGS } from "../shared/settings";
@@ -45,7 +45,7 @@ import { SCOPE_DENIAL_TEXT, WORKTREE_UNBOUND } from "../shared/text";
 import type { ScopeRequest } from "./keeper/store";
 import { readUndoLanes } from "./undo-record";
 import { acknowledgeCommunicationHolds, readCommunicationHolds, revokeCommunicationReceipt } from "../scope/communication-holds";
-import { approvedDrafts, communicationPolicy, recordCommunication } from "./communication";
+import { approvedCommunications, communicationPolicy, recordCommunication } from "./communication";
 import type { TavernRuntime } from "./runtime";
 
 function scopeChanges(before: Scope, after: Scope) {
@@ -196,9 +196,9 @@ export class BackendScopes {
   }
   async revokeDraftReceipts(questId: string, delegationId: string) {
     const k = this.runtime.keeper;
-    await this.fenceDraftReceipts(approvedDrafts(k, questId).filter(({ id }) => k.store.get("asks", id)?.answer?.draftDelegationId === delegationId));
+    await this.fenceDraftReceipts(approvedCommunications(k, questId).filter(({ id }) => k.store.get("asks", id)?.answer?.draftDelegationId === delegationId));
   }
-  async fenceDraftReceipts(rows: ReturnType<typeof approvedDrafts>) {
+  async fenceDraftReceipts(rows: ReturnType<typeof approvedCommunications>) {
     const batches = new Map<string, string[]>();
     for (const row of rows) batches.set(row.threadId, [...(batches.get(row.threadId) ?? []), row.id]);
     await Promise.all([...batches].map(async ([threadId, askIds]) => {
@@ -866,6 +866,21 @@ export class BackendScopes {
       }
     }
   }
+  revokeKeeperShellSends() {
+    const k = this.runtime.keeper;
+    const rows = k.store.db.prepare(`SELECT id FROM tavern_records WHERE kind='shellGrants'
+      AND json_extract(data,'$.state')='issued' AND json_extract(data,'$.by')='keeper'
+      AND json_extract(data,'$.target.act')='send'`).all() as { id: string }[];
+    const threads = new Set<string>();
+    for (const { id } of rows) {
+      const grant = k.store.get("shellGrants", id)!;
+      const record = this.api.localScopeRecord(grant.memberThreadId);
+      if (record && shellGrantUse(record.file, id) !== null) this.recordGrantUse(grant.memberThreadId, id);
+      else settleShellGrant(k.store, id, "revoked", k.now(), "The user now decides sends as you.");
+      threads.add(grant.memberThreadId);
+    }
+    for (const threadId of threads) this.syncGrants(threadId);
+  }
   clearGrantProjections() {
     for (const { threadId } of this.api.status().threads) removeShellGrantProjection(this.api.scopeFile(threadId));
   }
@@ -880,12 +895,16 @@ export class BackendScopes {
         this.recordGrantUse(threadId, grant.id);
         return [];
       }
+      if (grant.expiresAt !== undefined && grant.expiresAt <= k.now()) {
+        settleShellGrant(k.store, grant.id, "expired", k.now(), "The approval expired before it was used.");
+        return [];
+      }
       const member = k.member(threadId);
-      if (!isLiveMember(k.store, member) || member.boardQuestId !== grant.boardQuestId || member.keeperThreadId !== grant.keeperThreadId) {
+      if (!shellGrantRunner(k.store, member, grant.boardQuestId, grant.keeperThreadId)) {
         settleShellGrant(k.store, grant.id, "expired", k.now(), "The member or quest ended.");
         return [];
       }
-      return [{ id: grant.id, digest: grant.target.digest, scope: grant.scope }];
+      return [{ id: grant.id, digest: grant.target.digest, scope: grant.scope, ...(grant.expiresAt === undefined ? {} : { expiresAt: grant.expiresAt }) }];
     });
     if (publishShellGrants(record.file, record.scope, active)) this.scopeRefreshed(threadId, "Updated the member’s shell grants.");
   }
@@ -937,21 +956,22 @@ export class BackendScopes {
     const command = "command" in input ? input.command : held!.command!;
     const cwd = held?.cwd ?? this.cwd.get(member.threadId) ?? status?.scope?.expectedWorktree;
     if (status?.binding || !cwd || !status?.scope || status.error || member.guardPosture?.mode === "detection-only") throw new Error("The member needs a local pre-execution scope for shell grants.");
-    if (/^\s*(?:kubectl|terraform|helm|kapp)\s/.test(command)) throw new Error("Cluster writes use a separate user-only ask; ordinary shell grants cannot cover them.");
+    if (/^\s*(?:kubectl|terraform|helm|kapp)\s/.test(command)) throw new Error("Cluster writes use their own exact-command ask; ordinary shell grants cannot cover them.");
     const call = prepareCall({ kind: "bash", toolName: "bash", cwd, input: { command } }, { scope: status.scope });
-    if (shellCommunication(status.scope, call)) throw new Error("Members do not send as you. Draft the message for the user to post instead.");
-    const target = shellGrantTarget(call);
+    const communication = shellCommunication(status.scope, call);
+    if (communication?.act === "draft") throw new Error("Use the held draft card to approve this draft.");
+    const target = shellGrantTarget(call, undefined, communication?.act === "send");
     const kind = target && actAskKind(target.act);
     if (!target || !kind || held && target.act !== held.act) throw new Error("Give one literal shell act with its exact target, no wrappers or redirects.");
     return k.ask(keeperThreadId, {
-      kind, boardQuestId: member.boardQuestId, unsure: input.unsure, replaces: input.replaces,
+      kind, boardQuestId: member.boardQuestId, unsure: input.unsure || target.act === "send" && (!communication?.target?.trim() || !communication.body?.trim()), replaces: input.replaces,
       effect: { type: "grant-shell-act", memberThreadId: member.threadId, target, ...(heldEventId ? { heldEventId } : {}) },
       target: { command: target.command },
       question: `Grant ${k.name(member)} this ${target.act}?`, why: input.why,
       draft: input.draft,
       options: [
         { id: "once", label: "Once", detail: "Allow this exact command one time.", recommended: true },
-        { id: "quest", label: "For this quest", detail: "Allow this exact command until the member or quest ends.", recommended: false },
+        ...(target.act === "send" ? [] : [{ id: "quest", label: "For this quest", detail: "Allow this exact command until the member or quest ends.", recommended: false }]),
         { id: "deny", label: "Decline", detail: "The member keeps its current scope.", recommended: false },
       ],
       meanwhile: "The member can continue other work.",

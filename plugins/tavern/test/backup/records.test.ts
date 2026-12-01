@@ -207,9 +207,21 @@ describe("Tavern records snapshots", () => {
   it("previews validation without retaining any inserted row", () => {
     const source = setup(); populate(source);
     const target = setup();
+    const sequenceBefore = target.db.prepare("SELECT * FROM sqlite_sequence").all();
     target.records.validate(source.records.capture());
     expect(target.records.empty()).toBe(true);
-    expect(target.db.prepare("SELECT * FROM sqlite_sequence").all()).toEqual([]);
+    expect(target.db.prepare("SELECT * FROM sqlite_sequence").all()).toEqual(sequenceBefore);
+  });
+  it("upgrades a settings undo snapshot when it came from legacy records", () => {
+    const source = setup(), target = setup();
+    try {
+      source.settings.update({ revision: 0, patch: { keepers: { alwaysAsk: ["production"] } }, why: "Initial fixture" });
+      const change = source.settings.update({ revision: 1, patch: { keepers: { alwaysAsk: ["merge"] } }, why: "Change fixture" })!;
+      target.records.restore(source.records.capture(), true);
+      target.settings.update({ revision: target.settings.snapshot().revision, patch: { keepers: { alwaysAsk: ["merge", "cluster-write"] } }, why: "Restore configuration" });
+      target.settings.undo(change.id, "Undo the legacy change");
+      expect(target.settings.read().keepers.alwaysAsk).toEqual(["production", "cluster-write"]);
+    } finally { source.db.close(); target.db.close(); }
   });
   it("refuses sequence names outside owned autoincrement tables", () => {
     for (const name of ["credentials", "tavern_records"]) {

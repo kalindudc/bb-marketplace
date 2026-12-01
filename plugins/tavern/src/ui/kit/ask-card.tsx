@@ -11,6 +11,7 @@ import { isCloseEffect, type PullRequestChoices } from "../../shared/closing";
 import { WaiverRows } from "./waiver-rows";
 import { scheduleLabel } from "../../shared/member-schedule";
 import { useStartKeeper } from "./keeper-draft";
+import { RUN_CLUSTER_ONCE } from "../../shared/quest-authority";
 
 const KIND: Record<Ask["kind"], string> = { greenlight: "Greenlight", decision: "Decision", conclude: "Conclude", production: "Production", "cluster-write": "Cluster write", merge: "Merge", destructive: "Destructive", "sends-as-you": "Sends as you", "drafts-as-you": "Draft as you", blocker: "Blocker", credential: "Credential", scope: "Scope change" };
 const VIA: Record<string, string> = { banner: "in the thread", page: "in the common room", phone: "on the phone", chat: "in the chat", raven: "through your raven source", cli: "from the CLI", timer: "by its default", tavern: "by Tavern" };
@@ -77,12 +78,11 @@ function LeadPlanBounds({ request }: { request: LeadPlanReview }) {
 }
 
 /** One ask, answered in place. Consequential kinds start with nothing selected; sends-as-you shows sender, recipient and the full draft. */
-export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, headless = false, describeEffects = false, cardRef }: { ask: Ask; via?: "banner" | "page" | "phone" | "chat"; onFold?: () => void; onAnswered?: (answered: Ask) => void; headless?: boolean; describeEffects?: boolean; cardRef?: import("react").RefCallback<HTMLElement> }) {
+export function AskCard({ ask, via = "banner", onFold, onAnswered, headless = false, describeEffects = false, cardRef }: { ask: Ask; via?: "banner" | "page" | "phone" | "chat"; onFold?: () => void; onAnswered?: (answered: Ask) => void; headless?: boolean; describeEffects?: boolean; cardRef?: import("react").RefCallback<HTMLElement> }) {
   const name = useId();
-  const [approvedAsk, setApprovedAsk] = useState<Ask>();
-  const ask = originalAsk.state === "open" && approvedAsk?.id === originalAsk.id && !originalAsk.clusterApproval ? approvedAsk : originalAsk;
   const cluster = ask.kind === "cluster-write";
   const communication = ask.effect?.type === "communication-hold" ? ask.effect.hold : null;
+  const heldShell = communication && typeof communication.sendApproval === "object" ? communication.sendApproval.shell : undefined;
   const readiness = experimental_useRpcQuery({ contract: rpcContract, method: "clusterRunStatus", input: { askId: ask.id }, enabled: cluster && ask.state === "open" });
   const shellGrant = ask.effect?.type === "grant-shell-act" ? ask.effect : null;
   const repair = ask.effect?.type === "repair-guard";
@@ -114,7 +114,7 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
         {userMove && (receipt || ask.answer?.by === "user") && <span>{userMove.completeOn.includes(ask.answer?.optionId ?? optionId ?? "") ? "Your waypoint is done." : "Your waypoint stays open."}</span>}
         {receiptNote && <span className="receipt-note" data-content>“{receiptNote}”</span>}
         {reopenDraft && <button type="button" className="btn" onClick={() => startKeeper(questStart)}>Open Keeper draft</button>}
-        {cluster && ask.clusterApproval && <span>Approved {VIA[ask.clusterApproval.via]} at {clockTime(ask.clusterApproval.at)}</span>}
+        {ask.withdrawnReason && <span className="receipt-note" data-content>{ask.withdrawnReason}</span>}
         {receipt?.clusterGrantError && <span role="alert" className="problem">{receipt.clusterGrantError}</span>}
         {receipt?.pullRequestErrors?.map(message => <span key={message} className="receipt-note problem" role="alert">{message}</span>)}
         <span className="m">{ask.answer?.by === "preapproval" ? "from your quest pre-approval" : VIA[ask.answer?.via ?? via]}{at !== null ? ` at ${clockTime(at)}` : ""} · cleared everywhere</span>
@@ -123,17 +123,14 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
   }
   const missingGrant = ask.kind === "scope" && !ask.scopeChange;
   const clusterReady = !cluster || optionId === "deny" || readiness.data?.guarded === true;
-  const canSend = clusterReady && (ask.kind !== "sends-as-you" || ask.draft !== null || communication !== null) && !(missingGrant && optionId !== null && GRANTING(optionId));
-  const action = repair ? "Done" : shellGrant && (optionId === "once" || optionId === "quest") ? "Grant this command" : shellGrant ? "Send answer" : early && optionId === "close-early" ? "Close early" : communication || ask.effect?.type === "pull-request-draft" ? "Record answer" : ask.kind === "sends-as-you" ? "Record answer" : lead ? (ask.options.find(option => option.id === optionId)?.label ?? "Send answer") : ask.kind === "greenlight" ? "Form the party (greenlight)" : ask.kind === "scope" && optionId !== null && GRANTING(optionId) ? "Grant this scope" : cluster && optionId === "approve" ? "Approve" : cluster && optionId === "confirm-run" ? "Run it now" : "Send answer";
+  const canSend = clusterReady && (ask.kind !== "sends-as-you" || ask.draft !== null || communication !== null || shellGrant !== null) && !(missingGrant && optionId !== null && GRANTING(optionId));
+  const action = repair ? "Done" : shellGrant && (optionId === "once" || optionId === "quest") ? "Grant this command" : shellGrant ? "Send answer" : early && optionId === "close-early" ? "Close early" : communication || ask.effect?.type === "pull-request-draft" ? "Record answer" : ask.kind === "sends-as-you" ? "Record answer" : lead ? (ask.options.find(option => option.id === optionId)?.label ?? "Send answer") : ask.kind === "greenlight" ? "Form the party (greenlight)" : ask.kind === "scope" && optionId !== null && GRANTING(optionId) ? "Grant this scope" : cluster && optionId === RUN_CLUSTER_ONCE ? "Run it now" : "Send answer";
   async function submit() {
     if (!optionId || !canSend) return;
     setError(null);
     try {
       const pullRequestChoices = closing?.type === optionId ? Object.entries(choices).map(([id, action]) => ({ id, action })) : [];
       const result = await answer.mutate({ askId: ask.id, optionId, note: note.trim() || null, via, ...(pullRequestChoices.length ? { pullRequestChoices } : {}) });
-      if (result.ask?.clusterApproval) {
-        setApprovedAsk(result.ask); setOption(null); setNote(""); return;
-      }
       const at = Date.now();
       setReceipt({ label: result.clusterGrantError ? "No run granted" : ask.options.find(o => o.id === optionId)!.label, at, note: note.trim() || null, pullRequestErrors: result.pullRequestErrors, clusterGrantError: result.clusterGrantError });
       onAnswered?.({ ...ask, state: "answered", answer: { optionId, note: note.trim() || null, by: "user", via, at, surface: "client (unattested)" } });
@@ -145,7 +142,7 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
     <section ref={cardRef} className={`tavern ask k-${ask.kind}`} aria-label={`Ask: ${ask.question}`} data-ask>
       {headless ? why && <Clamp text={why} className="ask-why" /> : <><div className="ask-h"><span className="kind">{early ? "Close early" : KIND[ask.kind]}</span>{ask.createdAt > 0 && <span>asked <TimeAgo at={ask.createdAt} /></span>}{why && <Clamp text={`· ${why.charAt(0).toLowerCase() + why.slice(1)}`} className="ask-why" />}</div><h3 className="ask-q"><Clamp text={ask.question} /></h3></>}
       {questStart && <dl className="sendbox" aria-label="Your goal"><dt>Goal</dt><dd className="draft" data-content>{questStart.goal}</dd></dl>}
-      {ask.kind === "greenlight" && <p className="m small">Cluster writes always ask you, even after you approve the quest map.</p>}
+      {ask.kind === "greenlight" && <p className="m small">Approving the quest map does not approve any cluster command.</p>}
       {ask.effect?.type === "member-schedules" && <dl className="sendbox" aria-label="Schedules to approve">
         {ask.effect.schedules.map((schedule, index) => <Fragment key={index}><dt>{scheduleLabel(schedule)} (server time)</dt><dd data-content>{schedule.duty}</dd></Fragment>)}
       </dl>}
@@ -155,7 +152,6 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
       </dl>)}
       {lead && <><LeadPlanBounds request={lead} /><p className="m small">This answer approves the plan, not any separate permission or consequential act.</p></>}
       {!lead && ask.kind === "greenlight" && ask.boardQuestId && <QuestAuthority questId={ask.boardQuestId} via={via} />}
-      {cluster && ask.clusterApproval && <h3>Run it now?</h3>}
       {cluster && !readiness.isLoading && readiness.data?.guarded !== true && <p role="status">This thread cannot be guarded. Run the command yourself or ask a guarded thread to run it.</p>}
       {cluster && ask.target?.command && <dl className="sendbox" aria-label="Exactly what would change">
         <dt>Runs in</dt><dd>{ask.runThreadName ?? "The Keeper"}{ask.runThreadId && <span className="m"> ({ask.runThreadId})</span>}</dd>
@@ -167,12 +163,13 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
         {ask.change && <><dt>Change</dt><dd>{ask.change}</dd></>}
       </dl>}
       {ask.undo && CONSEQUENTIAL_ASK_KINDS.some(kind => kind === ask.kind) && <dl className="sendbox"><dt>Undo</dt><dd>{ask.undo}</dd></dl>}
-      {ask.lane === "keeper" && <p role="status">This kind is delegated to the Keeper. You can still answer here or revoke it in the ledger.</p>}
+      {ask.lane === "keeper" && <p role="status">The Keeper can decide this ask. You can still answer here.</p>}
       {communication && <dl className="sendbox" aria-label="Held message">
         <dt>Tool</dt><dd className="wrap">{communication.tool}</dd>
         <dt>To</dt><dd className="wrap">{communication.target ?? "The call did not reveal the recipient."}</dd>
         <dt>Message</dt><dd className="draft" data-content>{communication.body ?? "The call did not reveal the full message."}</dd>
-        {communication.detail && <><dt>Command</dt><dd><code className="draft">{communication.detail}</code></dd></>}
+        {(heldShell || communication.detail) && <><dt>Command</dt><dd><code className="draft">{heldShell?.command ?? communication.detail}</code></dd></>}
+        {heldShell && <><dt>Directory</dt><dd><code className="wrap">{heldShell.cwd}</code></dd></>}
       </dl>}
       {ask.draft && (
         <dl className="sendbox" aria-label="Exactly what would be sent">
@@ -188,7 +185,7 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
         <dt>Directory</dt><dd><code className="wrap">{shellGrant.target.cwd}</code></dd>
         {shellGrant.target.destinations?.length ? <><dt>Destination</dt><dd>{shellGrant.target.destinations.map(value => <code className="wrap" key={value}>{value}</code>)}</dd></> : null}
       </dl>}
-      {ask.kind === "sends-as-you" && ask.draft === null && !communication && <p role="alert" className="problem">The send preview is missing. Ask the Keeper for the recipient and the full draft before answering.</p>}
+      {ask.kind === "sends-as-you" && ask.draft === null && !communication && !shellGrant && <p role="alert" className="problem">The send preview is missing. Ask the Keeper for the recipient and the full draft before answering.</p>}
       {missingGrant && <p role="alert" className="problem">The grant details are missing, so this scope cannot be widened here. You can still keep the current restrictions.</p>}
       {closing?.draft.fromSteer && <blockquote className="close-quote"><b>You said, {clockTime(closing.draft.fromSteer.at)}:</b> <span data-content>“{closing.draft.fromSteer.text}”</span></blockquote>}
       {early?.draft.noPlan && early.draft.reason && <p className="m" data-content>Reason for closing early: {early.draft.reason}</p>}
@@ -227,7 +224,7 @@ export function AskCard({ ask: originalAsk, via = "banner", onFold, onAnswered, 
       <QueryState error={error} />
       <div className="ask-f">
         <button type="button" className={`btn ${ask.kind === "greenlight" ? "pri seal" : "pri"}`} disabled={!optionId || answer.isPending || !canSend} aria-describedby={describeEffects ? `${name}-effect` : undefined} onClick={() => void submit()}>{ask.kind === "greenlight" && <Glyph name="wax-seal" />}{answer.isPending ? "Sending…" : action}</button>
-        {describeEffects && <span className="ask-effect" id={`${name}-effect`}>{repair ? "Checks whether the guard loaded. It does not run the blocked call." : communication || ask.kind === "sends-as-you" ? "Records your choice. Nothing is sent by the agent." : cluster || shellGrant ? "Records your choice; it does not run the command." : questStart ? "Records your choice without starting a thread." : "Applies your choice and tells the Keeper."}</span>}
+        {describeEffects && <span className="ask-effect" id={`${name}-effect`}>{repair ? "Checks whether the guard loaded. It does not run the blocked call." : communication || ask.kind === "sends-as-you" ? "Records your choice without sending a message." : cluster || shellGrant ? "Records your choice; it does not run the command." : questStart ? "Records your choice without starting a thread." : "Applies your choice and tells the Keeper."}</span>}
         {onFold && <>
           <button type="button" className="btn" aria-describedby={describeEffects ? `${name}-fold-effect` : undefined} onClick={onFold}>Not now</button>
           {describeEffects && <span className="ask-effect" id={`${name}-fold-effect`}>Hides the form without answering.</span>}

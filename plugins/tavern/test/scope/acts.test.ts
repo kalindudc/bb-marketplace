@@ -44,7 +44,7 @@ it.each(commands)("recognises %s: %s for every class", (kind, command) => {
     expect(decision.allow, role).toBe(ordinary || !requiresReceipt && !managed && role === "keeper");
     if (role === "keeper" && kind === "merge") expect(decision).toMatchObject({ ruleId: "merge-approval" });
     if (!ordinary && role === "keeper" && !managed && !requiresReceipt) expect(decision).toMatchObject({ acts: expect.arrayContaining([expect.objectContaining({ kind })]) });
-    if (kind === "review" || /\bpr comment\b/.test(command)) expect(decision).toMatchObject({ ruleId: "send-guard", reason: expect.stringContaining("Agents do not send as you") });
+    if (kind === "review" || /\bpr comment\b/.test(command)) expect(decision).toMatchObject({ ruleId: "send-guard", reason: expect.stringContaining("Sending as you needs an exact approval") });
     else if (managed && role === "keeper" && kind !== "ready" && !ordinary) expect(decision).toMatchObject({ reason: expect.stringContaining("tavern_pull_request") });
   }
 });

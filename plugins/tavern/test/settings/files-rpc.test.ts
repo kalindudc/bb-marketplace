@@ -50,6 +50,30 @@ describe("settings files and RPC", () => {
     expect(files.load(true, 0, files.status().hash!).code).toBe("applied");
     expect(store.read().tavern.voice).toBe("off");
   });
+  it("loads a pre-upgrade settings file without dropping the cluster ask", () => {
+    const { store, file, files } = fixture();
+    writeFileSync(file, '[keepers]\nalways_ask = ["production"]\n');
+    const preview = files.load(false);
+    expect(preview.changes).toContainEqual(expect.objectContaining({ key: "keepers.alwaysAsk", to: ["production", "cluster-write"] }));
+    expect(files.load(true, preview.revision, files.status().hash).code).toBe("applied");
+    expect(store.read().keepers.alwaysAsk).toEqual(["production", "cluster-write"]);
+  });
+
+  it("imports old TOML through the Settings page and warns when modern TOML removes cluster asks", async () => {
+    const { store, handlers } = fixture();
+    const old = '[keepers]\nalways_ask = ["production"]\n';
+    const preview = await handlers.settingsImport({ toml: old, apply: false }, client);
+    expect(preview.changes).toContainEqual(expect.objectContaining({ to: ["production", "cluster-write"] }));
+    const exported = await handlers.settingsExport({}, client);
+    expect(exported.toml).toContain("tavern_settings_format = 1");
+    const modern = 'tavern_settings_format = 1\n' + old;
+    expect((await handlers.settingsImport({ toml: modern, apply: false }, client)).changes).toContainEqual(expect.objectContaining({
+      key: "keepers.alwaysAsk", notice: expect.stringContaining("Keepers can approve cluster writes"),
+    }));
+    expect((await handlers.settingsImport({ toml: modern, apply: true, revision: 0 }, client)).code).toBe("applied");
+    expect(store.read().keepers.alwaysAsk).toEqual(["production"]);
+  });
+
   it("saves explicit settings atomically and reports malformed files", () => {
     const { store, file, files } = fixture();
     store.update({ revision: 0, patch: { attention: { reviewBudget: 5 } }, why: "Review budget" });

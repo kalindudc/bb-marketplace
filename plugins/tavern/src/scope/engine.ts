@@ -2,7 +2,7 @@ import type { Scope } from "./schema";
 import { agentProgram, agentRavenSetup, bbControlPositionals, bbPositionals, nestedCommands } from "./legacy";
 import { actsForCommand, baselineHolds, closingAct, clusterCommandTarget, fallbackActs, fallbackPullRequestRoute, isCatalogueRule, pullRequestRoute, terraformStateFallback, terraformStateProblem, typedPullRequestAct, userControl, kubectlRead, type Act, type ActKind } from "./acts";
 import { actAskKind } from "./act-routing";
-import { closingTool } from "./away-policy";
+import { closingTool, selectedAwayGuards } from "./away-policy";
 import { shellGrantTarget, type ShellGrantProjection } from "./shell-grants";
 import { namedCommunication } from "./communication";
 import { shellCommunication } from "./shell-communication";
@@ -20,7 +20,7 @@ import { explicitMerge, inspectMerge, protectedApiWrite, type MergeCall } from "
 import type { ActTarget } from "../shared/quest-authority";
 import { ravenSettingsReadOnly, ravenSettingsReadOnlyMessage } from "../shared/raven";
 
-export interface ScopeCall { scopeFile?: string; draftApproved?: boolean; merge?: MergeCall | null; mergeMatches?: boolean; mergeHeadChanged?: boolean; mergeObserved?: boolean; clusterWriteApproved?: boolean; clusterObservation?: string; containment?: "sandbox"; kind: "tool" | "bash" | "write" | "read"; toolName: string; input: Record<string, unknown>; cwd: string; resolvedPaths?: Record<string, string>; pushTargets?: Record<string, string[]>; pushHeads?: Record<string, string>; gitRoots?: Record<string, string>; directories?: string[]; ownedDraftPrs?: string[]; ownedPrs?: string[]; questOwnedPrs?: Record<string, string>; observationId?: string; shellGrants?: readonly ShellGrantProjection[]; prGrantAvailable?(id: string): boolean }
+export interface ScopeCall { scopeFile?: string; communicationApproved?: CommunicationPreview["act"]; merge?: MergeCall | null; mergeMatches?: boolean; mergeHeadChanged?: boolean; mergeObserved?: boolean; clusterWriteApproved?: boolean; clusterObservation?: string; containment?: "sandbox"; kind: "tool" | "bash" | "write" | "read"; toolName: string; input: Record<string, unknown>; cwd: string; resolvedPaths?: Record<string, string>; pushTargets?: Record<string, string[]>; pushHeads?: Record<string, string>; gitRoots?: Record<string, string>; directories?: string[]; ownedDraftPrs?: string[]; ownedPrs?: string[]; questOwnedPrs?: Record<string, string>; observationId?: string; shellGrants?: readonly ShellGrantProjection[]; prGrantAvailable?(id: string): boolean }
 export type Decision = { allow: true; check?: boolean; inspectionUnavailable?: true; acts?: Act[]; prGrant?: string; shellGrant?: string } | { allow: false; ruleId: string; reason: string; act?: ActKind };
 const allowed: Decision = { allow: true };
 export const BLOCK_MARKER = "[Tavern scope blocked]";
@@ -97,8 +97,8 @@ export function temporaryRoot(scope: Scope): string | undefined {
 export function clusterWriteBlock(source: string, closing = false, role?: string) {
   const action = role === "keeper"
     ? "Ask with tavern_ask, kind cluster-write: give the exact command, context, namespace, what changes and how to undo it."
-    : "Tell your Keeper the exact command, context, namespace, what changes and how to undo it. The Keeper asks the user to approve it for this thread.";
-  return { allow: false as const, ruleId: closing ? "closing-act" : "cluster-write", reason: `${BLOCK_MARKER} Blocked ${source.slice(0, 2000)}: ${closing ? "Closing time: cluster writes wait for your return. " : ""}Cluster writes always need the user's approval and confirmation for the exact command. ${action} Carry on with other work meanwhile.` };
+    : "Tell your Keeper the exact command, context, namespace, what changes and how to undo it. The Keeper routes the ask for this thread.";
+  return { allow: false as const, ruleId: closing ? "closing-act" : "cluster-write", reason: `${BLOCK_MARKER} Blocked ${source.slice(0, 2000)}: ${closing ? "Closing time: cluster writes wait for your return. " : ""}Cluster writes need one approval for the exact command. ${action} Carry on with other work meanwhile.` };
 }
 export function clusterWriteCommands(source: string, cwd: string, depth = 0): ShellCommand[] {
   if (depth >= 16) throw new Error("nested shell commands exceed the guard's inspection limit");
@@ -115,13 +115,23 @@ export function communicationAct(scope: Scope, call: ScopeCall): CommunicationPr
   const named = namedCommunication(scope.sendTools, call);
   return named?.act === "send" ? named : shellCommunication(scope, call) ?? named;
 }
-export function communicationDecision(scope: Scope, call: ScopeCall): Decision | undefined {
-  const act = communicationAct(scope, call);
-  if (act?.act === "send") return { allow: false, ruleId: "send-guard", act: "send", reason: `${BLOCK_MARKER} Agents do not send as you. Draft instead for the user to post. Nothing was sent.` };
-  if (act?.act === "draft" && !call.draftApproved) return { allow: false, ruleId: "draft-guard", act: "draft", reason: `${BLOCK_MARKER} This draft needs approval. Nothing was drafted.` };
+function matchingShellSendGrant(call: ScopeCall) {
+  if (!call.shellGrants?.length) return;
+  const target = shellGrantTarget(call, undefined, true);
+  return target?.act === "send" ? call.shellGrants.find(grant => grant.scope === "once" && grant.digest === target.digest) : undefined;
 }
-export function authorityDecision(scope: Scope, call: ScopeCall, remote = false): Decision | undefined {
-  const communication = communicationDecision(scope, call);
+export function communicationDecision(scope: Scope, call: ScopeCall, act = communicationAct(scope, call) ?? null): Decision | undefined {
+  if (act?.act === "send") {
+    const away = selectedAwayGuards(scope);
+    if (away?.includes("sends-as-you") || !away && scope.shell.deny.some(rule => rule.id.startsWith("away:")))
+      return blocked("send", "closing-act", "Closing time: sends wait for your return");
+    if (call.communicationApproved !== "send" && !matchingShellSendGrant(call))
+      return { allow: false, ruleId: "send-guard", act: "send", reason: `${BLOCK_MARKER} Sending as you needs an exact approval. Draft instead or ask the Keeper to review this send. Nothing was sent.` };
+  }
+  if (act?.act === "draft" && call.communicationApproved !== "draft") return { allow: false, ruleId: "draft-guard", act: "draft", reason: `${BLOCK_MARKER} This draft needs approval. Nothing was drafted.` };
+}
+export function authorityDecision(scope: Scope, call: ScopeCall, remote = false, preview = communicationAct(scope, call) ?? null): Decision | undefined {
+  const communication = communicationDecision(scope, call, preview);
   if (communication) return communication;
   if (scope.role !== "keeper" && ["spawn", "bb_workflow_run"].includes(call.toolName)) return { allow: false, ruleId: "member-spawn", reason: "Members don't start threads; ask your Keeper to hire." };
   if (!remote && isWriteCall(call)) {
@@ -131,7 +141,7 @@ export function authorityDecision(scope: Scope, call: ScopeCall, remote = false)
     if (targetsControlFile(paths, call.cwd, scope, call.scopeFile)) return controlBlock();
     if (targetsMakerWorktree(scope, paths, call.cwd)) return makerBlock();
   }
-  const approvedDraft = call.draftApproved === true && namedCommunication(scope.sendTools, call)?.act === "draft";
+  const approvedDraft = call.communicationApproved === "draft" && namedCommunication(scope.sendTools, call)?.act === "draft";
   if (closingTool(scope, call.toolName, approvedDraft))
     return blocked("tool " + call.toolName, "closing-act", "Closing time: this tool waits for your return");
   const source = call.input.command ?? call.input.cmd;
@@ -214,10 +224,12 @@ function ownedPullRequestPush(scope: Scope, call: ScopeCall, command: ShellComma
 }
 
 function evaluateShell(scope: Scope, call: ScopeCall, remote: boolean): Decision {
-  const authority = authorityDecision(scope, call, remote);
+  const preview = communicationAct(scope, call) ?? null;
+  const authority = authorityDecision(scope, call, remote, preview);
   if (authority) return authority;
   const source = call.input.command ?? call.input.cmd;
   if (typeof source !== "string") return call.kind === "bash" ? { allow: true, inspectionUnavailable: true } : allowed;
+  const needsShellSendGrant = preview?.act === "send" && call.communicationApproved !== "send";
   if (scope.role === "keeper" && scope.mode !== "off" && !call.mergeObserved) {
     const merge = call.merge === undefined ? inspectMerge(source, call.cwd, undefined) : call.merge;
     if (merge && !call.mergeMatches) return mergeBlock(merge);
@@ -227,6 +239,7 @@ function evaluateShell(scope: Scope, call: ScopeCall, remote: boolean): Decision
   const memoryPaths = memoryRule?.argv?.[0];
   let commands;
   try { commands = shellCommands(source, call.cwd, { temporaryRoot: temporaryRoot(scope), isRead: contained ? containmentRead : readonlyProgram, gitRoots: call.gitRoots, directories: call.directories, env: scope.env.variables, containment: contained ? "sandbox" : undefined }); } catch {
+    if (needsShellSendGrant) return blocked("send", "send-guard", "Tavern could not match the one-use shell grant.");
     const route = fallbackPullRequestRoute(source, scope.role === "keeper");
     const acts = route ? [route, ...fallbackActs(source)] : fallbackActs(source);
     const guarded = acts.filter(isGuardedAct);
@@ -240,8 +253,12 @@ function evaluateShell(scope: Scope, call: ScopeCall, remote: boolean): Decision
     return { allow: true, inspectionUnavailable: true, ...(guarded.length ? { acts: guarded } : {}) };
   }
   let checking = false, inspectionUnavailable = false, prGrant: string | undefined, shellGrant: string | undefined;
-  const grantTarget = call.shellGrants?.length && commands.length === 1 ? shellGrantTarget(call, commands[0]) : null;
-  const grant = grantTarget && call.shellGrants?.find(g => g.digest === grantTarget.digest);
+  const send = preview?.act === "send";
+  const grantTarget = call.shellGrants?.length && commands.length === 1 ? shellGrantTarget(call, commands[0], send) : null;
+  const grant = grantTarget && call.shellGrants?.find(g => g.digest === grantTarget.digest && (grantTarget.act !== "send" || g.scope === "once"));
+  if (needsShellSendGrant && (!grant || grantTarget?.act !== "send"))
+    return blocked("send", "send-guard", "Tavern could not match the one-use shell grant.");
+  if (needsShellSendGrant && grant) shellGrant = grant.id;
   const matchesGrant = (act: Act) => !!grant && grantTarget?.act === act.kind;
   const observed: Act[] = [];
   for (const command of commands) {

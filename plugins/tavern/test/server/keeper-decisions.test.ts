@@ -234,11 +234,22 @@ it("records a widget answer by its exact quest ask and selected option without a
   expect(f.k.store.events("lead", 0, 100).filter(e => e.type === "ask.answered" && e.data.askId === ask.id)).toHaveLength(1);
 });
 
-it("cannot decide an undelegated merge without the user's approval", async () => {
+it.each([
+  { authority: "user", requireUser: true, refusal: /belongs to the user/i },
+  { authority: "keeper", requireUser: false, refusal: /The Warden verdict is no longer current/ },
+] as const)("refuses an undelegated merge on the $authority lane without its required approval", async ({ authority, requireUser, refusal }) => {
   const f = await fixture();
+  if (requireUser) {
+    const settings = f.k.settings.bind(f.k);
+    vi.spyOn(f.k, "settings").mockImplementation(id => {
+      const current = settings(id);
+      return { ...current, keepers: { ...current.keepers, alwaysAsk: [...current.keepers.alwaysAsk, "merge"] } };
+    });
+  }
   const ask = f.k.ask("lead", { boardQuestId: f.q.id, kind: "merge", question: "Merge it?", why: "Ready for merge", holds: [], meanwhile: "Nothing",
     options: [{ id: "approve", label: "Approve", detail: "Merge", recommended: true }], effect: { type: "decision" } });
-  await expect(f.decide({ askId: ask.id, optionId: "approve", coveredBy: undefined, options: undefined })).rejects.toThrow(/belongs to the user/i);
+  expect(f.k.authority.lane(ask)).toBe(authority);
+  await expect(f.decide({ askId: ask.id, optionId: "approve", coveredBy: undefined, options: undefined })).rejects.toThrow(refusal);
   expect(f.k.store.get("asks", ask.id)?.state).toBe("open");
   expect(f.k.store.all("decisions")).toHaveLength(0);
 });

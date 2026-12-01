@@ -25,6 +25,15 @@ it("exports TOML and imports with a dry-run preview before explicit apply", asyn
   await run(["settings", "import", "/home/me/settings.toml", "--host", "host-1", "--apply"]);
   expect(store.read().tavern.paused).toBe(true);
 });
+it("normalizes an old Always ask list in CLI import and names the transfer of authority", async () => {
+  const { store, run } = fixture();
+  const old = '[keepers]\nalways_ask = ["production"]\n';
+  const args = ["settings", "import", "--toml"];
+  expect((await run([...args, old, "--apply"])).exitCode).toBe(0);
+  expect(store.read().keepers.alwaysAsk).toEqual(["production", "cluster-write"]);
+  expect((await run([...args, old.replace('["production"]', "[]")])).stdout).toContain("Keepers can approve cluster writes");
+});
+
 it("leads the preview with reset counts and keeps replacement semantics on apply", async () => {
   const { store, run } = fixture();
   store.update({ revision: 0, patch: { tavern: { paused: true }, knobs: { tickSeconds: 90 }, attention: { reviewBudget: 4 } }, why: "Existing user settings" });

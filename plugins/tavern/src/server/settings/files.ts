@@ -43,12 +43,16 @@ export class SettingsFiles {
     }
   }
   load(apply = false, revision?: number, expectedHash?: string | null): SettingsPreview {
-    const status = this.status();
     if (apply && expectedHash === undefined) return { code: "invalid", revision: this.store.snapshot().revision, applied: false, changes: [],
       problems: [{ line: 0, key: "file", message: "Preview the file and supply its hash before applying it." }] };
-    if (apply && expectedHash !== status.hash) return { code: "stale", revision: this.store.snapshot().revision, applied: false, changes: [], problems: [] };
-    if (!status.exists) return { code: "invalid", revision: this.store.snapshot().revision, applied: false, changes: [], problems: [{ line: 0, key: "file", message: "Settings file does not exist." }] };
-    return importSettings(this.store, this.text(), apply, revision, "Loaded settings file");
+    let source: string;
+    try { source = this.text(); }
+    catch (error) {
+      if (!missing(error)) throw error;
+      return { code: "invalid", revision: this.store.snapshot().revision, applied: false, changes: [], problems: [{ line: 0, key: "file", message: "Settings file does not exist." }] };
+    }
+    if (apply && expectedHash !== fileHash(source)) return { code: "stale", revision: this.store.snapshot().revision, applied: false, changes: [], problems: [] };
+    return importSettings(this.store, source, apply, revision, "Loaded settings file");
   }
   save(revision: number, withTuned = false, expectedHash?: string | null) {
     const snapshot = this.store.snapshot();

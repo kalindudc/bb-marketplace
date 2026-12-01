@@ -6,8 +6,13 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ### Added
 
-- Send a raven, a short note from a source you configure. Tavern matches it to a live quest or brings it to your home Keeper. The Keeper can scout, propose a plan change, set it aside, or reply. The note stays unverified, and any plan it starts waits for your explicit greenlight. You can answer questions shown in a Keeper’s raven reply if your configured source verifies that you typed the answer. Requests that need a separate confirmation still take two replies.
+- Send a raven, a short note from a source you configure. Tavern matches it to a live quest or brings it to your home Keeper. The Keeper can scout, propose a plan change, set it aside, or reply. The note stays unverified, and any plan it starts waits for your explicit greenlight. You can answer questions shown in a Keeper’s raven reply if your configured source verifies that you typed the answer.
 - Ask an agent to set up your raven commands and choose whether replies can answer asks. Tavern records who applied the settings, with Undo in Decided for you and the Ledger. Rangers and Wardens can propose changes but cannot apply them. You still choose the home Keeper for ravens with no clear match.
+
+### Changed
+
+- Cluster writes need one **Run it now** answer for the exact command, including by raven. Keepers can approve held cluster writes and exact sends when those kinds are unchecked in **Always ask**. Old open cluster cards are withdrawn so no stale answer can authorize a run.
+- If you have never saved an **Always ask** list, Tavern now asks you for cluster writes, production changes, credentials, and sends. Keepers decide merges and destructive actions, including on upgrade. Existing non-empty **Always ask** lists keep their choices and gain cluster writes. Empty lists stay empty.
 
 ### Fixed
 

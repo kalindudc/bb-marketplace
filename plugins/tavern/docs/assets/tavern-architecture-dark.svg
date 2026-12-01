@@ -140,7 +140,7 @@
 <text x="36" y="846" font-size="11.5" fill="#ebdbb2">■ Pi guard shim: pre-exec and OS sandbox</text>
 <text x="36" y="866" font-size="11.5" fill="#ccbfa0">■ Non-Pi or remote: detection-only watch</text>
 <text x="36" y="886" font-size="11.5" fill="#ccbfa0">■ Send guard: agents draft, you send</text>
-<text x="36" y="906" font-size="11.5" fill="#ccbfa0">■ Cluster writes: approve then confirm</text>
+<text x="36" y="906" font-size="11.5" fill="#ccbfa0">■ Cluster writes: one exact approval</text>
 <text x="36" y="926" font-size="11.5" fill="#ccbfa0">■ Policy: ~/.agents/tavern/scopes.yml</text>
 <rect x="388" y="800" width="348" height="144" fill="#3c3836" stroke="#e5b1b2" stroke-width="1.5"/>
 <rect x="388" y="800" width="348" height="24" fill="#47393b"/>

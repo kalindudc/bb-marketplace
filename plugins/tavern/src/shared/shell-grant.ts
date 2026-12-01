@@ -20,6 +20,7 @@ export const shellGrantSchema = z.object({
   state: z.enum(["issued", "used", "expired", "revoked"]),
   by: z.enum(["user", "keeper"]),
   issuedAt: z.number().int().nonnegative(),
+  expiresAt: z.number().int().nonnegative().optional(),
   changedAt: z.number().int().nonnegative(),
 }).strict();
 export type ShellGrant = z.infer<typeof shellGrantSchema>;
