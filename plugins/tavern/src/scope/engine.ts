@@ -1,5 +1,5 @@
 import type { Scope } from "./schema";
-import { agentProgram, bbPositionals, nestedCommands } from "./legacy";
+import { agentProgram, agentRavenSetup, bbControlPositionals, bbPositionals, nestedCommands } from "./legacy";
 import { actsForCommand, baselineHolds, closingAct, clusterCommandTarget, fallbackActs, fallbackPullRequestRoute, isCatalogueRule, pullRequestRoute, terraformStateFallback, terraformStateProblem, typedPullRequestAct, userControl, kubectlRead, type Act, type ActKind } from "./acts";
 import { actAskKind } from "./act-routing";
 import { closingTool } from "./away-policy";
@@ -18,6 +18,7 @@ import { commandWritePaths, ruleMatches, shellCommands, type ShellCommand } from
 import { memoryCommandRule, runsMemoryCommand } from "./memory-policy";
 import { explicitMerge, inspectMerge, protectedApiWrite, type MergeCall } from "./merge";
 import type { ActTarget } from "../shared/quest-authority";
+import { ravenSettingsReadOnly, ravenSettingsReadOnlyMessage } from "../shared/raven";
 
 export interface ScopeCall { scopeFile?: string; draftApproved?: boolean; merge?: MergeCall | null; mergeMatches?: boolean; mergeHeadChanged?: boolean; mergeObserved?: boolean; clusterWriteApproved?: boolean; clusterObservation?: string; containment?: "sandbox"; kind: "tool" | "bash" | "write" | "read"; toolName: string; input: Record<string, unknown>; cwd: string; resolvedPaths?: Record<string, string>; pushTargets?: Record<string, string[]>; pushHeads?: Record<string, string>; gitRoots?: Record<string, string>; directories?: string[]; ownedDraftPrs?: string[]; ownedPrs?: string[]; questOwnedPrs?: Record<string, string>; observationId?: string; shellGrants?: readonly ShellGrantProjection[]; prGrantAvailable?(id: string): boolean }
 export type Decision = { allow: true; check?: boolean; inspectionUnavailable?: true; acts?: Act[]; prGrant?: string; shellGrant?: string } | { allow: false; ruleId: string; reason: string; act?: ActKind };
@@ -165,6 +166,11 @@ export function authorityDecision(scope: Scope, call: ScopeCall, remote = false)
       }
     }
     if (userControl(command)) return { allow: false, ruleId: "tavern-control", reason: "Tavern's controls are the user's; ask the user." };
+    if (ravenSettingsReadOnly(scope.role)) {
+      const ravenCommand = bbControlPositionals(command.argv);
+      if (agentRavenSetup(ravenCommand) && (ravenCommand[2] === "setup" || command.argv.some(arg => arg === "--apply" || arg.startsWith("--apply="))))
+        return blocked("raven settings", "raven-settings-read-only", ravenSettingsReadOnlyMessage);
+    }
     const words = bbPositionals(command.argv);
     if (scope.role !== "keeper" && words[0] === "bb" && words[1] === "thread") {
       if (words[2] === "spawn") return { allow: false, ruleId: "member-spawn", reason: "Members don't start threads; ask your Keeper to hire." };

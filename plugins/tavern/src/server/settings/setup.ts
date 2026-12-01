@@ -3,7 +3,9 @@ import { isDeepStrictEqual } from "node:util";
 import { cliCommand, experimental_PluginRpcRefusal, PLUGIN_CLI_OUTPUT_MAX_BYTES, PluginCliError, type BbPluginApi, type ExperimentalPluginRpcHandlerContext, type ExperimentalPluginRpcHandlersWithContext } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { KeeperStore } from "../keeper/store";
-import { commitUserAct, requireUserAct, userActHandlers, type UserActReceipt } from "../authority";
+import { commitUserAct, requireUserAct, settingsCliReceipt, userActHandlers, type UserActReceipt } from "../authority";
+import { isAgentRavenSetting } from "../../shared/raven";
+import { assertRavenSettingsWriter, ravenSetupActor, ravenSetupInstructions } from "./raven-setup";
 import { SETUP_CALLER_NOTICE, setupContract, type SetupLine, type SetupProposal } from "../../shared/setup";
 import { TUNABLE_KEYS } from "../../shared/settings";
 import { settingsJsonValueSchema } from "../../shared/placement-settings";
@@ -102,7 +104,7 @@ function describePatch(current: Snapshot, patch: Patch, reasons: Record<string, 
     if (!Object.keys(values).length) delete patch.user[section as keyof typeof patch.user];
   return { changes, base };
 }
-type SetupRecord = { proposal: SetupProposal; scope: SetupScope; patch: Patch | null; base: Record<string, Value>; unverifiedScripts: string[] };
+type SetupRecord = { proposal: Omit<SetupProposal, "homeKeeperInstructions">; agentApplied?: true; scope: SetupScope; patch: Patch | null; base: Record<string, Value>; unverifiedScripts: string[] };
 
 export class SetupService {
   private applying: string | null = null;
@@ -111,8 +113,10 @@ export class SetupService {
   private invalidate() { this.bb.rpc.experimental_invalidate(["tavern:setup"]); }
   private decode(json: string): SetupRecord {
     const saved = JSON.parse(json) as Omit<SetupRecord, "proposal"> & { proposal: Partial<Pick<SetupProposal, "classId" | "proposedAt" | "conflicts">> & Omit<SetupProposal, "classId" | "proposedAt" | "conflicts"> };
+    const { homeKeeperInstructions, ...proposal } = saved.proposal;
     return { scope: saved.scope, patch: saved.patch ?? null, base: saved.base ?? {}, unverifiedScripts: saved.unverifiedScripts ?? [],
-      proposal: { classId: null, proposedAt: null, conflicts: [], ...saved.proposal } };
+      ...(saved.agentApplied || homeKeeperInstructions ? { agentApplied: true as const } : {}),
+      proposal: { classId: null, proposedAt: null, conflicts: [], ...proposal } };
   }
   private get(id: string): SetupRecord | null {
     const row = this.settings.db.prepare("SELECT data FROM tavern_setup_proposals WHERE id=?").get(id) as { data: string } | undefined;
@@ -132,6 +136,7 @@ export class SetupService {
   }
   private view(record: SetupRecord, current = this.settings.patchSnapshot()): SetupProposal {
     const { proposal, patch } = record;
+    if (proposal.state === "applied" && record.agentApplied) return { ...proposal, ...ravenSetupInstructions(current.effective.ravens) };
     if (proposal.state !== "pending") return proposal;
     if (patch === null) return { ...proposal, state: "stale" };
     if (proposal.revision === current.revision) return proposal;
@@ -146,6 +151,27 @@ export class SetupService {
   }
   commands() {
     return {
+      "setup apply": cliCommand({
+        summary: "Apply a proposal limited to raven commands and the ask-answer switch",
+        positionals: [{ name: "id", description: "Setup proposal ID", required: true }],
+        run: async ({ positionals }, context) => {
+          try {
+            const id = z.uuid().parse(positionals.id);
+            if (!context.threadId) throw new PluginCliError("Apply this proposal in Tavern Settings. The setup apply command is for agent threads.");
+            const authority = () => {
+              assertRavenSettingsWriter(this.keeper, context.threadId);
+              return { ...settingsCliReceipt(context, this.settings.read().tavern.agentsMayChangeSettings), references: { id } };
+            };
+            authority();
+            const actor = await ravenSetupActor(this.bb, context.threadId, context.signal);
+            const record = this.load(id);
+            if (!record.patch || !namedSettings(record.patch).every(({ key }) => isAgentRavenSetting(key)))
+              throw new PluginCliError("Only raven commands and the ask-answer switch can be applied by an agent. Ask the user to review this proposal.");
+            const proposal = await this.apply(record, authority, context.signal, { threadId: context.threadId, name: actor });
+            return { exitCode: proposal.state === "applied" ? 0 : 1, stdout: JSON.stringify(proposal) };
+          } catch (error) { if (error instanceof PluginCliError) throw error; throw new PluginCliError(message(error)); }
+        },
+      }),
       "setup propose": cliCommand({
         summary: "Propose a TOML settings patch for the user to review and apply",
         options: {
@@ -191,6 +217,80 @@ export class SetupService {
     };
   }
 
+  private async apply(record: SetupRecord, authority: () => UserActReceipt, signal?: AbortSignal,
+    actor?: { threadId: string; name: string }): Promise<SetupProposal> {
+    const { id } = record.proposal;
+    signal?.throwIfAborted();
+    const current = this.settings.patchSnapshot(), initial = this.view(record, current), patch = record.patch;
+    if (initial.state !== "pending" || !patch) return initial;
+    if (this.applying !== null) throw new experimental_PluginRpcRefusal({ code: "conflict", message: "A setup proposal is already applying. Wait for its result." });
+    this.applying = id;
+    const failed = (lines: SetupLine[]) => {
+      record.proposal.preflight = lines;
+      const proposal = this.save(record);
+      this.invalidate();
+      return proposal;
+    };
+    try {
+      let plan: ReturnType<typeof planPatch>;
+      try { plan = planPatch(current, patch); }
+      catch (error) { return failed([{ key: "settings", status: "fail", message: message(error) }]); }
+      const { lines, paths, forge } = await this.preflight.inspect(plan.snapshot.effective, plan.checks, record.scope, signal);
+      signal?.throwIfAborted();
+      const checked = this.view(record);
+      if (checked.state !== "pending") return checked;
+      if (lines.some(line => line.status === "fail")) return failed(lines);
+      if (forge) {
+        const scripts = plan.checks.forges.flatMap(({ index, profile }) => profile.kind === "command" ? forgeCommands.flatMap(field => {
+          const command = profile[field];
+          return command === undefined ? [] : [{ key: `machines.forges.${index}.${field}`, command }];
+        }) : []);
+        const moved = scripts.filter(({ key, command }) => record.unverifiedScripts.includes(key) || !paths.some(line => line.key === key && line.resolvedPath === setupScriptPath(command)));
+        if (moved.length) return failed([...lines.filter(line => !moved.some(item => item.key === line.key)), ...moved.map(({ key }) => ({ key, status: "fail" as const, message: "The resolved script path was not confirmed in this proposal. Ask for a fresh one." }))]);
+        const probes = await this.preflight.probe(forge, signal);
+        signal?.throwIfAborted();
+        const probed = this.view(record);
+        if (probed.state !== "pending") return probed;
+        const replaced = new Set(probes.map(probe => probe.key));
+        lines.splice(0, lines.length, ...probes, ...lines.filter(line => !replaced.has(line.key)));
+        if (lines.some(line => line.status === "fail")) return failed(lines);
+      }
+      let pins: import("../../shared/raven").RavenProgramPins | undefined;
+      if (patch.user.ravens) {
+        if (!this.ravenPreflight) return failed([...lines, { key: "ravens", status: "fail", message: "Raven preflight is unavailable." }]);
+        try { pins = await this.ravenPreflight(plan.snapshot.effective.ravens, patch.user.ravens, signal); }
+        catch (error) { signal?.throwIfAborted(); return failed([...lines, { key: "ravens", status: "fail", message: message(error) }]); }
+        signal?.throwIfAborted();
+        lines.push({ key: "ravens", status: "pass", message: "Raven settings passed preflight." });
+      }
+      const latest = this.settings.patchSnapshot(), reviewed = this.view(record, latest);
+      if (reviewed.state !== "pending") return reviewed;
+      let applied: SetupProposal;
+      try {
+        const rebased = planPatch(latest, patch);
+        const modelClasses = [...plan.checks.classes, ...plan.checks.rules.flatMap(({ rule }) => Object.keys(rule.classModels ?? {}))];
+        if (!isDeepStrictEqual(plan.checks, rebased.checks) ||
+            patch.user.ravens && (latest.revision !== current.revision || !isDeepStrictEqual(plan.snapshot.effective.ravens, rebased.snapshot.effective.ravens)) || modelClasses.some(id =>
+          !isDeepStrictEqual(plan.snapshot.effective.classes[id], rebased.snapshot.effective.classes[id])))
+          throw new Error("A setting used by preflight changed while the checks were running. Review a fresh proposal.");
+        applied = this.settings.atomic(() => commitUserAct(this.keeper, this.settings.now, authority(), () => {
+          const decision = this.settings.applySetup(patch, latest.revision, "Applied a Tavern setup proposal", actor?.threadId ?? (patch.user.ravens ? null : record.proposal.threadId), pins, actor?.name);
+          if (!decision) throw new Error("The proposal did not change settings.");
+          const appliedRecord: SetupRecord = { ...record, ...(actor ? { agentApplied: true } : {}),
+            proposal: { ...record.proposal, preflight: lines, state: "applied", decisionId: decision.id } };
+          this.save(appliedRecord);
+          return this.view(appliedRecord);
+        }));
+      } catch (error) {
+        record.proposal = { ...record.proposal, state: "pending", decisionId: null };
+        if (this.view(record).state === "stale") return this.view(record);
+        return failed([...lines, { key: "settings", status: "fail", message: message(error) }]);
+      }
+      this.invalidate();
+      return applied;
+    } finally { this.applying = null; }
+  }
+
   handlers(): ExperimentalPluginRpcHandlersWithContext<typeof setupContract> {
     const explicit = (act: "setupApply" | "setupDismiss", id: string, context?: ExperimentalPluginRpcHandlerContext, receipt?: UserActReceipt) => {
       const proof = receipt ?? { ...requireUserAct(context, act), references: { id } };
@@ -202,74 +302,7 @@ export class SetupService {
       setupProjects: async (_input, context) => (await this.bb.sdk.projects.list({ includePersonal: true, signal: context?.experimental_signal })).map(({ id, name }) => ({ id, name })),
       setupApply: async ({ id }: { id: string }, context?: ExperimentalPluginRpcHandlerContext, receipt?: UserActReceipt) => {
         const authority = explicit("setupApply", id, context, receipt);
-        const record = this.load(id);
-        const current = this.settings.patchSnapshot(), initial = this.view(record, current), patch = record.patch;
-        if (initial.state !== "pending" || !patch) return initial;
-        if (this.applying !== null) throw new experimental_PluginRpcRefusal({ code: "conflict", message: "A setup proposal is already applying. Wait for its result." });
-        this.applying = id;
-        const signal = context?.experimental_signal;
-        const failed = (lines: SetupLine[]) => {
-          record.proposal.preflight = lines;
-          const proposal = this.save(record);
-          this.invalidate();
-          return proposal;
-        };
-        try {
-          let plan: ReturnType<typeof planPatch>;
-          try { plan = planPatch(current, patch); }
-          catch (error) { return failed([{ key: "settings", status: "fail", message: message(error) }]); }
-          const { lines, paths, forge } = await this.preflight.inspect(plan.snapshot.effective, plan.checks, record.scope, signal);
-          signal?.throwIfAborted();
-          const checked = this.view(record);
-          if (checked.state !== "pending") return checked;
-          if (lines.some(line => line.status === "fail")) return failed(lines);
-          if (forge) {
-            const scripts = plan.checks.forges.flatMap(({ index, profile }) => profile.kind === "command" ? forgeCommands.flatMap(field => {
-              const command = profile[field];
-              return command === undefined ? [] : [{ key: `machines.forges.${index}.${field}`, command }];
-            }) : []);
-            const moved = scripts.filter(({ key, command }) => record.unverifiedScripts.includes(key) || !paths.some(line => line.key === key && line.resolvedPath === setupScriptPath(command)));
-            if (moved.length) return failed([...lines.filter(line => !moved.some(item => item.key === line.key)), ...moved.map(({ key }) => ({ key, status: "fail" as const, message: "The resolved script path was not confirmed in this proposal. Ask for a fresh one." }))]);
-            const probes = await this.preflight.probe(forge, signal);
-            signal?.throwIfAborted();
-            const probed = this.view(record);
-            if (probed.state !== "pending") return probed;
-            const replaced = new Set(probes.map(probe => probe.key));
-            lines.splice(0, lines.length, ...probes, ...lines.filter(line => !replaced.has(line.key)));
-            if (lines.some(line => line.status === "fail")) return failed(lines);
-          }
-          let pins: import("../../shared/raven").RavenProgramPins | undefined;
-          if (patch.user.ravens) {
-            if (!this.ravenPreflight) return failed([...lines, { key: "ravens", status: "fail", message: "Raven preflight is unavailable." }]);
-            try { pins = await this.ravenPreflight(plan.snapshot.effective.ravens, patch.user.ravens, signal); }
-            catch (error) { signal?.throwIfAborted(); return failed([...lines, { key: "ravens", status: "fail", message: message(error) }]); }
-            signal?.throwIfAborted();
-            lines.push({ key: "ravens", status: "pass", message: "Raven settings passed preflight." });
-          }
-          const latest = this.settings.patchSnapshot(), reviewed = this.view(record, latest);
-          if (reviewed.state !== "pending") return reviewed;
-          let applied: SetupProposal;
-          try {
-            const rebased = planPatch(latest, patch);
-            const modelClasses = [...plan.checks.classes, ...plan.checks.rules.flatMap(({ rule }) => Object.keys(rule.classModels ?? {}))];
-            if (!isDeepStrictEqual(plan.checks, rebased.checks) ||
-                patch.user.ravens && !isDeepStrictEqual(plan.snapshot.effective.ravens, rebased.snapshot.effective.ravens) || modelClasses.some(id =>
-              !isDeepStrictEqual(plan.snapshot.effective.classes[id], rebased.snapshot.effective.classes[id])))
-              throw new Error("A setting used by preflight changed while the checks were running. Review a fresh proposal.");
-            applied = this.settings.atomic(() => commitUserAct(this.keeper, this.settings.now, authority, () => {
-              const decision = this.settings.applySetup(patch, latest.revision, "Applied a Tavern setup proposal", record.proposal.threadId, pins);
-              if (!decision) throw new Error("The proposal did not change settings.");
-              record.proposal = { ...record.proposal, preflight: lines, state: "applied", decisionId: decision.id };
-              return this.save(record);
-            }));
-          } catch (error) {
-            record.proposal = { ...record.proposal, state: "pending", decisionId: null };
-            if (this.view(record).state === "stale") return this.view(record);
-            return failed([...lines, { key: "settings", status: "fail", message: message(error) }]);
-          }
-          this.invalidate();
-          return applied;
-        } finally { this.applying = null; }
+        return this.apply(this.load(id), () => authority, context?.experimental_signal);
       },
       setupDismiss: async ({ id }: { id: string }, context?: ExperimentalPluginRpcHandlerContext, receipt?: UserActReceipt) => {
         const authority = explicit("setupDismiss", id, context, receipt);

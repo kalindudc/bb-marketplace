@@ -81,7 +81,7 @@ export type SparseTunables = Partial<Tunables>;
 import { ravenFields } from "./raven";
 
 export const GUARDRAIL_SETTING_KEYS = [
-  "ravens.*",
+  "ravens.home",
   "scopes.*", "away.*", "limits.*", "keepers.alwaysAsk", "keepers.greenlight", "keepers.partyMax", "keepers.decisionTimerMax",
   "machines.*", "tavern.agentsMayChangeSettings", "tavern.paused", "tavern.gitProgram", "tavern.piProgram", "tavern.speechExtensions", "tavern.speechInstructions", "tavern.speechRecentMessages", "attention.reviewBudget", "attention.notify", "attention.pushAnswers", "attention.quietHours", "tuning.mode",
   "data.studyRetentionDays", "data.studyFollowupSeconds",
@@ -226,8 +226,8 @@ export function importSummary(changes: readonly SettingsChange[], applied = fals
     : resets ? "" : applied ? "Nothing else changed." : "Nothing else would change.";
   return [`${applied ? "Replaced" : "Replaces"} all settings.`, back, rest].filter(Boolean).join(" ");
 }
-export const settingDecisionSchema = z.object({ id: z.string(), at: z.number(), by: z.enum(["user", "tavern", "keeper"]),
-  reason: z.string(), evidence: settingsEvidenceSchema.nullable(), questId: z.string().nullable(), threadId: z.string().nullable(),
+export const settingDecisionSchema = z.object({ id: z.string(), at: z.number(), by: z.enum(["user", "tavern", "keeper", "agent"]),
+  threadName: z.string().optional(), reason: z.string(), evidence: settingsEvidenceSchema.nullable(), questId: z.string().nullable(), threadId: z.string().nullable(),
   changes: z.array(settingsChangeSchema), undoable: z.boolean(), undoneAt: z.number().nullable(),
 });
 export type SettingDecision = z.infer<typeof settingDecisionSchema>;
@@ -238,7 +238,7 @@ export const tunedRowSchema = z.object({ key: tunableKeySchema, label: z.string(
   min: z.number(), max: z.number(), unit: z.enum(["s", "min", "bytes", "chars", "count"]),
   source: z.enum(["default", "user", "tavern", "keeper"]), pinned: z.boolean(),
   lastChange: z.object({ id: z.string(), at: z.number(), from: z.number().nullable(), to: z.number().nullable(),
-    by: z.enum(["user", "tavern", "keeper"]), reason: z.string(), evidence: settingsEvidenceSchema.nullable(), undoable: z.boolean() }).nullable(),
+    by: settingDecisionSchema.shape.by, reason: z.string(), evidence: settingsEvidenceSchema.nullable(), undoable: z.boolean() }).nullable(),
 });
 export const settingsSnapshotSchema = z.object({ revision: z.number().int(), effective: settingsSchema, user: settingsPatchSchema,
   placementPolicy: placementPolicyReadSchema.optional(), placementRawJson: z.string().nullable().optional(),
@@ -247,7 +247,9 @@ export const settingsSnapshotSchema = z.object({ revision: z.number().int(), eff
 });
 export type SettingsSnapshot = z.infer<typeof settingsSnapshotSchema>;
 export const settingsFileSchema = z.object({ path: z.string(), exists: z.boolean(), differs: z.boolean(), error: z.string().nullable(), changedKeys: z.array(z.string()), hash: z.string().nullable().optional() });
-const settingAuthorSchema = settingDecisionSchema.pick({ at: true, by: true, threadId: true });
+const settingAuthorSchema = settingDecisionSchema.pick({ at: true, by: true, threadId: true, threadName: true });
+export const ravenSetupHistorySchema = z.object({ revision: z.number().int(), decisions: z.array(settingDecisionSchema) });
+export type RavenSetupHistory = z.infer<typeof ravenSetupHistorySchema>;
 export const settingsViewSchema = settingsSnapshotSchema.extend({
   file: settingsFileSchema, gitProgramProblem: z.string().optional(),
   speechAttemptsToday: z.number().int().nonnegative().optional(), speechProblem: z.string().optional(),

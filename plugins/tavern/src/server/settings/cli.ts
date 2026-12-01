@@ -9,17 +9,18 @@ import { settingsPatchSchema, importSummary, isGuardrailSetting, USER_ONLY_SPEEC
 
 import { FORGE_SETTINGS_PAGE_ONLY, withoutForgeCommands } from "./forge-cli";
 import { KeeperStore } from "../keeper/store";
+import { assertRavenSettingsWriter, ravenSetupActor, ravenSetupInstructions } from "./raven-setup";
 
 function settingKeys(value: unknown, prefix = ""): string[] {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return [prefix];
   return Object.entries(value).flatMap(([key, child]) => settingKeys(child, prefix ? `${prefix}.${key}` : key));
 }
 
-export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
+export function settingsCommands(bb: BbPluginApi, store: SettingsStore, ravenPreflight?: import("../ravens/service").Ravens["preflight"]) {
   const keepers = new KeeperStore(store.db);
   function guardrails(ctx: PluginCliContext, keys: string[]) {
     if (!ctx.threadId) return;
-    const consent = [...new Set(keys.filter(key => key.startsWith("ravens.") || key === "keepers.alwaysAsk" || key === "away.neverWhileClosed" || key === "scopes.sendTools" || key === "tavern.gitProgram" || key === "tavern.piProgram" || USER_ONLY_SPEECH_KEYS.some(field => key === `tavern.${field}`)))];
+    const consent = [...new Set(keys.filter(key => key === "ravens.home" || key === "keepers.alwaysAsk" || key === "away.neverWhileClosed" || key === "scopes.sendTools" || key === "tavern.gitProgram" || key === "tavern.piProgram" || USER_ONLY_SPEECH_KEYS.some(field => key === `tavern.${field}`)))];
     if (consent.length) throw new PluginCliError(`Only you can change ${consent.join(", ")}. Use Tavern Settings or a terminal outside an agent thread.`);
     if (!keepers.get("members", ctx.threadId)) return;
     const blocked = [...new Set(keys.filter(isGuardrailSetting))].sort();
@@ -86,9 +87,23 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
         if (parsed.tavern?.ambientMotion !== undefined) parsed.tavern.hearthFlicker = parsed.tavern.ambientMotion !== "off";
         const snapshot = store.snapshot();
         for (const [id, value] of Object.entries(parsed.classes ?? {})) parsed.classes![id] = { ...snapshot.user.classes?.[id], ...value };
-        if (input.options.apply) guardrails(ctx, settingKeys(parsed));
-        if (input.options.apply) commitUserAct(keepers, () => store.now(), settingsAccess(ctx), () => store.update({ revision: snapshot.revision, patch: parsed, why: "Changed settings through the CLI" }, ctx.threadId ?? null));
-        return { exitCode: 0, stdout: JSON.stringify({ applied: !!input.options.apply, patch: parsed }, null, 2) };
+        if (!input.options.apply) return { exitCode: 0, stdout: JSON.stringify({ applied: false, patch: parsed }, null, 2) };
+        guardrails(ctx, settingKeys(parsed));
+        const ravens = parsed.ravens && Object.keys(parsed.ravens).length ? parsed.ravens : undefined;
+        try {
+          if (ravens) assertRavenSettingsWriter(keepers, ctx.threadId);
+          const threadName = ravens && ctx.threadId ? await ravenSetupActor(bb, ctx.threadId, ctx.signal) : undefined;
+          if (ravens && !ravenPreflight) throw new Error("Raven preflight is unavailable.");
+          const pins = ravens && await ravenPreflight!({ ...snapshot.effective.ravens, ...ravens }, ravens, ctx.signal);
+          ctx.signal?.throwIfAborted();
+          if (ravens) assertRavenSettingsWriter(keepers, ctx.threadId);
+          const decision = store.atomic(() => commitUserAct(keepers, store.now, settingsAccess(ctx), () =>
+            store.update({ revision: snapshot.revision, patch: parsed, why: "Changed settings through the CLI" }, ctx.threadId ?? null, pins, threadName)));
+          return { exitCode: 0, stdout: JSON.stringify({ applied: true, patch: parsed,
+            ...(decision && ravens ? { decisionId: decision.id } : {}),
+            ...(ravens && ctx.threadId ? ravenSetupInstructions(store.read().ravens) : {}),
+          }, null, 2) };
+        } catch (error) { if (error instanceof PluginCliError) throw error; throw new PluginCliError(error instanceof Error ? error.message : String(error)); }
       },
     }),
     "settings export": cliCommand({

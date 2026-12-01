@@ -13,6 +13,11 @@ export function httpsLink(value: string) {
 const link = z.string().refine(value => httpsLink(value) !== null, "Use an HTTPS link without credentials.");
 export const ravenProgramPin = z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), mode: z.number().int().min(0).max(0o7777) }).strict();
 export type RavenProgramPins = Partial<Record<"source" | "reply", { path: string; hostId: string; pin: z.infer<typeof ravenProgramPin> } | null>>;
+export const RAVEN_COMMAND_KEYS = ["source", "reply"] as const;
+export const isAgentRavenSetting = (key: string) => key === "ravens.source" || key === "ravens.reply" || key === "ravens.answerAsks";
+export const ravenSettingsReadOnly = (classId?: string) => classId === "ranger" || classId === "warden";
+export const ravenSettingsReadOnlyMessage = "Rangers and Wardens cannot change raven settings. Ask a Keeper, Smith, or the user.";
+export const ravenHomeInstructions = "No home Keeper is chosen. Tell the user: In Tavern, open Settings, then Ravens, then Home Keeper. You can also choose from Ravens waiting for a home in the common room when a raven is waiting. Your home Keeper receives ravens with no clear quest match.";
 export const ravenFields = z.object({
   source: z.string(), reply: z.string(), home: z.string(), answerAsks: z.boolean(),
 }).strict();

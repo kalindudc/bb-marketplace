@@ -67,7 +67,7 @@ export function registerCli(bb: BbPluginApi, runtime: TavernRuntime, backups?: B
       name: "tavern",
       summary: "Read the board, answer asks and inspect Tavern guardrails",
       commands: {
-        ...(runtime.settings ? { ...settingsCommands(bb, runtime.settings), ...setupDiscoveryCommands(bb, runtime.settings) } : {}),
+        ...(runtime.settings ? { ...settingsCommands(bb, runtime.settings, runtime.ravens.preflight.bind(runtime.ravens)), ...setupDiscoveryCommands(bb, runtime.settings) } : {}),
         ...(backups ? backupCommands(backups) : {}),
         ...(setup ? setup.commands() : {}),
         "stop-all": cliCommand({

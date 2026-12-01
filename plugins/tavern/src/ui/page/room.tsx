@@ -7,6 +7,7 @@ import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "r
 import { PlacementFacts } from "../kit/placement";
 import { voiceShown, Clamp, Crest, ExpandsMark, Hearth, OpensMark, rememberCount, Vocabulary, glowVars, hearthWords } from "../kit";
 import type { BoardQuestSummary, Room } from "../../shared/contract";
+import { RavenSetupDecisions } from "./ravens";
 import { DecidedForYou, NeedsYouQueue } from "./asks";
 import { ArchiveFold, ArchiveReceiptLine, useArchive } from "./archive";
 import { Ago, CrestOf, InlineLink, PageButton, Section, SegFilter, StateMark, characterName, classLabel, type Registry, plural } from "./common";
@@ -232,7 +233,7 @@ function RoomActivity({ room, registry }: { room: Room; registry: Registry }) {
     {(asks > 0 || attentionView(room.attention).heldByYou > 0) && <div data-sec="needs"><NeedsYouQueue room={room} registry={registry} /></div>}
     <Rail calm={!asks && !attentionView(room.attention).new}
       attention={<>
-        <div id="rm-decided" data-sec="decided"><DecidedForYou decisions={room.decidedForYou} total={calls} seen={{ throughId: room.decidedThroughId }} headingId="room-decided" limit={3} compact /></div>
+        <div id="rm-decided" data-sec="decided">{!room.decidedForYou.length && !!room.ravenSetup?.decisions.length && <h2 id="room-decided">Decided for you</h2>}<DecidedForYou decisions={room.decidedForYou} total={calls} seen={{ throughId: room.decidedThroughId }} headingId="room-decided" limit={3} compact /><RavenSetupDecisions history={room.ravenSetup} commonRoom /></div>
         {!!room.review.items.length && <div id="rm-review" data-sec="review"><ReviewQueue review={room.review} /></div>}
         {!asks && !attentionView(room.attention).new && <p className="tv-empty rm-calm" data-empty>Nothing needs you.</p>}
       </>}

@@ -47,6 +47,7 @@ export interface Records {
   ravenSeen: { at: number };
   ravenAskOffers: import("../ravens/asks").RavenAskOffers;
   ravenProgramPins: import("../../shared/raven").RavenProgramPins;
+  ravenPinUndo: { before: import("../../shared/raven").RavenProgramPins; after: import("../../shared/raven").RavenProgramPins };
   ravenReplyErrors: { error: string };
   keeperCharges: import("./succession-store").KeeperCharge;
   keeperSpendIntervals: { chargeId: string; threadId: string; from: number | null; until: number | null; activityAt?: number };

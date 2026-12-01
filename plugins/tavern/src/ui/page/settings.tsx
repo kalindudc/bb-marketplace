@@ -16,6 +16,7 @@ import { sendToolsSchema, type SendTools } from "../../shared/communication";
 import { SetupSettings } from "./setup";
 import { settingLabel } from "./settings-label";
 import { SETUP_CALLER_NOTICE } from "../../shared/setup";
+import { RavenSetupAuthor } from "./ravens";
 import { alertRouteContract, type AlertRouteView, type HoldReason } from "../../shared/alert-route";
 import { insightsContract } from "../../shared/insights";
 import { rpcContract } from "../../shared/contract";
@@ -84,12 +85,14 @@ export function SettingDefault({ setting, api: provided, managed = false }: { se
   const api = provided ?? inherited;
   const context = api?.data;
   const value = settingsValue(DEFAULT_SETTINGS, setting);
-  const fallback = setting === "tavern.gitProgram" ? "Git from PATH" : setting === "tavern.piProgram" ? "Pi from PATH" : defaultWords(setting, value);
+  const fallback = setting === "tavern.gitProgram" ? "Git from PATH" : setting === "tavern.piProgram" ? "Pi from PATH"
+    : setting.startsWith("ravens.") && value === "" ? "None" : defaultWords(setting, value);
   const changed = !!context && differsFromDefault(context.effective, setting);
   const last = context?.lastChangers?.[setting] ?? context?.history.find(change => change.changes.some(c => c.key === setting));
   return <div className="tv-set-default">
     <span data-setting-changed={changed || undefined}>{changed ? "Changed from " : "Default: "}<b>{fallback}</b></span>
-    {managed && last && <span>Last changed by <SettingAuthor threadId={last.threadId} by={last.by} /> <TimeAgo at={last.at} /></span>}
+    {last && setting.startsWith("ravens.") && setting !== "ravens.home" ? <span className="tv-raven-attribution">Set up by <RavenSetupAuthor {...last} /> <TimeAgo at={last.at} /></span>
+      : managed && last && <span>Last changed by <SettingAuthor threadId={last.threadId} by={last.by} /> <TimeAgo at={last.at} /></span>}
     {changed && api && <button type="button" className="tv-ilink act" aria-label={`Reset ${settingLabel(setting)} to default`} disabled={api.pending} onClick={() => void api.reset(setting)}>Reset to default</button>}
   </div>;
 }
@@ -330,9 +333,9 @@ function SettingsAuthors({ history, children }: { history: SettingsView["history
   return children(names);
 }
 
-export function SettingAuthor({ threadId, by, label = "another thread", sentenceStart = false }: { threadId?: string | null; by: "user" | "keeper" | "tavern"; label?: string; sentenceStart?: boolean }) {
+export function SettingAuthor({ threadId, by, label = "another thread", sentenceStart = false }: { threadId?: string | null; by: SettingsView["history"][number]["by"]; label?: string; sentenceStart?: boolean }) {
   const navigate = useBbNavigate();
-  if (!threadId) return <>{WHO[by]}</>;
+  if (!threadId) return <>{by === "agent" ? "An agent" : WHO[by]}</>;
   const link = <button type="button" className="tv-ilink act" onClick={() => navigate.toThread(threadId)}>{label}</button>;
   return by === "keeper" ? <>{link} (Keeper)</> : <>{sentenceStart ? "An" : "an"} agent in {link}</>;
 }
@@ -416,7 +419,7 @@ export function SettingsHistorySection() {
       <button type="button" className="tv-history-toggle act" aria-expanded={open} aria-controls={open ? id : undefined} onClick={()=>setOpen(!open)}><ExpandsMark open={open} /><span>{plural(history.length,"change")}</span></button>
       {open && <div id={id}><SettingsAuthors history={all?history:history.slice(0,10)}>{names=><ul className="tv-settings-history">{(all?history:history.slice(0,10)).map(c=><li className="tv-settings-change" key={c.id}>
         <div><HistoryKeys changes={c.changes.slice(0,3)} classes={registry.data?.classes ?? []} providers={providers.providers} />{c.changes.length>3 && <details className="tv-history-more"><FoldSummary>{plural(c.changes.length-3,"more setting")}</FoldSummary><HistoryKeys changes={c.changes.slice(3)} classes={registry.data?.classes ?? []} providers={providers.providers} /></details>}
-        <p>{c.reason}</p><p className="tv-history-author">By <SettingAuthor threadId={c.threadId} by={c.by} label={c.threadId?names(c.threadId,{mid:true}):undefined} /> <TimeAgo at={c.at} />{c.undoneAt && " (undone)"}</p></div>
+        <p>{c.reason}</p><p className="tv-history-author">By <SettingAuthor threadId={c.threadId} by={c.by} label={c.threadName ?? (c.threadId ? names(c.threadId, { mid: true }) : undefined)} /> <TimeAgo at={c.at} />{c.undoneAt && " (undone)"}</p></div>
         {c.undoable && <button type="button" className="lnk-btn act" disabled={undo.isPending} onClick={()=>void undo.mutate({id:c.id,revision:d.revision,why:"Undo settings change"}).then(()=>api.refetch()).catch(e=>setError(String(e)))}>Undo</button>}
       </li>)}</ul>}</SettingsAuthors>{!history.length && <p>No settings changes yet.</p>}{!all && history.length>10 && <button type="button" className="btn sm" onClick={()=>setAll(true)}>Show all</button>}</div>}
     </SettingsCard>;
@@ -883,7 +886,7 @@ function RavenSettingsForm({ current, api }: { current: SettingsView["effective"
   const edited = Object.fromEntries((["source", "reply", "home", "answerAsks"] as const).filter(key => draft[key] !== current[key]).map(key => [key, draft[key]]));
   const reapply = !Object.keys(edited).length && !!(current.source || current.reply);
   const patch = reapply ? { source: current.source, reply: current.reply } : edited;
-  return <SettingsCard title="Source and home Keeper" hint="Choose a source you trust for outside notes and your typed replies." glyph="raven" guardrail>
+  return <SettingsCard title="Source and home Keeper" hint="Use a source you trust for outside notes and typed replies. An agent can set up the commands; only you choose the home Keeper." glyph="raven">
     <form onSubmit={event => { event.preventDefault(); void api.save({ ravens: patch }); }}>
       <Row label="Read command" setting="ravens.source" search="ravens.source read executable poll" help="Absolute path to an executable outside agent checkouts and thread storage. Leave empty to turn ravens off." control={id => <input id={id} type="text" className="tv-in" value={draft.source} autoComplete="off" onChange={event => change("source", event.target.value)} />} />
       <Row label="Reply command" setting="ravens.reply" search="ravens.reply send executable" help="Optional executable. Leave empty to keep Keeper replies in Tavern." control={id => <input id={id} type="text" className="tv-in" value={draft.reply} autoComplete="off" onChange={event => change("reply", event.target.value)} />} />

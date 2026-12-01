@@ -3,7 +3,7 @@ import { selectedAwayGuards } from "./away-policy";
 import type { Scope, ShellRule } from "./schema";
 import { writeAllowed } from "./paths";
 import type { ScopeCall } from "./engine";
-import { bbControlPositionals, bbPositionals } from "./legacy";
+import { agentRavenSetup, bbControlPositionals, bbPositionals } from "./legacy";
 import { draftEditKey, githubApiRead } from "./github";
 import { pushSpec } from "./remote";
 import type { ShellCommand } from "./shell";
@@ -28,7 +28,9 @@ export function userControl(command: ShellCommand): boolean {
   if (group === "plugin" && verb === "rpc" && action === "call")
     return plugin === "tavern" && (userMethods.has(method) || /[$`]/.test(method ?? ""));
   if (group !== "tavern") return false;
-  const words = bbControlPositionals(command.argv).slice(2);
+  const positionals = bbControlPositionals(command.argv);
+  if (agentRavenSetup(positionals)) return false;
+  const words = positionals.slice(2);
   return cliControls.some(spec => spec.words.every((word, i) => word === words[i]) &&
     (!spec.option || command.argv.some(arg => arg === spec.option || arg.startsWith(spec.option + "="))));
 }
@@ -138,7 +140,7 @@ function controlAct(command: ShellCommand): "configure" | "delete" | undefined {
       ["automations", "automation"].includes(sub) && ["create", "update", "delete", "enable", "disable"].includes(action) ||
       providerMachineCommand.test(sub) && hasVerb(providerConfigure, action) ||
       sub === "machine" && (action === "rotate" || action === "env" && ["set", "unset"].includes(verb)) ||
-      sub === "secrets" && action !== "request" || userControl(command) && argv.includes("settings")) return "configure";
+      sub === "secrets" && action !== "request" || agentRavenSetup(bbControlPositionals(command.argv)) || userControl(command) && argv.includes("settings")) return "configure";
   }
   if (program === "gcloud" && !cloudWrite(argv)) {
     const cloudVerb = argv.slice(2).find(arg => cloudReads.includes(arg) || cloudWrites.includes(arg));

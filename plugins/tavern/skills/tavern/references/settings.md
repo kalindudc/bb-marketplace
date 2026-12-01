@@ -2,7 +2,7 @@
 
 The main table uses snake_case paths for TOML. The Limits table uses the camelCase keys shown in CLI output and limit notices. A value omitted from a settings file normally inherits its default. Use Tavern Settings for user changes; the CLI's preview does not change anything.
 
-- User: only the user can make the change. Raven commands and the home Keeper are user-only. Stage them in a setup proposal; the user applies it. You can set forge commands on the Settings page or by applying a setup proposal, not through the settings CLI or a backup restore. Every setup proposal waits for your Apply, whatever its keys.
+- User: only the user can make the change. For ravens, only the home Keeper is user-only. The commands and ask-answer switch follow Granted for Keepers, Smiths and unscoped agents. Rangers and Wardens cannot apply them. Other setup proposals still wait for the user to apply them. You can set forge commands on the Settings page or by applying a setup proposal, not through the settings CLI or a backup restore.
 - Granted: the user can change it, and the settings CLI accepts an agent write while `tavern.agents_may_change_settings` is on. The thread’s shell scope still applies.
 - Plain: like Granted, but only a plain bb thread can apply it as an agent. Tavern-managed and archived member threads cannot apply guardrail changes.
 - Tuned: Tavern can also change the effective value when tuning applies. A pin keeps the user's value. A per-quest override is available for only the two rows that name it.
@@ -36,10 +36,10 @@ The main table uses snake_case paths for TOML. The Limits table uses the camelCa
 | `tavern.batch_wake_events` | Lets wake-delivered Keeper ticks briefly gather more events; does not affect regular sweeps. | `false` | User; Granted |
 | `tavern.reported_pose_seconds` | Sets how long a character holds the reported pose. | `60` | User; Granted |
 | `tavern.verified_pose_minutes` | Sets how long a character holds the verified pose. | `10` | User; Granted |
-| `ravens.source` | Absolute path to the trusted raven reader. Empty turns off new reads. | `""` | User only |
-| `ravens.reply` | Absolute path to the trusted reply executable. Empty keeps replies in Tavern. | `""` | User only |
+| `ravens.source` | Absolute path to the trusted raven reader. Empty turns off new reads. | `""` | User; Granted |
+| `ravens.reply` | Absolute path to the trusted reply executable. Empty keeps replies in Tavern. | `""` | User; Granted |
 | `ravens.home` | Charge of the top-level Keeper for unmatched or tied ravens. Empty leaves them in the common room. | `""` | User only |
-| `ravens.answer_asks` | Lets authenticated typed replies answer asks shown in a Keeper’s raven reply. Off leaves replies as context only. | `true` | User only |
+| `ravens.answer_asks` | Lets authenticated typed replies answer asks shown in a Keeper’s raven reply. Off leaves replies as context only. | `true` | User; Granted |
 | `away.never_while_closed` | Lists kinds to stop in the next Closing time window. | `["merge","deploy","production","sends-as-you","delete","other-writes"]` | User |
 | `away.default_end_state` | Preselects the outcome to aim for at the next Closing time. | `"drafts-ready"` | User; Plain |
 | `away.default_allow_watched` | Preselects whether watched work can continue while closed. | `false` | User; Plain |

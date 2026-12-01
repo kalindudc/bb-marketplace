@@ -75,11 +75,11 @@ function IdeaCard({ idea, onApply, pending }: { idea: Idea; onApply: (key: Tunab
   </li>;
 }
 
-const BY: Record<SettingDecision["by"], string> = { user: "You", tavern: "Tavern", keeper: "A Keeper" };
+const BY: Record<SettingDecision["by"], string> = { user: "You", tavern: "Tavern", keeper: "A Keeper", agent: "An agent" };
 export function TuningHistory({ history, onUndo, pending }: { history: SettingDecision[]; onUndo?: (id: string) => void; pending?: boolean }) {
   if (!history.length) return <p className="tv-empty" data-empty>No tuning changes in this range.</p>;
   return <ul className="tv-thist">{history.map((d) => <li key={d.id} className={d.undoneAt ? "undone" : ""}>
-    <span className="tv-thist-w"><b>{BY[d.by]}</b> <TimeAgo at={d.at} /></span>
+    <span className="tv-thist-w"><b>{d.threadName ?? BY[d.by]}</b> <TimeAgo at={d.at} /></span>
     <span className="tv-thist-c">{d.changes.map((c) => <span key={c.key}>{knobLabel(c.key)}: <b className="num">{knobValue(c.key, c.from)}</b> to <b className="num">{knobValue(c.key, c.to)}</b>{c.kind === "pin" ? " (pinned)" : c.kind === "unpin" ? " (unpinned)" : ""}</span>)}</span>
     <span className="tv-thist-r">{d.reason}{d.evidence && <> <button type="button" className="tv-ilink act" onClick={() => scrollTo(d.evidence!.section)}>See the evidence</button></>}</span>
     <span className="tv-thist-a">{d.undoneAt ? <span className="m small">undone <TimeAgo at={d.undoneAt} /></span> : d.undoable && onUndo ? <button type="button" className="lnk-btn act" disabled={pending} onClick={() => onUndo(d.id)}><PageGlyph name="undo" size={12} /><span>Undo</span></button> : null}</span>

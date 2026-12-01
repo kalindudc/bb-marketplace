@@ -7,6 +7,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 ### Added
 
 - Send a raven, a short note from a source you configure. Tavern matches it to a live quest or brings it to your home Keeper. The Keeper can scout, propose a plan change, set it aside, or reply. The note stays unverified, and any plan it starts waits for your explicit greenlight. You can answer questions shown in a Keeper’s raven reply if your configured source verifies that you typed the answer. Requests that need a separate confirmation still take two replies.
+- Ask an agent to set up your raven commands and choose whether replies can answer asks. Tavern records who applied the settings, with Undo in Decided for you and the Ledger. Rangers and Wardens can propose changes but cannot apply them. You still choose the home Keeper for ravens with no clear match.
 
 ## 0.3.2 (2026-11-29)
 

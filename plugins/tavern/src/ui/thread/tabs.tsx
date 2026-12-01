@@ -82,7 +82,7 @@ function HeldResume({ quest, showHold }: { quest: import("../../shared/contract"
   return <div className="lg-row"><span>{quest.title}</span><TimeAgo at={quest.held!.since} /><button type="button" className="btn sm" disabled={resume.isPending} onClick={() => void resume.mutate({ id: quest.id }).catch(setError)}>Resume</button>{showHold && activeHold(quest) && <button type="button" className="btn sm" disabled={release.isPending} onClick={() => void release.mutate({ boardQuestId: quest.id, holdId: activeHold(quest)!.id, via: "banner" }).catch(setError)}>Release checker handoff</button>}<QueryState error={error} /></div>;
 }
 
-import { RavenOrigin, RavensLedger } from "../page/ravens";
+import { RavenOrigin, RavensLedger, RavenSetupDecisions } from "../page/ravens";
 
 export function LedgerTab({ threadId, params }: ExperimentalThreadTabProps & { params?: import("@get-bb/plugin-sdk/app").JsonValue | null }) {
   const query = experimental_useRpcQuery({ contract: rpcContract, method: "ledger", input: { threadId } });
@@ -234,6 +234,7 @@ export function LedgerTab({ threadId, params }: ExperimentalThreadTabProps & { p
             </li>)}</ul>
           </section>}
           <DecidedForYou decisions={attention} total={decidedCount} pending={undo.isPending} onUndo={id => void undo.mutate({ decisionId: id }).catch(setError)} {...seen} />
+          <RavenSetupDecisions history={data.ravenSetup} />
           {data.boardQuests.map(q => <QuestAuthority key={q.id} questId={q.id} via="banner" compact />)}
           <section className="lg-sec" aria-label="Standing rules">
             <h3>Standing rules <span className="num">{activeRules.length} on</span></h3>

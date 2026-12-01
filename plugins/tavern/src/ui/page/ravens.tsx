@@ -3,9 +3,10 @@ import { useId, useState, type CSSProperties } from "react";
 import { rpcContract } from "../../shared/contract";
 import { httpsLink, ravenId, type Raven } from "../../shared/raven";
 import type { AttentionItem } from "../../shared/attention";
-import { settingsContract } from "../../shared/settings";
-import { clockTime, glowVars } from "../kit";
+import { settingsContract, type RavenSetupHistory } from "../../shared/settings";
+import { clockTime, glowVars, TimeAgo, useToday } from "../kit";
 import { PageGlyph } from "./glyphs";
+import { settingLabel } from "./settings-label";
 
 const states = {
   "waiting-home": { label: "Waiting for a Keeper", tone: "you" }, waiting: { label: "Waiting", tone: "you" },
@@ -57,6 +58,49 @@ export function RavensLedger({ ravens }: { ravens: Raven[] }) {
       {raven.line && <p data-content>{raven.line}</p>}
       {raven.outcome && <p data-content>{raven.outcome}</p>}<Source link={raven.link} />
     </li>)}</ul>
+  </section>;
+}
+
+export function RavenSetupAuthor({ by, threadId, threadName }: Pick<RavenSetupHistory["decisions"][number], "by" | "threadId" | "threadName">) {
+  const navigate = useBbNavigate();
+  if (by !== "agent") return <>you</>;
+  if (!threadId) return <>an agent</>;
+  const name = threadName ?? "an untitled thread";
+  return <button type="button" className="tv-raven-author lnk-btn act" title={name} onClick={() => navigate.toThread(threadId)}>an agent in {name}</button>;
+}
+
+export function RavenSetupDecisions({ history, commonRoom = false }: { history?: RavenSetupHistory; commonRoom?: boolean }) {
+  const today = useToday();
+  const undo = experimental_useRpcMutation({ contract: settingsContract, method: "settingsUndo" });
+  const [error, setError] = useState<string | null>(null);
+  if (!history?.decisions.length) return null;
+  const restore = async (id: string) => {
+    setError(null);
+    try {
+      const result = await undo.mutate({ id, revision: history.revision, why: "Undid a raven setup decision." });
+      if (result.code !== "ok") setError(result.problems[0]?.message ?? "Settings changed. Try again.");
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  };
+  const daylight = new Date(today).toDateString();
+  const show = (decision: RavenSetupHistory["decisions"][number]) => !commonRoom ||
+    (decision.undoable && decision.undoneAt === null && new Date(decision.at).toDateString() === daylight);
+  const visible = history.decisions.filter(show), folded = history.decisions.filter(decision => !show(decision));
+  const rows = (decisions: RavenSetupHistory["decisions"]) => <ul className="lg-rows tv-raven-list">{decisions.map(decision => <li key={decision.id}>
+      <div className="tv-raven-meta">
+        Set up by <RavenSetupAuthor {...decision} />
+        <TimeAgo at={decision.at} />
+      </div>
+      {decision.changes.map(change => <p key={change.key}>
+        {settingLabel(change.key)}: {change.kind === "pin" && change.from === change.to ? <>checked and pinned <code>{String(change.to)}</code> again</> : <>
+          <code>{String(change.from ?? "default") || "none"}</code> to <code>{String(change.to ?? "default") || "none"}</code>
+        </>}
+      </p>)}
+      {decision.undoneAt !== null ? <span>Undone</span> : decision.undoable && <button type="button" className="btn sm" disabled={undo.isPending} onClick={() => void restore(decision.id)}>Undo</button>}
+    </li>)}</ul>;
+  return <section className="tv-raven lg-card" aria-label="Raven setup decisions">
+    {visible.length > 0 && <><h3>Raven setup decisions</h3>{rows(visible)}</>}
+    {folded.length > 0 && <details><summary>{visible.length ? "Other raven setup decisions" : "Raven setup decisions"} ({folded.length})</summary>{rows(folded)}</details>}
+    {error && <p className="tv-problem" role="alert">Could not undo raven setup: {error}</p>}
   </section>;
 }
 

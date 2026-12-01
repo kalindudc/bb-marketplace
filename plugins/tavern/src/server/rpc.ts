@@ -348,6 +348,7 @@ export function rpcHandlers(
         memberBriefs,
         rangerCheckpoints: rangerCheckpointRows(k, threadId),
         ravens: runtime.ravens.ledger(threadId),
+        ...(runtime.settings ? { ravenSetup: runtime.settings.ravenSetupHistory() } : {}),
         scheduledRounds: k.store.recentScheduledRounds(threadId),
         keeperBlocks,
         succession: runtime.succession.view(threadId),
@@ -541,6 +542,7 @@ export function rpcHandlers(
       return {
         attention: list,
         sinceVisit: snapshot.sinceVisit(),
+        ...(runtime.settings ? { ravenSetup: runtime.settings.ravenSetupHistory() } : {}),
         away: runtime.away.status(),
         hearthFlicker,
         characterQuietUntil,

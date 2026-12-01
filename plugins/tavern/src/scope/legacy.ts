@@ -1,4 +1,5 @@
 import { shellQuote } from "./sandbox";
+import { isAgentRavenSetting } from "../shared/raven";
 import type { ShellCommand } from "./shell";
 
 export function bbPositionals(argv: string[]): string[] {
@@ -14,13 +15,19 @@ export function bbControlPositionals(argv: string[]): string[] {
   const words = bbPositionals(argv);
   return words[0] === "bb" && words[1] === "plugin" && words[2] === "run" && words[3] === "tavern" ? ["bb", ...words.slice(3)] : words;
 }
+export function agentRavenSetup(words: string[]): boolean {
+  if (words[0] !== "bb" || words[1] !== "tavern") return false;
+  if (words[2] === "setup" && words[3] === "apply") return words.length === 5;
+  return words[2] === "settings" && words[3] === "set" && words.length > 4 &&
+    words.slice(4).every(word => word.includes("=") && isAgentRavenSetting(word.split("=", 1)[0]));
+}
 export function agentProgram(argv: string[]): boolean {
   const help = argv.includes("--help") || argv.includes("--version");
   argv = bbControlPositionals(argv);
   const [program, sub, action] = argv;
   if (program === "cortex") return ["ls", "show", "search", "recall", "schema", "doctor", "watch", "memory", "add", "update", "edit"].includes(sub);
   if (program !== "bb") return false;
-  if (help) return true;
+  if (help || agentRavenSetup(argv)) return true;
   if (sub === "plugin" && action === "rpc") return ["list", "show"].includes(argv[3]) || argv[3] === "call" && argv[4] === "burn" && argv[5] === "usage";
   if (sub === "secrets" && action === "request") return true;
   if (["settings", "lan", "secrets"].includes(sub)) return ["show", "status", "list"].includes(action);

@@ -68,6 +68,8 @@
 .tv-raven > header { color: var(--tavern-you); }
 .tv-raven :is(h3,p) { margin: .35rem 0; }
 .tv-raven-unverified { color: var(--foreground); border: 1px dashed var(--tavern-you); padding: .1rem .4rem; border-radius: .3rem; font-size: .75em; }
+.tv-raven-attribution { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: .35em; min-width: 0; max-width: 100%; }
+.tavern .lnk-btn.tv-raven-author { display: inline-block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .tv-raven-meta, .tv-raven-note { color: var(--tavern-muted); font-size: .9em; }
 .tv-raven-state[data-tone="you"] { color: var(--tavern-you); }
 .tv-raven-state[data-tone="done"] { color: var(--tavern-road-done); }

@@ -13,7 +13,7 @@ Configure Tavern on the **Settings** page or with `bb tavern` commands. Search S
 | **Limits** | Storage and delivery budgets for long prose, briefs, the Journal, drafts, tool results, and [ravens](ravens.md#tune-the-limits). Search by setting, tool name, or a pasted `Limit:` notice. Changes apply to new calls, not saved work. |
 | **Classes and models** | Per-class provider, model, and reasoning overrides, plus Warden reopen counts and rates by model. |
 | **Scopes** | Scope mode (`enforce`, `watch`, or `off`) and `scopes.send_tools` patterns or prefixes. |
-| **Ravens** | Choose the read command, optional reply command, and home Keeper. Turn authenticated ask answers on or off. See the last good read and what was not delivered. |
+| **Ravens** | Choose the home Keeper. You or a Keeper, Smith or unscoped agent with the settings grant can apply the read command, reply command and ask-answer switch. See who set them up, the last good read, and what was not delivered. |
 | **Where work runs** | Remote maker and checker slots (default 2 each), machine placement rules, and forge profiles. |
 | **Memory profiles** | Switch between built-in Durable memory and an external command store. |
 | **Atmosphere** | Widget row, character strip, speech level, Quiet timer, contextual speech, ambient motion, lantern light, and character levels. |
@@ -25,7 +25,7 @@ Configure Tavern on the **Settings** page or with `bb tavern` commands. Search S
 
 ## Guided setup and tuning
 
-- **Guided setup:** Click **Ask an agent to set up Tavern** under **Setup**. The agent discovers checkouts, providers, and models, then stages a minimal TOML patch with per-key reasons (up to 50 open proposals) for you to **Apply** (running forge `--help` checks first) or **Dismiss**.
+- **Guided setup:** Click **Ask an agent to set up Tavern** under **Setup**. The agent discovers checkouts, providers, and models, then stages a minimal TOML patch with per-key reasons (up to 50 open proposals) for you to **Apply** (running command `--help` checks first) or **Dismiss**. A Keeper, Smith or unscoped agent with the settings grant can apply a proposal limited to raven commands and their ask-answer switch.
 - **Tuning and Insights:** Automatic tuning (`tuning.mode`, default `off`) suggests or applies measured edits to five pacing knobs once it has enough samples (20 by default). It respects user pins and never changes the Keeper memory or tick facts limits. **Insights** reports phase timing, Warden reopen stats by model, service records, and Burn costs when installed.
 
 ## Contextual speech

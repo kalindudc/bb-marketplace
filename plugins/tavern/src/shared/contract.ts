@@ -11,7 +11,7 @@ import { pullRequestSchema } from "./pull-request";
 import { stripSceneSchema } from "./strip-scene";
 import { defineContract } from "./define-contract";
 import { stopAllContract } from "./stop-all";
-import { characterQuietUntilSchema, speechGapMinutesSchema, voiceBeforeOffSchema, voiceModeSchema } from "./settings";
+import { ravenSetupHistorySchema, characterQuietUntilSchema, speechGapMinutesSchema, voiceBeforeOffSchema, voiceModeSchema } from "./settings";
 import { placementContract } from "./placement-rpc";
 import { placementViewSchema } from "./placement-view";
 import { awayContract } from "./away-rpc";
@@ -337,6 +337,7 @@ export const ledgerSchema = z.object({
   scopes: z.array(memberScopeSchema).optional(),
   violations: z.array(scopeViolationSchema).optional(),
   keeperThreadId: threadId,
+  ravenSetup: ravenSetupHistorySchema.optional(),
   quietSince: z.number().nullable().optional(),
   undoLanes: z.array(undoLaneSchema).optional(),
   // added by Builder B: aged, unscoped promises remain readable through status history.
@@ -358,6 +359,7 @@ export const ledgerSchema = z.object({
 export type Ledger = z.infer<typeof ledgerSchema>;
 
 export const roomSchema = z.object({
+  ravenSetup: ravenSetupHistorySchema.optional(),
   sinceVisit: sinceVisitSchema.optional(),
   notes: z.array(keeperNoteSchema).optional(),
   attention: attentionSchema.optional(),
@@ -526,7 +528,7 @@ export const rpcContract = defineContract({
   ledger: {
     input: z.object({ threadId }).strict(),
     output: ledgerSchema,
-    tags: ({ threadId }: { threadId: string }) => [tags.thread(threadId), tags.ravens()],
+    tags: ({ threadId }: { threadId: string }) => [tags.thread(threadId), tags.ravens(), tags.settings()],
   },
   routes: {
     input: z.object({ threadId }).strict(),

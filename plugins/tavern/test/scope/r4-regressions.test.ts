@@ -16,9 +16,10 @@ import { ScopeStore } from "../../src/scope/store";
 import extension, { type PiGuardApi } from "../../adapters/pi/extension";
 import { linkedWorktree } from "./git-fixture";
 
-const scope = (role: string, mode: "watch" | "enforce" = "enforce") => bindPaths({ ...scopeForClass(role), mode }, { home: "/home/fixture", tmp: ["/tmp"], threadStorage: "/storage", worktree: "/workspace", scopesDir: "/scopes" });
+type ScopeMode = ReturnType<typeof scopeForClass>["mode"];
+const scope = (role: string, mode: ScopeMode = "enforce") => bindPaths({ ...scopeForClass(role), mode }, { home: "/home/fixture", tmp: ["/tmp"], threadStorage: "/storage", worktree: "/workspace", scopesDir: "/scopes" });
 const bound = new Map<string, ReturnType<typeof scope>>();
-const check = (role: string, command: string, contained = true, mode: "watch" | "enforce" = "enforce") => {
+const check = (role: string, command: string, contained = true, mode: ScopeMode = "enforce") => {
   const key = `${role}:${mode}`;
   if (!bound.has(key)) bound.set(key, scope(role, mode));
   return evaluate(bound.get(key)!, { kind: "bash", toolName: "bash", input: { command }, cwd: "/workspace", containment: contained ? "sandbox" : undefined });
@@ -85,6 +86,12 @@ it.each(["bb thread --json spawn --task fixture", "bb --x=y thread --option spaw
     const result = check(role, command, contained, mode);
     if (role === "keeper") expect(result.allow).toBe(true);
     else expect(result).toMatchObject({ allow: false, reason: "Members don't start threads; ask your Keeper to hire." });
+  }
+});
+it.each(["bb tavern settings set ravens.source=/opt/bin/raven ravens.answerAsks=false --apply", "bb plugin run tavern setup apply fixture"])("keeps raven setup writes out of read-only roles: %s", command => {
+  for (const mode of ["off", "watch", "enforce"] as const) for (const contained of [true, false]) {
+    for (const role of ["ranger", "warden"]) expect(check(role, command, contained, mode)).toMatchObject({ allow: false, ruleId: "raven-settings-read-only" });
+    for (const role of ["keeper", "smith"]) expect(check(role, command, contained, mode).allow).toBe(true);
   }
 });
 it.each(["bb --version", "bb --help", "bb thread context thr_x", "bb thread archive --help", "cortex memory show 17", "cortex update 17 -m fixture", "cortex add fixture", "cortex edit 17 --body fixture", "bb thread tell thr_x 'tavern ask'", "bb thread send thr_x 'tavern resumeAll'", "bb thread tell thr_x 'tavern settings set'", "bb thread tell thr_x 'tavern guard install'"])("trusts agent programs and quoted message tokens on every platform: %s", command => {
@@ -208,7 +215,7 @@ it.each(["ranger", "warden", "smith", "keeper", "wanderer"])("refuses user-only 
     store.write("t1", s);
     const handlers = new Map<string, Parameters<PiGuardApi["on"]>[1]>();
     extension({ on: (name, handler) => handlers.set(name, handler), getActiveTools: () => ["bash"], setActiveTools: () => {} });
-    for (const command of ["bb tavern ask ask_fixture approve", "bb tavern settings set x=y --apply", "bb tavern guard install", "bb tavern backup restore fixture --apply", ...["holdBoardQuest", "resumeBoardQuest", "answerAsk", "resumeAll", "releaseHold", "settingsUpdate", "settingsUndo", "settingsImport", "settingsFile", "settingsApplySuggestion", "backupRestore", "applyClassExecution", "dismissClassNotice", "setTaleKept", "archiveBoardQuests", "deleteBoardQuest", "restoreDeletedQuest", "saveClass", "removeClassOverride", "awayClose", "awayReturn", "releaseCheckerHandoff", "confirmRule", "stopBoardQuest", "addRule", "widenRule", "undoDecision", "correctRoute", "resumeKeeper", "journalEdit", "saveCharacterVoice", "resolveHandBack", "resetUndoLane"].map(method => `bb plugin rpc call tavern ${method}`)]) {
+    for (const command of ["bb tavern ask ask_fixture approve", "bb tavern settings set x=y --apply", "bb tavern settings set ravens.home=keeper --apply", "bb tavern settings set ravens.source=/opt/bin/reader scopes.mode=off --apply", "bb tavern guard install", "bb tavern backup restore fixture --apply", ...["holdBoardQuest", "resumeBoardQuest", "answerAsk", "resumeAll", "releaseHold", "settingsUpdate", "settingsUndo", "settingsImport", "settingsFile", "settingsApplySuggestion", "backupRestore", "applyClassExecution", "dismissClassNotice", "setTaleKept", "archiveBoardQuests", "deleteBoardQuest", "restoreDeletedQuest", "saveClass", "removeClassOverride", "awayClose", "awayReturn", "releaseCheckerHandoff", "confirmRule", "stopBoardQuest", "addRule", "widenRule", "undoDecision", "correctRoute", "resumeKeeper", "journalEdit", "saveCharacterVoice", "resolveHandBack", "resetUndoLane"].map(method => `bb plugin rpc call tavern ${method}`)]) {
       for (const prefix of ["", "env -u TAVERN_SCOPE_FILE ", "env TAVERN_SCOPE_MODE=off "]) {
         expect(handlers.get("tool_call")!({ toolName: "bash", input: { command: prefix + command.replace(/^bb /, "bb --json --server example.test ") } }, { cwd: worktree })).toEqual({ block: true, reason: "Tavern's controls are the user's; ask the user." });
       }

@@ -70,4 +70,5 @@ it("discovers registered sources, redacted remotes, default branches, providers 
 it("keeps discovery open to a scoped member's shell", () => {
   expect(agentProgram(["bb", "tavern", "setup", "discover"])).toBe(true);
   expect(agentProgram(["bb", "tavern", "setup", "apply"])).toBe(false);
+  expect(agentProgram(["bb", "tavern", "setup", "apply", "074f9ef3-6c12-4de3-830c-32799dfae614"])).toBe(true);
 });

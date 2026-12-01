@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { KeeperStore } from "../keeper/store";
-import type { RavenProgramPins } from "../../shared/raven";
+import { RAVEN_COMMAND_KEYS, type RavenProgramPins } from "../../shared/raven";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { settingsSchema, settingsPatchSchema, settingsUpdateSchema, sparseTunablesSchema, settingsEvidenceSchema, tuningSuggestionSchema,
@@ -19,7 +19,9 @@ const stateSchema = z.object({ user: settingsPatchSchema, pinned: sparseTunables
 type State = z.infer<typeof stateSchema>;
 type Json = z.infer<ReturnType<typeof z.json>>;
 type Diff = { path: string; from: Json; to: Json; hadBefore: boolean; hadAfter: boolean };
-type UndoData = { changes: Diff[]; reversible: boolean };
+type UndoData = { changes: Diff[]; reversible: boolean; ravenPins?: true; threadName?: string };
+type RavenWrite = { pins: RavenProgramPins; threadName?: string; restore?: boolean };
+const commandsIn = (pins: RavenProgramPins) => RAVEN_COMMAND_KEYS.filter(key => Object.hasOwn(pins, key));
 type ChangeRow = { id: string; at: number; by: SettingDecision["by"]; reason: string; evidence: string | null;
   quest_id: string | null; thread_id: string | null; changes: string; undo_data: string; undone_at: number | null };
 const reasonSchema = z.string().trim().min(1).max(2000);
@@ -234,11 +236,25 @@ export class SettingsStore {
   private decision(row: ChangeRow, state: State, policyInvalid = false): SettingDecision {
     const undo = JSON.parse(row.undo_data) as UndoData;
     const current = flatten(state);
-    return { id: row.id, at: row.at, by: row.by, reason: row.reason,
+    const pins = undo.ravenPins ? this.ravenUndoPins(row.id) : null;
+    return { id: row.id, at: row.at, by: row.by, reason: row.reason, ...(undo.threadName ? { threadName: undo.threadName } : {}),
       evidence: row.evidence === null ? null : readStored(settingsEvidenceSchema, this.json(row.evidence, "audit evidence"), "audit evidence", this.warn) ?? null,
       questId: row.quest_id, threadId: row.thread_id, changes: JSON.parse(row.changes) as SettingsChange[], undoneAt: row.undone_at,
-      undoable: undo.reversible && !(policyInvalid && undo.changes.some(item => item.path.startsWith("user.machines"))) && row.undone_at === null && undo.changes.every(item => own(current, item.path) === item.hadAfter && (!item.hadAfter || JSON.stringify(current[item.path]) === JSON.stringify(item.to))),
+      undoable: undo.reversible && (!undo.ravenPins || pins !== null) && !(policyInvalid && undo.changes.some(item => item.path.startsWith("user.machines"))) && row.undone_at === null && undo.changes.every(item => own(current, item.path) === item.hadAfter && (!item.hadAfter || JSON.stringify(current[item.path]) === JSON.stringify(item.to))),
     };
+  }
+  private ravenUndoPins(id: string) {
+    const records = new KeeperStore(this.db), undo = records.get("ravenPinUndo", id);
+    if (!undo) return null;
+    const current = records.get("ravenProgramPins", "active");
+    return commandsIn(undo.after).every(key => isDeepStrictEqual(current?.[key] ?? null, undo.after[key])) ? undo : null;
+  }
+  ravenSetupHistory() {
+    const { revision, value, policy } = this.state();
+    const rows = this.db.prepare(`SELECT * FROM tavern_setting_changes WHERE EXISTS (
+      SELECT 1 FROM json_each(changes) WHERE json_extract(value,'$.key') LIKE 'ravens.%'
+    ) ORDER BY at DESC,rowid DESC LIMIT ?`).all(LIMITS.auditRows) as ChangeRow[];
+    return { revision, decisions: rows.map(row => this.decision(row, value, policy.state === "invalid")) };
   }
   snapshot(questId?: string | null): SettingsSnapshot {
     const { revision, value, policy } = this.state(), effective = this.read(questId);
@@ -264,7 +280,7 @@ export class SettingsStore {
       }),
     };
   }
-  private commit(revision: number, next: State, by: SettingDecision["by"], reason: string, evidence: SettingsEvidence | null = null, questId: string | null = null, threadId: string | null = null, reversible = true, repairMachines = false, ravenPreflight?: RavenProgramPins) {
+  private commit(revision: number, next: State, by: SettingDecision["by"], reason: string, evidence: SettingsEvidence | null = null, questId: string | null = null, threadId: string | null = null, reversible = true, repairMachines = false, raven?: RavenWrite) {
     const why = reasonSchema.parse(reason);
     if (evidence !== null) settingsEvidenceSchema.parse(evidence);
     const result = this.db.transaction(() => {
@@ -280,26 +296,38 @@ export class SettingsStore {
       const beforeRavens = settingsSchema.parse(mergeSettings(defaults, current.value.user)).ravens;
       const effective = settingsSchema.parse(mergeSettings(defaults, parsed.user));
       const changedRavens = !isDeepStrictEqual(beforeRavens, effective.ravens);
-      if (changedRavens && !ravenPreflight) throw new Error("Change commands and the home Keeper in Settings, Ravens, or apply a setup proposal to check the commands.");
+      if (changedRavens && !raven) throw new Error("Change raven settings in Settings, Ravens, with settings set, or by applying a setup proposal.");
       this.validate(effective);
-      if (ravenPreflight && Object.keys(ravenPreflight).length) {
-        for (const key of ["source", "reply"] as const) {
-          const pin = ravenPreflight[key];
-          if ((pin !== undefined || effective.ravens[key] !== beforeRavens[key]) && (pin?.path ?? "") !== effective.ravens[key])
-            throw new Error("A raven command changed during Apply; try again.");
-        }
-        const records = new KeeperStore(this.db);
-        records.put("ravenProgramPins", "active", { ...records.get("ravenProgramPins", "active"), ...ravenPreflight });
-      }
-      const undo = diff(current.value, parsed);
-      if (!undo.length && !repaired) return null;
+      const records = new KeeperStore(this.db);
+      const currentPins = records.get("ravenProgramPins", "active");
+      const before: RavenProgramPins = {}, after: RavenProgramPins = {};
       const changes = displayChanges(current.value, parsed);
+      for (const key of RAVEN_COMMAND_KEYS) {
+        const pin = raven?.pins[key];
+        if (pin === undefined && effective.ravens[key] === beforeRavens[key]) continue;
+        if (pin === undefined || (pin === null ? !raven?.restore && effective.ravens[key] !== "" : pin.path !== effective.ravens[key]))
+          throw new Error("A raven command changed during Apply; try again.");
+        before[key] = currentPins?.[key] ?? null;
+        after[key] = pin;
+        if (!isDeepStrictEqual(before[key], pin) && !changes.some(change => change.key === `ravens.${key}`))
+          changes.push({ key: `ravens.${key}`, from: beforeRavens[key], to: effective.ravens[key], kind: "pin" });
+      }
+      const undo = diff(current.value, parsed), hasPinChanges = !isDeepStrictEqual(before, after);
+      if (!undo.length && !hasPinChanges && !repaired) return null;
       if (repaired) changes.push({ key: "machines", from: "Invalid stored policy", to: parsed.user.machines ?? null,
         kind: parsed.user.machines === undefined ? "unset" : "set" });
       const id = randomUUID(), at = this.now();
+      const ravenPins = commandsIn(after).length > 0;
+      if (ravenPins) {
+        const active = { ...currentPins, ...after };
+        for (const key of RAVEN_COMMAND_KEYS) if (active[key] === null) delete active[key];
+        if (Object.keys(active).length) records.put("ravenProgramPins", "active", active);
+        else records.remove("ravenProgramPins", "active");
+        records.put("ravenPinUndo", id, { before, after });
+      }
       this.db.prepare("INSERT INTO tavern_setting_changes(id,at,by,reason,evidence,quest_id,thread_id,changes,undo_data) VALUES(?,?,?,?,?,?,?,?,?)")
         .run(id, at, by, why, evidence === null ? null : JSON.stringify(evidence), questId, threadId,
-          JSON.stringify(changes), JSON.stringify({ changes: undo, reversible: reversible && !repaired && !changedRavens } satisfies UndoData));
+          JSON.stringify(changes), JSON.stringify({ changes: undo, reversible: reversible && !repaired, ...(ravenPins ? { ravenPins: true } : {}), threadName: raven?.threadName } satisfies UndoData));
       this.db.prepare("UPDATE tavern_settings SET revision=revision+1,data=? WHERE id=1").run(JSON.stringify(persisted));
       this.version.value++;
       const row = this.db.prepare("SELECT * FROM tavern_setting_changes WHERE id=?").get(id) as ChangeRow;
@@ -308,22 +336,22 @@ export class SettingsStore {
     if (result) this.notifyChanged();
     return result;
   }
-  update(input: SettingsUpdate, threadId: string | null = null, ravenPreflight?: RavenProgramPins) {
+  update(input: SettingsUpdate, threadId: string | null = null, ravenPreflight?: RavenProgramPins, threadName?: string) {
     const parsed = settingsUpdateSchema.parse(input), current = this.state();
     if (current.revision !== parsed.revision) throw new SettingsConflict(current.revision);
     if (current.policy.state === "invalid" && (parsed.patch.machines && !own(parsed.patch.machines, "rules") || parsed.reset?.some(key => key.startsWith("machines."))))
       throw new Error("Repair machine placement with an explicit replacement rules array.");
     const next = patchState(current.value, parsed);
-    return this.commit(parsed.revision, next, "user", parsed.why, parsed.evidence ?? null, null, threadId, true, parsed.patch.machines?.rules !== undefined, ravenPreflight);
+    return this.commit(parsed.revision, next, threadId && ravenPreflight ? "agent" : "user", parsed.why, parsed.evidence ?? null, null, threadId, true, parsed.patch.machines?.rules !== undefined, ravenPreflight && { pins: ravenPreflight, threadName });
   }
   replace(user: SettingsPatch, pinned: SparseTunables, tuned: SparseTunables | undefined, revision: number, why: string, threadId: string | null = null) {
     const current = this.state();
     if (user.tavern?.ambientMotion !== undefined) user = { ...user, tavern: { ...user.tavern, hearthFlicker: user.tavern.ambientMotion !== "off" } };
     return this.commit(revision, { ...current.value, user, pinned, tuned: tuned ?? current.value.tuned }, "user", why, null, null, threadId, true, true);
   }
-  applySetup(patch: SettingLayers, revision: number, why: string, threadId: string | null, ravenPreflight?: RavenProgramPins) {
+  applySetup(patch: SettingLayers, revision: number, why: string, threadId: string | null, ravenPreflight?: RavenProgramPins, threadName?: string) {
     const current = this.state();
-    return this.commit(revision, setupLayers(current.value, patch), "user", why, null, null, threadId, true, false, ravenPreflight);
+    return this.commit(revision, setupLayers(current.value, patch), threadName ? "agent" : "user", why, null, null, threadId, true, false, ravenPreflight && { pins: ravenPreflight, threadName });
   }
   applyTuned(values: SparseTunables, why: string, evidence: SettingsEvidence, by: "tavern" | "user" = "tavern") {
     if (this.read().tuning.mode === "off") throw new Error("Tuning is off; only your settings and pins apply.");
@@ -355,14 +383,14 @@ export class SettingsStore {
     if (!Object.keys(values).length) delete next.overrides[questId];
     return this.commit(revision, next, "user", "Ended the quest override on the settings page.", null, questId, null, false);
   }
-  lastChangers(): Record<string, Pick<SettingDecision, "at" | "by" | "threadId">> {
+  lastChangers(): Record<string, Pick<SettingDecision, "at" | "by" | "threadId" | "threadName">> {
     const rows = this.db.prepare(`WITH changes AS (
-      SELECT json_extract(change.value,'$.key') AS key, at, by, thread_id AS threadId,
+      SELECT json_extract(change.value,'$.key') AS key, at, by, thread_id AS threadId, json_extract(undo_data,'$.threadName') AS threadName,
         ROW_NUMBER() OVER (PARTITION BY json_extract(change.value,'$.key') ORDER BY at DESC, audit.rowid DESC) AS position
       FROM tavern_setting_changes audit, json_each(audit.changes) change
       WHERE json_extract(change.value,'$.key') NOT LIKE 'overrides.%'
-    ) SELECT key, at, by, threadId FROM changes WHERE position=1`).all() as (Pick<SettingDecision, "at" | "by" | "threadId"> & {key: string})[];
-    return Object.fromEntries(rows.map(({key, ...row}) => [key, row]));
+    ) SELECT key, at, by, threadId, threadName FROM changes WHERE position=1`).all() as (Pick<SettingDecision, "at" | "by" | "threadId"> & {key: string; threadName: string | null})[];
+    return Object.fromEntries(rows.map(({ key, threadName, ...row }) => [key, threadName ? { ...row, threadName } : row]));
   }
   expire(questId: string) {
     const current = this.state();
@@ -372,7 +400,7 @@ export class SettingsStore {
     return this.commit(current.revision, next, "tavern", "Quest ended; its tuning overrides no longer apply.", null, questId, null, false);
   }
   undo(id: string, why: string, revision?: number) {
-    return this.db.transaction(() => {
+    return this.atomic(() => {
       const current = this.state();
       if (revision !== undefined && current.revision !== revision) throw new SettingsConflict(current.revision);
       const row = this.db.prepare("SELECT * FROM tavern_setting_changes WHERE id=?").get(id) as ChangeRow | undefined;
@@ -385,10 +413,12 @@ export class SettingsStore {
       if (!this.decision(row, current.value).undoable) throw new Error("These settings changed since that decision. Review the current values instead.");
       const next = structuredClone(current.value);
       for (const item of undo.changes) setPath(next, item.path, item.from, item.hadBefore);
-      const result = this.commit(current.revision, next, "user", why, null, row.quest_id);
+      const wasRavenChange = undo.changes.some(item => item.path.startsWith("user.ravens."));
+      const pins = undo.ravenPins ? this.ravenUndoPins(id)!.before : wasRavenChange ? {} : undefined;
+      const result = this.commit(current.revision, next, "user", why, null, row.quest_id, null, true, false, pins && { pins, restore: true });
       this.db.prepare("UPDATE tavern_setting_changes SET undone_at=? WHERE id=?").run(this.now(), id);
       return result;
-    })();
+    });
   }
   saveSuggestions(suggestions: TuningSuggestion[]) {
     this.db.transaction(() => {
