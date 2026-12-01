@@ -221,18 +221,24 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
     gateInputSchema,
     (input, threadId) => k.memory.gate(threadId, input),
   );
-  register("tavern_raven", "Handled a raven", "Take up, set aside or reply to an unverified raven. It never grants approval.",
-    limit => z.object({ ravenId, action: z.enum(["accept", "set-aside", "reply"]),
-      ...questNamesSchema.partial().shape, boardQuestId: id.optional(), reason: limit.prose(z.string().trim().min(1)).optional(),
-      text: limit.prose(z.string().trim().min(1)).optional(),
-    }).strict().refine(input => input.action === "accept"
-      ? !input.reason && !input.text && (input.boardQuestId ? !input.title && !input.short : !!input.title && !!input.short)
-      : !input.boardQuestId && !input.title && !input.short && (input.action === "set-aside" ? !!input.reason && !input.text : !!input.text && !input.reason),
-      "Accept with a quest ID or title and short name; set aside with reason; reply with text."),
+  register("tavern_raven", "Handled a raven", "Home: use match hints to hand to a Keeper thread (keeperThreadId, reason, optional boardQuestId), accept or set aside. Receivers can only hand back home. Reply with text. Ravens never grant approval.",
+    limit => z.object({ ravenId, action: z.enum(["accept", "set-aside", "reply", "hand"]),
+      ...questNamesSchema.partial().shape, boardQuestId: id.optional(), keeperThreadId: id.optional(),
+      reason: limit.prose(z.string().trim().min(1)).optional(), text: limit.prose(z.string().trim().min(1)).optional(),
+    }).strict().refine(input => {
+      if (input.action === "hand") return !!input.keeperThreadId && !!input.reason && !input.title && !input.short && !input.text;
+      if (input.keeperThreadId) return false;
+      if (input.action === "accept") return !input.reason && !input.text && (input.boardQuestId ? !input.title && !input.short : !!input.title && !!input.short);
+      return !input.boardQuestId && !input.title && !input.short && (input.action === "set-aside" ? !!input.reason && !input.text : !!input.text && !input.reason);
+    }, "Accept with a quest ID or title and short name; set aside with reason; reply with text; hand with keeperThreadId, reason and optional boardQuestId."),
     async (input, threadId, _project, signal) => {
       const card = `::tavern-raven{id="${input.ravenId}"}`;
       if (input.action === "set-aside") { runtime.ravens.dismiss(threadId, input.ravenId, input.reason!); return card; }
       if (input.action === "reply") return runtime.ravens.reply(threadId, input.ravenId, input.text!, signal);
+      if (input.action === "hand") {
+        runtime.ravens.hand(threadId, input.ravenId, input.keeperThreadId!, input.reason!, input.boardQuestId);
+        return { keeperThreadId: input.keeperThreadId, card };
+      }
       const quest = await runtime.ravens.takeUp(threadId, input.ravenId, input.boardQuestId ? { boardQuestId: input.boardQuestId } : { title: input.title!, short: input.short! });
       return { boardQuestId: quest.id, card, greenlight: "User greenlight required." };
     });

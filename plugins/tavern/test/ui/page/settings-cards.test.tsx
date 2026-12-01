@@ -73,6 +73,10 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(visible()).toEqual(["keepers.permanentQuietMinutes"]);
  filter("ravens.reply");
  expect(visible()).toEqual(["ravens.reply"]);
+ filter("Home thread");
+ expect(visible()).toEqual(["ravens.home"]);
+ filter("handoffsPerRaven");
+ expect(visible()).toEqual(["limits.ravens.handoffsPerRaven"]);
  filter("external ask answers");
  expect(s.getByRole("switch", { name: "Answer asks from ravens" }).closest("[hidden]")).toBeNull();
  filter("no-such-setting");
@@ -84,6 +88,34 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(results.querySelector("#tavern-settings-title-atmosphere")?.closest("[hidden]")).toBeNull();
  expect({ ...localStorage }).toEqual(storage);
 });
+it("distinguishes same-name Keeper threads and saves home without applying the command draft", async () => {
+ const view = structuredClone(settingsView);
+ const first = { charge: "elm", name: "Elm", threadTitle: "Lantern routing and the long-running watcher for the eastern road", threadId: "thr_elmfixture" };
+ const second = { charge: "rowan", name: "Elm", threadTitle: "Check the north bridge", threadId: "thr_rowanfixture" };
+ const save = vi.fn(() => {
+  view.effective.ravens.home = first.charge;
+  return { code: "ok", revision: ++view.revision, problems: [], settings: structuredClone(view) };
+ });
+ view.effective.ravens.home = second.charge;
+ const s = await section("ravens", view, { settingsUpdate: save, ravenFacts: () => ({ ...ravenFacts(), keepers: [first, second] }) });
+ await s.findByRole("option", { name: /^Elm · Lantern routing/ });
+ expect(s.getByRole("button", { name: "Elm · Check the north bridge · thr_rowanfixture" })).toBeTruthy();
+ const read = s.getByRole("textbox", { name: "Read command" }) as HTMLInputElement;
+ fireEvent.change(read, { target: { value: "/unsaved/reader" } });
+ fireEvent.change(s.getByRole("combobox", { name: "Home thread" }), { target: { value: first.charge } });
+ expect(save).not.toHaveBeenCalled();
+ if (process.env.TAVERN_CAPTURE_RAVENS === "1") {
+  const select = s.getByRole("combobox", { name: "Home thread" }) as HTMLSelectElement;
+  for (const option of select.options) option.toggleAttribute("selected", option.selected);
+  process.stdout.write(`HOME_SETTINGS_CAPTURE=${Buffer.from(s.container.innerHTML).toString("base64")}\n`);
+ }
+ fireEvent.click(s.getByRole("button", { name: "Save home thread" }));
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ patch: { ravens: { home: first.charge } } })));
+ await s.findByRole("button", { name: /^Elm · Lantern routing/ });
+ expect((s.getByRole("textbox", { name: "Read command" }) as HTMLInputElement).value).toBe("/unsaved/reader");
+
+});
+
 it("lets the user reapply current raven commands and shows why they stopped running", async () => {
  const view = structuredClone(settingsView);
  view.effective.ravens = { source: "/example/raven-reader", reply: "/example/raven-reply", home: "", answerAsks: true };

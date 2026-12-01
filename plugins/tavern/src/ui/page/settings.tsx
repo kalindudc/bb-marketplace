@@ -16,7 +16,7 @@ import { sendToolsSchema, type SendTools } from "../../shared/communication";
 import { SetupSettings } from "./setup";
 import { settingLabel } from "./settings-label";
 import { SETUP_CALLER_NOTICE } from "../../shared/setup";
-import { RavenSetupAuthor } from "./ravens";
+import { HOME_THREAD_HELP, HomeThreadPicker, RavenSetupAuthor } from "./ravens";
 import { alertRouteContract, type AlertRouteView, type HoldReason } from "../../shared/alert-route";
 import { insightsContract } from "../../shared/insights";
 import { rpcContract } from "../../shared/contract";
@@ -879,22 +879,16 @@ function LimitsSection() {
   }}</Shell>;
 }
 
-function RavenSettingsForm({ current, api }: { current: SettingsView["effective"]["ravens"]; api: Api }) {
-  const facts = experimental_useRpcQuery({ contract: rpcContract, method: "ravenFacts", input: null });
+function RavenSettingsForm({ current, api, facts }: { current: SettingsView["effective"]["ravens"]; api: Api; facts: ReturnType<typeof useRavenFacts> }) {
   const [draft, setDraft] = useState(current);
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => setDraft(prior => ({ ...prior, [key]: value }));
-  const edited = Object.fromEntries((["source", "reply", "home", "answerAsks"] as const).filter(key => draft[key] !== current[key]).map(key => [key, draft[key]]));
+  const edited = Object.fromEntries((["source", "reply", "answerAsks"] as const).filter(key => draft[key] !== current[key]).map(key => [key, draft[key]]));
   const reapply = !Object.keys(edited).length && !!(current.source || current.reply);
   const patch = reapply ? { source: current.source, reply: current.reply } : edited;
-  return <SettingsCard title="Source and home Keeper" hint="Use a source you trust for outside notes and typed replies. An agent can set up the commands; only you choose the home Keeper." glyph="raven">
+  return <SettingsCard title="Raven commands" hint="Use a source you trust for outside notes and typed replies. An agent can set up the commands for you." glyph="raven">
     <form onSubmit={event => { event.preventDefault(); void api.save({ ravens: patch }); }}>
       <Row label="Read command" setting="ravens.source" search="ravens.source read executable poll" help="Absolute path to an executable outside agent checkouts and thread storage. Leave empty to turn ravens off." control={id => <input id={id} type="text" className="tv-in" value={draft.source} autoComplete="off" onChange={event => change("source", event.target.value)} />} />
       <Row label="Reply command" setting="ravens.reply" search="ravens.reply send executable" help="Optional executable. Leave empty to keep Keeper replies in Tavern." control={id => <input id={id} type="text" className="tv-in" value={draft.reply} autoComplete="off" onChange={event => change("reply", event.target.value)} />} />
-      <Row label="Home Keeper" setting="ravens.home" search="ravens.home charge picker" help="Ravens with no clear match go here. Refresh Keeper carries this setting to the successor." control={id => <select id={id} className="tv-select" value={draft.home} onChange={event => change("home", event.target.value)}>
-        <option value="">None</option>
-        {draft.home && !facts.data?.keepers.some(k => k.charge === draft.home) && <option value={draft.home}>Current home (unavailable)</option>}
-        {facts.data?.keepers.map(keeper => <option key={keeper.charge} value={keeper.charge}>{keeper.name}</option>)}
-      </select>} />
       <Row label="Answer asks from ravens" setting="ravens.answerAsks" search="approve decline confirmation typed reply external ask answers" help="Only a typed reply from you can answer an ask shown in a Keeper’s raven reply." control={id => <Toggle id={id} checked={draft.answerAsks} disabled={api.pending} onChange={value => change("answerAsks", value)} />} />
       <div className="tv-raven-links"><button type="submit" className="btn sm pri" disabled={api.pending || !Object.keys(patch).length}>{reapply ? "Reapply commands" : "Apply"}</button>
         <span className="m">Apply checks each command you change with <code>--help</code> and records its file fingerprint.</span></div>
@@ -913,9 +907,19 @@ function RavenSettingsForm({ current, api }: { current: SettingsView["effective"
   </SettingsCard>;
 }
 
+const useRavenFacts = () => experimental_useRpcQuery({ contract: rpcContract, method: "ravenFacts", input: null });
+
 function RavensSection() {
   const api = useTavernSettings();
-  return <Shell api={api}>{data => <RavenSettingsForm key={JSON.stringify(data.effective.ravens)} current={data.effective.ravens} api={api} />}</Shell>;
+  const facts = useRavenFacts();
+  return <Shell api={api}>{({ effective: { ravens } }) => <>
+    <SettingsCard title="Raven routing" hint="Only you choose where ravens arrive." glyph="raven">
+      <Row label="Home thread" setting="ravens.home" search="ravens.home home thread keeper picker routing" help={HOME_THREAD_HELP}
+        control={id => <HomeThreadPicker key={ravens.home} id={id} current={ravens.home} keepers={facts.data?.keepers} home={facts.data?.home}
+          busy={api.pending} allowNone save={home => api.save({ ravens: { home } })} />} />
+    </SettingsCard>
+    <RavenSettingsForm key={JSON.stringify([ravens.source, ravens.reply, ravens.answerAsks])} current={ravens} api={api} facts={facts} />
+  </>}</Shell>;
 }
 
 export const SETTINGS_SECTIONS = [

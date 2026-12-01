@@ -17,6 +17,25 @@ function populate(f: ReturnType<typeof setup>) {
   f.db.prepare("INSERT INTO tavern_events(at,keeper_thread_id,board_quest_id,actor,type,text,data) VALUES(1,NULL,NULL,?,?,?,?)").run('{"kind":"tavern"}', "backup.fixture", "A private note", '{}');
 }
 describe("Tavern records snapshots", () => {
+  it("round-trips hand-off and match hints without exporting active outside ask offers", () => {
+    const source = setup(), target = setup();
+    try {
+      const note = { id: "k7m2", keeperThreadId: "elm", at: 1, arrivedAt: 2, assignedAt: 3, line: "Check the lantern",
+        link: "https://chat.example/note/42", links: [], matchedQuestIds: ["q"], matches: [{ questId: "q", keeperThreadId: "elm" }],
+        state: "waiting", reason: "Matched a quest", outcome: null, questId: "q", reply: null, handoffs: 1, nextAskHandle: 3 };
+      const put = source.db.prepare("INSERT INTO tavern_records(kind,id,data) VALUES(?,?,?)");
+      put.run("ravens", note.id, JSON.stringify(note));
+      put.run("ravenAskOffers", note.id, JSON.stringify({ source: "/local/reader", nextHandle: 3, entries: [] }));
+      const snapshot = source.records.capture();
+      const invalid = structuredClone(snapshot);
+      invalid.tables.tavern_records!.rows.find(row => row.kind === "ravens")!.data = JSON.stringify({ ...note, handoffs: -1 });
+      expect(() => target.records.restore(invalid)).toThrow();
+      target.records.restore(snapshot);
+      const data = target.db.prepare("SELECT data FROM tavern_records WHERE kind='ravens' AND id=?").pluck().get(note.id);
+      expect(JSON.parse(String(data))).toEqual(note);
+      expect(target.db.prepare("SELECT 1 FROM tavern_records WHERE kind='ravenAskOffers'").get()).toBeUndefined();
+    } finally { source.db.close(); target.db.close(); }
+  });
   it("restores legacy done, stopped and archived-release members with import events", () => {
     const source = setup(), target = setup();
     try {

@@ -82,13 +82,20 @@ export function questLinks(k: Keeper): QuestLinks[] {
   });
 }
 
-export function routeRaven(links: readonly string[], quests: readonly QuestLinks[], home: string | null) {
+export function ravenMatchReason(matches: ReadonlyArray<{ keeperThreadId: string }>, owners = new Set(matches.map(match => match.keeperThreadId))) {
+  return owners.size > 1 ? "Multiple Keepers match; ask the user if the context is unclear."
+    : matches.length ? "Matched recorded links on a live quest." : "No live quest matched.";
+}
+
+export function routeRaven(links: readonly string[], quests: readonly QuestLinks[], home: string | null, homeConfigured = home !== null) {
   const keys = new Set(linkKeys(links));
   const matched = quests.filter(quest => quest.keys.some(key => keys.has(key)));
-  const owners = new Set(matched.map(quest => quest.keeper));
+  const matches = matched.map(quest => ({ questId: quest.id, keeperThreadId: quest.keeper }));
+  const owners = new Set(matches.map(match => match.keeperThreadId));
   return {
-    keeper: owners.size === 1 ? matched[0]!.keeper : home,
+    keeper: homeConfigured ? home : owners.size === 1 ? matched[0]!.keeper : null,
     questIds: matched.map(quest => quest.id),
-    reason: owners.size > 1 ? "Multiple Keepers match; ask the user if the context is unclear." : matched.length ? "Matched recorded links on a live quest." : "No live quest matched; routed to the home Keeper.",
+    matches,
+    reason: ravenMatchReason(matches, owners),
   };
 }

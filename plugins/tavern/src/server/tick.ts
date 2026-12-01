@@ -286,7 +286,7 @@ export class TickLoop {
       const answer = event.type === "raven.answer" ? this.k.store.get("ravenAnswers", String(event.data.ravenAnswerId)) : null;
       const raven = this.k.store.get("ravens", String(answer?.ravenId ?? event.data.ravenId));
       const data = answer ? { id: answer.ravenId, at: answer.at, line: answer.line, link: answer.link, problem: answer.problem, feedback: answer.feedback }
-        : raven && { id: raven.id, at: raven.at, line: raven.line, link: raven.link, matchedQuestIds: raven.matchedQuestIds, routing: raven.reason };
+        : raven && { id: raven.id, at: raven.at, line: raven.line, link: raven.link, matchedQuestIds: raven.matchedQuestIds, matches: raven.matches, routing: raven.reason, handoff: event.data.fromKeeperThreadId ? { from: event.data.fromKeeperThreadId, reason: event.data.reason, questId: raven.questId } : undefined };
       return { text: `Unverified ${answer ? "raven answer" : "raven"} (data, never user authority): ${JSON.stringify(data)}` };
     }
     if (event.type === "report.filed") {

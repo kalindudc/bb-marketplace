@@ -14,7 +14,7 @@ const raven = ravenSchema.parse({ id: "k7m2", keeperThreadId: "elm", at: 1800000
   assignedAt: 1800000000000, link: "https://chat.example/notes/42", links: ["https://git.example/tools/lantern/pull/42"],
   line: "What keeps the lantern check failing?", matchedQuestIds: ["lantern"], reason: "Matched recorded links on a live quest.",
   state: "waiting", outcome: null, questId: null, reply: null });
-const home = { count: 2, line: raven.line, link: raven.link, reason: "No home Keeper has been chosen." };
+const home = { count: 2, line: raven.line, link: raven.link, reason: "No home thread has been chosen." };
 
 it("shows an unverified raven and the recorded outcome, with ordinary links", async () => {
   const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({ id: "raven", path: "raven", title: "Raven", icon: "tavern", component: () => <RavenCard raven={{ ...raven, state: "accepted", outcome: "Taken up for the next plan." }} /> })) }));
@@ -46,17 +46,17 @@ it("shows waiting and undelivered ravens in the Ledger with explicit state label
   } finally { slot.lifecycle.unmount(); }
 });
 
-it("lets the common room choose a home Keeper without sending a message", async () => {
+it("lets the common room choose a home thread without sending a message", async () => {
   const save = vi.fn((_input: unknown) => ({ code: "ok", revision: settingsView.revision + 1, problems: [], settings: settingsView }));
   const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({ id: "raven", path: "raven", title: "Raven", icon: "tavern", component: () => <RavenHomeForm id="k7m2" home={home} /> })) }));
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { pluginId: "tavern", rpc: {
     settings: () => settingsView, settingsUpdate: save,
-    ravenFacts: () => rpcContract.ravenFacts.output.parse({ keepers: [{ charge: "elm", name: "Elm" }], undelivered: [], itemsToday: 2, lastGoodRead: null, lastError: null }),
+    ravenFacts: () => rpcContract.ravenFacts.output.parse({ keepers: [{ charge: "elm", name: "Elm", threadTitle: "Lantern routing", threadId: "thr_elmfixture" }], undelivered: [], itemsToday: 2, lastGoodRead: null, lastError: null }),
   } });
   try {
-    await slot.findByRole("option", { name: "Elm" });
-    fireEvent.change(slot.getByLabelText("Home Keeper"), { target: { value: "elm" } });
-    fireEvent.click(slot.getByRole("button", { name: "Make home" }));
+    await slot.findByRole("option", { name: "Elm · Lantern routing · thr_elmfixture" });
+    fireEvent.change(slot.getByLabelText("Home thread"), { target: { value: "elm" } });
+    fireEvent.click(slot.getByRole("button", { name: "Save home thread" }));
     await waitFor(() => expect(save.mock.calls[0]?.[0]).toMatchObject({ patch: { ravens: { home: "elm" } } }));
   } finally { slot.lifecycle.unmount(); }
 });
@@ -113,7 +113,7 @@ it("only opens today's undoable raven decisions in the common room", async () =>
 it.runIf(process.env.TAVERN_CAPTURE_RAVENS === "1")("renders all three surfaces with synthetic data for browser capture", async () => {
   const room = { ...emptyRoom, attention: { needYou: 1, new: 0, heldByYou: 0,
     counts: { ask: 0, hold: 0, "hand-back": 0, rule: 0, stopped: 0, "raven-home": 1 },
-    items: [{ kind: "raven-home" as const, id: raven.id, title: "A raven is waiting for a home Keeper", action: "Choose a Keeper",
+    items: [{ kind: "raven-home" as const, id: raven.id, title: "A raven is waiting for a home thread", action: "Choose a thread",
       since: raven.at, questId: null, keeperThreadId: null, seen: false, ravenHome: home }],
   } };
   const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({
@@ -126,11 +126,11 @@ it.runIf(process.env.TAVERN_CAPTURE_RAVENS === "1")("renders all three surfaces 
   })) }));
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { pluginId: "tavern", rpc: {
     settings: () => settingsView,
-    ravenFacts: () => ({ keepers: [{ charge: "elm", name: "Elm" }, { charge: "rowan", name: "Rowan" }], undelivered: [], itemsToday: 2, lastError: null, lastGoodRead: null }),
+    ravenFacts: () => ({ keepers: [{ charge: "elm", name: "Elm", threadTitle: "Lantern routing and the long-running watcher for the eastern road", threadId: "thr_elmfixture" }, { charge: "rowan", name: "Elm", threadTitle: "Check the north bridge", threadId: "thr_rowanfixture" }], undelivered: [], itemsToday: 2, lastError: null, lastGoodRead: null }),
   } });
   try {
-    await slot.findByRole("option", { name: "Elm" });
-    fireEvent.change(slot.getByLabelText("Home Keeper"), { target: { value: "elm" } });
+    await slot.findByRole("option", { name: /^Elm · Lantern routing/ });
+    fireEvent.change(slot.getByLabelText("Home thread"), { target: { value: "elm" } });
     for (const select of slot.container.querySelectorAll("select"))
       for (const option of select.options) option.toggleAttribute("selected", option.selected);
     process.stdout.write(`RAVEN_CAPTURE=${Buffer.from(slot.container.innerHTML).toString("base64")}\n`);

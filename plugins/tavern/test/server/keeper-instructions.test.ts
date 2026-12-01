@@ -65,7 +65,7 @@ it("does not grow the integrated pre-F1 loaded instruction budget, including the
   const mergeTargetDelta = Buffer.byteLength(JSON.stringify(targetProperties)) - Buffer.byteLength(JSON.stringify(priorTarget));
   const askSchemaDelta = 1 + Buffer.byteLength(JSON.stringify({ operation, mergeAskId, action, reason, askId, replaces })) + mergeTargetDelta;
   const raven = registered.mock.calls.find(([tool]) => tool.name === "tavern_raven")![0];
-  expect(raven.parameters).toMatchObject({ properties: { action: { enum: ["accept", "set-aside", "reply"] } } });
+  expect(raven.parameters).toMatchObject({ properties: { action: { enum: ["accept", "set-aside", "reply", "hand"] }, keeperThreadId: { type: "string" } } });
   const ravenStructure = Buffer.byteLength(JSON.stringify(raven)) - Buffer.byteLength(raven.name + raven.description + "Handled a raven");
   const structure = ravenStructure + Buffer.byteLength(JSON.stringify(keep)) - Buffer.byteLength(keep.name + keep.description + "Kept a party member")
     + Buffer.byteLength(JSON.stringify(refresh)) - Buffer.byteLength(refresh.name + refresh.description + "Requested Keeper refresh");

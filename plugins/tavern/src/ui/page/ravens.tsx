@@ -1,7 +1,7 @@
 import { experimental_useRpcMutation, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useId, useState, type CSSProperties } from "react";
 import { rpcContract } from "../../shared/contract";
-import { httpsLink, ravenId, type Raven } from "../../shared/raven";
+import { httpsLink, ravenId, type Raven, type RavenKeeper } from "../../shared/raven";
 import type { AttentionItem } from "../../shared/attention";
 import { settingsContract, type RavenSetupHistory } from "../../shared/settings";
 import { clockTime, glowVars, TimeAgo, useToday } from "../kit";
@@ -27,7 +27,12 @@ export function RavenCard({ raven, answerAsks = true }: { raven: Raven; answerAs
     <p className="tv-raven-meta"><time dateTime={new Date(raven.at).toISOString()}>{clockTime(raven.at)}</time><State raven={raven} /></p>
     {raven.line && <blockquote data-content>{raven.line}</blockquote>}
     <p data-content>{raven.reason}</p>
-    {raven.matchedQuestIds.length > 0 && <div className="tv-raven-links" aria-label="Matched quests">{raven.matchedQuestIds.map((id, index) => <button type="button" key={id} className="btn sm" onClick={() => navigate.toPluginPanel("tavern", { subPath: `quest/${id}` })}>Matched quest{raven.matchedQuestIds.length > 1 ? ` ${index + 1}` : ""}</button>)}</div>}
+    {raven.matchedQuestIds.length > 0 && <ul className="lg-rows tv-raven-list" aria-label="Matched quest hints">{raven.matchedQuestIds.map((id, index) => {
+      const keeper = raven.matches?.find(match => match.questId === id)?.keeperThreadId;
+      return <li key={id}><button type="button" className="btn sm" onClick={() => navigate.toPluginPanel("tavern", { subPath: `quest/${id}` })}>Matched quest{raven.matchedQuestIds.length > 1 ? ` ${index + 1}` : ""}</button>
+        {keeper && <> · Keeper thread <button type="button" className="lnk-btn act" title={keeper} onClick={() => navigate.toThread(keeper)}>{keeper}</button></>}</li>;
+    })}</ul>}
+    {!!raven.handoffs && <p>Hand-offs: {raven.handoffs}{raven.keeperThreadId && <> · With <button type="button" className="lnk-btn act" title={raven.keeperThreadId} onClick={() => navigate.toThread(raven.keeperThreadId!)}>{raven.keeperThreadId}</button></>}</p>}
     <div className="tv-raven-links"><Source link={raven.link} />{raven.links.filter(link => link !== raven.link).map((link, i) => <Source key={link} link={link} label={`Context link ${i + 1}`} />)}</div>
     {raven.outcome && <p><strong>Outcome:</strong> <span data-content>{raven.outcome}</span></p>}
     {raven.questId && <button type="button" className="btn sm" onClick={() => navigate.toPluginPanel("tavern", { subPath: `quest/${raven.questId}` })}>Open quest and approvals</button>}
@@ -56,7 +61,8 @@ export function RavensLedger({ ravens }: { ravens: Raven[] }) {
     <ul className="lg-rows tv-raven-list">{ravens.map(raven => <li key={raven.id}>
       <div className="tv-raven-meta"><button type="button" className="lnk-btn act" onClick={() => navigate.toPluginPanel("tavern", { subPath: `raven/${raven.id}` })}>Raven {raven.id}</button><State raven={raven} /><time dateTime={new Date(raven.at).toISOString()}>{clockTime(raven.at)}</time></div>
       {raven.line && <p data-content>{raven.line}</p>}
-      {raven.outcome && <p data-content>{raven.outcome}</p>}<Source link={raven.link} />
+      {raven.outcome && <p data-content>{raven.outcome}</p>}
+      {!!raven.handoffs && <p>Hand-offs: {raven.handoffs}</p>}<Source link={raven.link} />
     </li>)}</ul>
   </section>;
 }
@@ -104,37 +110,63 @@ export function RavenSetupDecisions({ history, commonRoom = false }: { history?:
   </section>;
 }
 
+const keeperThreadLabel = ({ name, threadTitle, threadId }: RavenKeeper) => `${name} · ${threadTitle ?? "Untitled thread"} · ${threadId}`;
+export const HOME_THREAD_HELP = "One Keeper thread receives every new raven and hands it to the right Keeper. Other threads with the same character do not receive ravens automatically. Refresh Keeper passes the home to its successor thread.";
+
+export function HomeThreadPicker({ id, current, keepers, home, busy, allowNone = false, save }: {
+  id: string; current: string; keepers?: RavenKeeper[]; home?: RavenKeeper | null; busy: boolean; allowNone?: boolean;
+  save: (charge: string) => Promise<unknown>;
+}) {
+  const navigate = useBbNavigate();
+  const [selected, setSelected] = useState(current);
+  const [error, setError] = useState<string | null>(null);
+  const liveHome = keepers?.find(keeper => keeper.charge === current);
+  const currentHome = liveHome ?? (home?.charge === current ? home : undefined);
+  const candidate = keepers?.find(keeper => keeper.charge === selected);
+  const make = async () => {
+    setError(null);
+    try { await save(selected); }
+    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  };
+  return <div className="tv-home-thread">
+    <p className="tv-home-current">Current home: {currentHome
+      ? <><button type="button" className="lnk-btn act" title={keeperThreadLabel(currentHome)} onClick={() => navigate.toThread(currentHome.threadId)}>{keeperThreadLabel(currentHome)}</button>{!liveHome && " (unavailable)"}</>
+      : current ? "Unavailable" : "None"}</p>
+    <select className="tv-select" id={id} value={selected} title={candidate ? keeperThreadLabel(candidate) : undefined}
+      disabled={busy || !keepers || (!keepers.length && !(allowNone && current))} onChange={event => setSelected(event.target.value)}>
+      <option value="" disabled={!allowNone}>{allowNone ? "None" : keepers?.length === 0 ? "No live top-level Keepers" : "Choose a Keeper thread"}</option>
+      {current && !liveHome && <option disabled value={current}>{currentHome ? keeperThreadLabel(currentHome) : "Current home"} (unavailable)</option>}
+      {keepers?.map(keeper => <option key={keeper.threadId} value={keeper.charge}>{keeperThreadLabel(keeper)}</option>)}
+    </select>
+    {candidate && selected !== current && <p className="tv-home-current">Selected: {keeperThreadLabel(candidate)}</p>}
+    <button className="btn sm pri" type="button" disabled={busy || current === selected || (!candidate && !(allowNone && !selected))} onClick={() => void make()}>Save home thread</button>
+    {error && <p className="tv-problem" role="alert">{error}</p>}
+  </div>;
+}
+
 export function RavenHomeForm({ id, home }: { id: string; home: NonNullable<AttentionItem["ravenHome"]> }) {
   const field = useId();
-  const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
   const facts = experimental_useRpcQuery({ contract: rpcContract, method: "ravenFacts", input: null });
   const settings = experimental_useRpcQuery({ contract: settingsContract, method: "settings", input: null });
   const save = experimental_useRpcMutation({ contract: settingsContract, method: "settingsUpdate" });
   const drop = experimental_useRpcMutation({ contract: rpcContract, method: "dropWaitingRaven" });
   const busy = save.isPending || drop.isPending;
-  const make = async () => {
-    if (!selected || !settings.data) return;
-    setError(null);
-    try {
-      const result = await save.mutate({ revision: settings.data.revision, patch: { ravens: { home: selected } }, why: "Chose the ravens’ home Keeper." });
-      if (result.code !== "ok") { setError(result.problems[0]?.message ?? "Settings changed. Try again."); await settings.refetch(); }
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+  const choose = async (charge: string) => {
+    if (!settings.data) return;
+    const result = await save.mutate({ revision: settings.data.revision, patch: { ravens: { home: charge } }, why: "Chose the ravens’ home thread." });
+    void settings.refetch();
+    if (result.code !== "ok") throw new Error(result.problems[0]?.message ?? "Settings changed. Try again.");
   };
+  const current = settings.data?.effective.ravens.home ?? "";
   return <div className="tv-raven tv-raven-home">
     <p>{home.count} {home.count === 1 ? "raven" : "ravens"} waiting · Unverified</p>
     {home.line && <blockquote data-content>{home.line}</blockquote>}
     <p data-content>{home.reason}</p><Source link={home.link} />
-    <label htmlFor={field}>Home Keeper</label>
-    <select className="tv-select" id={field} value={selected} disabled={busy || !facts.data?.keepers.length} onChange={event => setSelected(event.target.value)}>
-      <option value="">{facts.data?.keepers.length === 0 ? "No top-level Keepers" : "Choose a Keeper"}</option>
-      {facts.data?.keepers.map(keeper => <option key={keeper.charge} value={keeper.charge}>{keeper.name}</option>)}
-    </select>
-    <p>The home Keeper takes these ravens and later ones with no clear match. Nothing starts when you set this raven aside.</p>
-    <div className="tv-raven-links">
-      <button className="btn sm pri" type="button" disabled={busy || !selected || !settings.data} onClick={() => void make()}>Make home</button>
-      <button className="btn sm" type="button" disabled={busy} onClick={() => { setError(null); void drop.mutate({ id }).catch(err => setError(String(err))); }}>Set aside</button>
-    </div>
+    <label htmlFor={field}>Home thread</label>
+    <p>{HOME_THREAD_HELP}</p>
+    <HomeThreadPicker key={current} id={field} current={current} keepers={facts.data?.keepers} home={facts.data?.home} busy={busy || !settings.data} save={choose} />
+    <button className="btn sm" type="button" disabled={busy} onClick={() => { setError(null); void drop.mutate({ id }).catch(err => setError(String(err))); }}>Set aside</button>
     {(error || facts.error || settings.error) && <p className="tv-problem" role="alert">{error ?? facts.error?.message ?? settings.error?.message}</p>}
   </div>;
 }

@@ -19,6 +19,7 @@ export const LIMIT_FIELDS = {
     toolResultChars: { ...bound("Agent tool result size", "characters", 18000, 64000, "Protects model context from long tool results. Only the returned text is clipped; saved work stays intact.", true), min: 512 },
   },
   ravens: {
+    handoffsPerRaven: bound("Hand-offs per raven", "ravens", 4, 1000, "Stops passing the same raven back and forth after this many hand-offs."),
     keeperRavensPerHour: bound("Ravens per Keeper per hour", "ravens", 10, 1000, "Records excess ravens as not delivered instead of filling a Keeper’s queue."),
     factsPerTick: bound("Raven facts per tick", "facts", 3, 100, "Bounds the number of raven and answer facts that ride a Keeper tick."),
     lineChars: bound("Raven line length", "characters", 280, 16000, "Clips the addressed source line, never storing the rest of the conversation."),

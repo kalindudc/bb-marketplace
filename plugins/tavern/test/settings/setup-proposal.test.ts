@@ -95,7 +95,7 @@ it("lets an agent apply raven programs and the switch, records who, and restores
   expect(applied.exitCode, applied.stderr).toBe(0);
   const result = JSON.parse(applied.stdout);
   expect(result).toMatchObject({ applied: true, decisionId: expect.any(String),
-    homeKeeperInstructions: expect.stringMatching(/Settings.*Ravens.*Home Keeper.*Ravens waiting for a home.*no clear quest match/) });
+    homeKeeperInstructions: expect.stringMatching(/Settings.*Ravens.*Home thread.*Save home thread.*Ravens waiting for a home.*every new raven/) });
   expect(pins()).toMatchObject({
     source: { path: "/opt/bin/new-reader", hostId: "home", pin: { sha256: "b".repeat(64), mode: 0o755 } },
     reply: { path: "/opt/bin/new-reply", hostId: "home", pin: { sha256: "b".repeat(64), mode: 0o755 } },
@@ -113,6 +113,23 @@ it("lets an agent apply raven programs and the switch, records who, and restores
   expect(f.ravenHelp).toHaveBeenCalledTimes(4);
 });
 
+it("undoes a home-thread save without checking the read or reply command", async () => {
+  const f = await fixture();
+  const k = new Keeper(new KeeperStore(f.db), fakePort());
+  k.bind("previous", "keeper", "wren", "project");
+  k.bind("next", "keeper", "wren", "project");
+  const pick = (home: string, revision: number) => f.rpc("settingsUpdate", { revision, patch: { ravens: { home } }, why: "Choose a home thread" });
+  expect(await pick("previous", 0)).toMatchObject({ code: "ok", revision: 1 });
+  const saved = await pick("next", 1) as { decisionId: string };
+  expect(saved).toMatchObject({ code: "ok", revision: 2, decisionId: expect.any(String) });
+  expect(await f.rpc("room", {})).toMatchObject({ ravenSetup: { decisions: [{ id: saved.decisionId, undoable: true }, expect.any(Object)] } });
+  expect(await f.rpc("ravenFacts", null)).toMatchObject({ home: { threadId: "next" } });
+  expect(await f.rpc("settingsUndo", { id: saved.decisionId, revision: 2, why: "Return to the previous home thread" })).toMatchObject({ code: "ok", revision: 3 });
+  expect((await f.read()).effective.ravens.home).toBe("previous");
+  expect(await f.rpc("ravenFacts", null)).toMatchObject({ home: { threadId: "previous" } });
+  expect(f.ravenHelp).not.toHaveBeenCalled();
+});
+
 it("lets an agent apply a raven-only setup, not one that changes the home or another setting", async () => {
   const f = await fixture();
   const read = '[ravens]\nsource = "/opt/bin/read-ravens"\nanswer_asks = false\n';
@@ -127,7 +144,7 @@ it("lets an agent apply a raven-only setup, not one that changes the home or ano
   expect(f.ravenHelp).not.toHaveBeenCalled();
   const result = await f.run(["apply", p.id], "other-actor");
   expect(result.exitCode, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toMatchObject({ state: "applied", homeKeeperInstructions: expect.stringContaining("Home Keeper") });
+  expect(JSON.parse(result.stdout)).toMatchObject({ state: "applied", homeKeeperInstructions: expect.stringContaining("Home thread") });
   expect((await f.read()).history[0]).toMatchObject({ threadId: "other-actor", threadName: "Raven helper", undoable: true });
 });
 

@@ -79,7 +79,14 @@
 .tavern .lg-rows.tv-raven-list > li { display: block; padding-block: .45rem; overflow-wrap: anywhere; }
 .tv-raven-list > li > p { margin-block: .3rem; }
 .tv-raven-home { display: grid; justify-items: start; gap: .35rem; }
-.tv-raven-home select { max-width: 100%; }
+.tavern .tv-home-thread { display: grid; justify-items: start; gap: 8px; width: 100%; min-width: 0; }
+.tavern .tv-home-thread .tv-select { max-width: 100%; width: 100%; text-overflow: ellipsis; }
+.tavern .tv-home-thread .tv-home-current { margin: 0; overflow-wrap: anywhere; }
+.tavern .tv-home-thread .lnk-btn { display: inline-block; max-width: 100%; padding-inline: 0; text-align: start; white-space: normal; overflow-wrap: anywhere; text-decoration: underline; }
+@media (max-width: 560px), (pointer: coarse) {
+  .tavern .tv-home-thread select.tv-select { min-height: 44px; font-size: 16px; }
+  .tavern .tv-home-thread :is(.btn, .lnk-btn), .tavern .tv-raven-home > .btn { min-height: 44px; }
+}
 .tv-raven-reply { border-block-start: 1px solid var(--border); margin-top: .65rem; padding-top: .45rem; }
 .tv-raven-reply p { white-space: pre-wrap; }
 .tavern.twidget.glow::before { background: radial-gradient(ellipse calc(var(--glow-w, 90%) * .8) calc(var(--glow-h, 60%) * .75) at var(--glow-x, 46%) var(--glow-y, 10%), color-mix(in oklab, var(--tavern-glow) 50%, transparent), transparent 70%); }

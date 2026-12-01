@@ -2,7 +2,7 @@
 
 The main table uses snake_case paths for TOML. The Limits table uses the camelCase keys shown in CLI output and limit notices. A value omitted from a settings file normally inherits its default. Use Tavern Settings for user changes; the CLI's preview does not change anything.
 
-- User: only the user can make the change. For ravens, only the home Keeper is user-only. The commands and ask-answer switch follow Granted for Keepers, Smiths and unscoped agents. Rangers and Wardens cannot apply them. Other setup proposals still wait for the user to apply them. You can set forge commands on the Settings page or by applying a setup proposal, not through the settings CLI or a backup restore.
+- User: only the user can make the change. For ravens, only the home thread is user-only. The commands and ask-answer switch follow Granted for Keepers, Smiths and unscoped agents. Rangers and Wardens cannot apply them. Other setup proposals still wait for the user to apply them. You can set forge commands on the Settings page or by applying a setup proposal, not through the settings CLI or a backup restore.
 - Granted: the user can change it, and the settings CLI accepts an agent write while `tavern.agents_may_change_settings` is on. The thread’s shell scope still applies.
 - Plain: like Granted, but only a plain bb thread can apply it as an agent. Tavern-managed and archived member threads cannot apply guardrail changes.
 - Tuned: Tavern can also change the effective value when tuning applies. A pin keeps the user's value. A per-quest override is available for only the two rows that name it.
@@ -38,7 +38,7 @@ The main table uses snake_case paths for TOML. The Limits table uses the camelCa
 | `tavern.verified_pose_minutes` | Sets how long a character holds the verified pose. | `10` | User; Granted |
 | `ravens.source` | Absolute path to the trusted raven reader. Empty turns off new reads. | `""` | User; Granted |
 | `ravens.reply` | Absolute path to the trusted reply executable. Empty keeps replies in Tavern. | `""` | User; Granted |
-| `ravens.home` | Charge of the top-level Keeper for unmatched or tied ravens. Empty leaves them in the common room. | `""` | User only |
+| `ravens.home` | The top-level Keeper thread that receives every new raven. Save it separately with **Save home thread**. The stored charge follows Refresh Keeper. If unset, clear matches still go directly to their Keepers. If the chosen thread is unavailable, ravens wait in the common room. | `""` | User only |
 | `ravens.answer_asks` | Lets authenticated typed replies answer asks shown in a Keeper’s raven reply. Off leaves replies as context only. | `true` | User; Granted |
 | `away.never_while_closed` | Lists kinds to stop in the next Closing time window. | `["merge","deploy","production","sends-as-you","delete","other-writes"]` | User |
 | `away.default_end_state` | Preselects the outcome to aim for at the next Closing time. | `"drafts-ready"` | User; Plain |
@@ -118,7 +118,8 @@ Open Settings, Limits for storage and delivery budgets. Only the user or a plain
 | `limits.journal.reminderBytes` (Advanced) | 4,096 bytes | Journal reminders leave room for the rest of the thread's prompt. |
 | `limits.transport.draftBodyChars` (Advanced) | 8,000 characters | Exact send-as-you drafts remain small enough to save and deliver intact for approval. |
 | `limits.transport.toolResultChars` (Advanced) | 18,000 characters | Returned tool text does not fill the model's context. Saved work is unchanged, and status can read it in smaller pages. |
-| `limits.ravens.keeperRavensPerHour` | 10 ravens | Records excess ravens as not delivered. |
+| `limits.ravens.keeperRavensPerHour` | 10 ravens | Records excess first deliveries as not delivered; refuses hand-offs above the limit. |
+| `limits.ravens.handoffsPerRaven` | 4 hand-offs | Stops passing the same raven back and forth. |
 | `limits.ravens.factsPerTick` | 3 facts | Bounds raven and answer facts in one Keeper tick. |
 | `limits.ravens.lineChars` | 280 characters | Clips the addressed note or answer. |
 | `limits.ravens.linksPerRaven` | 10 context links | Keeps unique context links in addition to the source link. |

@@ -157,7 +157,7 @@ export class AttentionSnapshot {
     if (roomFields) {
       const waiting = waitingForRavenHome(store), first = waiting[0];
       if (first) add({ id: first.id, kind: "raven-home", questId: null, keeperThreadId: null, since: first.arrivedAt,
-        title: "A raven is waiting for a home Keeper", action: "Choose a Keeper",
+        title: "A raven is waiting for a home thread", action: "Choose a thread",
         ravenHome: { count: waiting.length, line: first.line, link: first.link, reason: first.reason } });
     }
     for (const ask of this.asks) add({ id: ask.id, kind: "ask", questId: ask.boardQuestId, keeperThreadId: ask.keeperThreadId, title: ask.question, action: "Answer", since: ask.createdAt });

@@ -35,13 +35,92 @@ it("matches thread roots, pull requests and repository branches, not arbitrary U
   for (const junk of ["http://git.example/tools/lantern/pull/42", "https://a:b@git.example/tools/lantern/pull/42", "https://git.example/path", "main", "https://git.example/tools/lantern/pull/0"]) expect(ravenLinkKey(junk)).toBeNull();
 });
 
-it("routes each match independently, and sends ties between Keepers home", () => {
+it("routes every raven to a configured home without losing the match hints", () => {
   const matches = [{ id: "a", keeper: "elm", keys: [ravenLinkKey(root)!] }, { id: "b", keeper: "ash", keys: [ravenLinkKey(pr)!] }];
-  expect(routeRaven([reply], matches, "home")).toMatchObject({ keeper: "elm", questIds: ["a"] });
-  expect(routeRaven([pr], matches, "home")).toMatchObject({ keeper: "ash", questIds: ["b"] });
+  expect(routeRaven([reply], matches, "home")).toMatchObject({ keeper: "home", questIds: ["a"], matches: [{ questId: "a", keeperThreadId: "elm" }] });
+  expect(routeRaven([pr], matches, "home")).toMatchObject({ keeper: "home", questIds: ["b"] });
   expect(routeRaven([pr, reply], matches, "home")).toMatchObject({ keeper: "home", questIds: ["a", "b"], reason: expect.stringMatching(/multiple/i) });
-  expect(routeRaven([pr, reply], matches.map(q => ({ ...q, keeper: "elm" })), "home")).toMatchObject({ keeper: "elm", questIds: ["a", "b"] });
+  expect(routeRaven([reply], matches, null)).toMatchObject({ keeper: "elm", questIds: ["a"] });
+  expect(routeRaven([pr, reply], matches, null).keeper).toBeNull();
+  expect(routeRaven([reply], matches, null, true).keeper).toBeNull();
   expect(routeRaven([], matches, null).keeper).toBeNull();
+});
+
+it.each([["lead", false, "lead"], ["lead", true, null], ["", false, "elm"]] as const)(
+  "routes a matched note with home=%s archived=%s to %s and records its hint", async (home, archived, recipient) => {
+    const f = withHome(setup(), home);
+    f.k.bind("elm", "keeper", "wren", "project");
+    const quest = await seedQuest(f.k, "elm", "Review", "Draft");
+    f.k.store.recordPullRequest({ keeperThreadId: "elm", boardQuestId: quest.id, projectId: "project",
+      url: pr, forge: null, head: "story", base: "main", owner: "elm", memberThreadId: "elm",
+      memberHead: "a".repeat(40), pushedHead: null, verifiedCommit: null, state: "draft" }, f.time());
+    if (archived) f.k.store.patch("lead", { archivedAt: f.time() });
+    f.runtime.ravens.ingest("/reader", { me: "human", cursor: "one", items: [{ ...item, link: pr }] });
+    const [note] = f.k.store.all("ravens");
+    expect(note).toMatchObject({ keeperThreadId: recipient, state: recipient ? "waiting" : "waiting-home",
+      reason: archived ? "The home thread is unavailable." : "Matched recorded links on a live quest.",
+      matchedQuestIds: [quest.id], matches: [{ questId: quest.id, keeperThreadId: "elm" }] });
+    if (archived) {
+      expect(attention(f.k.store, {}, f.time()).items[0]?.ravenHome?.reason).toBe("The home thread is unavailable.");
+      f.k.store.patch("lead", { archivedAt: null });
+      f.runtime.ravens.deliverHome();
+      expect(f.k.store.get("ravens", note!.id)).toMatchObject({ keeperThreadId: "lead", reason: "Matched recorded links on a live quest." });
+    }
+  });
+
+it("hands a raven by thread ID, refuses sideways and unavailable targets, and allows one return home", async () => {
+  const f = ravenLimits({ handoffsPerRaven: 2 });
+  for (const id of ["elm", "fern", "gone"]) f.k.bind(id, "keeper", "wren", "project");
+  f.k.store.patch("gone", { archivedAt: f.time() });
+  const quest = await seedQuest(f.k, "elm", "Review", "Draft");
+  const r = f.runtime.ravens;
+  const wake = vi.spyOn(f.runtime, "wakeKeeper").mockResolvedValue();
+  r.ingest("/reader", { me: "human", cursor: "one", items: [item] });
+  const [note] = f.k.store.all("ravens");
+  const hand = (from: string, to: string, questId?: string) => r.hand(from, note!.id, to, "Follow up on this note", questId);
+  expect(() => hand("lead", "gone")).toThrow(/live top-level/);
+  expect(() => hand("lead", "unknown")).toThrow(/live top-level/);
+  expect(() => hand("lead", "lead")).toThrow(/another live top-level/);
+  expect(f.k.store.get("ravens", note!.id)?.keeperThreadId).toBe("lead");
+  expect(() => hand("lead", "fern", quest.id)).toThrow(/quest.*belong/i);
+  expect(hand("lead", "elm", quest.id)).toMatchObject({ keeperThreadId: "elm", questId: quest.id, state: "waiting", handoffs: 1 });
+  expect(wake).toHaveBeenCalledWith("elm", "raven.assigned");
+  expect(() => hand("elm", "fern")).toThrow(/back.*home/i);
+  expect(hand("elm", "lead")).toMatchObject({ keeperThreadId: "lead", questId: null, handoffs: 2 });
+  expect(() => hand("lead", "elm")).toThrow(/handoffsPerRaven/);
+  expect(f.k.store.unreadRavenNews("lead", 0, 10).filter(e => e.type !== "raven.answer")).toHaveLength(1);
+  expect(f.k.store.unreadRavenNews("elm", 0, 10)).toHaveLength(0);
+  expect(f.k.store.deliveredOpenRavens("lead", Number.MAX_SAFE_INTEGER, 10)).toEqual([expect.objectContaining({ id: note!.id, handoffs: 2 })]);
+  for (const keeper of ["lead", "elm"])
+    expect(f.k.store.events(keeper).filter(e => e.data.fromKeeperThreadId && e.data.toKeeperThreadId)).toHaveLength(2);
+});
+
+it("keeps the first delivery in its Keeper's hourly budget after a hand-off", () => {
+  const f = ravenLimits({ keeperRavensPerHour: 1 }), r = f.runtime.ravens;
+  f.k.bind("elm", "keeper", "wren", "project");
+  r.ingest("/reader", { me: "human", cursor: "one", items: [item] });
+  const note = f.k.store.all("ravens")[0]!;
+  r.hand("lead", note.id, "elm", "Review the note");
+  expect(() => r.hand("elm", note.id, "lead", "Return the note")).toThrow(/keeperRavensPerHour/);
+  expect(f.k.store.get("ravens", note.id)).toMatchObject({ keeperThreadId: "elm", handoffs: 1 });
+  r.ingest("/reader", { me: "human", cursor: "two", items: [{ ...item, id: "second" }] });
+  expect(f.k.store.all("ravens")).toEqual(expect.arrayContaining([
+    expect.objectContaining({ keeperThreadId: "lead", state: "undelivered" }),
+  ]));
+});
+
+it.each(["Stop all", "Pause"])("holds a hand-off during %s", mode => {
+  const f = withHome(), r = f.runtime.ravens;
+  f.k.bind("elm", "keeper", "wren", "project");
+  r.ingest("/reader", { me: "human", cursor: "one", items: [item] });
+  if (mode === "Stop all") f.k.store.put("stopAll", "tavern", { state: "stopped", since: f.time(), by: { kind: "user" }, receipt: null });
+  else {
+    const config = f.runtime.config();
+    vi.spyOn(f.runtime, "config").mockReturnValue({ ...config, tavern: { ...config.tavern, paused: true } });
+  }
+  const [note] = f.k.store.all("ravens");
+  expect(() => r.hand("lead", note!.id, "elm", "Help with the note")).toThrow(mode === "Stop all" ? /Tavern is stopped by you/ : /Tavern is paused/);
+  expect(f.k.store.get("ravens", note!.id)?.keeperThreadId).toBe("lead");
 });
 
 it("retains only the addressed line and splits answers at explicit ID boundaries", () => {
@@ -189,8 +268,9 @@ it("keeps home ravens in the room until assigned, and Refresh moves the home and
   const f = withHome(setup(), "");
   f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [item] });
   const [raven] = f.k.store.all("ravens");
-  expect(attention(f.k.store, {}, f.time())).toMatchObject({ needYou: 1, items: [{ kind: "raven-home", id: raven!.id }] });
+  expect(attention(f.k.store, {}, f.time())).toMatchObject({ needYou: 1, items: [{ kind: "raven-home", id: raven!.id, ravenHome: { reason: "No home thread is set." } }] });
   withHome(f);
+  f.k.store.patch("lead", { threadTitle: "Routing desk" });
   f.runtime.ravens.deliverHome();
   await f.runtime.settleWakes();
   expect(attention(f.k.store, {}, f.time()).needYou).toBe(0);
@@ -203,7 +283,8 @@ it("keeps home ravens in the room until assigned, and Refresh moves the home and
   s.bindCandidate(op.id, "next");
   s.cutover(op.id, ownershipSteps(f.k));
   expect(f.runtime.ravens.home()).toBe("next");
-  expect(f.runtime.ravens.keepers()).toEqual([{ charge: "lead", name: "Wren" }]);
+  expect(f.runtime.ravens.keepers()).toEqual([{ charge: "lead", name: "Wren", threadId: "next", threadTitle: "Routing desk" }]);
+  expect(f.runtime.ravens.facts().home).toMatchObject({ charge: "lead", threadId: "next", threadTitle: "Routing desk" });
   expect(f.k.store.get("ravens", raven!.id)?.keeperThreadId).toBe("next");
 });
 
@@ -253,7 +334,7 @@ it("sends at most three ravens per tick and does not turn them into user routes"
   expect(f.k.store.all("routes")).toEqual([]);
 });
 
-it("routes answers separately and reports unknown IDs in the home Keeper's next reply", async () => {
+it("routes answers separately and reports unknown IDs in the home thread's next reply", async () => {
   const f = withHome();
   f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [{ ...item, id: "one" }, { ...item, id: "two" }] });
   const [first, second] = f.k.store.all("ravens");
@@ -326,7 +407,9 @@ it("matches a child quest’s recorded pull request but routes to the top Keeper
     url: pr, forge: null, head: "fix/glow", base: "main", owner: child.threadId, memberThreadId: child.threadId,
     memberHead: "a".repeat(40), pushedHead: null, verifiedCommit: null, state: "draft" }, f.time());
   f.runtime.ravens.ingest("/reader", { me: "human", cursor: "c", items: [{ ...item, link: `https://git.example/tools/lantern/tree/fix/glow`, links: [] }] });
-  expect(f.k.store.all("ravens")[0]).toMatchObject({ keeperThreadId: "lead", matchedQuestIds: [quest.id] });
+  const note = f.k.store.all("ravens")[0]!;
+  expect(note).toMatchObject({ keeperThreadId: "lead", matchedQuestIds: [quest.id] });
+  expect(() => f.runtime.ravens.hand("lead", note.id, child.threadId, "Take the child match", quest.id)).toThrow(/live top-level/);
 });
 
 const smith = { classId: "smith", characterId: null, model: null, purpose: "A reversible slice", waypointIds: ["w1"] };

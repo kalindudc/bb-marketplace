@@ -4,6 +4,7 @@ import { ASK_KINDS, type Ask } from "../../src/shared/schema";
 import { DEFAULT_SETTINGS } from "../../src/shared/settings";
 import { rpcContract } from "../../src/shared/contract";
 import { setup } from "./runtime-fixture";
+import { registerTools } from "../../src/server/tools";
 import { planInput, seedQuest } from "./support";
 
 const source = "/trusted/read", reply = "/trusted/reply";
@@ -39,6 +40,63 @@ async function fixture() {
   };
   return { ...f, id, quest, tell, offer, open, command };
 }
+
+it("invalidates the former Keeper's offer and applies a typed choice for the receiving quest", async () => {
+  const f = await fixture(), r = f.runtime.ravens;
+  registerTools(f.bb, f.runtime);
+  const prior = f.open();
+  r.ingest(source, { me: "human", cursor: "next", items: [{ id: "handoff-note", kind: "raven", by: "human", at: f.time(), link,
+    line: "raven@tavern Review the proposal", links: [], ravenIds: [] }] });
+  const note = f.k.store.all("ravens").find(item => item.id !== f.id)!;
+  f.k.bind("elm", "keeper", "wren", "project");
+  const quest = await seedQuest(f.k, "elm", "Lantern proposal", "Lantern");
+  const ask: Ask = { ...prior, id: "receiving-ask", keeperThreadId: "elm", boardQuestId: quest.id };
+  f.k.store.put("asks", ask.id, ask);
+  f.k.store.put("ravenAskOffers", note.id, { source, nextHandle: 2, entries: [{ askId: prior.id, handle: 1, sentAt: f.time(), version: "old" }] });
+  await f.harness.behavior.invokeAgentTool("tavern_raven", { action: "hand", ravenId: note.id, keeperThreadId: "elm", boardQuestId: quest.id, reason: "Owns the quest" }, { threadId: "lead" });
+  expect(f.k.store.get("ravenAskOffers", note.id)).toMatchObject({ nextHandle: 2, entries: [] });
+  await r.reply("elm", note.id, "Please choose.", signal);
+  expect(f.command.mock.lastCall![1].text).toContain(`${note.id}.2`);
+  await f.tell(`${note.id} approve`);
+  await f.tell(`${note.id}.1 approve`);
+  expect(f.k.store.get("asks", ask.id)?.state).toBe("open");
+  await f.tell(`${note.id}.2 approve`);
+  expect(f.k.store.get("asks", ask.id)?.answer).toMatchObject({ by: "user", via: "raven", optionId: "approve" });
+  expect(f.k.store.get("asks", prior.id)?.state).toBe("open");
+});
+
+it("refuses a queued answer after its raven is handed away and back to the same quest", async () => {
+  const f = await fixture(), r = f.runtime.ravens;
+  const first = f.open(), queued = f.open();
+  f.k.bind("elm", "keeper", "wren", "project");
+  await f.offer();
+  const offers = f.k.store.get("ravenAskOffers", f.id)!.entries;
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => { release = resolve; });
+  const answer = f.runtime.answerAsk.bind(f.runtime);
+  const apply = vi.spyOn(f.runtime, "answerAsk").mockImplementationOnce(async (...args) => {
+    await paused;
+    return answer(...args);
+  });
+
+  f.advance(1);
+  const ingest = r.ingest(source, { me: "human", cursor: "queued", items: [first, queued].map(ask => ({
+    id: `choice-${ask.id}`, kind: "answer", by: "human", typed: true, at: f.time(), link, links: [], ravenIds: [f.id],
+    line: `raven@tavern ${f.id}.${offers.find(offer => offer.askId === ask.id)!.handle} approve`,
+  })) });
+  try {
+    expect(apply.mock.calls.map(([id]) => id)).toEqual([first.id]);
+    r.hand("lead", f.id, "elm", "Check the note");
+    expect(r.hand("elm", f.id, "lead", "Back to its quest", f.quest.id)).toMatchObject({ keeperThreadId: "lead", questId: f.quest.id, handoffs: 2 });
+  } finally {
+    release();
+    await ingest;
+  }
+
+  expect(f.k.store.get("asks", first.id)?.state).toBe("answered");
+  expect(f.k.store.get("asks", queued.id)?.state).toBe("open");
+  expect(f.k.store.all("ravenAnswers")).toContainEqual(expect.objectContaining({ problem: "This raven is no longer open with that Keeper." }));
+});
 
 it.each(["approve", "approved", "yes", "ok", "Accept the change", "decline", "Keep what we have"])("records an authenticated %s answer and wakes promptly", async label => {
   const f = await fixture(), ask = f.open();

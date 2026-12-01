@@ -251,7 +251,7 @@ export class TavernRuntime {
         this.revokeKeeperSendApprovals();
     }
     this.reviewCache = null;
-    if (previous?.ravens.home !== next.ravens.home) this.ravens.deliverHome();
+    if (previous?.ravens.home !== next.ravens.home || previous.tavern.paused && !next.tavern.paused) this.ravens.deliverHome();
     if (previous?.ravens.source !== next.ravens.source || previous?.ravens.reply !== next.ravens.reply) this.scopes?.refreshRavenGuards();
     if (!isDeepStrictEqual(previous?.scopes.sendTools, next.scopes.sendTools)) {
       if (previous) invalidateCommunications(this.keeper, approvedCommunications(this.keeper));
@@ -3227,7 +3227,7 @@ export class TavernRuntime {
     }
   }
   private keeperStayReason(threadId: string) {
-    if (this.ravens.home() === threadId) return "it is your ravens’ home";
+    if (this.ravens.home() === threadId) return "it is your ravens’ home thread for all new ravens";
     if (this.keeper.store.query("leadLinks", "parentKeeperThreadId", threadId, 500).some(holdsLeadSeat)) return "it still has a lead in its party";
     if (this.keeper.store.all("quests").some(q => q.keeperThreadId === threadId && q.deletedAt == null && q.archivedAt == null)) return "it has another quest on the board";
     if (this.keeper.store.all("members").some(member => member.keeperThreadId === threadId && member.errand && member.state !== "failed" && isLiveMember(this.keeper.store, member))) return "it has an errand out";

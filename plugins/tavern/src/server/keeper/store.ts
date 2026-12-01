@@ -1159,6 +1159,7 @@ export class KeeperStore {
       JOIN tavern_records r ON r.kind='ravens' AND r.id=json_extract(e.data,'$.ravenId')
       WHERE e.keeper_thread_id IN (SELECT value FROM json_each(?)) AND e.id<=? AND e.type IN ('raven.arrived','raven.assigned')
       AND json_extract(r.data,'$.keeperThreadId')=? AND json_extract(r.data,'$.state')='waiting'
+      AND COALESCE(json_extract(r.data,'$.handoffs'),0)=COALESCE(json_extract(e.data,'$.handoffs'),0)
       ORDER BY e.id DESC LIMIT ?`).all(owners, through, threadId, limit) as { data: string }[])
       .map(row => this.decode("ravens", row.data));
   }
@@ -1178,7 +1179,10 @@ export class KeeperStore {
     return (this.db.prepare(`SELECT count(*) AS n FROM tavern_events WHERE ${this.ravenNewsFilter(owners)}`).get(...owners, after) as { n: number }).n;
   }
   private ravenNewsFilter(owners: string[]) {
-    return `keeper_thread_id IN (${owners.map(() => "?").join(",")}) AND id>? AND ${ravenNewsTypes}`;
+    return `keeper_thread_id IN (${owners.map(() => "?").join(",")}) AND id>? AND ${ravenNewsTypes}
+      AND (type='raven.answer' OR NOT EXISTS (SELECT 1 FROM tavern_records r
+        WHERE r.kind='ravens' AND r.id=json_extract(tavern_events.data,'$.ravenId')
+        AND COALESCE(json_extract(r.data,'$.handoffs'),0)<>COALESCE(json_extract(tavern_events.data,'$.handoffs'),0)))`;
   }
   hasUnreadUserAnswer(keeperThreadId: string, after: number) {
     const owners = this.keeperEventOwners(keeperThreadId);

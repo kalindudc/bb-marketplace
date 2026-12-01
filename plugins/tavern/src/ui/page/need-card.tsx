@@ -88,7 +88,7 @@ export function NeedCard({ item, keeper, registry, questTitle, facts, children }
     <header className="tv-need-meta">
       {item.keeperThreadId ? <button type="button" className="act tv-need-person" title={keeper?.threadTitle ?? undefined} aria-label={`Open ${keeper ? keeperName : "the Keeper"}'s thread`} onClick={() => navigate.toThread(item.keeperThreadId!)}>
         {keeper && <CrestOf member={keeper.member} registry={registry} size={18} />}<b>{keeper ? keeperName : "Keeper unavailable"}</b><OpensMark />
-      </button> : item.ravenHome ? <span className="tv-raven-meta"><PageGlyph name="raven" size={16} /> No home Keeper</span> : <span>Keeper unavailable</span>}
+      </button> : item.ravenHome ? <span className="tv-raven-meta"><PageGlyph name="raven" size={16} /> Home thread needed</span> : <span>Keeper unavailable</span>}
       {(stopped || who?.state === "quiet") && <b className="tv-need-state">{stopped ? "Archived" : "Quiet"}</b>}
       {item.questId && (title ? <button type="button" className="act tv-need-quest" onClick={() => navigate.toPluginPanel("tavern", { subPath: `quest/${item.questId}` })}>{title}<OpensMark /></button> : <span>Quest unavailable</span>)}
       <span className="tv-askrow-a"><TimeAgo at={item.since} /></span>
