@@ -17,6 +17,7 @@ bb plugin install jumpstart@kalindudc
 bb plugin install lan-connect@kalindudc
 bb plugin install lineup@kalindudc
 bb plugin install loom@kalindudc
+bb plugin install pi-services@kalindudc
 bb plugin install update-shelf@kalindudc
 bb plugin install session-log@kalindudc
 bb plugin install shuttle@kalindudc

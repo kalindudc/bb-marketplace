@@ -2,6 +2,12 @@
 
 Notable changes to Pi AI Services, newest first. Releases are tagged `pi-services/vX.Y.Z` in this repository.
 
+## 0.3.1 (2026-12-02)
+
+### Fixed
+
+- Pi AI Services now installs from the marketplace. BB installs only runtime dependencies from Git, so the server's Zod validator is now declared as a runtime dependency.
+
 ## 0.3.0 (2026-10-20)
 
 ### Added
