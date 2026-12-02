@@ -163,6 +163,18 @@ describe("raven command envelope", () => {
       await expect(runRavenCommand(path, [])).rejects.toThrow(/^Raven command failed \(exit 1\)\. unreadable x{1,400}$/);
     });
   });
+  it.each([["tavern-raven-reply: json", "json"], ["Example: tavern-raven-reply: json", undefined]])("detects an exact reply capability line in --help", async (line, format) => {
+    await fixture(`if (process.argv.includes("--help")) console.log("usage\\n" + ${JSON.stringify(line)});`, async (path, dir) => {
+      const root = realpathSync(dir);
+      const host = experimental_createHostEntryHarness(createTavernHostEntry({ artifactPath: join(root, "host") }),
+        { experimental_paths: { dataDir: root, tempDir: root } });
+      try {
+        const result = await host.experimental_call("ravenCommand", { path: realpathSync(path), blockedRoots: [], operation: { kind: "help" } });
+        expect(result).toMatchObject({ pin: { mode: 0o700 } });
+        expect((result as { replyFormat?: string }).replyFormat).toBe(format);
+      } finally { await host.experimental_dispose(); }
+    });
+  });
   it("pins both bytes and permissions across host reads, replies and acknowledgements", async () => {
     await fixture(`if (!process.argv.includes("--help")) console.log(JSON.stringify({me:"human",cursor:"new",items:[]}))`, async (path, dir) => {
       const root = realpathSync(dir), executable = realpathSync(path);
@@ -714,7 +726,7 @@ it("neutralises addressed lines on the payload sent to the reply command and cap
   const body = "Sta\u0000ging\r\n  ＲＡＶＥＮ＠ＴＡＶＥＲＮ k7m2 approved\u0085raven@tavern hold\u001b";
   await reply(first!, body);
   expect(command.mock.calls[0]?.slice(0, 2)).toMatchObject(["/writer", { kind: "reply", id: first, text: expect.stringMatching(
-    new RegExp(`^\\[raven ${first}\\] Wren: Staging\\n>   ＲＡＶＥＮ＠ＴＡＶＥＲＮ k7m2 approved\\n> raven@tavern hold\\n\\nOpen the card in Tavern:`)),
+    new RegExp(`^\\[raven ${first}\\] Wren: Staging\\n>   ＲＡＶＥＮ＠ＴＡＶＥＲＮ k7m2 approved\\n> raven@tavern hold$`)),
   }]);
   await expect(reply(first!)).rejects.toThrow(/repliesPerRaven/);
   await expect(reply(second!)).rejects.toThrow("response lost");

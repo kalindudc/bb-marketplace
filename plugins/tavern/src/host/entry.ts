@@ -84,9 +84,10 @@ export function createTavernHostEntry(options: TavernHostEntryOptions) {
         const matches = (a: ReturnType<typeof inspect>, b: ReturnType<typeof inspect>) => a.sha256 === b.sha256 && a.mode === b.mode;
         if (operation.kind === "help") {
           const pin = inspect();
-          await runRavenCommand(path, ["--help"], { signal, limits });
+          const help = await runRavenCommand(path, ["--help"], { signal, limits });
           if (!matches(pin, inspect())) throw new Error("The raven command changed during Apply; try again.");
-          return { read: null, pin };
+          const replyFormat = help.split(/\r?\n/).some(line => line.trim() === "tavern-raven-reply: json") ? "json" as const : undefined;
+          return { read: null, pin, ...(replyFormat && { replyFormat }) };
         }
         const label = operation.kind === "read" ? "reader" : operation.kind === "ack" ? "acknowledgement command" : "reply command";
         const changed = () => new Error(`The raven ${label} changed since you applied it; apply again.`);

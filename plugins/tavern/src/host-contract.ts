@@ -177,7 +177,7 @@ const hostOperations = defineRpcContract({
       z.object({ kind: z.literal("reply"), id: ravenId, text: z.string(), pin: ravenProgramPin }),
       z.object({ kind: z.literal("ack"), id: ravenId, link: ravenSchema.shape.link, pin: ravenProgramPin }),
     ]) }).strict(),
-    output: z.object({ read: ravenRead.nullable(), pin: ravenProgramPin.optional() }),
+    output: z.object({ read: ravenRead.nullable(), pin: ravenProgramPin.optional(), replyFormat: z.literal("json").optional() }),
   },
   setupForgeInspect: { input: setupForgeInput, output: z.array(setupLineSchema.extend({ resolvedPath: path.optional() })) },
   setupForgeProbe: { input: setupForgeInput, output: z.array(setupLineSchema) },

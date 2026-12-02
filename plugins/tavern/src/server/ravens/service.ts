@@ -1,10 +1,11 @@
 import { createHash, randomInt } from "node:crypto";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { createHostPort } from "../../host/client";
 import type { HostInput } from "../../host-contract";
 import { LIMIT_FIELDS, limitMessage, ravenCommandLimits, type LimitValues } from "../../shared/limits";
 import { RAVEN_COMMAND_KEYS, RAVEN_ID_CHARS, RAVEN_ID_PATTERN, type Raven, type RavenAnswer, type RavenCommandKey, type RavenInput, type RavenRead, type RavenProgramPins } from "../../shared/raven";
-import { questNamesSchema } from "../../shared/schema";
+import { questNamesSchema, type Ask } from "../../shared/schema";
 import { tags } from "../../shared/contract";
 import type { TavernSettings } from "../../shared/settings";
 import type { Keeper } from "../keeper/service";
@@ -12,7 +13,7 @@ import { isLiveKeeper, isOpenQuest } from "../liveness";
 import type { TavernRuntime } from "../runtime";
 import { questLinks, ravenMatchReason, routeRaven } from "./links";
 import { cleanRavenDiagnostic, validateRavenRead } from "./source";
-import { assertRavenAskCurrent, canOfferRavenAsk, describeRavenAsk, ravenAskVersion, ravenOption, type RavenAskOffers } from "./asks";
+import { assertRavenAskCurrent, canOfferRavenAsk, describeRavenAsk, ravenCardContent, ravenAskLabel, ravenAskVersion, ravenOption, type RavenAskOffers } from "./asks";
 import { ravenAnswerReceipt } from "../authority";
 
 const hour = 3_600_000, day = 24 * hour;
@@ -48,6 +49,19 @@ export type RavenSourceState = { cursor: string; at: number | null; error: strin
 const emptyState: RavenSourceState = { cursor: "", at: null, error: null, failures: 0, day: 0, count: 0 };
 const digest = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 const commandLimits = ravenCommandLimits.strip();
+
+function ravenAppUrl(server: BbPluginApi["server"]) {
+  if (!server) return null;
+  for (const get of [() => server.experimental_appUrl, () => server.loopbackBaseUrl]) {
+    try {
+      const base = get();
+      if (!base) continue;
+      const url = new URL(base);
+      if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) return url;
+    } catch { /* The loopback URL may not be bound. */ }
+  }
+  return null;
+}
 
 export class Ravens {
   private readonly replying = new Set<string>();
@@ -454,11 +468,11 @@ export class Ravens {
       if (!path) { pins[key] = null; continue; }
       let value = checked.get(path);
       if (!value) {
-        const { hostId, pin } = await this.command(path, { kind: "help" }, signal);
+        const { hostId, pin, replyFormat } = await this.command(path, { kind: "help" }, signal);
         if (!pin) throw new Error("The host did not return a raven command fingerprint.");
-        checked.set(path, value = { path, hostId, pin });
+        checked.set(path, value = { path, hostId, pin, ...(replyFormat && { replyFormat }) });
       }
-      pins[key] = value;
+      pins[key] = key === "reply" ? value : { path: value.path, hostId: value.hostId, pin: value.pin };
     }
     return pins;
   }
@@ -493,21 +507,25 @@ export class Ravens {
         (a.keeperThreadId ? a.ravenId === id && a.keeperThreadId === threadId : home));
       const { source, reply: path, answerAsks } = this.config();
       const member = this.k.require(threadId, "keeper");
-      const relative = `/plugins/tavern/tavern/raven/${id}`;
-      const app = this.runtime.bb.server?.experimental_appUrl;
-      const card = app ? new URL(relative, app).href : relative;
+      const app = ravenAppUrl(this.runtime.bb.server);
+      const url = (relative: string) => app ? new URL(relative, app).href : null;
+      const card = url(`/plugins/tavern/tavern/raven/${id}`);
+      const projectId = this.store.runtime(threadId).projectId;
+      const threadUrl = url(`${projectId ? `/projects/${encodeURIComponent(projectId)}` : ""}/threads/${encodeURIComponent(threadId)}`);
+      const questId = this.askQuest(raven), quest = questId ? this.store.get("quests", questId) : null;
       const name = this.k.name(member).split(lineBreak).join(" ").replace(/[\p{Cc}\p{Cf}]/gu, "");
       const sentAt = this.k.now();
       const priorOffer = this.store.get("ravenAskOffers", id);
       let nextHandle = Math.max(raven.nextAskHandle ?? 1, priorOffer?.nextHandle ?? 1);
       const notice = (applied: boolean) => [...new Set(notices.filter(a => !!a.keeperThreadId === applied).map(a => a.problem).filter(Boolean))].join(" ");
-      const tail = (notice(false) ? `\nNot delivered: ${notice(false)}` : "") + (notice(true) ? `\nNot applied: ${notice(true)}` : "") +
-        notices.filter(a => a.feedback).map(a => `\n${a.feedback}`).join("");
-      const base = `[raven ${id}] ${name}: ${replyBody(text)}\n\nOpen the card in Tavern: ${card}`;
+      const { notDelivered, notApplied, feedback } = { notDelivered: notice(false), notApplied: notice(true), feedback: notices.flatMap(a => a.feedback ? [a.feedback] : []) };
+      const tail = (notDelivered ? `\nNot delivered: ${notDelivered}` : "") + (notApplied ? `\nNot applied: ${notApplied}` : "") + feedback.map(message => `\n${message}`).join("");
+      const body = replyBody(text);
+      const base = `[raven ${id}] ${name}: ${body}` + (card ? `\n\nOpen the card in Tavern: ${card}` : "");
       const heading = `\n\nOpen asks (reply with raven@tavern ${id}.<ask number> <option>):\n`;
       const omitted = "\nSome asks did not fit. Open the Tavern card to review them.";
       const asks = path && source && answerAsks && isOpenRaven(this.k, raven) ? this.openAsks(raven) : [];
-      const entries: RavenAskOffers["entries"] = [];
+      const entries: RavenAskOffers["entries"] = [], listed: Array<{ ask: Ask; handle: number }> = [];
       let listing = "";
       const { askListingChars } = this.limits();
       const budget = askListingChars - Array.from(base + heading + tail + omitted).length;
@@ -523,6 +541,7 @@ export class Ravens {
         listing += section;
         used += size;
         entries.push({ askId: ask.id, version, handle, sentAt: previous?.sentAt ?? sentAt });
+        listed.push({ ask, handle });
       }
       const payload = base + (listing ? heading + listing : "") + (entries.length < asks.length ? omitted : "") + tail;
       signal.throwIfAborted();
@@ -538,7 +557,20 @@ export class Ravens {
       this.event("raven.reply-attempted", raven, "Raven reply attempted.", { kind: "agent", threadId });
       if (path) {
         try {
-          await this.command(path, { kind: "reply", id, text: payload }, signal);
+          const output = this.pin("reply")?.replyFormat === "json" ? JSON.stringify({
+            version: 1, ravenId: id, keeper: { name, threadUrl }, text: payload, body, card: { url: card },
+            quest: quest ? { title: replyBody(quest.title), url: url(`/plugins/tavern/tavern/quest/${encodeURIComponent(quest.id)}`) } : null,
+            asks: listed.map(({ ask, handle }) => {
+              const choice = ask.options.find(option => option.recommended) ?? ask.options[0]!;
+              return { handle, kind: ask.kind, kindLabel: ravenAskLabel(ask.kind), question: replyBody(ask.question),
+                why: replyBody(ask.why), deadline: ask.proceedAt,
+                ...ravenCardContent(ask, (questId, version) => this.store.get("plans", `${questId}:${version}`), replyBody),
+                options: ask.options.map(option => ({ ...option, label: replyBody(option.label), detail: replyBody(option.detail) })),
+                answer: `raven@tavern ${id}.${handle} ${choice.id}` };
+            }),
+            notices: { notDelivered, notApplied, feedback },
+          }) : payload;
+          await this.command(path, { kind: "reply", id, text: output }, signal);
           this.store.remove("ravenReplyErrors", digest(path));
         } catch (error) {
           this.store.put("ravenReplyErrors", digest(path), { error: cleanRavenDiagnostic(error instanceof Error ? error.message : "The raven reply failed.", this.limits().stderrBytes) });

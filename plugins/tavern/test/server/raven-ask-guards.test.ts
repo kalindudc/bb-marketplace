@@ -86,7 +86,7 @@ it("omits an oversized ask without publishing an answer handle", async () => {
   const sent = await f.offer();
   expect(sent).not.toContain("Send this?");
   expect(sent).toContain("Check this?");
-  expect(sent).toContain("Open the card");
+  expect(sent).toContain("Some asks did not fit. Open the Tavern card to review them.");
   await f.tell(`${f.id}.1 approve`);
   expect(f.k.store.get("asks", large.id)?.state).toBe("open");
   expect(f.k.store.get("asks", small.id)?.state).toBe("answered");

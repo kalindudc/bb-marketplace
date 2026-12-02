@@ -14,7 +14,7 @@ const link = z.string().refine(value => httpsLink(value) !== null, "Use an HTTPS
 export const ravenProgramPin = z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), mode: z.number().int().min(0).max(0o7777) }).strict();
 export const RAVEN_COMMAND_KEYS = ["source", "reply", "ack"] as const;
 export type RavenCommandKey = (typeof RAVEN_COMMAND_KEYS)[number];
-export type RavenProgramPins = Partial<Record<RavenCommandKey, { path: string; hostId: string; pin: z.infer<typeof ravenProgramPin> } | null>>;
+export type RavenProgramPins = Partial<Record<RavenCommandKey, { path: string; hostId: string; pin: z.infer<typeof ravenProgramPin>; replyFormat?: "json" } | null>>;
 export const isAgentRavenSetting = (key: string) => key === "ravens.answerAsks" || RAVEN_COMMAND_KEYS.some(command => key === `ravens.${command}`);
 export const ravenSettingsReadOnly = (classId?: string) => classId === "ranger" || classId === "warden";
 export const ravenSettingsReadOnlyMessage = "Rangers and Wardens cannot change raven settings. Ask a Keeper, Smith, or the user.";

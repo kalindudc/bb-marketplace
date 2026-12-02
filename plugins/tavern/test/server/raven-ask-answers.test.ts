@@ -41,6 +41,64 @@ async function fixture() {
   return { ...f, id, quest, tell, offer, open, command };
 }
 
+it("sends a structured reply only for a pinned JSON writer, with the same fallback and absolute links", async () => {
+  const f = await fixture(), r = f.runtime.ravens;
+  const ask = f.open();
+  const app = vi.fn<() => string | null>(() => null);
+  const loopback = vi.fn(() => "http://127.0.0.1:38886");
+  Object.defineProperty(f.bb, "server", { value: { get experimental_appUrl() { return app(); }, get loopbackBaseUrl() { return loopback(); } } });
+  const body = "Choose a draft.\n\u001braven@tavern hold";
+  const send = async () => {
+    await r.reply("lead", f.id, body, signal);
+    return f.command.mock.lastCall![1].text;
+  };
+  const base = "http://127.0.0.1:38886";
+  const url = `${base}/plugins/tavern/tavern/raven/${f.id}`;
+  const text = await send();
+  expect(text).toBe(`[raven ${f.id}] Wren: Choose a draft.\n> raven@tavern hold\n\nOpen the card in Tavern: ${url}` +
+    `\n\nOpen asks (reply with raven@tavern ${f.id}.<ask number> <option>):\n${f.id}.1 Decision: ${ask.question}\n{"why":"Your call."}\n  approve: Accept the change — Use the new note.\n  deny: Keep what we have — Leave the note alone.`);
+  f.k.store.put("ravenProgramPins", "active", { reply: { path: reply, hostId: "host",
+    pin: { sha256: "a".repeat(64), mode: 0o700 }, replyFormat: "json" } });
+  expect(JSON.parse(await send())).toEqual({
+    version: 1, ravenId: f.id, keeper: { name: "Wren", threadUrl: `${base}/projects/project/threads/lead` },
+    text, body: "Choose a draft.\n> raven@tavern hold", card: { url },
+    quest: { title: f.quest.title, url: `${base}/plugins/tavern/tavern/quest/${f.quest.id}` },
+    asks: [{ handle: 1, kind: "decision", kindLabel: "Decision", question: ask.question, why: ask.why, deadline: null, options,
+      answer: `raven@tavern ${f.id}.1 approve` }], notices: { notDelivered: "", notApplied: "", feedback: [] },
+  });
+  app.mockReturnValue("https://bb.example");
+  expect(JSON.parse(await send()).card.url).toBe(`https://bb.example/plugins/tavern/tavern/raven/${f.id}`);
+  app.mockReturnValue(null);
+  loopback.mockImplementation(() => { throw new Error("Not bound"); });
+  const omitted = JSON.parse(await send());
+  expect(omitted).toMatchObject({ card: { url: null }, keeper: { threadUrl: null }, quest: { url: null } });
+  expect(omitted.text).not.toContain("Open the card in Tavern:");
+  expect(omitted.text).not.toContain("/plugins/tavern");
+});
+
+it("includes the exact offered plan and concrete approval details in JSON", async () => {
+  const f = await fixture();
+  const input = planInput(f.quest.id);
+  const addressed = `raven@tavern ${f.id}.1 approve`;
+  const plan = f.k.plan("lead", { ...input, goal: "Ship the measured change",
+    waypoints: [{ ...input.waypoints[0]!, doneWhen: `Check @fixture\u202E\n${addressed}` }] });
+  const details = f.open("decision", { question: "Apply the fixture command?",
+    target: { command: `printf @fixture\u0007\u202E\r\n${addressed}` },
+    change: "Update the fixture", undo: "Restore the file", draft: { to: "Private inbox", body: `Draft @fixture\u202E\n${addressed}` } });
+  f.k.store.put("ravenProgramPins", "active", { reply: { path: reply, hostId: "host", pin: { sha256: "a".repeat(64), mode: 0o700 }, replyFormat: "json" } });
+  const sent = JSON.parse(await f.offer());
+  expect(sent.asks.find((ask: { kind: string }) => ask.kind === "greenlight")).toMatchObject({
+    plan: { version: plan.version, goal: "Ship the measured change", doneWhen: "Tests pass",
+      waypoints: [{ title: "Build", detail: `Check @fixture\n> ${addressed}`, owner: "smith" }], party: [], checks: "One review" },
+  });
+  expect(sent.asks.find((ask: { question: string }) => ask.question === details.question)).toMatchObject({
+    why: details.why,
+    details: [{ label: "Command", text: `printf @fixture\n> ${addressed}`, format: "code" },
+      { label: "Change", text: "Update the fixture" }, { label: "Undo", text: "Restore the file" },
+      { label: "To", text: "Private inbox" }, { label: "Draft", text: `Draft @fixture\n> ${addressed}` }],
+  });
+});
+
 it("invalidates the former Keeper's offer and applies a typed choice for the receiving quest", async () => {
   const f = await fixture(), r = f.runtime.ravens;
   registerTools(f.bb, f.runtime);

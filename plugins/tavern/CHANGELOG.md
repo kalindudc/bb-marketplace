@@ -12,6 +12,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ### Changed
 
+- Raven reply programs can opt in to structured replies for a clearer inbox layout. Tavern sends absolute links when it knows the server URL and leaves links out otherwise.
 - Keepers can use the tools available in Pi by default, including tools found through discovery. They still start party threads and ask for decisions through Tavern. Member tool lists and explicit class overrides stay in place.
 - Tavern holds recognized Slack and email sends and drafts by name, including through the gateway. Custom send rules add to the built-in list. Other gateway writes are matched by name only during Closing time; gateway tools do not trigger Tavern's production or credential asks.
 - Keepers reply to each raven. A note in your own inbox is enough to start scouting or prepare a plan, but the plan still waits for your greenlight.
