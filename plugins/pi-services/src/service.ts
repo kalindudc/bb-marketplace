@@ -42,9 +42,9 @@ export async function piComplete(
   ctx: PiServicesContext,
   prompt: string,
   signal: AbortSignal,
-  timeoutMs = 4500,
 ): Promise<string> {
   const values = await ctx.settings.get();
+  signal.throwIfAborted();
   const [cmd, ...cmdArgs] = splitExecutable(values.executable);
   const args = [...cmdArgs, "--print", "--no-session", "--no-tools"];
   if (values.model) args.push("--model", values.model);
@@ -54,7 +54,6 @@ export async function piComplete(
     const proc = spawn(cmd, args, {
       stdio: ["ignore", "pipe", "pipe"],
       signal,
-      timeout: timeoutMs,
     });
     let out = "";
     let err = "";
@@ -64,10 +63,10 @@ export async function piComplete(
     proc.stderr?.on("data", (c: Buffer) => {
       err += c.toString();
     });
-    proc.on("error", (e: Error) => reject(new Error(`pi failed to start: ${e.message}`)));
-    proc.on("close", (code: number | null, timedOut: boolean) => {
-      if (signal.aborted) return reject(new Error("aborted"));
-      if (timedOut) return reject(new Error(`pi timed out after ${timeoutMs}ms`));
+    proc.on("error", (e) => reject(signal.aborted ? signal.reason : new Error(`pi failed to start: ${e.message}`)));
+    proc.on("close", (code, exitSignal) => {
+      if (signal.aborted) return reject(signal.reason);
+      if (exitSignal !== null) return reject(new Error(`pi terminated by ${exitSignal}`));
       if (code !== 0) return reject(new Error(`pi exited ${code}: ${err.trim()}`));
       resolve(out.trim());
     });

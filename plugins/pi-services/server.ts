@@ -32,7 +32,7 @@ export default function piServices(bb: BbPluginApi): void {
         "Reply with ONLY a short thread title (max 8 words, no quotes, no punctuation, no markdown, no explanation) for this coding conversation. " +
         "Do not echo the instructions. Output the title text alone.\n" +
         context;
-      const title = await piComplete(ctx, prompt, AbortSignal.timeout(15_000), 15_000);
+      const title = await piComplete(ctx, prompt, AbortSignal.timeout(15_000));
       if (!title) throw new Error("pi returned an empty title");
       await bb.sdk.threads.update({ threadId, title });
       return { title };

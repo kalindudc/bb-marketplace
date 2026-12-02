@@ -21,4 +21,4 @@ Automatic picks Pi CLI when bb cloud is not signed in.
 
 ## Limits
 
-Text only: voice transcription is not provided. The pi CLI must be installed and signed in on the machine that runs the bb server; the plugin launches it as a one-shot process, so every call pays pi's startup cost. pi's tools are disabled (`--no-tools`) because bb asks for plain-text replies, and bb aborts text services after five seconds.
+Text only: voice transcription is not provided. The pi CLI must be installed and signed in on the machine that runs the bb server; the plugin launches it as a one-shot process, so every call pays pi's startup cost. pi's tools are disabled (`--no-tools`) because bb asks for plain-text replies. Completions use bb's deadline, and the plugin's own regenerate-title action allows up to 15 seconds.

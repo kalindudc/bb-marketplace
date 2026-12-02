@@ -2,6 +2,12 @@
 
 Notable changes to Pi AI Services, newest first. Releases are tagged `pi-services/vX.Y.Z` in this repository.
 
+## 0.3.2 (2026-12-02)
+
+### Fixed
+
+- Pi uses BB's full deadline for thread titles and commit messages instead of stopping after 4.5 seconds. When BB cancels a request, the error reports the cancellation instead of a provider stream error from Pi shutting down.
+
 ## 0.3.1 (2026-12-02)
 
 ### Fixed
