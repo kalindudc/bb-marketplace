@@ -20,9 +20,14 @@ describe("scope engine", () => {
     expect(evaluate(scope("unknown"), { kind: "tool", toolName: "anything", input: {}, cwd: "/repo" }).allow).toBe(true);
     expect(bash("wanderer", "git push --force origin main")).toMatchObject({ allow: false, act: "merge" });
   });
-  it("makes reads, reports and other plugin tools available", () => {
+  it("keeps reads and ordinary tools available, holds recognized sends, and refuses member spawns", () => {
     for (const name of ["read", "quest", "tavern_report", "flare", "mcp__tool_gateway__slack_read_thread"]) expect(evaluate(scope("ranger"), { kind: "tool", toolName: name, input: {}, cwd: "/repo" }).allow).toBe(true);
-    for (const role of ["ranger", "smith", "keeper"]) for (const name of ["mcp__tool_gateway__slack_post_message", "slack_send", "other_write_file", "spawn"]) expect(evaluate(scope(role), { kind: "tool", toolName: name, input: {}, cwd: "/repo" }).allow).toBe(name !== "spawn" || role === "keeper");
+    for (const role of ["ranger", "smith", "keeper"]) {
+      const check = (toolName: string) => evaluate(scope(role), { kind: "tool", toolName, input: {}, cwd: "/repo" });
+      for (const name of ["mcp__tool_gateway__slack_post_message", "slack_send"]) expect(check(name)).toMatchObject({ allow: false, ruleId: "send-guard" });
+      expect(check("other_write_file").allow).toBe(true);
+      expect(check("spawn").allow).toBe(role === "keeper");
+    }
   });
   it("allows ordinary Keeper writes and Tavern coordination", () => {
     expect(evaluate(scope("keeper"), { kind: "tool", toolName: "tavern_hire", input: {}, cwd: "/repo" }).allow).toBe(true);

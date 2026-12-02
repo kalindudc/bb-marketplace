@@ -1232,8 +1232,7 @@ export class TavernRuntime {
           catch (error) { this.bb.log.warn(`Tavern merge approval: ${String(error)}`); }
         });
       }
-      if (this.scopes && this.config().scopes.sendTools.length &&
-          ["authority.revoked", "delegation.ended", "decision.undone", "quest.held", "quest.wrapped", "quest.stopping", "quest.stopped", "member.released"].includes(type)) {
+      if (this.scopes && ["authority.revoked", "delegation.ended", "decision.undone", "quest.held", "quest.wrapped", "quest.stopping", "quest.stopped", "member.released"].includes(type)) {
         queueMicrotask(() => {
           try {
             if (boardQuestId && ["quest.wrapped", "quest.stopping", "quest.stopped"].includes(type)) invalidateCommunications(keeper, approvedCommunications(keeper, boardQuestId));

@@ -635,9 +635,8 @@ function SendToolsEditor({ rules, api }: { rules: SendTools; api: Api }) {
     catch (error) { setError(error instanceof Error ? error.message : String(error)); }
   }
   return <div className="tv-message-settings" data-setting-keys="scopes.sendTools">
-    <p className="m">Default: none</p>
     {rules.length > 0 && <button type="button" className="btn" disabled={api.pending} onClick={() => void api.reset("scopes.sendTools")}>Reset to default</button>}
-    {!draft.length && <p>No send or draft rules are listed.</p>}
+    <p className="m">Default: no additional send or draft rules.</p>
     {draft.map((rule, index) => <fieldset key={index} className="tv-message-rule">
       <legend>Tool rule {index + 1}</legend>
       <label>{rule.shell === undefined ? "Tool name pattern" : "Shell command prefix"}<input className="tv-text" value={rule.shell ?? rule.pattern ?? ""} maxLength={200} disabled={api.pending} onChange={e => update(index, rule.shell === undefined ? { pattern: e.target.value } : { shell: e.target.value })} /></label>
@@ -659,7 +658,7 @@ export function ScopesSection() {
     <p className="tv-set-intro">Keepers and hired Wanderers use the open preset. Rangers read, Wardens check, and Smiths build in their worktree. Settings guardrails and user approvals still apply.</p>
     <p className="tv-set-intro">Restart an older session to clear its old Git and GitHub environment blocks. Policy files live in <code>~/.agents/tavern/scopes.yml</code> and each project's <code>.agents/tavern/</code>.</p>
   </SettingsCard><SettingsCard title="Sending and drafting" hint="Match a tool name with an asterisk, or enter the literal first words of a shell command. A tool rule can name the input key for its target." glyph="lock" guardrail>
-    <p className="tv-set-intro">Guarded agents cannot use listed send tools or commands, even in Watch or Off. Draft tools ask first. Restart sessions that still run an older guard; sessions without a working guard are not prevented.</p>
+    <p className="tv-set-intro">Tavern holds recognized Slack and email sends and drafts for approval, even in Watch or Off. The rules below add to that list. Restart sessions that still run an older guard; sessions without a working guard are not prevented.</p>
     <SendToolsEditor key={d.revision} rules={d.effective.scopes.sendTools} api={api} />
   </SettingsCard></>}</Shell>;
 }

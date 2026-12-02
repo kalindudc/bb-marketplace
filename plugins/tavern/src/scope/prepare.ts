@@ -100,11 +100,11 @@ export function prepareCall({ questOwnedPrs: _untrustedPrs, ...call }: ScopeCall
         }
       }
       const write = pullRequestWrite(cmd, deps.scope?.role === "keeper");
-      if (stableHead && !redirectedGithub && !cmd.xargs && !cmd.cwdAlternative && ownedUrls.length && write && !write.typedReady && !write.fileSourced) {
+      if (stableHead && !redirectedGithub && !cmd.repositoryAmbiguous && !cmd.xargs && !cmd.cwdAlternative && ownedUrls.length && write && !write.typedReady && !write.fileSourced) {
         try {
           const target = write.node && !cmd.repository
             ? reviewNodeUrl(read("gh", reviewNodeQuery(write.node), cmd.cwd), write.node.kind)
-            : cmd.argv[1] === "pr" && (!write.target || cmd.repository) && draftEditSelector(cmd.argv) !== null
+            : cmd.argv[1] === "pr" && !write.target && draftEditSelector(cmd.argv) !== null
               ? prUrl(JSON.parse(read(cmd.argv[0], ["pr", "view", ...(write.selector ? [write.selector] : []),
                   ...(cmd.repository ? ["--repo", cmd.repository] : []), "--json", "url"], cmd.cwd)).url)
               : undefined;

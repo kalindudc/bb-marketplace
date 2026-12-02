@@ -62,12 +62,21 @@ function session(role: string | null, patch: Partial<Scope> = {}, tools = availa
 }
 const blocked = { block: true, reason: expect.stringMatching(/^\[Tavern scope blocked\].*loadout/) };
 
-it("keeps Keeper browsers without gateway defaults, preserves repository rules and indexes all skills", () => {
-  const f = session("keeper");
+const keeperExcludedTools = ["spawn", "halt", "bb_workflow_run", "update_environment_directory", "loom_propose", "AskUserQuestion", "burn_set_budget"];
+
+it("keeps Keeper tools open without changing Pi discovery, repository rules or the skill index", () => {
+  const f = session("keeper", {}, [...new Set([...available, ...keeperExcludedTools])]);
   f.emit("session_start");
   const options = f.turn();
   expect(f.active()).toEqual(expect.arrayContaining(["local_browser", "browser", "tavern_status", "journal", "shuttle_link", "shuttle_prs", "shuttle_feedback_done", "cortex_note", "check_ui", "ScheduleWakeup"]));
-  for (const tool of ["tg_search", "AskUserQuestion", "web_fetch", "shuttle_boards", "bb_workflow_run", "unknown"]) expect(f.active()).not.toContain(tool);
+  for (const tool of ["tg_search", "web_fetch", "shuttle_boards", "unknown"]) expect(f.active()).toContain(tool);
+  expect(f.emit("tool_call", { toolName: "unknown" })).toBeUndefined();
+  for (const tool of keeperExcludedTools) {
+    expect(f.active()).not.toContain(tool);
+    expect(f.emit("tool_call", { toolName: tool })).toMatchObject(blocked);
+    const nested = { toolName: tool, toolCallId: "script/1", parentToolCallId: "script" };
+    expect(f.emit("tool_call", nested)).toMatchObject(blocked);
+  }
   const index = options.sections.skills;
   for (const name of skillNames.slice(0, 8)) {
     expect(index).toContain(`/skills/${name}/SKILL.md`);
@@ -97,10 +106,13 @@ it("keeps web search and fetch for Rangers, and keeps full descriptions for opte
   expect(f.emit("tool_call", { toolName: "bash", input: { command: "kubectl delete pod demo" } })).toMatchObject({ block: true });
 });
 
-it("refuses an unknown named tool before executing the hire but accepts an installed hidden tool", () => {
-  const f = session("keeper", {}, [...available, "tavern_hire"]);
+it("refuses an unknown named tool at hire but accepts an installed tool outside the Keeper's own list", () => {
+  const role = registry.read().classes.find(c => c.id === "keeper")!;
+  const f = session("keeper", { piLoadout: registry.piLoadout({ ...role, piTools: ["read", "tavern_hire", "spawn"] }, "open") }, [...available, "tavern_hire"]);
   f.emit("session_start");
-  expect(f.active()).not.toContain("chat_read");
+  expect(f.active()).toEqual(["read", "tavern_hire"]);
+  expect(f.emit("tool_call", { toolName: "chat_read" })).toMatchObject(blocked);
+  expect(f.emit("tool_call", { toolName: "spawn" })).toMatchObject(blocked);
   const hire = (tool: string) => f.emit("tool_call", { toolName: "tavern_hire", input: { loadout: { tools: [tool] } } });
   expect(hire("missing_fixture_tool")).toMatchObject({ block: true, reason: expect.stringMatching(/not hired.*missing_fixture_tool/i) });
   expect(hire("chat_read")).toBeUndefined();
@@ -108,9 +120,10 @@ it("refuses an unknown named tool before executing the hire but accepts an insta
 
 it("uses a custom Keeper's resolved lists even without the hire tool", () => {
   const role = { ...registry.read().classes.find(c => c.id === "keeper")!, id: "guide", kind: "keeper" as const, piTools: undefined, piSkills: undefined };
-  const f = session("keeper", { role: role.id, piLoadout: registry.piLoadout(role, "open") });
+  const f = session("keeper", { role: role.id, keeperClass: true, piLoadout: registry.piLoadout(role, "open") });
   f.emit("session_start");
-  expect(f.active()).toContain("shuttle_link");
+  expect(f.active()).toContain("tg_search");
+  expect(f.emit("tool_call", { toolName: "spawn" })).toMatchObject(blocked);
   expect(f.turn().sections.skills).toContain("Details for tavern-keeper");
 });
 

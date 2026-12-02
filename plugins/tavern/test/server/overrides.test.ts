@@ -52,6 +52,15 @@ it("saves changed Pi list fields independently and inherits defaults for custom 
   expect(registry.piLoadout(edited, "readonly")).toEqual({ tools: ["read", "web_search"], skills: ["journal", "field-notes"] });
 });
 
+it("keeps an explicit Keeper tool list over the shipped wildcard", () => {
+  const { registry, home, projectPath } = fixture();
+  const loadout = () => registry.piLoadout(registry.read(projectPath).classes.find(c => c.id === "keeper")!, "open");
+  expect(loadout()?.tools).toEqual(["*"]);
+  write(join(home, "classes/keeper.md"), patch("keeper", { piTools: ["read", "tavern_*"] }));
+  registry.invalidate();
+  expect(loadout()?.tools).toEqual(["read", "tavern_*"]);
+});
+
 it("isolates a global save from a project layer, and merges a patch over a legacy whole definition", () => {
   const { registry, builtin, home, local, projectPath } = fixture();
   const legacy = join(home, "classes/the-smith.md");

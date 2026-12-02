@@ -6,6 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { registerScopes, type Scope } from "../../src/scope";
 import extension from "../../adapters/pi/extension";
+import { allowPiTool } from "../../adapters/pi/loadout";
+import { glob } from "../../src/scope/paths";
 
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -59,6 +61,27 @@ it("never invokes the local hook for host templates or presents it as native enf
   const snapshot = f.scopes.hostTemplate("member"); await f.scopes.rebindScope("member"); expect(f.scopes.hostTemplate("member")).toEqual(snapshot);
   expect(overlay).not.toHaveBeenCalled(); expect(f.scopes.status().threads[0]).toMatchObject({ hostScope: "unresolved", armed: false });
 });
+it.each(["local", "host"] as const)("keeps Keeper wildcard exclusions readable by a running older Pi guard on %s", async kind => {
+  const f = fixture(scope => ({ ...scope, tools: { ...scope.tools, deny: [...scope.tools.deny, "*create*"] } }));
+  const previous = { ...f.scopes.resolve("keeper", {}).scope, piLoadout: { tools: ["read"], skills: [] } };
+  previous.tools.deny.push("legacy-deny");
+  await f.scopes.writeScope("member", previous, kind === "host" ? { binding: { kind, placementId: "placement", generation: 1 } } : undefined);
+  const template = f.scopes.scopeTemplate("member")!;
+  await f.scopes.rebuildScope("member", template, { ...template, piLoadout: { tools: ["*"], skills: [] } });
+  await f.scopes.rebindScope("member");
+  const effective = kind === "host" ? f.scopes.hostTemplate("member").template : f.read();
+  expect(effective).toMatchObject({ tools: { hide: true, allow: ["*"], deny: [
+    "legacy-deny", ...(kind === "local" ? ["*create*"] : []), "spawn", "halt", "bb_workflow_run", "update_environment_directory", "loom_propose", "AskUserQuestion", "burn_set_budget",
+  ] } });
+  const oldGuardAllows = (name: string) => effective.piLoadout.tools.some((pattern: string) => glob(pattern, name));
+  expect(oldGuardAllows("read")).toBe(true);
+  expect(oldGuardAllows("tg_call")).toBe(false);
+  expect(oldGuardAllows("mcp__tool_gateway__slack_send_message")).toBe(false);
+  expect(allowPiTool(effective, "tg_call")).toBe(true);
+  expect(allowPiTool(effective, "loom_propose")).toBe(false);
+  if (kind === "local") expect(f.read().bindingTemplate).toMatchObject({ tools: previous.tools, piLoadout: { tools: ["*"] } });
+});
+
 it("fails closed through the local provider env if an overlay cannot be applied", async () => {
   let invalid = false; const f = fixture(scope => { if (invalid) throw new Error("Away narrowing unavailable"); return scope; });
   await f.scopes.writeScope("member", f.scopes.resolve("ranger", {}).scope); invalid = true;

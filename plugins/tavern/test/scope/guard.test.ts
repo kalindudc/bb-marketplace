@@ -80,7 +80,7 @@ it("keeps Keeper rendering tools and permits direct work except protected paths"
   vi.stubEnv("TAVERN_SCOPE_FILE", store.file("t1")); vi.stubEnv("BB_THREAD_ID", "t1");
   const { pi, emit } = host(["read", "check_ui", "ui_examples", "slack_post", "write"]);
   extension(pi); emit("session_start");
-  expect(pi.getActiveTools()).toEqual(["read", "check_ui", "ui_examples", "write"]);
+  expect(pi.getActiveTools()).toEqual(["read", "check_ui", "ui_examples", "slack_post", "write"]);
   expect(emit("tool_call", { toolName: "write", input: { path: "/repo/direct-work" } })).toBeUndefined();
   expect(emit("tool_call", { toolName: "write", input: { path: join(root, ".ssh/config") } })).toBeUndefined();
   expect(emit("tool_call", { toolName: "write", input: { path: join(root, ".agents/tavern/scopes.yml") } })).toMatchObject({ block: true });

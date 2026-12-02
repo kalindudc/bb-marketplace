@@ -4,7 +4,7 @@ import { parseScript, type Command, type List, type Redirect, type Word } from "
 import type { ShellRule } from "./schema";
 import { glob } from "./paths";
 
-export interface ShellCommand { argv: string[]; originalArgv?: string[]; executable?: string; cwd: string; writes: string[]; text: string; source?: string; uncertain?: boolean; scriptInput?: "inline" | "heredoc" | "opaque"; gitEnvironment?: boolean; aliases?: Record<string, string>; repository?: string; sequence?: number; cwdAlternative?: boolean; githubEnvironment?: boolean; fedInput?: boolean; xargs?: true; literalStdin?: string }
+export interface ShellCommand { argv: string[]; originalArgv?: string[]; executable?: string; cwd: string; writes: string[]; text: string; source?: string; uncertain?: boolean; scriptInput?: "inline" | "heredoc" | "opaque"; gitEnvironment?: boolean; aliases?: Record<string, string>; repository?: string; repositoryAmbiguous?: boolean; sequence?: number; cwdAlternative?: boolean; githubEnvironment?: boolean; fedInput?: boolean; xargs?: true; literalStdin?: string }
 export interface ShellFacts { captureStdin?: boolean; containment?: "sandbox"; temporaryRoot?: string; isRead?(command: ShellCommand): boolean; directories?: string[]; gitRoots?: Record<string, string>; env?: Record<string, string> }
 export function unquote(value: string): string {
   return value.replace(/\\\n/g, "").replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/gs, (_all, single, double, escaped) => single ?? (double !== undefined ? double.replace(/\\([\\"$`])/g, "$1") : escaped));
@@ -46,7 +46,7 @@ export function stripWrappers(words: string[], chdir?: (path: string) => void, w
   }
   return argv;
 }
-export function normalizeCommand(argv: string[]): { argv: string[]; directory?: string; repository?: string } {
+export function normalizeCommand(argv: string[]): { argv: string[]; directory?: string; repository?: string; repositoryAmbiguous?: boolean } {
   let directory: string | undefined, repository: string | undefined;
   const values: Record<string, string[]> = { gcloud: ["--project", "--account", "--configuration", "--impersonate-service-account", "--billing-project", "--access-token-file", "--flags-file"], bb: ["--project", "--host", "--server", "--url", "--token", "--new-machine", "--machine", "--environment-provider"], git: ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"], gh: ["-R", "--repo", "--hostname"], kubectl: ["--context", "--namespace", "-n", "--kubeconfig", "--cluster", "--user", "--server", "-s", "--token"], helm: ["--burst-limit", "--color", "--colour", "--content-cache", "--kube-apiserver", "--kube-as-group", "--kube-as-user", "--kube-ca-file", "--kube-context", "--kube-tls-server-name", "--kube-token", "--kubeconfig", "--namespace", "-n", "--qps", "--registry-config", "--repository-cache", "--repository-config"], terraform: ["-chdir"], kapp: ["-a", "--app", "-n", "--namespace", "--kubeconfig-context", "--kubeconfig"], dev: ["--context", "--namespace", "--project"], dt: ["--cluster", "--context", "-R", "--repo"] };
   const name = argv[0]?.toLowerCase() ?? "";
@@ -54,14 +54,18 @@ export function normalizeCommand(argv: string[]): { argv: string[]; directory?: 
   if (!flags) return { argv: argv.length ? [name, ...argv.slice(1)] : argv };
   if (name === "gh" || name === "dt") {
     const normalized = [name];
+    let repositoryAmbiguous = false;
     for (let i = 1; i < argv.length; i++) {
-      if (["-R", "--repo"].includes(argv[i])) repository = argv[++i];
-      else if (argv[i].startsWith("--repo=")) repository = argv[i].slice(7);
-      else if (argv[i].startsWith("-R") && argv[i].length > 2) repository = argv[i].slice(2);
-      else if (["--hostname", "--cluster", "--context"].includes(argv[i])) i++;
-      else if (!/^(?:--hostname|--cluster|--context)=/.test(argv[i])) normalized.push(argv[i]);
+      const arg = argv[i];
+      const repo = arg === "-R" || arg === "--repo" ? argv[++i] ?? ""
+        : arg.startsWith("--repo=") ? arg.slice(7) : arg.startsWith("-R") ? arg.slice(2) : undefined;
+      if (repo !== undefined) {
+        repositoryAmbiguous ||= repository !== undefined || !repo;
+        repository = repo;
+      } else if (["--hostname", "--cluster", "--context"].includes(arg)) i++;
+      else if (!/^(?:--hostname|--cluster|--context)=/.test(arg)) normalized.push(arg);
     }
-    return { argv: normalized, repository };
+    return { argv: normalized, repository, ...(repositoryAmbiguous ? { repositoryAmbiguous } : {}) };
   }
   let index = 1;
   while (argv[index]?.startsWith("-")) {
@@ -226,7 +230,7 @@ export function shellCommands(source: string, cwd: string, facts: ShellFacts = {
       const literalStdin = doc && docText !== undefined && (doc.quoted || !/[$`\\]/.test(docText))
         ? doc.stripTabs ? docText.replace(/^\t+/gm, "") : docText
         : redirectIn?.op === "<<<" && !redirectIn.target.subs.length && !/[$`]/.test(redirectIn.target.text) ? unquote(redirectIn.target.text) + "\n" : undefined;
-      for (const cwd of locations(local)) { const command: ShellCommand = { argv, originalArgv: stripped, executable, cwd, cwdAlternative: !!local.alternates?.length, writes: targets, text: argv.join(" "), source: text.slice(node.start, node.end), repository: normalized.repository, githubEnvironment: original.some(value => /^--hostname(?:=|$)/.test(value)) || ["GH_REPO", "GH_HOST"].some(name => assigned.has(name) || facts.env?.[name] !== undefined), fedInput: pipeInput || node.redirects.some(value => ["<", "<<<"].includes(value.op)), ...(literalStdin === undefined ? {} : { literalStdin }), aliases: { ...aliases }, uncertain: !local.known || unknownLinks || (original.some(value => basename(value) === "env") && original.some(value => /^--split-string(?:=|$)|^-S/.test(value))), scriptInput, gitEnvironment: original.some((value, index) => /^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG\w*)=/.test(value) || original[index - 1] === "-c" && /^(?:remote\.|url\.|alias\.)/.test(unquote(value)) || value === "--config-env" || value.startsWith("--config-env=")) };
+      for (const cwd of locations(local)) { const command: ShellCommand = { argv, originalArgv: stripped, executable, cwd, cwdAlternative: !!local.alternates?.length, writes: targets, text: argv.join(" "), source: text.slice(node.start, node.end), repository: normalized.repository, ...(normalized.repositoryAmbiguous ? { repositoryAmbiguous: true } : {}), githubEnvironment: original.some(value => /^--hostname(?:=|$)/.test(value)) || ["GH_REPO", "GH_HOST"].some(name => assigned.has(name) || facts.env?.[name] !== undefined), fedInput: pipeInput || node.redirects.some(value => ["<", "<<<"].includes(value.op)), ...(literalStdin === undefined ? {} : { literalStdin }), aliases: { ...aliases }, uncertain: !local.known || unknownLinks || (original.some(value => basename(value) === "env") && original.some(value => /^--split-string(?:=|$)|^-S/.test(value))), scriptInput, gitEnvironment: original.some((value, index) => /^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG\w*)=/.test(value) || original[index - 1] === "-c" && /^(?:remote\.|url\.|alias\.)/.test(unquote(value)) || value === "--config-env" || value.startsWith("--config-env=")) };
         if (xargs) command.xargs = true;
         out.push(command);
         directoriesStable &&= !!facts.isRead?.(command) || ["mkdir", "touch", "tee", "mktemp"].includes(argv[0]);

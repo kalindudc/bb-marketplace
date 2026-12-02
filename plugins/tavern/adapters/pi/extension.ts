@@ -99,7 +99,7 @@ export default function tavernGuard(pi: PiGuardApi): void {
   let skillIndex: string | undefined;
   const filterLoadout = (options?: PiPromptOptions, suffix?: string) => {
     const scope = lastLoadoutScope;
-    if (!scope || !scope.piLoadout && !scope.tools.hide && !suppressed.size) return;
+    if (!scope) return;
     const active = pi.getActiveTools(), selected = options?.selectedTools ?? active;
     const allowed: string[] = [];
     const candidates = new Set([...selected, ...suppressed]);

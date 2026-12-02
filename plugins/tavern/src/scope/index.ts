@@ -18,6 +18,7 @@ import { bindChecks } from "./checker";
 import { checkerSnapshotsPath, ravenControlRoots } from "./control-files";
 
 import { withMemoryCommandPolicy } from "./memory-policy";
+import { projectKeeperToolDenies } from "../shared/keeper-tool-policy";
 
 export * from "./schema";
 export { evaluate } from "./engine";
@@ -146,6 +147,7 @@ export function registerScopes(bb: BbPluginApi, deps: ScopesDeps) {
       scope = narrowed;
       check();
     }
+    scope = projectKeeperToolDenies(scope);
     if (current?.scope && !current.error && JSON.stringify(current.scope) === JSON.stringify(scope) && JSON.stringify(current.template) === JSON.stringify(template)) return current.scope;
     return store.write(threadId, scope, template, undefined, preserveProvenance);
   };

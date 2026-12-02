@@ -3,7 +3,8 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { effectiveExecution, EXECUTION_KEYS, type ExecutionFacts, type ExecutionKey } from "../../shared/class-execution";
 import { CLASS_BODY_LIMIT, classRules, type TavernRole } from "../../shared/class-rules";
 import { rpcContract, type ClassEditInput } from "../../shared/contract";
-import type { ClassDef } from "../../shared/schema";
+import { classKind, type ClassDef } from "../../shared/schema";
+import { KEEPER_TOOL_EXCLUSIONS } from "../../shared/keeper-tool-policy";
 import { Crest, IconButton, OpensMark, plural, useRegistry, useRemembered } from "../kit";
 import { type Registry } from "./common";
 import { settingsHref } from "./insights";
@@ -228,7 +229,11 @@ function ClassEditFields({ classId, registry, projectId, target, setTarget, focu
         <ExecutionFactRows facts={models} />
         <dd className="tv-ce-wide"><UrlLink href={settingsHref(pluginId)} className="tv-ilink act"><span>Change in Settings, Classes and models</span><OpensMark /></UrlLink></dd>
         <dt>Permission</dt><dd>Full while Scopes are on; the scope preset above is what limits members.</dd>
-        <dt>Tools</dt><dd>Chosen by Tavern for the role (a Keeper, a hired member or a thread you start), not by the class file.</dd>
+        <dt>Tools</dt><dd>{classKind(cls) === "keeper" ? <>
+          {cls.piTools === undefined || cls.piTools.includes("*") ? "All registered Pi tools" : cls.piTools.join(", ") || "No Pi tools"}
+          {". Edit "}<code>piTools</code>{" in the class file to narrow the list. Tavern always excludes "}
+          {KEEPER_TOOL_EXCLUSIONS.join(", ")}{". Use tavern_hire to start party threads and tavern_ask for decisions."}
+        </> : "Tavern uses the class loadout and the tool names added at hire."}</dd>
         <dt>Hires, greenlight, budget, environment</dt><dd>In the class file only: they widen what a Keeper may do.</dd>
         <dt>Id and shape</dt><dd><code>{cls.id}</code> · {cls.shape}: they name the file and the crest.</dd>
       </dl>

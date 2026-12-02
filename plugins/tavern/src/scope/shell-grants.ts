@@ -7,7 +7,7 @@ import { shellGrantActSchema, type ShellGrantTarget } from "../shared/shell-gran
 import type { ScopeCall } from "./engine";
 import { parseScript } from "./parser";
 import { realPath } from "./paths";
-import { prUrl } from "./pr-policy";
+import { prUrl, repositoryMatchesPullRequest } from "./pr-policy";
 import { protectedApiWrite } from "./merge";
 import { pushSpec } from "./remote";
 import { prGrantIdSchema, type Scope } from "./schema";
@@ -79,7 +79,8 @@ export function shellGrantTarget(call: ScopeCall, parsed?: ShellCommand, recogni
     const list = parseScript(source), row = list[0], chain = row?.andOr, simple = chain?.first.commands[0];
     if (list.length !== 1 || row.background || chain.rest.length || chain.first.negated || chain.first.commands.length !== 1 || simple?.type !== "simple" || simple.redirects.length || simple.words.some(word => word.subs.length) || source.trim() !== source.slice(simple.start, simple.end)) return null;
     const [command] = parsed ? [parsed] : shellCommands(source, call.cwd);
-    if (!command || command.uncertain || command.cwdAlternative || command.repository || command.gitEnvironment || command.githubEnvironment || realPath(command.cwd) !== realPath(call.cwd)) return null;
+    if (!command || command.uncertain || command.cwdAlternative || command.gitEnvironment || command.githubEnvironment || realPath(command.cwd) !== realPath(call.cwd) ||
+        !repositoryMatchesPullRequest(command, command.argv[3])) return null;
     const [program, group, verb] = command.argv;
     if (simple.words[0]?.text !== program || (["kubectl", "k", "helm", "kapp"].includes(program) || terraformProgram.test(program)) || simple.words.some(word => /(?:[?*\[\]{}]|^~)/.test(word.text.replace(/'[^']*'|"[^"]*"/g, "")))) return null;
     if (protectedApiWrite(command)) return null;

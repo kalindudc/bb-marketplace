@@ -24,6 +24,7 @@ import { provider } from "./provider-fixture";
 import { scopeForClass } from "../../src/scope/presets";
 import { BackendScopes } from "../../src/server/scopes";
 import { evaluate } from "../../src/scope/engine";
+import guard, { type PiGuardApi } from "../../adapters/pi/extension";
 import { armScope } from "../../src/scope/store";
 import { holdCommunication, readCommunicationHolds } from "../../src/scope/communication-holds";
 import { claimShellGrant, shellGrantTarget } from "../../src/scope/shell-grants";
@@ -199,6 +200,48 @@ describe("backend scope integration", () => {
     expect(scopes.api.localScopeRecord("child")!.scope.communicationAuthority).toBeUndefined();
     expect(f.k.store.get("asks", next.id)?.draftApprovalInvalidated).toBe(true);
   });
+  it.each(["retry", "hold"] as const)("routes a default gateway send to k209 approval before %s", async outcome => {
+    const f = await fixture();
+    f.advance(Date.now() - f.time());
+    const scopes = f.runtime.scopes!, original = f.runtime.config(), toolName = "tg_call";
+    expect(original.scopes.sendTools).toEqual([]);
+    expect(original.keepers.alwaysAsk).toContain("sends-as-you");
+    let settings = original;
+    vi.spyOn(f.runtime, "config").mockImplementation(() => settings);
+    vi.spyOn(f.k, "settings").mockImplementation(() => settings);
+    await scopes.api.writeScope("lead", { ...scopeForClass("keeper"), piLoadout: { tools: ["*"], skills: [] } });
+    const { file } = scopes.api.localScopeRecord("lead")!;
+    vi.stubEnv("TAVERN_SCOPE_FILE", file); vi.stubEnv("BB_THREAD_ID", "lead");
+    const handlers = new Map<string, Parameters<PiGuardApi["on"]>[1]>();
+    guard({ on: (name, fn) => handlers.set(name, fn), getActiveTools: () => [toolName], setActiveTools: vi.fn() });
+    const args = { channel_id: "fixture-room", message: "Fixture notice" };
+    let id = 0;
+    const call = (input = args) => handlers.get("tool_call")!({ toolName, toolCallId: `call-${++id}`, input: { tool: "slack_send_message", args: input } }, { cwd: f.work });
+    try {
+      expect(call()).toMatchObject({ block: true });
+      await scopes.drainCommunication("lead");
+      const ask = f.k.store.openAsks("lead", f.q.id).find(item => item.kind === "sends-as-you")!;
+      expect(ask?.effect).toMatchObject({ type: "communication-hold", hold: { target: args.channel_id, body: args.message, sendApproval: "tool" } });
+      f.k.reviewHeldCommunication("lead", ask.id);
+      expect(new AttentionSnapshot(f.k.store).asks.map(item => item.id)).toContain(ask.id);
+      const approve = () => f.k.decide("lead", { askId: ask.id, optionId: "approve", boardQuestId: f.q.id, source: "keeper", text: "Send notice", why: "This is the exact fixture message.", reversible: true });
+      expect(approve).toThrow(/belongs to the user/);
+      settings = { ...original, keepers: { ...original.keepers, alwaysAsk: [] } };
+      f.runtime.settingsChanged();
+      approve();
+      const receipts = () => scopes.api.localScopeRecord("lead")!.scope.communicationAuthority?.receipts;
+      expect(receipts()).toEqual([expect.objectContaining({ askId: ask.id, act: "send" })]);
+      if (outcome === "hold") {
+        f.k.setQuestHeld(f.q.id, true, { kind: "user" });
+        await vi.waitFor(() => expect(receipts()).toBeUndefined());
+      } else {
+        expect(call({ ...args, message: "Different text" })).toMatchObject({ block: true });
+        expect(call()).toBeUndefined();
+      }
+      expect(call()).toMatchObject({ block: true });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it.each(["named tool", "shell"] as const)("routes a held %s send to the Keeper after Always ask changes", async kind => {
     const f = await fixture();
     await f.runtime.hire("lead", "project", f.input);

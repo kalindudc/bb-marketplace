@@ -142,8 +142,8 @@ export function authorityDecision(scope: Scope, call: ScopeCall, remote = false,
     if (targetsMakerWorktree(scope, paths, call.cwd)) return makerBlock();
   }
   const approvedDraft = call.communicationApproved === "draft" && namedCommunication(scope.sendTools, call)?.act === "draft";
-  if (closingTool(scope, call.toolName, approvedDraft))
-    return blocked("tool " + call.toolName, "closing-act", "Closing time: this tool waits for your return");
+  const closingName = closingTool(scope, call, approvedDraft);
+  if (closingName) return blocked("tool " + closingName, "closing-act", "Closing time: this tool waits for your return");
   const source = call.input.command ?? call.input.cmd;
   if (typeof source !== "string") return;
   const closing = !call.clusterObservation && scope.shell.deny.some(rule => rule.id.startsWith("away:") || rule.id === "cluster-write-while-away");

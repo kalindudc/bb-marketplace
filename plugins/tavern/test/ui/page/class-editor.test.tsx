@@ -62,6 +62,13 @@ describe("Classes page: the class editor", () => {
     expect(await smith.findByRole("checkbox", { name: /Hireable/ })).toBeTruthy();
   });
 
+  it.each([[["*"], /All registered Pi tools/], [["read", "web_search"], /read, web_search/], [[], /No Pi tools/]] as const)("shows the Keeper's Pi loadout %j", async (piTools, label) => {
+    const keeper = { ...registry.classes.find(c => c.id === "keeper")!, piTools: [...piTools] };
+    const slot = await tab({ classEditor: () => editor({ current: keeper, models: effectiveExecution(keeper, {}) }) }, { classId: "keeper" });
+    expect(await slot.findByText(label)).toBeTruthy();
+    expect(slot.getByText(/Use tavern_hire to start party threads and tavern_ask for decisions/)).toBeTruthy();
+  });
+
   it("shows where models and the rest are set, and what applies when with the running count", async () => {
     const slot = await tab();
     await slot.findByRole("form", { name: "Edit the Smith class" });

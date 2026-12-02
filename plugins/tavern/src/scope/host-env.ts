@@ -3,6 +3,7 @@ import { posix, win32 } from "node:path";
 import { z } from "zod";
 import { scopeSchema, type Scope, type ScopeHostTarget } from "./schema";
 import { scopeObservationBindingSchema, type ScopeRecord } from "./store";
+import { projectKeeperToolDenies } from "../shared/keeper-tool-policy";
 
 export interface ScopeWriteOptions { binding: ScopeHostTarget }
 export interface HostTemplate { template: Scope; templateDigest: string }
@@ -31,7 +32,7 @@ export function readHostScope(lookup: HostScopeLookup | undefined, threadId: str
 }
 export function hostTemplate(record: ScopeRecord | undefined): HostTemplate {
   if (!record?.binding || !record.scope || !record.template || record.error) throw new Error("No valid original host-bound template is available");
-  const template = scopeSchema.parse(record.template);
+  const template = projectKeeperToolDenies(scopeSchema.parse(record.template));
   return { template, templateDigest: createHash("sha256").update(JSON.stringify(template), "utf8").digest("hex") };
 }
 export function checkedHostRecord(record: ScopeRecord, state: HostScopeState | undefined, hostId: string | undefined): ScopeRecord | null {

@@ -6,9 +6,9 @@ import type { Keeper } from "./keeper/service";
 import { isLiveKeeper, isLiveMember, isOpenQuest } from "./liveness";
 
 export function communicationPolicy(k: Keeper, threadId: string, rules: SendTools, file?: string, closed = false): Pick<Scope, "sendTools" | "communicationAuthority"> {
-  if (!rules.length) return {};
+  const additional = rules.length ? { sendTools: rules } : {};
   const member = k.member(threadId);
-  if (!member) return { sendTools: rules };
+  if (!member) return additional;
   const keeperId = member.role === "keeper" ? threadId : member.keeperThreadId;
   const questId = member.boardQuestId;
   const quest = questId ? k.store.get("quests", questId) : null;
@@ -36,7 +36,7 @@ export function communicationPolicy(k: Keeper, threadId: string, rules: SendTool
     if (ask.boardQuestId !== questId || ask.answer.by === "keeper" && (!delegationId || !delegationIds.includes(delegationId))) return [];
     return [{ askId: ask.id, callDigest: hold.callDigest, rulesDigest, scopeIssuedAt: hold.scopeIssuedAt, ...(delegationId ? { delegationId } : {}) }];
   }).slice(0, 100) : [];
-  return { sendTools: rules, ...(receipts.length ? { communicationAuthority: { questId, active, delegationIds, receipts } } : {}) };
+  return { ...additional, ...(receipts.length ? { communicationAuthority: { questId, active, delegationIds, receipts } } : {}) };
 }
 
 export function approvedCommunications(k: Keeper, questId?: string) {

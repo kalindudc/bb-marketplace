@@ -1,6 +1,7 @@
 import { basename, dirname } from "node:path";
 import { glob } from "../../src/scope/paths";
 import type { Scope } from "../../src/scope/schema";
+import { KEEPER_GUARDED_WILDCARD, KEEPER_TOOL_EXCLUSIONS } from "../../src/shared/keeper-tool-policy";
 
 export interface PiPromptOptions {
   appendSystemPrompt?: string;
@@ -14,8 +15,10 @@ export interface PiPromptOptions {
 const matches = (patterns: readonly string[], name: string) => patterns.some(pattern => pattern === name || pattern.includes("*") && glob(pattern, name));
 
 export function allowPiTool(scope: Scope, name: string): boolean {
+  const keeper = scope.role === "keeper" || scope.keeperClass;
+  if (keeper && KEEPER_TOOL_EXCLUSIONS.includes(name)) return false;
   const loadout = scope.piLoadout;
-  const chosen = !loadout || matches(loadout.tools, name) || loadout.optIns?.tools?.includes(name);
+  const chosen = !loadout || keeper && loadout.tools.includes(KEEPER_GUARDED_WILDCARD) || matches(loadout.tools, name) || loadout.optIns?.tools?.includes(name);
   return !!chosen && (!scope.tools.hide || matches(scope.tools.allow, name) && !matches(scope.tools.deny, name));
 }
 

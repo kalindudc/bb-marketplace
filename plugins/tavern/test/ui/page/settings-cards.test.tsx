@@ -193,9 +193,11 @@ it("opens only matching folds, including profile fields, then restores open and 
  expect(profile.open).toBe(false);
  expect(tuner.open).toBe(true);
 });
-it("lets people add a named tool rule without widening the default scope", async () => {
+it("shows built-in send protection and lets people add a rule without replacing it", async () => {
  const update=vi.fn(()=>({code:"ok",revision:settingsView.revision+1,settings:settingsView,problems:[]}));
  const s=await section("scopes",structuredClone(settingsView),{settingsUpdate:update});
+ expect(await s.findByText(/holds recognized Slack and email sends and drafts/)).toBeTruthy();
+ expect(s.getByText("Default: no additional send or draft rules.")).toBeTruthy();
  fireEvent.click(await s.findByRole("button",{name:"Add tool rule"}));
  fireEvent.change(s.getByLabelText("Tool name pattern"),{target:{value:"*_create_draft"}});
  fireEvent.change(s.getByLabelText("Act"),{target:{value:"draft"}});

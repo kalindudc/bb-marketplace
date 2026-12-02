@@ -105,9 +105,24 @@ export function pullRequestWrite(command: ShellCommand, keeper = false): PullReq
   return { operation, keeperAction, fileSourced, typedReady: keeper && /^requested_reviewers\/?$/.test(suffix), ...(path && /^[\w.-]+$/.test(host) ? { target: prUrl(`https://${host}/${path[1]}/pull/${path[2]}`) } : {}) };
 }
 
+export function repositoryMatchesPullRequest(command: ShellCommand, target: string | undefined): boolean {
+  if (command.repositoryAmbiguous) return false;
+  if (command.repository === undefined) return true;
+  const [program, group] = command.argv;
+  const url = prUrl(target);
+  if (!url || group !== "pr" || command.githubEnvironment || !["gh", "dt"].includes(program)) return false;
+  if (program === "dt" && (command.originalArgv ?? command.argv).some(arg => /^--(?:remote|context|cluster)(?:=|$)/.test(arg))) return false;
+  const { host, pathname } = new URL(url);
+  const path = /^\/([\w.-]+\/[\w.-]+)\/pull\/[1-9]\d*$/.exec(pathname);
+  if (!path) return false;
+  const repository = path[1]!.toLowerCase(), flag = command.repository.toLowerCase();
+  return flag === repository || program === "gh" && flag === `${host}/${repository}`;
+}
+
 export function ownedPullRequestTarget(command: ShellCommand, write: PullRequestWrite | undefined, owned: string[], facts: Record<string, string>) {
-  if (!write || command.githubEnvironment || command.uncertain || command.cwdAlternative || command.xargs) return;
-  const target = facts[prCallKey(command)] ?? (!command.repository ? write.target : undefined);
+  if (!write || command.githubEnvironment || command.repositoryAmbiguous || command.uncertain || command.cwdAlternative || command.xargs) return;
+  if (write.target && !repositoryMatchesPullRequest(command, write.target)) return;
+  const target = write.target ?? facts[prCallKey(command)];
   return target ? owned.find(url => prUrl(url) === target) : undefined;
 }
 
@@ -122,9 +137,9 @@ export function checkedPullRequestCommand(source: string, url: string, operation
       simple.redirects.length || simple.words.some(word => word.subs.length) || !["gh", "dt"].includes(simple.words[0]?.text)) throw new Error("Supply one literal gh or dt pull request command with its full URL.");
   const [command] = shellCommands(source, "/");
   const write = pullRequestWrite(command);
-  const close = operation === "close" && command.argv[1] === "pr" && command.argv[2] === "close" && command.argv.slice(3).length === 1;
-  if (command.repository || command.githubEnvironment || (close ? prUrl(command.argv[3]) !== prUrl(url) : write?.operation !== operation || !write.target || write.target !== prUrl(url)) ||
+  const target = write?.operation === operation ? write.target : undefined;
+  if (!target || target !== prUrl(url) || command.githubEnvironment || !repositoryMatchesPullRequest(command, target) ||
       command.argv.some(arg => /^(?:--(?:body-file|input|hostname|add-reviewer|reviewer)(?:=|$)|-[Fr])/.test(arg)))
-    throw new Error("The exact command must use the requested operation and full PR URL, with inline text and no repository override or reviewer request.");
+    throw new Error("Use the requested operation and full PR URL, with inline text and no reviewer request. A repository flag must match the URL.");
   return prCommandDigest(source);
 }

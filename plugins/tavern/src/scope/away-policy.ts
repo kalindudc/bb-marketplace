@@ -1,5 +1,7 @@
 import { AWAY_STOP_LIST, type AwayStopKind } from "../shared/away";
 import { glob } from "./paths";
+import { namedToolCalls } from "./communication";
+import type { ScopeCall } from "./engine";
 import type { Scope, ShellRule } from "./schema";
 
 const toolKinds: Record<string, AwayStopKind> = {
@@ -12,10 +14,11 @@ export function awayToolPatterns(kinds: readonly AwayStopKind[]): string[] {
   return Object.keys(toolKinds).filter(pattern => kinds.includes(toolKinds[pattern]!));
 }
 
-export function closingTool(scope: Scope, toolName: string, approvedDraft: boolean): boolean {
-  if (!scope.shell.deny.some(rule => rule.id.startsWith("away:"))) return false;
-  const kinds = selectedAwayGuards(scope) ?? AWAY_STOP_LIST;
-  return awayToolPatterns(kinds).some(pattern => !(pattern === "*send*" && approvedDraft) && glob(pattern, toolName.toLowerCase()));
+export function closingTool(scope: Scope, call: Pick<ScopeCall, "toolName" | "input">, approvedDraft: boolean): string | undefined {
+  if (!scope.shell.deny.some(rule => rule.id.startsWith("away:"))) return;
+  const patterns = awayToolPatterns(selectedAwayGuards(scope) ?? AWAY_STOP_LIST);
+  return namedToolCalls(call).find(({ tool }) => patterns.some(pattern =>
+    !(pattern === "*send*" && approvedDraft) && glob(pattern, tool.toLowerCase())))?.tool;
 }
 
 const marker = /^away:([a-f0-9]{64}):policy:([1-9][0-9]?)$/;

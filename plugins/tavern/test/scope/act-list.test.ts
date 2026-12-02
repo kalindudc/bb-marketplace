@@ -82,6 +82,20 @@ it.each([
   }
 });
 
+it("checks gateway and proxy tool names at Closing time without blocking reads", () => {
+  const base = scope("keeper"), close = narrowAwayScope(base, awayWindow());
+  const proxy = (toolName: string, input: Record<string, unknown>) => ({ ...namedTool(toolName), input });
+  for (const call of [
+    namedTool("mcp__tool_gateway__gws_calendar_create"),
+    proxy("tg_call", { tool: "gws_calendar_create", args: {} }),
+    proxy("tg_call", { tool: "slack_send_message", args: {} }),
+    proxy("proxy", { method: "tools/call", params: { name: "gws_calendar_create", arguments: {} } }),
+  ]) expect(evaluate(close, call)).toMatchObject({ allow: false, ruleId: "closing-act" });
+  expect(evaluate(close, proxy("tg_call", { tool: "gws_calendar_read", args: {} }))).toMatchObject({ allow: true });
+  expect(evaluate(base, proxy("tg_call", { tool: "gws_calendar_create", args: {} }))).toMatchObject({ allow: true });
+  expect(evaluate(narrowAwayScope(base, awayWindow(["other-writes"])), proxy("tg_call", { tool: "slack_schedule_message", args: {} }))).toMatchObject({ allow: false, ruleId: "send-guard" });
+});
+
 it("matches configured send names and shell prefixes without regard to case", () => {
   const base = { ...scope("keeper"), sendTools: [{ pattern: "FixtureSend", act: "send" as const }, { shell: "fixture send", act: "send" as const }] };
   expect(evaluate(base, namedTool("fixturesend"))).toMatchObject({ allow: false, ruleId: "send-guard" });

@@ -11,12 +11,16 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ### Changed
 
+- Keepers can use the tools available in Pi by default, including tools found through discovery. They still start party threads and ask for decisions through Tavern. Member tool lists and explicit class overrides stay in place.
+- Tavern holds recognized Slack and email sends and drafts by name, including through the gateway. Custom send rules add to the built-in list. Other gateway writes are matched by name only during Closing time; gateway tools do not trigger Tavern's production or credential asks.
+- Keepers reply to each raven. A note in your own inbox is enough to start scouting or prepare a plan, but the plan still waits for your greenlight.
 - Cluster writes need one **Run it now** answer for the exact command, including by raven. Keepers can approve held cluster writes and exact sends when those kinds are unchecked in **Always ask**. Old open cluster cards are withdrawn so no stale answer can authorize a run.
 - If you have never saved an **Always ask** list, Tavern now asks you for cluster writes, production changes, credentials, and sends. Keepers decide merges and destructive actions, including on upgrade. Existing non-empty **Always ask** lists keep their choices and gain cluster writes. Empty lists stay empty.
 
 ### Fixed
 
 - Refreshing raven file protection skips archived and deleted threads. If a current thread’s protection fails to refresh, the warning names the thread.
+- Pull request commands can use a repository flag that matches their full URL, including from another checkout. Conflicting flags are still refused, and an exact one-time approval still only covers one attempt.
 
 ## 0.3.2 (2026-11-29)
 

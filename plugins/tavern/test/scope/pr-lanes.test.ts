@@ -9,7 +9,8 @@ import { scopeForClass } from "../../src/scope/presets";
 import { bindPaths } from "../../src/scope/paths";
 import { ScopeStore } from "../../src/scope/store";
 import guard, { type PiGuardApi } from "../../adapters/pi/extension";
-import { createHash } from "node:crypto";
+import { checkedPullRequestCommand, prCommandDigest } from "../../src/scope/pr-policy";
+import { shellGrantTarget } from "../../src/scope/shell-grants";
 import { observedPullRequestReceipt, pullRequestGrantAvailable } from "../../src/scope/pr-grants";
 
 const own = "https://github.com/example/repo/pull/12", other = "https://github.com/example/repo/pull/13";
@@ -126,11 +127,41 @@ it("keeps merge and approving reviews out of the owned PR exception", () => {
   expect(evaluate(keeper, call(`gh pr ready ${own.replace("github.com", "github.com.example.invalid")}`))).toMatchObject({ allow: false });
 });
 
-it("claims an exact non-message PR exception once across guard reloads", () => {
+const alternateForge = "https://forge.example.test/example/repo/pull/12";
+
+it.each([["gh", own, "-R Example/Repo"], ["dt", alternateForge, "--repo=Example/Repo"]])("uses a repository flag matching the full PR URL in %s", (program, url, flag) => {
+  const command = `${program} pr comment ${url} ${flag} -b hi`;
+  const keeper = policy("keeper", true);
+  keeper.pullRequestPolicy!.owned = [url];
+  expect(checkedPullRequestCommand(command, url, "comment")).toBe(prCommandDigest(command));
+  expect(shellGrantTarget(call(command), undefined, true)).toMatchObject({ act: "send", command });
+  expect(evaluate(keeper, call(command))).toMatchObject({ allow: true, acts: [{ ruleId: "pr-owned-write" }] });
+  for (const bad of [
+    `${program} pr comment ${url} -R other/repo -b hi`,
+    `${program} pr comment ${url} -R other/repo ${flag} -b hi`,
+    `${program} pr comment ${url} ${flag} --hostname other.example.test -b hi`,
+  ]) {
+    expect(() => checkedPullRequestCommand(bad, url, "comment")).toThrow();
+    expect(shellGrantTarget(call(bad), undefined, true)).toBeNull();
+    expect(evaluate(keeper, prepareCall(call(bad), { scope: keeper, readCommand: () => JSON.stringify({ url }) }))).toMatchObject({ allow: false });
+  }
+  expect(() => checkedPullRequestCommand(command.replace("/pull/12", "/pull/13"), url, "comment")).toThrow();
+});
+
+it("accepts a full custom forge PR URL with the repository flag before the URL", () => {
+  const url = "https://forge.example.test/fixture-team/storefront/pull/42017";
+  const command = `dt pr comment -R fixture-team/storefront ${url} -b hello`;
+  expect(checkedPullRequestCommand(command, url, "comment")).toBe(prCommandDigest(command));
+  expect(shellGrantTarget(call(command), undefined, true)).toMatchObject({ act: "send" });
+});
+
+it.each([
+  [`gh pr edit ${other} --title hi`, other],
+  [`dt pr edit ${alternateForge} -R example/repo --title hi`, alternateForge],
+])("claims an exact non-message PR exception once across guard reloads: %s", (command, url) => {
+  const grant = { id: "decision-fixture", digest: checkedPullRequestCommand(command, url, "edit") };
   const root = mkdtempSync(join(tmpdir(), "pr-grant-"));
   const store = new ScopeStore(root), threadId = "keeper-one";
-  const command = `gh pr edit ${other} --title hi`;
-  const grant = { id: "decision-fixture", digest: createHash("sha256").update(command).digest("hex") };
   const scope = policy("keeper", true);
   store.write(threadId, { ...scope, pullRequestPolicy: { alwaysAsk: true, owned: [], grants: [grant] } });
   vi.stubEnv("TAVERN_SCOPE_FILE", store.file(threadId)); vi.stubEnv("BB_THREAD_ID", threadId);

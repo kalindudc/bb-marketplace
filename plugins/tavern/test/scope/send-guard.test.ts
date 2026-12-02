@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import guard, { type PiGuardApi } from "../../adapters/pi/extension";
 import { ScopeStore } from "../../src/scope/store";
+import { fileURLToPath } from "node:url";
+import { Registry } from "../../src/server/registry";
+import type { Scope } from "../../src/scope/schema";
 import { scopeForClass } from "../../src/scope/presets";
 import { bindPaths } from "../../src/scope/paths";
 import { DEFAULT_SETTINGS, settingsPatchSchema } from "../../src/shared/settings";
-import { readCommunicationHolds } from "../../src/scope/communication-holds";
+import { acknowledgeCommunicationHolds, readCommunicationHolds } from "../../src/scope/communication-holds";
 import { awaySelectionRule } from "../../src/scope/away-policy";
 import { publishShellGrants, shellGrantTarget, shellGrantUse } from "../../src/scope/shell-grants";
 
@@ -22,10 +25,9 @@ afterEach(() => {
 import type { SendTools } from "../../src/shared/communication";
 type Rule = SendTools[number];
 const policy: Rule[] = [{ pattern: "*_post_message", act: "send", targetKey: "recipient" }, { pattern: "*_create_draft", act: "draft", targetKey: "recipient" }];
-function fixture(mode: "enforce" | "watch" | "off", sendTools = policy) {
+function fixture(mode: "enforce" | "watch" | "off", sendTools = policy, piLoadout: Scope["piLoadout"] = { skills: [], tools: ["bash", "read", "mcp__fixture__POST_MESSAGE", "proxy", "search", "fixture_read_message", "fixture_post_message", "fixture_create_draft", "fixture_unrelated"] }) {
   const root = mkdtempSync(join(tmpdir(), "send-guard-")); roots.push(root);
   const store = new ScopeStore(root);
-  const piLoadout = { skills: [], tools: ["bash", "read", "mcp__fixture__POST_MESSAGE", "proxy", "search", "fixture_read_message", "fixture_post_message", "fixture_create_draft", "fixture_unrelated"] };
   const scope = bindPaths({ ...scopeForClass("keeper"), threadId: "lead", issuedAt: 1, mode, piLoadout }, { home: root, tmp: [root], scopesDir: store.directory, worktree: root });
   const file = store.file("lead");
   const replace = (rules: Rule[]) => store.write("lead", { ...scope, sendTools: rules });
@@ -38,6 +40,59 @@ function fixture(mode: "enforce" | "watch" | "off", sendTools = policy) {
   return { replace, file, store, scope, root, call: (toolName: string, input: Record<string, unknown> = {}) =>
     handlers.get("tool_call")!({ toolName, toolCallId: "call-" + ++calls, input }, { cwd: root }) as { block?: boolean; reason?: string } | undefined };
 }
+
+function keeperWithDefaultRules(mode: Scope["mode"] = DEFAULT_SETTINGS.scopes.mode, sendTools = DEFAULT_SETTINGS.scopes.sendTools) {
+  const source = fileURLToPath(new URL("../../", import.meta.url));
+  const registry = new Registry(source, source);
+  const role = registry.read().classes.find(c => c.id === "keeper")!;
+  return fixture(mode, sendTools, registry.piLoadout(role, "open"));
+}
+
+it.each(["enforce", "watch", "off"] as const)("holds known gateway sends and drafts with no configured rules in %s", mode => {
+  expect(DEFAULT_SETTINGS.scopes.sendTools).toEqual([]);
+  const f = keeperWithDefaultRules(mode);
+  const slack = { channel_id: "room-1", text: "A fixture reply" };
+  const email = { to: ["person@example.test", "other@example.test"], body: "A fixture email" };
+  expect(f.call("mcp__tool_gateway__slack_read_thread", { channel_id: slack.channel_id, message_ts: "1744741123.450239" })).toBeUndefined();
+  expect(f.call("tg_call", { tool: "slack_read_thread", args: slack })).toBeUndefined();
+  const cases = [
+    ["slack_send_message", slack, slack.channel_id, slack.text, "send"],
+    ["mcp__tool_gateway__slack_send_message", slack, slack.channel_id, slack.text, "send"],
+    ["tg_slack_schedule_message", slack, slack.channel_id, slack.text, "send"],
+    ["tg_slack_post_message", slack, slack.channel_id, slack.text, "send"],
+    ["tg_slack_post", slack, slack.channel_id, slack.text, "send"],
+    ["tg_call", { tool: "slack_send_message", args: slack }, slack.channel_id, slack.text, "send"],
+    ["mcp__tool_gateway__slack_send_message_to_self", { message: slack.text }, "Your Slack inbox", slack.text, "send"],
+    ["tg_call", { tool: "slack_send_message_to_self", args: { message: "Fallback", blocks: [{ type: "section", text: { type: "plain_text", text: "Rich message" } }] } }, "Your Slack inbox", expect.stringContaining("Rich message"), "send"],
+    ["mcp__tool_gateway__gws_gmail_send", email, email.to.join(", "), email.body, "send"],
+    ["tg_send_email", email, email.to.join(", "), email.body, "send"],
+    ["tg_call", { tool: "gws_gmail_update_draft", args: email }, email.to.join(", "), email.body, "draft"],
+    ["mcp__tool_gateway__slack_send_message_draft", { ...slack, message: slack.text }, slack.channel_id, slack.text, "draft"],
+    ["tg_call", { tool: "gws_gmail_create_draft", args: email }, email.to.join(", "), email.body, "draft"],
+  ] as const;
+  for (const [name, input, target, body, act] of cases) {
+    const reason = act === "send" ? /Sending as you needs an exact approval/i : /This draft needs approval/i;
+    expect(f.call(name, input), name).toMatchObject({ block: true, reason: expect.stringMatching(reason) });
+    const holds = readCommunicationHolds(f.file);
+    expect(holds).toEqual([expect.objectContaining({ act, tool: name === "tg_call" ? "tool" in input && input.tool : name, target, body,
+      ...(act === "send" ? { sendApproval: "tool" } : {}) })]);
+    acknowledgeCommunicationHolds(f.file, holds.map(hold => hold.id));
+  }
+});
+
+it("adds custom rules without weakening the floor or losing a known target", () => {
+  const f = keeperWithDefaultRules("enforce", [
+    { pattern: "*slack_send_message", act: "draft" }, { pattern: "*slack_send_message", act: "send" },
+    { pattern: "custom_notify", act: "send", targetKey: "to" },
+  ]);
+  expect(f.call("tg_call", { tool: "slack_send_message", args: { channel_id: "room-1", text: "fixture" },
+    arguments: { channel_id: "different-room", text: "not the real arguments" } })).toMatchObject({ block: true });
+  expect(f.call("tg_call", { tool: "custom_notify", args: { to: "room-2", text: "fixture" } })).toMatchObject({ block: true });
+  expect(readCommunicationHolds(f.file)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ act: "send", tool: "slack_send_message", target: "room-1", body: "fixture" }),
+    expect.objectContaining({ act: "send", tool: "custom_notify", target: "room-2", body: "fixture" }),
+  ]));
+});
 
 it.each(["enforce", "watch", "off"] as const)("blocks configured sends in %s including late and proxied calls", mode => {
   const f = fixture(mode);

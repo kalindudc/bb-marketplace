@@ -28,30 +28,76 @@ export function readableTarget(value: unknown) {
   return parsed.success && parsed.data === value ? parsed.data : null;
 }
 export const readableBody = (value: unknown) => bodyText(value);
-export function namedCommunication(rules: SendTools | undefined, call: Pick<ScopeCall, "toolName" | "input">): CommunicationPreview | undefined {
-  if (!rules?.length) return;
-  const proxies = (input: ScopeCall["input"], nested: boolean): { tool: string; input: ScopeCall["input"] }[] => {
+type ToolCall = { tool: string; input: ScopeCall["input"] };
+type NamedCall = Pick<ScopeCall, "toolName" | "input">;
+const bareToolName = (tool: string) => tool.toLowerCase().replace(/^(?:mcp__tool_gateway__|tg_)/, "");
+
+export function namedToolCalls(call: NamedCall): ToolCall[] {
+  const proxies = ({ tool, input }: ToolCall, nested: boolean): ToolCall[] => {
+    if (tool.toLowerCase() === "tg_call") {
+      const target = own(input, "tool"), args = own(input, "args");
+      return typeof target === "string" ? [{ tool: target, input: object(args) ? args : {} }] : [];
+    }
     const args = own(input, "arguments"), params = own(input, "params");
     const wrapped = object(args) ? args : undefined;
     const envelope = own(input, "method") === "tools/call" && object(params);
     const mcpName = envelope ? own(params, "name") : undefined;
     const mcpArgs = envelope ? own(params, "arguments") : undefined;
     const found = ["toolName", "tool", ...(wrapped ? ["name"] : [])].flatMap(key => {
-      const tool = own(input, key);
-      return typeof tool === "string" ? [{ tool, input: wrapped ?? input }] : [];
+      const target = own(input, key);
+      return typeof target === "string" ? [{ tool: target, input: wrapped ?? input }] : [];
     });
     if (typeof mcpName === "string") found.push({ tool: mcpName, input: object(mcpArgs) ? mcpArgs : {} });
-    if (nested) for (const inner of new Set([wrapped, object(mcpArgs) ? mcpArgs : undefined])) if (inner) found.push(...proxies(inner, false));
-    return found;
+    const result = [...found];
+    if (nested) {
+      for (const inner of found) if (inner.input !== input) result.push(...proxies(inner, false));
+      if (wrapped && !found.some(inner => inner.input === wrapped)) result.push(...proxies({ tool: "", input: wrapped }, false));
+    }
+    return result;
   };
-  const matched = [{ tool: call.toolName, input: call.input }, ...proxies(call.input, true)]
-    .flatMap(candidate => rules.flatMap(rule => rule.pattern && match(rule.pattern, candidate.tool) ? [{ ...candidate, rule }] : []));
-  const first = matched.find(item => item.rule.act === "send") ?? matched[0];
+  const direct = { tool: call.toolName, input: call.input };
+  return [direct, ...proxies(direct, true)];
+}
+
+function literalRecipient(value: unknown): string | null {
+  if (!Array.isArray(value)) return readableTarget(value);
+  return value.length > 0 && value.every(item => readableTarget(item) !== null) ? readableTarget(value.join(", ")) : null;
+}
+function builtInCommunication({ tool, input }: ToolCall): { act: CommunicationPreview["act"]; target: string | null } | undefined {
+  const name = bareToolName(tool);
+  if (name === "slack_send_message_to_self") return { act: "send", target: "Your Slack inbox" };
+  const slackDraft = /^(?:slack_(?:send_message_draft|(?:create|update)_draft)|send_message_draft)$/.test(name);
+  const slackSend = /^(?:(?:slack_)?(?:send|schedule|post)_message|slack_(?:send|schedule|post))$/.test(name);
+  if (slackSend || slackDraft) {
+    const target = readableTarget(own(input, "channel_id") ?? own(input, "channel") ?? own(input, "target"))
+      ?? literalRecipient(own(input, "user_ids"));
+    return { act: slackDraft ? "draft" : "send", target };
+  }
+  const emailDraft = /^(?:(?:gws_)?gmail_(?:(?:create|update)_draft|draft_(?:create|update))|(?:create|update)_(?:email_)?draft)$/.test(name);
+  const emailSend = /^(?:(?:gws_)?gmail_(?:send(?:_message|_email|_draft)?|(?:message|draft)_send)|(?:email_send|send_email))$/.test(name);
+  if (emailSend || emailDraft) return { act: emailDraft ? "draft" : "send", target: literalRecipient(own(input, "to") ?? own(input, "recipients") ?? own(input, "recipient")) };
+}
+
+export function namedCommunication(rules: SendTools | undefined, call: NamedCall): CommunicationPreview | undefined {
+  const matched = namedToolCalls(call).flatMap(candidate => {
+    const builtIn = builtInCommunication(candidate);
+    const configured = (rules ?? []).flatMap(rule => rule.pattern && match(rule.pattern, candidate.tool) ?
+      [{ ...candidate, act: rule.act, floor: false, target: rule.targetKey === undefined ? null : readableTarget(own(candidate.input, rule.targetKey)) }] : []);
+    if (builtIn) configured.unshift({ ...candidate, ...builtIn, floor: true });
+    return configured;
+  });
+  const first = matched.find(item => item.act === "send") ?? matched[0];
   if (!first) return;
-  const sameAct = matched.filter(item => item.rule.act === first.rule.act);
-  const targets = sameAct.map(item => item.rule.targetKey === undefined ? null : readableTarget(own(item.input, item.rule.targetKey)));
-  const body = ["message", "text", "body"].map(key => own(first.input, key)).find(value => typeof value === "string");
-  return { act: first.rule.act, tool: first.tool.slice(0, 200), target: targets.every(target => target === targets[0]) ? targets[0] ?? null : null, body: bodyText(body) };
+  const sameAct = matched.filter(item => item.act === first.act);
+  const oneCall = sameAct.every(item => item.input === first.input && item.tool === first.tool);
+  const targets = sameAct.map(item => item.target).filter(target => !first.floor || target !== null);
+  let body = bodyText(["message", "text", "body"].map(key => own(first.input, key)).find(value => typeof value === "string"));
+  const blocks = own(first.input, "blocks");
+  if (first.floor && bareToolName(first.tool).startsWith("slack_") && blocks !== undefined) {
+    try { body = Array.isArray(blocks) ? bodyText(JSON.stringify({ message: body, blocks }, null, 2)) : null; }
+    catch { body = null; }
+  }
+  return { act: first.act, tool: first.tool.slice(0, 200), target: oneCall && targets.every(target => target === targets[0]) ? targets[0] ?? null : null, body };
 }
 function canonical(value: unknown, depth = 0): unknown {
   if (depth > 32) throw new Error("Tool arguments are too deeply nested for an exact receipt");
