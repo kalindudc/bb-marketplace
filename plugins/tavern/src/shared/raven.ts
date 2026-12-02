@@ -19,13 +19,15 @@ export const isAgentRavenSetting = (key: string) => key === "ravens.answerAsks" 
 export const ravenSettingsReadOnly = (classId?: string) => classId === "ranger" || classId === "warden";
 export const ravenSettingsReadOnlyMessage = "Rangers and Wardens cannot change raven settings. Ask a Keeper, Smith, or the user.";
 export const ravenHomeInstructions = "No home thread is chosen. Tell the user: In Tavern, open Settings, then Ravens, choose a Home thread and click Save home thread. You can also choose from Ravens waiting for a home in the common room. The selected Keeper thread receives every new raven.";
+export const ravenPushMode = z.enum(["raven-quests", "off"]);
 export const ravenFields = z.object({
-  source: z.string(), reply: z.string(), ack: z.string(), home: z.string(), answerAsks: z.boolean(),
+  source: z.string(), reply: z.string(), ack: z.string(), home: z.string(), answerAsks: z.boolean(), pushAsks: ravenPushMode,
 }).strict();
 
 export const ravenInput = z.object({
   id: z.string().min(1), kind: z.enum(["raven", "answer"]), by: z.string().min(1), at: z.number().int().min(0).max(8_640_000_000_000_000), link,
   line: z.string().nullable(), links: z.array(link), ravenIds: z.array(ravenId), typed: z.boolean().optional(),
+  ravenAskHandles: z.array(z.number().int().positive()).optional(), replyThread: link.optional(),
 }).strict();
 export const ravenRead = z.object({ me: z.string().min(1), cursor: z.string().refine(value => !value.includes("\0")), items: z.array(ravenInput) }).strict();
 export type RavenRead = z.infer<typeof ravenRead>;
@@ -39,13 +41,15 @@ export const ravenSchema = z.object({
   matches: z.array(z.object({ questId: z.string(), keeperThreadId: z.string() })).optional(),
   handoffs: z.number().int().nonnegative().optional(),
   nextAskHandle: z.number().int().positive().optional(),
-  ackedAt: z.number().optional(), ackError: z.string().optional(),
+  ackedAt: z.number().optional(), ackError: z.string().optional(), pushError: z.string().optional(),
   reply: z.object({ text: z.string(), at: z.number(), sent: z.boolean() }).nullable(),
 });
 export type Raven = z.infer<typeof ravenSchema>;
 export const ravenAnswerSchema = z.object({
   id: z.string(), ravenId: ravenId.nullable(), keeperThreadId: z.string().nullable(), at: z.number(), link,
   line: z.string().nullable(), problem: z.string().nullable(), applied: z.literal(true).optional(), contextDeliveredAt: z.number().optional(), feedback: z.string().optional(), notifiedAt: z.number().optional(),
+  replyThread: z.object({ url: link, source: z.string(), handles: z.array(z.number().int().positive()) }).optional(),
+  choiceHint: z.literal(true).optional(),
 });
 export type RavenAnswer = z.infer<typeof ravenAnswerSchema>;
 export const ravenKeeperSchema = z.object({ charge: z.string(), name: z.string(), threadId: z.string(), threadTitle: z.string().nullable() });

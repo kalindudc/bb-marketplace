@@ -27,8 +27,8 @@ export function fingerprintRavenProgram(path: string) {
   } finally { closeSync(fd); }
 }
 
-type Run = { cursor?: string; id?: string; text?: string; ackLink?: string; limits?: Partial<RavenCommandLimits>; signal?: AbortSignal };
-export function runRavenCommand(path: string, args: string[], { cursor, id, text, ackLink, limits, signal }: Run = {}) {
+type Run = { cursor?: string; id?: string; text?: string; ackLink?: string; threadLink?: string; limits?: Partial<RavenCommandLimits>; signal?: AbortSignal };
+export function runRavenCommand(path: string, args: string[], { cursor, id, text, ackLink, threadLink, limits, signal }: Run = {}) {
   signal?.throwIfAborted();
   const { commandTimeoutMs, outputBytes, stderrBytes, cursorBytes } = { ...defaults, ...limits };
   if (cursor !== undefined) checkCursor(cursor, cursorBytes);
@@ -39,8 +39,10 @@ export function runRavenCommand(path: string, args: string[], { cursor, id, text
     delete env.TAVERN_RAVEN_CURSOR;
     delete env.TAVERN_RAVEN_ACK;
     delete env.TAVERN_RAVEN_LINK;
+    delete env.TAVERN_RAVEN_THREAD;
     if (cursor !== undefined) env.TAVERN_RAVEN_CURSOR = cursor;
     if (id !== undefined) env.TAVERN_RAVEN_ID = id;
+    if (threadLink !== undefined) env.TAVERN_RAVEN_THREAD = threadLink;
     if (ackLink !== undefined) {
       env.TAVERN_RAVEN_ACK = "1";
       env.TAVERN_RAVEN_LINK = ackLink;
@@ -109,7 +111,7 @@ export function validateRavenRead(json: unknown, { itemsPerRead, cursorBytes, li
   const items = result.data.items.flatMap(raw => {
     if (!raw || typeof raw !== "object" || !("links" in raw) || !Array.isArray(raw.links)) return [];
     const parsed = ravenInput.safeParse({ ...raw, links: raw.links.filter(goodLink) });
-    return parsed.success && goodLink(parsed.data.link) ? [parsed.data] : [];
+    return parsed.success && goodLink(parsed.data.link) && (parsed.data.replyThread === undefined || goodLink(parsed.data.replyThread)) ? [parsed.data] : [];
   });
   return { ...result.data, items };
 }

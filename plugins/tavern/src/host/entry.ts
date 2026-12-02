@@ -96,7 +96,7 @@ export function createTavernHostEntry(options: TavernHostEntryOptions) {
         catch { throw changed(); }
         if (!matches(pin, operation.pin)) throw changed();
         if (operation.kind === "read") return { read: await readRavens(path, operation.cursor, signal, limits) };
-        const payload = operation.kind === "ack" ? { ackLink: operation.link } : { text: operation.text };
+        const payload = operation.kind === "ack" ? { ackLink: operation.link } : { text: operation.text, threadLink: operation.threadLink };
         await runRavenCommand(path, [], { signal, limits, id: operation.id, ...payload });
         return { read: null };
       }),

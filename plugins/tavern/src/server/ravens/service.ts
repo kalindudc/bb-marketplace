@@ -1,4 +1,4 @@
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { createHostPort } from "../../host/client";
@@ -13,7 +13,7 @@ import { isLiveKeeper, isOpenQuest } from "../liveness";
 import type { TavernRuntime } from "../runtime";
 import { questLinks, ravenMatchReason, routeRaven } from "./links";
 import { cleanRavenDiagnostic, validateRavenRead } from "./source";
-import { assertRavenAskCurrent, canOfferRavenAsk, describeRavenAsk, ravenCardContent, ravenAskLabel, ravenAskVersion, ravenOption, type RavenAskOffers } from "./asks";
+import { assertRavenAskCurrent, canOfferRavenAsk, describeRavenAsk, ravenCardContent, ravenAskLabel, ravenAskVersion, ravenOptions, type RavenAskOffers } from "./asks";
 import { ravenAnswerReceipt } from "../authority";
 
 const hour = 3_600_000, day = 24 * hour;
@@ -33,16 +33,25 @@ export function ravenLine(text: string, limit = LIMIT_FIELDS.ravens.lineChars.de
 }
 type AnswerPart = { id: string; line: string; handle?: string };
 export function splitRavenAnswer(text: string, ids: string[]): AnswerPart[] {
-  const addressed = firstLine(text);
-  const line = addressed?.replace(address, "").trim();
+  const lines = text.normalize("NFKC").split(lineBreak);
+  const start = lines.findIndex(line => address.test(line));
+  const line = start < 0 ? "" : lines.slice(start).join("\n").replace(address, "").trim();
   if (!line) return [];
   const markers = [...line.matchAll(new RegExp(`(?:^|[,;]\\s*)(${RAVEN_ID_PATTERN})(?:\\.([1-9]\\d*))?(?=\\s|$)`, "g"))];
-  if (!markers.length) return ids.length === 1 ? [{ id: ids[0]!, line }] : [];
-  if (markers[0]!.index !== 0) return [];
+  if (!markers.length || markers[0]!.index !== 0) {
+    const numbers = [...line.matchAll(new RegExp("(?<![\\w])(" + RAVEN_ID_PATTERN + ")(?:\\.([1-9]\\d*))?(?=$|[\\s,;!?]|\\.(?!\\d))", "g"))];
+    if (numbers.length === 1) {
+      const match = numbers[0]!;
+      const choice = [line.slice(0, match.index), line.slice(match.index + match[0].length)].join(" ").trim();
+      if (choice) return [{ id: match[1]!, ...(match[2] && { handle: match[2] }), line: choice }];
+    }
+    return !markers.length && !numbers.length && ids.length === 1 ? [{ id: ids[0]!, line }] : [];
+  }
   return markers.map((m, i) => ({ id: m[1]!, ...(m[2] ? { handle: m[2] } : {}), line: line.slice(m.index + m[0].length, markers[i + 1]?.index).trim() }));
 }
 
-type RavenOperation = { kind: "help" } | { kind: "read"; cursor: string } | { kind: "reply"; id: string; text: string } | { kind: "ack"; id: string; link: string };
+type RavenPush = { ask: Ask; mode: "new" | "updated"; replyTo?: string };
+type RavenOperation = { kind: "help" } | { kind: "read"; cursor: string } | { kind: "reply"; id: string; text: string; threadLink?: string } | { kind: "ack"; id: string; link: string };
 type IncomingAskAnswer = { answer: RavenAnswer; part: AnswerPart; input: RavenInput; source: string; me: string; offer: RavenAskOffers | undefined; handoffs?: number; single: boolean };
 
 export type RavenSourceState = { cursor: string; at: number | null; error: string | null; failures: number; day: number; count: number };
@@ -66,6 +75,9 @@ function ravenAppUrl(server: BbPluginApi["server"]) {
 export class Ravens {
   private readonly replying = new Set<string>();
   private ackBrake = new AbortController();
+  private pushBrake = new AbortController();
+  private pushingAsks = false;
+  private askPushesChanged = false;
   constructor(private readonly runtime: TavernRuntime) {}
   private get k() { return this.runtime.keeper; }
   private get store() { return this.k.store; }
@@ -79,6 +91,13 @@ export class Ravens {
   cancelAcks(reason: string) {
     this.ackBrake.abort(new Error(reason));
     this.ackBrake = new AbortController();
+  }
+  cancelAskPushes(reason: string) {
+    this.pushBrake.abort(new Error(reason));
+    this.pushBrake = new AbortController();
+  }
+  clearAskPushes() {
+    for (const job of this.store.all("ravenAskPushes")) this.store.remove("ravenAskPushes", job.askId);
   }
   private limits() { return this.runtime.config().limits.ravens; }
   private invalidate() { this.runtime.bb.rpc.experimental_invalidate([tags.ravens(), tags.room(), tags.attentionCount()]); }
@@ -269,7 +288,10 @@ export class Ravens {
       const owner = raven && isOpenRaven(this.k, raven) ? raven.keeperThreadId : null;
       const keeperThreadId = owner && isLiveKeeper(this.store, this.k.member(owner), "present") ? owner : null;
       const problem = keeperThreadId ? null : part.id ? `Raven ${part.id} is closed, unknown or has no receiving Keeper.` : "The answer did not name a raven ID.";
-      const answer: RavenAnswer = { id, ravenId: part.id, keeperThreadId, at: input.at, link: input.link, line: keeperThreadId && part.line !== null ? clipped(part.line, lineChars) : null, problem };
+      const thread = input.typed && input.replyThread && input.ravenIds.length === 1 && input.ravenIds[0] === part.id
+        ? { url: input.replyThread, source: digest(source), handles: input.ravenAskHandles ?? [] } : undefined;
+      const answer: RavenAnswer = { id, ravenId: part.id, keeperThreadId, at: input.at, link: input.link, line: keeperThreadId && part.line !== null ? clipped(part.line, lineChars) : null, problem,
+        ...(thread && { replyThread: thread }) };
       const offer = part.id ? this.store.get("ravenAskOffers", part.id) ?? undefined : undefined;
       if (keeperThreadId && part.id && part.line !== null && input.typed === true && source === this.config().source && this.config().answerAsks && (offer || part.handle)) {
         this.store.put("ravenAnswers", id, answer);
@@ -305,18 +327,28 @@ export class Ravens {
         const raven = this.store.get("ravens", part.id);
         if (!raven || !isOpenRaven(this.k, raven) || raven.keeperThreadId !== answer.keeperThreadId || raven.handoffs !== handoffs)
           throw new Error("This raven is no longer open with that Keeper.");
-        const asks = this.openAsks(raven);
+        const asks = new Map(this.openAsks(raven).map(ask => [ask.id, ask]));
         const entries = offer?.source === source ? offer.entries : [];
-        const entry = part.handle ? entries.find(e => String(e.handle) === part.handle) :
-          !raven.handoffs && entries.length === 1 && asks.length === 1 ? entries[0] : undefined;
-        const help = `Use raven@tavern ${part.id}${entry ? `.${entry.handle}` : ".<ask number>"} <option> from the current reply.`;
-        if (!single || Array.from(firstLine(input.line!) ?? "").length > this.limits().lineChars)
-          throw new Error(`Give one short choice for this raven. ${help}`);
-        const ask = asks.find(a => a.id === entry?.askId);
-        if (!entry || !ask || input.at <= entry.sentAt) throw new Error(`No current ask matches this answer. ${help}`);
-        assertRavenAskCurrent(ask, entry.version, input.at, this.k.now());
-        const option = ravenOption(ask, part.line);
-        if (!option) throw new Error(`That option is not unambiguous. ${help}`);
+        const anchored = input.ravenIds.length === 1 && input.ravenIds[0] === part.id ? input.ravenAskHandles : undefined;
+        const current = entries.flatMap(entry => {
+          const ask = asks.get(entry.askId);
+          if (!ask || input.at <= entry.sentAt) return [];
+          try { assertRavenAskCurrent(ask, entry.version, input.at, this.k.now()); }
+          catch { return []; }
+          return [{ ask, entry }];
+        });
+        if (!single || Array.from(input.line!).length > this.limits().lineChars) {
+          answer.choiceHint = true;
+          throw new Error("Give one short choice for this raven.");
+        }
+        const candidates = part.handle ? current.filter(({ entry }) => String(entry.handle) === part.handle) :
+          raven.handoffs ? [] : current.filter(({ entry }) => !anchored || anchored.includes(entry.handle));
+        const matches = candidates.flatMap(({ ask, entry }) => ravenOptions(ask, part.line).map(option => ({ ask, entry, option })));
+        if (matches.length !== 1) {
+          answer.choiceHint = true;
+          throw new Error(matches.length ? "That answer matches more than one choice." : "No choice was applied.");
+        }
+        const { ask, entry, option } = matches[0]!;
         const receipt = ravenAnswerReceipt(input, me, ask.id, raven.id, entry.version);
         if (!receipt) throw new Error("Only your own typed reply can answer an ask.");
         const { answersPerRaven } = this.limits();
@@ -325,7 +357,12 @@ export class Ravens {
         if (n >= answersPerRaven) throw new Error(`Raven ${raven.id} has reached its ask answer limit. ${limitMessage("limits.ravens.answersPerRaven", answersPerRaven)}`);
         const result = await this.runtime.answerAsk(ask.id, option.id, null, "raven", true, receipt.surface, receipt);
         answer.applied = true;
+        if (!result.clusterGrantError) {
+          const { lineChars } = this.limits();
+          answer.feedback = `Applied “${clipped(option.label, lineChars)}” to “${clipped(ask.question, lineChars)}”`;
+        }
         this.store.put("ravenAnswers", answer.id, answer);
+        this.queueAskPush(ask.id, answer.replyThread ? answer.id : undefined);
         if (result.clusterGrantError) throw new Error(result.clusterGrantError);
         void this.runtime.wakeKeeper(ask.keeperThreadId, "user answered via raven");
       } catch (error) {
@@ -481,6 +518,7 @@ export class Ravens {
     const { readIntervalMs, readJitterMs, backoffMinMs, backoffMaxMs, stderrBytes } = this.limits();
     if (signal.aborted || this.runtime.stopAll.reason()) return readIntervalMs;
     this.deliverHome();
+    this.startAskPushes(signal);
     if (!path) return readIntervalMs;
     try {
       const output = await this.command(path, { kind: "read", cursor: this.cursor(path) }, signal);
@@ -497,41 +535,147 @@ export class Ravens {
       return Math.min(backoffMaxMs, backoffMinMs * 2 ** (failures - 1));
     }
   }
-  async reply(threadId: string, id: string, text: string, signal: AbortSignal) {
-    const raven = this.owned(threadId, id, true);
+  private pushConnection() {
+    const { pushAsks, answerAsks, source, reply } = this.config();
+    return pushAsks === "raven-quests" && answerAsks && source && reply ? digest(source, reply) : null;
+  }
+  private latestQuestRaven(ask: Ask) {
+    const quest = ask.boardQuestId ? this.store.get("quests", ask.boardQuestId) : null;
+    if (!quest || quest.keeperThreadId !== ask.keeperThreadId) return null;
+    const latest = this.store.db.prepare(`SELECT id FROM tavern_records WHERE kind='ravens'
+      AND json_extract(data,'$.keeperThreadId')=? AND json_extract(data,'$.state')='accepted'
+      AND (json_extract(data,'$.questId')=? OR id=?) ORDER BY json_extract(data,'$.arrivedAt') DESC, rowid DESC LIMIT 1`)
+      .get(ask.keeperThreadId, quest.id, quest.originRavenId ?? "") as { id: string } | undefined;
+    return latest ? this.store.get("ravens", latest.id) : null;
+  }
+  private offeredRaven(ask: Ask) {
+    const found = this.store.db.prepare(`SELECT r.id FROM tavern_records o
+      JOIN json_each(o.data,'$.entries') e
+      JOIN tavern_records r ON r.kind='ravens' AND r.id=o.id
+      WHERE o.kind='ravenAskOffers' AND json_extract(o.data,'$.source')=?
+        AND json_extract(e.value,'$.askId')=? AND json_extract(r.data,'$.keeperThreadId')=?
+      ORDER BY r.rowid DESC LIMIT 1`).get(this.config().source, ask.id, ask.keeperThreadId) as { id: string } | undefined;
+    return found ? this.store.get("ravens", found.id) : null;
+  }
+  queueAskPush(askId: string, replyTo?: string) {
+    const connection = this.pushConnection();
+    if (!connection) return;
+    const ask = this.store.get("asks", askId);
+    if (!ask?.boardQuestId) return;
+    if (canOfferRavenAsk(ask) ? !this.latestQuestRaven(ask) :
+      !this.store.get("ravenAskPushes", askId) && !this.offeredRaven(ask)) return;
+    this.store.put("ravenAskPushes", askId, { askId, connection, token: randomUUID(), ...(replyTo && { replyTo }) });
+    queueMicrotask(() => this.startAskPushes());
+  }
+  private startAskPushes(signal?: AbortSignal) {
+    if (this.runtime.stopAll.reason() || this.runtime.config().tavern.paused || !this.pushConnection() || signal?.aborted) return;
+    if (this.pushingAsks) { this.askPushesChanged = true; return; }
+    const brake = this.pushBrake.signal;
+    void this.pushAsks(signal ? AbortSignal.any([brake, signal]) : brake)
+      .catch(error => this.runtime.bb.log.warn(`Tavern raven ask push: ${String(error)}`));
+  }
+  private async pushAsks(signal: AbortSignal) {
+    this.pushingAsks = true;
+    try {
+      do {
+        this.askPushesChanged = false;
+        for (const job of this.store.all("ravenAskPushes")) {
+          if (signal.aborted || this.runtime.stopAll.reason() || this.runtime.config().tavern.paused) return;
+          if (this.store.get("ravenAskPushes", job.askId)?.token !== job.token) continue;
+          const ask = job.connection === this.pushConnection() ? this.store.get("asks", job.askId) : null;
+          const fresh = ask && canOfferRavenAsk(ask) && (ask.proceedAt === null || ask.proceedAt > this.k.now());
+          const raven = ask && (fresh ? this.latestQuestRaven(ask) : this.offeredRaven(ask));
+          if (ask && raven && this.replying.has(ask.keeperThreadId)) continue;
+          if (ask && raven && (!fresh || isOpenRaven(this.k, raven)) && isLiveKeeper(this.store, this.k.member(ask.keeperThreadId), "present")) {
+            const prior = this.store.get("ravenAskOffers", raven.id);
+            const alreadyOffered = fresh && prior?.source === this.config().source && prior.entries.some(entry => entry.version === ravenAskVersion(ask));
+            if (!alreadyOffered) {
+              const quest = ask.boardQuestId ? this.store.get("quests", ask.boardQuestId) : null;
+              const mode = !fresh || this.offeredRaven(ask) ? "updated" : "new";
+              const previous = prior?.entries.find(entry => entry.askId === ask.id);
+              const oldLine = previous ? ` (${raven.id}.${previous.handle})` : "";
+              const replaced = ask.replacedByAskId || ask.kind === "greenlight" && ask.withdrawnCause === "plan-superseded";
+              const body = fresh ? `${mode === "new" ? "New" : "Updated"} ask on ${quest?.title ?? "your quest"}${previous ? `. Replaces ${raven.id}.${previous.handle}.` : ""}` :
+                ask.state === "withdrawn" ? `${replaced ? "Replaced" : "Withdrawn"}${oldLine}: ${ask.question}` :
+                ask.answer?.via === "raven" ? "Answer recorded." :
+                ask.state === "answered" ? `Answered in Tavern: ${ask.question}` : `No longer open to answer: ${ask.question}`;
+              const path = this.config().reply;
+              try { await this.sendReply(ask.keeperThreadId, raven, body, signal, { ask, mode, replyTo: job.replyTo }); }
+              catch (error) {
+                if (!signal.aborted) this.recordReplyError(path, error, raven.id);
+              }
+            }
+          }
+          if (this.store.get("ravenAskPushes", job.askId)?.token === job.token) this.store.remove("ravenAskPushes", job.askId);
+        }
+      } while (this.askPushesChanged && !signal.aborted);
+    } finally { this.pushingAsks = false; }
+  }
+  private recordReplyError(path: string, error: unknown, pushedRavenId?: string) {
+    const fallback = pushedRavenId ? "The raven ask push failed." : "The raven reply failed.";
+    const message = cleanRavenDiagnostic(error instanceof Error ? error.message : fallback, this.limits().stderrBytes) || fallback;
+    this.store.atomic(() => {
+      this.store.put("ravenReplyErrors", digest(path), { error: message });
+      const raven = pushedRavenId && this.store.get("ravens", pushedRavenId);
+      if (raven) this.store.put("ravens", raven.id, { ...raven, pushError: message });
+    });
+    this.invalidate();
+  }
+  async reply(threadId: string, id: string, text: string, signal: AbortSignal, replyTo?: string) {
+    return this.sendReply(threadId, this.owned(threadId, id, true), text, signal, undefined, replyTo);
+  }
+  private async sendReply(threadId: string, raven: Raven, text: string, signal: AbortSignal, push?: RavenPush, replyTo = push?.replyTo) {
+    const { id } = raven;
     if (this.replying.has(threadId)) throw new Error("This raven already has a reply in flight.");
     this.replying.add(threadId);
     try {
       const home = this.home() === threadId;
-      const notices = this.store.all("ravenAnswers").filter(a => (a.problem || a.feedback) && a.notifiedAt === undefined &&
-        (a.keeperThreadId ? a.ravenId === id && a.keeperThreadId === threadId : home));
       const { source, reply: path, answerAsks } = this.config();
+      const priorOffer = this.store.get("ravenAskOffers", id);
+      const allAnswers = this.store.all("ravenAnswers"), sourceKey = digest(source);
+      const related = allAnswers.filter(a => a.ravenId === id && a.keeperThreadId === threadId);
+      const threads = related.filter(a => a.replyThread?.source === sourceKey);
+      const named = replyTo ? threads.find(a => a.id === replyTo) : undefined;
+      if (replyTo && !named) throw new Error("Choose a replyTo from this raven and source.");
+      const latest = (answers: RavenAnswer[]) => answers.reduce<RavenAnswer | undefined>((last, item) => !last || item.at >= last.at ? item : last, undefined);
+      const handle = push && priorOffer?.entries.find(entry => entry.askId === push.ask.id)?.handle;
+      const sameAsk = handle ? latest(threads.filter(a => a.replyThread?.handles.includes(handle))) : undefined;
+      const target = named ?? sameAsk ?? latest(threads.filter(a => a.notifiedAt === undefined)) ?? (push ? latest(threads) : undefined);
+      const threadLink = target?.replyThread?.url;
+      const eligible = related.filter(a => a.notifiedAt === undefined && (threadLink
+        ? a.replyThread?.url === threadLink && a.replyThread.source === sourceKey : !a.replyThread));
+      const notices = [...eligible, ...(!threadLink && home ? allAnswers.filter(a => !a.keeperThreadId && a.notifiedAt === undefined) : [])].filter(a => a.problem || a.feedback);
       const member = this.k.require(threadId, "keeper");
       const app = ravenAppUrl(this.runtime.bb.server);
       const url = (relative: string) => app ? new URL(relative, app).href : null;
       const card = url(`/plugins/tavern/tavern/raven/${id}`);
       const projectId = this.store.runtime(threadId).projectId;
       const threadUrl = url(`${projectId ? `/projects/${encodeURIComponent(projectId)}` : ""}/threads/${encodeURIComponent(threadId)}`);
-      const questId = this.askQuest(raven), quest = questId ? this.store.get("quests", questId) : null;
+      const questId = push?.ask.boardQuestId ?? this.askQuest(raven), quest = questId ? this.store.get("quests", questId) : null;
       const name = this.k.name(member).split(lineBreak).join(" ").replace(/[\p{Cc}\p{Cf}]/gu, "");
       const sentAt = this.k.now();
-      const priorOffer = this.store.get("ravenAskOffers", id);
       let nextHandle = Math.max(raven.nextAskHandle ?? 1, priorOffer?.nextHandle ?? 1);
       const notice = (applied: boolean) => [...new Set(notices.filter(a => !!a.keeperThreadId === applied).map(a => a.problem).filter(Boolean))].join(" ");
-      const { notDelivered, notApplied, feedback } = { notDelivered: notice(false), notApplied: notice(true), feedback: notices.flatMap(a => a.feedback ? [a.feedback] : []) };
-      const tail = (notDelivered ? `\nNot delivered: ${notDelivered}` : "") + (notApplied ? `\nNot applied: ${notApplied}` : "") + feedback.map(message => `\n${message}`).join("");
+      const notDelivered = notice(false), notApplied = notice(true);
+      const feedback = notices.flatMap(a => a.feedback ? [a.feedback] : []);
+      const choiceHint = notices.some(a => a.choiceHint);
+      const noChoices = "Open the current Tavern card to choose.";
+      const tail = (hint: string) => (notDelivered ? `\nNot delivered: ${notDelivered}` : "") +
+        (notApplied ? `\nNot applied: ${notApplied}${hint ? " " + hint : ""}` : "") + feedback.map(message => `\n${message}`).join("");
       const body = replyBody(text);
       const base = `[raven ${id}] ${name}: ${body}` + (card ? `\n\nOpen the card in Tavern: ${card}` : "");
       const heading = `\n\nOpen asks (reply with raven@tavern ${id}.<ask number> <option>):\n`;
       const omitted = "\nSome asks did not fit. Open the Tavern card to review them.";
-      const asks = path && source && answerAsks && isOpenRaven(this.k, raven) ? this.openAsks(raven) : [];
+      const open = path && source && answerAsks && isOpenRaven(this.k, raven) ? this.openAsks(raven) : [];
+      const asks = push ? open.filter(ask => ask.id === push.ask.id && canOfferRavenAsk(push.ask)) : open;
+      const openVersions = new Map(open.map(ask => [ask.id, ravenAskVersion(ask)]));
       const entries: RavenAskOffers["entries"] = [], listed: Array<{ ask: Ask; handle: number }> = [];
       let listing = "";
       const { askListingChars } = this.limits();
-      const budget = askListingChars - Array.from(base + heading + tail + omitted).length;
+      const budget = askListingChars - Array.from(base + heading + tail(choiceHint ? noChoices : "") + omitted).length;
       let used = 0;
       for (const ask of asks) {
-        const version = ravenAskVersion(ask);
+        const version = openVersions.get(ask.id)!;
         const previous = priorOffer?.entries.find(entry => priorOffer.source === source && entry.version === version);
         const handle = previous?.handle ?? nextHandle;
         const section = (listing ? "\n\n" : "") + replyBody(describeRavenAsk(id, ask, handle));
@@ -543,38 +687,48 @@ export class Ravens {
         entries.push({ askId: ask.id, version, handle, sentAt: previous?.sentAt ?? sentAt });
         listed.push({ ask, handle });
       }
-      const payload = base + (listing ? heading + listing : "") + (entries.length < asks.length ? omitted : "") + tail;
+      if (push && canOfferRavenAsk(push.ask) && !entries.length) throw new Error("The ask did not fit in a raven reply. Open the Tavern card.");
+      const answerLine = (handle: number, optionId: string) => `raven@tavern ${id}.${handle} ${optionId}`;
+      const content = base + (listing ? heading + listing : "") + (entries.length < asks.length ? omitted : "");
+      const choices = choiceHint && listed.flatMap(({ ask, handle }) => ask.options.map(option => answerLine(handle, option.id))).join("; ");
+      const suggestion = choices ? `Type one current choice: ${choices}` : "";
+      const hint = !choiceHint ? "" : suggestion && Array.from(content + tail(suggestion)).length <= askListingChars ? suggestion : noChoices;
+      const payload = content + tail(hint);
       signal.throwIfAborted();
-      const { repliesPerRaven, keeperRepliesPerHour } = this.limits();
+      const type = push ? "raven.push-attempted" : "raven.reply-attempted";
+      const perRaven = push ? "pushesPerRavenPerHour" : "repliesPerRaven";
+      const perKeeper = push ? "keeperPushesPerHour" : "keeperRepliesPerHour";
+      const label = push ? "ask push" : "reply";
+      const limits = this.limits(), cutoff = this.k.now() - hour;
       const owners = JSON.stringify(this.store.keeperEventOwners(threadId));
       const { forRaven, lastHour } = this.store.db.prepare(`SELECT
         count(*) FILTER (WHERE json_extract(data,'$.ravenId')=?) AS forRaven,
         count(*) FILTER (WHERE at>? AND keeper_thread_id IN (SELECT value FROM json_each(?))) AS lastHour
-        FROM tavern_events WHERE type='raven.reply-attempted'`)
-        .get(id, this.k.now() - hour, owners) as { forRaven: number; lastHour: number };
-      if (forRaven >= repliesPerRaven) throw new Error(`This raven has reached its reply limit. ${limitMessage("limits.ravens.repliesPerRaven", repliesPerRaven)}`);
-      if (lastHour >= keeperRepliesPerHour) throw new Error(`This Keeper has reached its hourly reply limit. ${limitMessage("limits.ravens.keeperRepliesPerHour", keeperRepliesPerHour)}`);
-      this.event("raven.reply-attempted", raven, "Raven reply attempted.", { kind: "agent", threadId });
+        FROM tavern_events WHERE type=?${push ? " AND at>?" : ""}`)
+        .get(id, cutoff, owners, type, ...(push ? [cutoff] : [])) as { forRaven: number; lastHour: number };
+      if (forRaven >= limits[perRaven]) throw new Error(`This raven has reached its ${label} limit. ${limitMessage(`limits.ravens.${perRaven}`, limits[perRaven])}`);
+      if (lastHour >= limits[perKeeper]) throw new Error(`This Keeper has reached its hourly ${label} limit. ${limitMessage(`limits.ravens.${perKeeper}`, limits[perKeeper])}`);
+      this.event(type, raven, `Raven ${label} attempted.`, push ? undefined : { kind: "agent", threadId });
       if (path) {
         try {
           const output = this.pin("reply")?.replyFormat === "json" ? JSON.stringify({
             version: 1, ravenId: id, keeper: { name, threadUrl }, text: payload, body, card: { url: card },
+            ...(push && { push: push.mode }),
             quest: quest ? { title: replyBody(quest.title), url: url(`/plugins/tavern/tavern/quest/${encodeURIComponent(quest.id)}`) } : null,
             asks: listed.map(({ ask, handle }) => {
               const choice = ask.options.find(option => option.recommended) ?? ask.options[0]!;
-              return { handle, kind: ask.kind, kindLabel: ravenAskLabel(ask.kind), question: replyBody(ask.question),
+              return { handle, kind: ask.kind, kindLabel: ask.effect?.type === "close-early" ? "Close early" : ravenAskLabel(ask.kind), question: replyBody(ask.question),
                 why: replyBody(ask.why), deadline: ask.proceedAt,
                 ...ravenCardContent(ask, (questId, version) => this.store.get("plans", `${questId}:${version}`), replyBody),
                 options: ask.options.map(option => ({ ...option, label: replyBody(option.label), detail: replyBody(option.detail) })),
-                answer: `raven@tavern ${id}.${handle} ${choice.id}` };
+                answer: answerLine(handle, choice.id) };
             }),
-            notices: { notDelivered, notApplied, feedback },
+            notices: { notDelivered, notApplied: [notApplied, hint].filter(Boolean).join(" "), feedback },
           }) : payload;
-          await this.command(path, { kind: "reply", id, text: output }, signal);
+          await this.command(path, { kind: "reply", id, text: output, ...(threadLink && { threadLink }) }, signal);
           this.store.remove("ravenReplyErrors", digest(path));
         } catch (error) {
-          this.store.put("ravenReplyErrors", digest(path), { error: cleanRavenDiagnostic(error instanceof Error ? error.message : "The raven reply failed.", this.limits().stderrBytes) });
-          this.invalidate();
+          if (!push) this.recordReplyError(path, error);
           throw error;
         }
       }
@@ -582,10 +736,14 @@ export class Ravens {
       this.store.atomic(() => {
         const current = this.store.get("ravens", id);
         if (!current) throw new Error("The raven disappeared while replying.");
-        this.store.put("ravens", id, { ...current, reply, ...(nextHandle > 1 ? { nextAskHandle: nextHandle } : {}) });
-        if (priorOffer || entries.length) this.store.put("ravenAskOffers", id, { source, nextHandle, entries });
-        this.event("raven.replied", current, path ? "Raven reply sent." : "Raven reply kept in Tavern.", { kind: "agent", threadId });
-        for (const answer of notices) this.store.put("ravenAnswers", answer.id, { ...answer, notifiedAt: reply.at });
+        this.store.put("ravens", id, { ...current, reply, ...(push && { pushError: undefined }), ...(nextHandle > 1 ? { nextAskHandle: nextHandle } : {}) });
+        const sent = new Set(entries.map(entry => entry.askId));
+        const preserve = priorOffer?.source === source ? priorOffer.entries.filter(entry => !sent.has(entry.askId) &&
+          (push ? entry.askId !== push.ask.id : openVersions.get(entry.askId) === entry.version)) : [];
+        if (priorOffer || entries.length) this.store.put("ravenAskOffers", id, { source, nextHandle, entries: [...preserve, ...entries] });
+        this.event("raven.replied", current, path ? "Raven reply sent." : "Raven reply kept in Tavern.", push ? undefined : { kind: "agent", threadId });
+        for (const answer of new Set([...notices, ...(!push && path && threadLink ? eligible : [])]))
+          this.store.put("ravenAnswers", answer.id, { ...answer, notifiedAt: reply.at });
       });
       this.invalidate();
       return { sent: reply.sent, card: `::tavern-raven{id="${raven.id}"}` };

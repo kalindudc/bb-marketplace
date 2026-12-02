@@ -28,6 +28,8 @@ export const LIMIT_FIELDS = {
     itemsPerRead: bound("Raven items per read", "items", 50, 1000, "Rejects the whole read if the source returns too many items. The cursor does not advance."),
     repliesPerRaven: bound("Replies per raven", "attempts", 10, 1000, "Caps attempts over the raven’s lifetime, including local replies and failed sends."),
     keeperRepliesPerHour: bound("Raven replies per Keeper per hour", "attempts", 10, 1000, "Caps reply attempts in a rolling hour, including across a Keeper refresh."),
+    pushesPerRavenPerHour: bound("Ask pushes per raven per hour", "attempts", 10, 1000, "Caps automatic ask updates and confirmations for one raven in a rolling hour, including failed sends."),
+    keeperPushesPerHour: bound("Ask pushes per Keeper per hour", "attempts", 10, 1000, "Caps automatic ask updates and confirmations per Keeper in a rolling hour, separately from Keeper replies."),
     acksPerSourcePerHour: bound("Raven acknowledgements per source per hour", "attempts", 10, 1000, "Caps acknowledgement attempts for each reader in a rolling hour, including failures."),
     answersPerRaven: bound("Applied ask answers per raven", "answers", 10, 1000, "Stops applying ask answers above this lifetime cap. Refused choices and unverified context do not count."),
     contextAnswersPerRavenPerHour: bound("Context answers per raven per hour", "answers", 10, 1000, "Paces unverified context and refused-choice notices without spending the applied-answer quota."),

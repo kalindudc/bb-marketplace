@@ -78,10 +78,10 @@ export const sparseTunablesSchema = tunablesSchema.partial();
 export type Tunables = z.infer<typeof tunablesSchema>;
 export type SparseTunables = Partial<Tunables>;
 
-import { ravenFields } from "./raven";
+import { ravenFields, ravenPushMode } from "./raven";
 
 export const GUARDRAIL_SETTING_KEYS = [
-  "ravens.home",
+  "ravens.home", "ravens.pushAsks",
   "scopes.*", "away.*", "limits.*", "keepers.alwaysAsk", "keepers.greenlight", "keepers.partyMax", "keepers.decisionTimerMax",
   "machines.*", "tavern.agentsMayChangeSettings", "tavern.paused", "tavern.gitProgram", "tavern.piProgram", "tavern.speechExtensions", "tavern.speechInstructions", "tavern.speechRecentMessages", "attention.reviewBudget", "attention.notify", "attention.pushAnswers", "attention.quietHours", "tuning.mode",
   "data.studyRetentionDays", "data.studyFollowupSeconds",
@@ -160,7 +160,7 @@ const sections = {
   knobs: tunablesSchema.extend({ rangerTimeboxMaxMinutes: z.number().int().min(3).max(30) }),
 };
 export const settingsSchema = z.object({
-  ravens: ravenFields.extend({ ack: z.string().default(""), answerAsks: z.boolean().default(true) }).prefault({ source: "", reply: "", home: "" }),
+  ravens: ravenFields.extend({ ack: z.string().default(""), answerAsks: z.boolean().default(true), pushAsks: ravenPushMode.default("raven-quests") }).prefault({ source: "", reply: "", home: "" }),
   limits: limitsSettingsSchema,
   tavern: sections.tavern.extend({ ...defaultNumbers(KNOB_FIELDS.tavern), characterQuietUntil: characterQuietUntilSchema.default(0), voiceBeforeOff: voiceBeforeOffSchema.default(DEFAULT_VOICE),
     contextualSpeech: speechFields.contextualSpeech.default(false), speechGapMinutes: speechGapMinutesSchema.default(SPEECH_GAP.default),

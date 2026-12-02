@@ -3,7 +3,7 @@ import { knobLabel } from "./insights";
 import { limitRule } from "../../shared/limits";
 
 const LABELS: Record<string, string> = {
-  "ravens.source": "Read command", "ravens.reply": "Reply command", "ravens.ack": "Acknowledgement command", "ravens.home": "Home thread", "ravens.answerAsks": "Answer asks from ravens",
+  "ravens.source": "Read command", "ravens.reply": "Reply command", "ravens.ack": "Acknowledgement command", "ravens.home": "Home thread", "ravens.answerAsks": "Answer asks from ravens", "ravens.pushAsks": "Send asks for raven quests",
   "tavern.gitProgram": "Git program",
   "tavern.ambientMotion": "Ambient motion", "tavern.repeatSeconds": "Repeat every", "tavern.agentsMayChangeSettings": "Agents may change settings", "tavern.paused": "Pause every Keeper", "tavern.defaultClass": "New threads start as", "tavern.voice": "Speech bubbles", "tavern.widgetRow": "Widget row", "tavern.batchWakeEvents": "Batch wake events", "tavern.levels": "Levels and crest notches", "tavern.characters": "Show characters", "tavern.hearthFlicker": "Hearth flicker while work runs",
   "tavern.lanternLight": "Lantern light", "tavern.lanternStrength": "Strength", "tavern.lanternLightBb": "Light bb's surfaces",

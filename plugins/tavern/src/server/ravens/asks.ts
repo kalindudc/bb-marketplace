@@ -21,17 +21,27 @@ export function assertRavenAskCurrent(ask: Ask, version: string, at: number, now
     throw new Error("That ask’s answer window has closed. Open the Tavern card.");
 }
 
-function optionWords(text: string) { return text.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(); }
-export function ravenOption(ask: Ask, line: string) {
-  const words = optionWords(line);
-  const outcome = ["approve", "approved", "yes", "ok"].includes(words) ? "approve" : ["decline", "declined", "no", "deny"].includes(words) ? "decline" : null;
-  const explicit = ask.options.filter(o => optionWords(o.id) === words || optionWords(o.label) === words);
-  if (explicit.length) return explicit.length === 1 ? explicit[0] : undefined;
-  if (!outcome) return;
+// Extra words are safe only from this list; anything else may qualify or reverse the choice.
+const choiceFiller = /^(?:(?:please|thanks|thank you|ok|okay|yes|yep|sure|looks good|lgtm|go ahead|sounds good|approved|ship it)(?: |$))*$/u;
+const normalizeChoice = (text: string) => text.normalize("NFKC").toLowerCase().trim();
+const optionWords = (text: string) => normalizeChoice(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+
+export function ravenOptions(ask: Ask, line: string) {
+  const normalized = normalizeChoice(line), words = optionWords(normalized);
+  const matches = (text: string) => {
+    if (normalizeChoice(text) === normalized) return !!normalized;
+    if (/[?]|[^\p{L}\p{M}\p{N}\p{P}\s]/u.test(normalized)) return false;
+    const part = optionWords(text);
+    return part.length > 0 && words.some((_, i) => part.every((word, j) => word === words[i + j]) &&
+      choiceFiller.test(words.slice(0, i).join(" ")) && choiceFiller.test(words.slice(i + part.length).join(" ")));
+  };
   const outcomes = ask.effect?.type === "decision" ? ask.effect.outcomes : undefined;
-  const matches = ask.options.filter(o => o.id === (outcome === "approve" ? "approve" : "deny") ||
-    outcomes?.some(a => a.optionId === o.id && a.outcome === outcome));
-  return matches.length === 1 ? matches[0] : undefined;
+  return ask.options.filter(o => {
+    const outcome = outcomes?.find(a => a.optionId === o.id)?.outcome;
+    return matches(o.id) || matches(o.label) ||
+      (o.id === "approve" || outcome === "approve") && ["approve", "approved", "approving", "yes", "ok"].some(matches) ||
+      (o.id === "deny" || outcome === "decline") && ["decline", "declined", "declining", "deny", "no"].some(matches);
+  });
 }
 
 export const ravenAskLabel = (kind: Ask["kind"]) => kind[0]!.toUpperCase() + kind.slice(1).replaceAll("-", " ");

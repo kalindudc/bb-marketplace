@@ -77,6 +77,8 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(visible()).toEqual(["limits.ravens.acksPerSourcePerHour", "ravens.ack"]);
  filter("acksPerSourcePerHour");
  expect(visible()).toEqual(["limits.ravens.acksPerSourcePerHour"]);
+ filter("ravens.pushAsks");
+ expect(visible()).toEqual(["ravens.pushAsks"]);
  filter("Home thread");
  expect(visible()).toEqual(["ravens.home"]);
  filter("handoffsPerRaven");
@@ -120,9 +122,19 @@ it("distinguishes same-name Keeper threads and saves home without applying the c
 
 });
 
+it("lets the user turn off sending raven quest asks separately from the command draft", async () => {
+ const view = structuredClone(settingsView);
+ const save = vi.fn(() => ({ code: "ok", revision: view.revision, problems: [], settings: view }));
+ const slot = await section("ravens", view, { settingsUpdate: save });
+ const mode = await slot.findByRole("combobox", { name: "Send asks for raven quests" }) as HTMLSelectElement;
+ expect(mode.value).toBe("raven-quests");
+ fireEvent.change(mode, { target: { value: "off" } });
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ patch: { ravens: { pushAsks: "off" } } })));
+});
+
 it("lets the user reapply current raven commands and shows why they stopped running", async () => {
  const view = structuredClone(settingsView);
- view.effective.ravens = { source: "/example/raven-reader", reply: "/example/raven-reply", ack: "/example/raven-ack", home: "", answerAsks: true };
+ view.effective.ravens = { source: "/example/raven-reader", reply: "/example/raven-reply", ack: "/example/raven-ack", home: "", answerAsks: true, pushAsks: "raven-quests" };
  view.lastChangers = { "ravens.source": { threadId: "agent", threadName: "You", by: "agent", at: Date.now() - 90_000 } };
  const save = vi.fn(() => ({ code: "ok", revision: view.revision, problems: [], settings: view }));
  const s = await section("ravens", view, { settingsUpdate: save, ravenFacts: () => ({ ...ravenFacts(),
@@ -305,6 +317,8 @@ it("finds editable raven limits by key, label, help and tool name", async () => 
   ["limits.ravens.cursor_bytes", "Raven cursor size"],
   ["Raven largest retry delay", "Raven largest retry delay"],
   ["rejects the whole read", "Raven items per read"],
+  ["limits.ravens.pushesPerRavenPerHour", "Ask pushes per raven per hour"],
+  ["Ask pushes per Keeper per hour", "Ask pushes per Keeper per hour"],
   ["tavern_raven", "Replies per raven"],
  ] as const) {
   fireEvent.change(search, { target: { value: query } });

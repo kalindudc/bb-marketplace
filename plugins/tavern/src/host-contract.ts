@@ -174,7 +174,7 @@ const hostOperations = defineRpcContract({
   ravenCommand: {
     input: z.object({ path, blockedRoots: z.array(path), limits: ravenCommandLimits.prefault({}), operation: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("help") }), z.object({ kind: z.literal("read"), cursor: z.string(), pin: ravenProgramPin }),
-      z.object({ kind: z.literal("reply"), id: ravenId, text: z.string(), pin: ravenProgramPin }),
+      z.object({ kind: z.literal("reply"), id: ravenId, text: z.string(), pin: ravenProgramPin, threadLink: ravenSchema.shape.link.optional() }),
       z.object({ kind: z.literal("ack"), id: ravenId, link: ravenSchema.shape.link, pin: ravenProgramPin }),
     ]) }).strict(),
     output: z.object({ read: ravenRead.nullable(), pin: ravenProgramPin.optional(), replyFormat: z.literal("json").optional() }),

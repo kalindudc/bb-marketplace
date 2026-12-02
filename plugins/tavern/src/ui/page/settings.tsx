@@ -921,6 +921,13 @@ function RavensSection() {
           busy={api.pending} allowNone save={home => api.save({ ravens: { home } })} />} />
     </SettingsCard>
     <RavenSettingsForm key={JSON.stringify([...RAVEN_COMMAND_KEYS.map(key => ravens[key]), ravens.answerAsks])} current={ravens} api={api} facts={facts} />
+    <SettingsCard title="Raven asks" hint="Choose which asks reach your inbox." glyph="raven">
+      <Row label="Send asks for raven quests" setting="ravens.pushAsks" search="ravens.pushAsks send push open asks inbox" help="Send new asks and updates for raven quests through the reply command when ask answers are on."
+        control={id => <select id={id} className="tv-select" value={ravens.pushAsks} disabled={api.pending}
+          onChange={event => void api.save({ ravens: { pushAsks: event.target.value === "off" ? "off" : "raven-quests" } })}>
+          <option value="raven-quests">Raven quests</option><option value="off">Off</option>
+        </select>} />
+    </SettingsCard>
   </>}</Shell>;
 }
 

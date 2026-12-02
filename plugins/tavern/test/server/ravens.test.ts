@@ -225,6 +225,26 @@ describe("raven command envelope", () => {
       } finally { await host.experimental_dispose(); }
     });
   });
+  it("passes a pinned reply's thread link through the host without inheriting it on other calls", async () => {
+    vi.stubEnv("TAVERN_RAVEN_THREAD", "https://wrong.example/thread");
+    try {
+      await fixture(`if (process.argv.includes("--help") ? "TAVERN_RAVEN_THREAD" in process.env :
+        process.env.TAVERN_RAVEN_THREAD !== ${JSON.stringify(root)}) process.exit(7);
+        if (!process.argv.includes("--help")) require("node:fs").readFileSync(0);`, async (path, dir) => {
+        const temp = realpathSync(dir);
+        const host = experimental_createHostEntryHarness(createTavernHostEntry({ artifactPath: join(temp, "host") }),
+          { experimental_paths: { dataDir: temp, tempDir: temp } });
+        const base = { path: realpathSync(path), blockedRoots: [] };
+        try {
+          const { pin } = await host.experimental_call("ravenCommand", { ...base, operation: { kind: "help" } });
+          await expect(host.experimental_call("ravenCommand", { ...base,
+            operation: { kind: "reply", id: "k7m2", threadLink: root, text: "Hello", pin: pin! } })).resolves.toEqual({ read: null });
+          await expect(host.experimental_call("ravenCommand", { ...base,
+            operation: { kind: "reply", id: "k7m2", threadLink: "http://chat.example/thread", text: "Hello", pin: pin! } })).rejects.toThrow();
+        } finally { await host.experimental_dispose(); }
+      });
+    } finally { vi.unstubAllEnvs(); }
+  });
   it("does not leak inherited ack mode or source link to a reply", async () => {
     vi.stubEnv("TAVERN_RAVEN_ACK", "1");
     vi.stubEnv("TAVERN_RAVEN_LINK", root);

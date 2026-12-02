@@ -13,7 +13,7 @@ const options = [{ id: "approve", label: "Accept the change", detail: "Use the n
 
 async function fixture() {
   const f = setup();
-  f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home: "lead", source, reply } });
+  f.k.settings = () => ({ ...DEFAULT_SETTINGS, ravens: { ...DEFAULT_SETTINGS.ravens, home: "lead", source, reply, pushAsks: "off" } });
   f.runtime.config = () => f.k.settings();
   const r = f.runtime.ravens;
   const command = vi.spyOn(r as unknown as { command: (path: string, op: { text: string }) => Promise<unknown> }, "command").mockResolvedValue({ read: null });

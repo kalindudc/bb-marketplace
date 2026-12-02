@@ -30,10 +30,11 @@ it("shows an unverified raven and the recorded outcome, with ordinary links", as
 
 it("says ask answers are off when the raven RPC reports them disabled", async () => {
   const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({ id: "raven", path: "raven", title: "Raven", icon: "tavern", component: () => <RavenView id="k7m2" /> })) }));
-  const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { pluginId: "tavern", rpc: { raven: () => ({ ...raven, answerAsks: false }) } });
+  const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { pluginId: "tavern", rpc: { raven: () => ({ ...raven, answerAsks: false, pushError: "Hourly ask push limit reached." }) } });
   try {
     expect(await slot.findByText(/Ask answers from ravens are off/)).toBeTruthy();
     expect(slot.queryByText(/Only your typed reply/)).toBeNull();
+    expect(slot.getByRole("status").textContent).toBe("Ask push failed: Hourly ask push limit reached.");
   } finally { slot.lifecycle.unmount(); }
 });
 

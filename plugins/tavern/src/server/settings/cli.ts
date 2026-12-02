@@ -20,7 +20,7 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore, ravenPre
   const keepers = new KeeperStore(store.db);
   function guardrails(ctx: PluginCliContext, keys: string[]) {
     if (!ctx.threadId) return;
-    const consent = [...new Set(keys.filter(key => key === "ravens.home" || key === "keepers.alwaysAsk" || key === "away.neverWhileClosed" || key === "scopes.sendTools" || key === "tavern.gitProgram" || key === "tavern.piProgram" || USER_ONLY_SPEECH_KEYS.some(field => key === `tavern.${field}`)))];
+    const consent = [...new Set(keys.filter(key => key === "ravens.home" || key === "ravens.pushAsks" || key === "keepers.alwaysAsk" || key === "away.neverWhileClosed" || key === "scopes.sendTools" || key === "tavern.gitProgram" || key === "tavern.piProgram" || USER_ONLY_SPEECH_KEYS.some(field => key === `tavern.${field}`)))];
     if (consent.length) throw new PluginCliError(`Only you can change ${consent.join(", ")}. Use Tavern Settings or a terminal outside an agent thread.`);
     if (!keepers.get("members", ctx.threadId)) return;
     const blocked = [...new Set(keys.filter(isGuardrailSetting))].sort();

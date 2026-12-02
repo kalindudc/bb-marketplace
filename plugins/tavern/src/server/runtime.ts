@@ -254,8 +254,16 @@ export class TavernRuntime {
     if (previous?.ravens.home !== next.ravens.home || previous.tavern.paused && !next.tavern.paused) this.ravens.deliverHome();
     const ravenSourceChanged = previous?.ravens.source !== next.ravens.source || previous?.ravens.ack !== next.ravens.ack;
     if (ravenSourceChanged || previous?.ravens.reply !== next.ravens.reply) this.scopes?.refreshRavenGuards();
-    if (next.tavern.paused && !previous?.tavern.paused) this.ravens.cancelAcks("Acknowledgement held because Tavern is paused.");
-    else if (ravenSourceChanged) this.ravens.cancelAcks("The raven source or acknowledgement command changed.");
+    if (next.ravens.pushAsks === "off") this.ravens.clearAskPushes();
+    if (next.tavern.paused && !previous?.tavern.paused) {
+      this.ravens.cancelAcks("Acknowledgement held because Tavern is paused.");
+      this.ravens.cancelAskPushes("Raven ask push held because Tavern is paused.");
+    } else {
+      if (ravenSourceChanged) this.ravens.cancelAcks("The raven source or acknowledgement command changed.");
+      if (previous?.ravens.source !== next.ravens.source || previous?.ravens.reply !== next.ravens.reply ||
+          previous?.ravens.pushAsks !== next.ravens.pushAsks || previous?.ravens.answerAsks !== next.ravens.answerAsks)
+        this.ravens.cancelAskPushes("The raven source, reply command or ask setting changed.");
+    }
     if (!isDeepStrictEqual(previous?.scopes.sendTools, next.scopes.sendTools)) {
       if (previous) invalidateCommunications(this.keeper, approvedCommunications(this.keeper));
       this.scopes?.refreshCommunication();
@@ -1222,6 +1230,7 @@ export class TavernRuntime {
     this.spend = new SpendBudget(bb, keeper);
     PlacementPreservation.observe(bb, () => this.placements());
     keeper.store.log = (level, message) => this.bb.log[level](message);
+    keeper.store.onAskChanged = ask => { if (ask.answer?.via !== "raven") this.ravens.queueAskPush(ask.id); };
     // Actionable news wakes the Keeper it belongs to through the same gates as the sweep.
     keeper.store.onEvent = ({ keeperThreadId, boardQuestId, type, data, actor }) => {
       if (type === "plan.revised" && typeof data.cause === "string") {

@@ -46,6 +46,7 @@ export interface Records {
   ravenSources: import("../ravens/service").RavenSourceState;
   ravenSeen: { at: number };
   ravenAskOffers: import("../ravens/asks").RavenAskOffers;
+  ravenAskPushes: { askId: string; token: string; connection: string; replyTo?: string };
   ravenProgramPins: import("../../shared/raven").RavenProgramPins;
   ravenPinUndo: { before: import("../../shared/raven").RavenProgramPins; after: import("../../shared/raven").RavenProgramPins };
   ravenReplyErrors: { error: string };
@@ -374,6 +375,7 @@ export class KeeperStore {
   private readonly view: StoreView;
   log?: (level: "info" | "warn", message: string) => void;
   /** Set by the runtime: fires after an event is appended, so news can wake the Keeper it belongs to. */
+  onAskChanged?: (ask: Ask) => void;
   onEvent?: (event: { keeperThreadId: string | null; boardQuestId: string | null; type: string; data: Record<string, unknown>; actor: Actor }) => void;
   constructor(readonly db: Database) {
     const connection = databaseConnection(db);
@@ -1007,6 +1009,7 @@ export class KeeperStore {
       if (kind === "members" && this.view.members) this.view.members.set(id, value as Member);
       else if (kind !== "asks" || (value as Ask).effect && (value as Ask).reversible !== undefined) this.rememberRecord(kind, id, value);
     }
+    if (kind === "asks") this.onAskChanged?.(data as Ask);
     return data;
   }
   private runtimeRow(threadId: string) {

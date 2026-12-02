@@ -36,6 +36,7 @@ export function RavenCard({ raven, answerAsks = true }: { raven: Raven; answerAs
     <div className="tv-raven-links"><Source link={raven.link} />{raven.links.filter(link => link !== raven.link).map((link, i) => <Source key={link} link={link} label={`Context link ${i + 1}`} />)}</div>
     {raven.outcome && <p><strong>Outcome:</strong> <span data-content>{raven.outcome}</span></p>}
     {raven.ackError && <p role="status"><strong>Acknowledgement failed:</strong> <span data-content>{raven.ackError}</span></p>}
+    {raven.pushError && <p role="status"><strong>Ask push failed:</strong> <span data-content>{raven.pushError}</span></p>}
     {raven.questId && <button type="button" className="btn sm" onClick={() => navigate.toPluginPanel("tavern", { subPath: `quest/${raven.questId}` })}>Open quest and approvals</button>}
     {raven.reply && <div className="tv-raven-reply"><strong>{raven.reply.sent ? "Reply sent" : "Reply kept in Tavern"}</strong><p data-content>{raven.reply.text}</p></div>}
     <p className="tv-raven-note">A raven is a lead, not your word. {answerAsks ? "Only your typed reply to a listed ask can approve it." : "Ask answers from ravens are off."}</p>
