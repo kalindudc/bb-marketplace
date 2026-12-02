@@ -17,11 +17,12 @@ const raven = ravenSchema.parse({ id: "k7m2", keeperThreadId: "elm", at: 1800000
 const home = { count: 2, line: raven.line, link: raven.link, reason: "No home thread has been chosen." };
 
 it("shows an unverified raven and the recorded outcome, with ordinary links", async () => {
-  const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({ id: "raven", path: "raven", title: "Raven", icon: "tavern", component: () => <RavenCard raven={{ ...raven, state: "accepted", outcome: "Taken up for the next plan." }} /> })) }));
+  const app = await loadPluginApp(async () => ({ default: definePluginApp(app => app.slots.navPanel({ id: "raven", path: "raven", title: "Raven", icon: "tavern", component: () => <RavenCard raven={{ ...raven, state: "accepted", outcome: "Taken up for the next plan.", ackError: "Could not reach the inbox." }} /> })) }));
   const slot = renderSlot(app.navPanels[0]!, { subPath: "" });
   try {
     expect(slot.getByText("Unverified")).toBeTruthy();
     expect(slot.getByText("Taken up for the next plan.")).toBeTruthy();
+    expect(slot.getByRole("status").textContent).toBe("Acknowledgement failed: Could not reach the inbox.");
     expect(slot.getByRole("link", { name: "Open source" }).getAttribute("href")).toBe(raven.link);
     expect(slot.getByText(/Only your typed reply to a listed ask/)).toBeTruthy();
   } finally { slot.lifecycle.unmount(); }

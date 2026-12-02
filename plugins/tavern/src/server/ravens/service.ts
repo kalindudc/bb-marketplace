@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHostPort } from "../../host/client";
 import type { HostInput } from "../../host-contract";
 import { LIMIT_FIELDS, limitMessage, ravenCommandLimits, type LimitValues } from "../../shared/limits";
-import { RAVEN_ID_CHARS, RAVEN_ID_PATTERN, type Raven, type RavenAnswer, type RavenInput, type RavenRead, type RavenProgramPins } from "../../shared/raven";
+import { RAVEN_COMMAND_KEYS, RAVEN_ID_CHARS, RAVEN_ID_PATTERN, type Raven, type RavenAnswer, type RavenCommandKey, type RavenInput, type RavenRead, type RavenProgramPins } from "../../shared/raven";
 import { questNamesSchema } from "../../shared/schema";
 import { tags } from "../../shared/contract";
 import type { TavernSettings } from "../../shared/settings";
@@ -41,7 +41,7 @@ export function splitRavenAnswer(text: string, ids: string[]): AnswerPart[] {
   return markers.map((m, i) => ({ id: m[1]!, ...(m[2] ? { handle: m[2] } : {}), line: line.slice(m.index + m[0].length, markers[i + 1]?.index).trim() }));
 }
 
-type RavenOperation = { kind: "help" } | { kind: "read"; cursor: string } | { kind: "reply"; id: string; text: string };
+type RavenOperation = { kind: "help" } | { kind: "read"; cursor: string } | { kind: "reply"; id: string; text: string } | { kind: "ack"; id: string; link: string };
 type IncomingAskAnswer = { answer: RavenAnswer; part: AnswerPart; input: RavenInput; source: string; me: string; offer: RavenAskOffers | undefined; handoffs?: number; single: boolean };
 
 export type RavenSourceState = { cursor: string; at: number | null; error: string | null; failures: number; day: number; count: number };
@@ -51,15 +51,21 @@ const commandLimits = ravenCommandLimits.strip();
 
 export class Ravens {
   private readonly replying = new Set<string>();
+  private ackBrake = new AbortController();
   constructor(private readonly runtime: TavernRuntime) {}
   private get k() { return this.runtime.keeper; }
   private get store() { return this.k.store; }
   private config() { return this.runtime.config().ravens; }
-  private pin(key: "source" | "reply") { return this.store.get("ravenProgramPins", "active")?.[key]; }
-  private applyMessage(key: "source" | "reply") {
-    return `The raven ${key === "source" ? "reader" : "reply command"} needs approval. Apply it again in Settings, Ravens.`;
+  private pin(key: RavenCommandKey) { return this.store.get("ravenProgramPins", "active")?.[key]; }
+  private applyMessage(key: RavenCommandKey) {
+    const label = key === "source" ? "reader" : key === "ack" ? "acknowledgement command" : "reply command";
+    return `The raven ${label} needs approval. Apply it again in Settings, Ravens.`;
   }
-  controlPaths() { const { source, reply } = this.config(); return [...new Set([source, reply].filter(Boolean))]; }
+  controlPaths() { const config = this.config(); return [...new Set(RAVEN_COMMAND_KEYS.map(key => config[key]).filter(Boolean))]; }
+  cancelAcks(reason: string) {
+    this.ackBrake.abort(new Error(reason));
+    this.ackBrake = new AbortController();
+  }
   private limits() { return this.runtime.config().limits.ravens; }
   private invalidate() { this.runtime.bb.rpc.experimental_invalidate([tags.ravens(), tags.room(), tags.attentionCount()]); }
   private topKeeper(threadId: string) {
@@ -86,11 +92,12 @@ export class Ravens {
     const state = this.sourceState(this.config().source);
     const undelivered = this.store.all("ravens").flatMap(r => r.state === "undelivered" ? [{ link: r.link, reason: r.outcome ?? r.reason }] : []);
     const answers = this.store.all("ravenAnswers").flatMap(a => a.problem ? [{ link: a.link, reason: a.problem }] : []);
-    const { source, reply, home } = this.config();
+    const { source, reply, ack, home } = this.config();
     const selected = home ? this.topKeeper(this.k.succession.current(home)) : null;
     return { lastGoodRead: state.at, itemsToday: state.day === Math.floor(this.k.now() / day) ? state.count : 0,
       lastError: source && this.pin("source")?.path !== source ? this.applyMessage("source") : state.error,
       replyError: !reply ? null : this.pin("reply")?.path !== reply ? this.applyMessage("reply") : this.store.get("ravenReplyErrors", digest(reply))?.error ?? null,
+      ackError: !ack ? null : this.pin("ack")?.path !== ack ? this.applyMessage("ack") : this.store.get("ravenAckErrors", digest(ack))?.error ?? null,
       undelivered: [...undelivered, ...answers].reverse(), keepers: this.keepers(), home: selected ? this.keeperFacts(selected, home) : null };
   }
   ledger(threadId: string) {
@@ -125,6 +132,7 @@ export class Ravens {
       state: outcome ? "undelivered" : "waiting", outcome };
     this.store.put("ravens", next.id, next);
     this.event(next.state === "waiting" ? (alreadyRecorded ? "raven.assigned" : "raven.arrived") : "raven.undelivered", next, next.outcome ?? `Raven ${next.id} is waiting (unverified).`);
+    return next;
   }
   deliverHome() {
     const home = this.home();
@@ -313,15 +321,15 @@ export class Ravens {
     }
     this.invalidate();
   }
-  ingest(path: string, read: RavenRead) {
+  ingest(path: string, read: RavenRead, signal?: AbortSignal) {
     if (this.runtime.stopAll.reason()) return;
     const limits = this.limits();
     const result = validateRavenRead(read, limits);
     const now = this.k.now(), date = Math.floor(now / day), prior = this.sourceState(path);
     const alreadyWaiting = this.store.db.prepare(`SELECT 1 FROM tavern_records WHERE kind='ravens' AND json_extract(data,'$.state')='waiting-home' LIMIT 1`).get();
     let firstWaiting: string | undefined, hasRaven = false;
-    const charge = this.config().home, home = this.home(charge);
-    const pending: IncomingAskAnswer[] = [];
+    const { home: charge, ack } = this.config(), home = this.home(charge);
+    const pending: IncomingAskAnswer[] = [], toAck: Raven[] = [];
     let count = prior.day === date ? prior.count : 0;
     this.store.atomic(() => {
       const expired = this.store.db.prepare(`SELECT id FROM tavern_records WHERE kind='ravenSeen' AND json_extract(data,'$.at')<=?`).all(now - limits.dedupeHours * hour) as { id: string }[];
@@ -344,11 +352,14 @@ export class Ravens {
           links, line, matchedQuestIds: route.questIds, matches: route.matches,
           reason: keeper ? route.reason : charge ? "The home thread is unavailable." : "No home thread is set.",
           state: "waiting-home", outcome: null, questId: null, reply: null };
-        if (keeper) this.assign(raven, keeper);
-        else {
+        if (keeper) {
+          const assigned = this.assign(raven, keeper);
+          if (ack && assigned.state === "waiting") toAck.push(assigned);
+        } else {
           this.store.put("ravens", raven.id, raven);
           this.event("raven.arrived", raven, `Waiting for a home thread. ${raven.reason}`);
           firstWaiting ??= raven.id;
+          if (ack) toAck.push(raven);
         }
       }
       this.store.put("ravenSources", digest(path), { cursor: result.cursor, at: now, error: null, failures: 0, day: date, count });
@@ -358,11 +369,49 @@ export class Ravens {
     if (!alreadyWaiting && firstWaiting)
       void this.runtime.push(null, "A raven is waiting for a home thread", "Choose a home thread or set the raven aside in Tavern's common room.", `raven-home:${firstWaiting}`)
         .catch(error => this.runtime.bb.log.warn(`Tavern raven alert: ${String(error)}`));
+    if (toAck.length) {
+      const brake = this.ackBrake.signal;
+      void this.acknowledge(path, ack, toAck, signal ? AbortSignal.any([brake, signal]) : brake)
+        .catch(error => this.runtime.bb.log.warn(`Tavern could not record a raven acknowledgement: ${String(error)}`));
+    }
     if (pending.length) return this.applyAskAnswers(pending);
+  }
+  private async acknowledge(source: string, path: string, ravens: Raven[], signal: AbortSignal) {
+    const sourceKey = digest(source), ackKey = digest(path);
+    const attempts = this.store.db.prepare(`SELECT count(*) AS n FROM tavern_events
+      WHERE at>? AND type='raven.ack-attempted' AND json_extract(data,'$.source')=?`);
+    for (const { id, link } of ravens) {
+      let result: Pick<Raven, "ackError" | "ackedAt">;
+      try {
+        signal.throwIfAborted();
+        this.runtime.stopAll.assertRunning();
+        if (this.runtime.config().tavern.paused) throw new Error("Acknowledgement held because Tavern is paused.");
+        const config = this.config();
+        if (source !== config.source || path !== config.ack) throw new Error("The raven source or acknowledgement command changed before it ran.");
+        const now = this.k.now(), { acksPerSourcePerHour: limit } = this.limits();
+        const { n } = attempts.get(now - hour, sourceKey) as { n: number };
+        if (n >= limit) throw new Error(`This raven source has reached its hourly acknowledgement limit. ${limitMessage("limits.ravens.acksPerSourcePerHour", limit)}`);
+        this.store.event(now, null, null, "raven.ack-attempted", "Raven acknowledgement attempted.", { ravenId: id, source: sourceKey });
+        await this.command(path, { kind: "ack", id, link }, signal);
+        result = { ackedAt: this.k.now() };
+      } catch (error) {
+        const fallback = "The raven acknowledgement failed.";
+        const message = signal.aborted ? signal.reason : error;
+        result = { ackError: cleanRavenDiagnostic(message instanceof Error ? message.message : fallback, this.limits().stderrBytes) || fallback };
+      }
+      this.store.atomic(() => {
+        const current = this.store.get("ravens", id);
+        if (!current) return;
+        this.store.put("ravens", id, { ...current, ...result });
+        if (result.ackError) this.store.put("ravenAckErrors", ackKey, { error: result.ackError });
+        else this.store.remove("ravenAckErrors", ackKey);
+      });
+      this.runtime.bb.rpc.experimental_invalidate([tags.ravens()]);
+    }
   }
   private async command(path: string, operation: RavenOperation, signal?: AbortSignal) {
     const { bb } = this.runtime, settings = this.limits();
-    const key = operation.kind === "read" ? "source" : operation.kind === "reply" ? "reply" : null;
+    const key = operation.kind === "help" ? null : operation.kind === "read" ? "source" : operation.kind;
     const pinned = key ? this.pin(key) : null;
     if (key && pinned?.path !== path) throw new Error(this.applyMessage(key));
     const limits = commandLimits.parse(settings);
@@ -382,8 +431,9 @@ export class Ravens {
     }
     bounded.throwIfAborted();
     if (operation.kind !== "help" && this.runtime.stopAll.reason()) throw new Error("Stop all is active.");
-    if (operation.kind === "read" && this.config().source !== path || operation.kind === "reply" && this.config().reply !== path)
-      throw new Error("The raven command changed before it ran.");
+    if (operation.kind === "ack" && this.runtime.config().tavern.paused) throw new Error("Acknowledgement held because Tavern is paused.");
+    if (key && this.config()[key] !== path) throw new Error("The raven command changed before it ran.");
+    if (key && JSON.stringify(pinned) !== JSON.stringify(this.pin(key))) throw new Error("The raven command approval changed before it ran.");
     let wire: HostInput<"ravenCommand">["operation"];
     if (operation.kind === "help") wire = operation;
     else {
@@ -398,7 +448,7 @@ export class Ravens {
     if (patch.home !== undefined && next.home && !this.keepers().some(keeper => keeper.charge === next.home)) throw new Error("Choose a live top-level Keeper thread for the home.");
     const pins: RavenProgramPins = {};
     const checked = new Map<string, NonNullable<RavenProgramPins["source"]>>();
-    for (const key of ["source", "reply"] as const) {
+    for (const key of RAVEN_COMMAND_KEYS) {
       if (patch[key] === undefined) continue;
       const path = next[key];
       if (!path) { pins[key] = null; continue; }
@@ -421,7 +471,7 @@ export class Ravens {
     try {
       const output = await this.command(path, { kind: "read", cursor: this.cursor(path) }, signal);
       if (!output.read) throw new Error("The raven reader did not return a result.");
-      if (!signal.aborted && path === this.config().source) await this.ingest(path, output.read);
+      if (!signal.aborted && path === this.config().source) await this.ingest(path, output.read, signal);
       const jitter = Math.min(readJitterMs, readIntervalMs - 1);
       return readIntervalMs + randomInt(-jitter, jitter + 1);
     } catch (error) {

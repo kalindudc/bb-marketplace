@@ -8,6 +8,7 @@ import { SettingsConflict, type SettingsStore } from "./store";
 import { importSettings, type SettingsFiles, type SettingsPreview } from "./files";
 import { gitProgramProblem } from "../../shared/git-safety";
 import { SpeechAttempts } from "../strip-dialogue";
+import { RAVEN_COMMAND_KEYS } from "../../shared/raven";
 
 export function settingsHandlers(store: SettingsStore, files: SettingsFiles, validate?: (settings: TavernSettings) => void,
   speechProblem?: (settings: TavernSettings["tavern"]) => string | null,
@@ -59,7 +60,7 @@ export function settingsHandlers(store: SettingsStore, files: SettingsFiles, val
       settingsUpdate: (input, context) => {
         const authority = requireClient(context);
         const ravenPatch = { ...input.patch.ravens };
-        for (const key of ["source", "reply", "home", "answerAsks"] as const)
+        for (const key of [...RAVEN_COMMAND_KEYS, "home", "answerAsks"] as const)
           if (input.reset?.includes(`ravens.${key}`)) Object.assign(ravenPatch, { [key]: DEFAULT_SETTINGS.ravens[key] });
         if (!Object.keys(ravenPatch).length || !ravenPreflight) return mutate(() => store.update(input));
         const current = store.snapshot();

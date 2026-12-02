@@ -12,11 +12,11 @@ The Keeper’s chat card shows the line, links, and outcome. The Ledger shows wa
 
 ## Set it up
 
-Ask an agent to set up the **Read command** and optional **Reply command**, or apply them yourself in **Tavern Settings → Ravens**. Leave the read command blank to turn off new reads. Without a reply command, replies stay on the raven card. Only you choose the **Home thread**. Pick a live top-level Keeper thread in those settings or in **Ravens waiting for a home** in the common room, then click **Save home thread**. The picker shows the Keeper name, thread title, and full thread ID; other threads with that character are not the home. Saving does not apply command changes. **Decided for you** records the change with **Undo**. Tavern keeps the home out of the cellar and carries your choice over to the successor when you refresh the Keeper.
+Ask an agent to set up the **Read command** and the optional **Reply command** and **Acknowledgement command**, or apply them yourself in **Tavern Settings → Ravens**. Leave the read command blank to turn off new reads. Without a reply command, replies stay on the raven card. Without an acknowledgement command, no acknowledgement is sent. Only you choose the **Home thread**. Pick a live top-level Keeper thread in those settings or in **Ravens waiting for a home** in the common room, then click **Save home thread**. The picker shows the Keeper name, thread title, and full thread ID; other threads with that character are not the home. Saving does not apply command changes. **Decided for you** records the change with **Undo**. Tavern keeps the home out of the cellar and carries your choice over to the successor when you refresh the Keeper.
 
 Use absolute paths to executable files on bb’s primary host, outside project checkouts, agent environments, and thread storage. Enter the resolved path, not a shell command or a symlink. Apply runs `--help` for each changed command and records its SHA-256 fingerprint and file mode. Commands cannot be group- or world-writable. Tavern checks the same primary host, path, fingerprint and mode before each run. If a file changes, inspect it and choose **Reapply commands**. This pins the files, not their interpreters, imports, or programs found through `PATH`. Tavern protects each program file and its containing folder in local guarded scopes; use a dedicated folder and run script interpreters in isolated mode (for example, `python3 -I`). Watch mode detects writes but cannot undo them. Implement help as an exit-zero check that neither reads nor sends messages. **Answer asks from ravens** is on by default. Turn it off to keep outside replies as context. With the **Agents may change settings** grant, a Keeper, Smith or unscoped agent can set the commands and switch through `bb tavern settings set … --apply` or apply a setup proposal limited to those keys. Rangers and Wardens can propose changes but cannot apply them. Use trusted programs: the reader attests to your typed replies when answers are on. Decided for you and the Ledger show who changed it, with **Undo** to restore the previous values and pins. The Settings rows show who set them up and when. The common room shows today’s undoable changes first and folds the other decisions. Imports, settings-file loads, and backup restores do not authorize new raven programs.
 
-Settings shows the last successful read, the number of new source items today (UTC), the last error, and items that Tavern could not deliver. Stop all suspends reads. Ravens and answers wait for the regular Keeper delivery gates, including Pause Keepers, Closing time, typing holds, and a Keeper stopped by hand.
+Settings shows the last successful read, the number of new source items today (UTC), errors from the commands, and items that Tavern could not deliver. Stop all suspends reads. Ravens and answers wait for the regular Keeper delivery gates, including Pause Keepers, Closing time, typing holds, and a Keeper stopped by hand.
 
 ## Read command contract
 
@@ -47,6 +47,14 @@ Tavern drops malformed items or items with unusable source links, removes unusab
 `at` is Unix time in milliseconds. Use HTTPS links without credentials. By default each link can have up to 2,048 characters and Tavern keeps up to 10 unique context links in addition to the source link. For a thread reply or reaction, include the thread root in the permalink or in `links` so it can match the original conversation. A `raven` may have `line: null` for a reaction. A text note must start its command line with `raven@tavern`, outside a quote. Tavern saves only the addressed line, rather than the surrounding conversation. By default it keeps 280 characters, assigns up to 10 ravens per Keeper in a rolling hour, and delivers up to three raven or answer facts per tick. Overflow at first assignment is recorded as not delivered. A configured home thread receives every new raven, so its hourly budget is also the overall incoming raven cap. Returning a raven consumes that budget too. If the receiving Keeper is at its limit, a hand-off is refused and the raven stays with its current Keeper.
 
 The source is responsible for verifying authorship before it reports `by`. In a chat service, only count reactions the user actually made and notes or answers the user actually typed. Exclude bots, app-written messages, and Keeper replies. Set `typed: true` only when the source verified the user typed the line. Do not set it for a reaction or text acquired another way. Tavern checks `by` against `me` and requires `typed: true` before applying an ask answer. Trust your reader as you would the client you use to answer asks.
+
+## Acknowledgement command contract
+
+Tavern runs the optional acknowledgement command after it records a new raven for a Keeper or for the common room. It does not run for duplicate or dropped items, typed answers, or ravens that exceeded the Keeper’s delivery limit. It does not wait for a Keeper to act, and Keeper delivery does not wait for it.
+
+The executable gets no arguments and empty standard input. Its environment has `TAVERN_RAVEN_ACK=1`, the four-character `TAVERN_RAVEN_ID`, and `TAVERN_RAVEN_LINK`, the original source link. If one file handles replies too, check the acknowledgement flag before the ID. Exit zero means the command handled the acknowledgement. A command may choose not to react where a reaction would be public.
+
+Tavern allows up to 10 attempts per source in a rolling hour by default, including failures. Stop all and Pause Keepers prevent acknowledgements from running. Tavern does not retry them. If an acknowledgement fails, see the reason in Settings or on the raven card. The raven remains recorded and eligible for ordinary Keeper delivery.
 
 ## Reply and answer contract
 
@@ -79,6 +87,7 @@ Find these limits under **Settings → Limits → Raven limits** by label, help 
 | `items_per_read` | 50 source items |
 | `replies_per_raven` | 10 attempts |
 | `keeper_replies_per_hour` | 10 attempts |
+| `acks_per_source_per_hour` | 10 attempts |
 | `answers_per_raven` | 10 applied ask answers |
 | `context_answers_per_raven_per_hour` | 10 context answers or refusal notices |
 | `ask_listing_chars` | 4,000 characters for a reply with full asks |

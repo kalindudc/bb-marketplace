@@ -12,14 +12,15 @@ export function httpsLink(value: string) {
 }
 const link = z.string().refine(value => httpsLink(value) !== null, "Use an HTTPS link without credentials.");
 export const ravenProgramPin = z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), mode: z.number().int().min(0).max(0o7777) }).strict();
-export type RavenProgramPins = Partial<Record<"source" | "reply", { path: string; hostId: string; pin: z.infer<typeof ravenProgramPin> } | null>>;
-export const RAVEN_COMMAND_KEYS = ["source", "reply"] as const;
-export const isAgentRavenSetting = (key: string) => key === "ravens.source" || key === "ravens.reply" || key === "ravens.answerAsks";
+export const RAVEN_COMMAND_KEYS = ["source", "reply", "ack"] as const;
+export type RavenCommandKey = (typeof RAVEN_COMMAND_KEYS)[number];
+export type RavenProgramPins = Partial<Record<RavenCommandKey, { path: string; hostId: string; pin: z.infer<typeof ravenProgramPin> } | null>>;
+export const isAgentRavenSetting = (key: string) => key === "ravens.answerAsks" || RAVEN_COMMAND_KEYS.some(command => key === `ravens.${command}`);
 export const ravenSettingsReadOnly = (classId?: string) => classId === "ranger" || classId === "warden";
 export const ravenSettingsReadOnlyMessage = "Rangers and Wardens cannot change raven settings. Ask a Keeper, Smith, or the user.";
 export const ravenHomeInstructions = "No home thread is chosen. Tell the user: In Tavern, open Settings, then Ravens, choose a Home thread and click Save home thread. You can also choose from Ravens waiting for a home in the common room. The selected Keeper thread receives every new raven.";
 export const ravenFields = z.object({
-  source: z.string(), reply: z.string(), home: z.string(), answerAsks: z.boolean(),
+  source: z.string(), reply: z.string(), ack: z.string(), home: z.string(), answerAsks: z.boolean(),
 }).strict();
 
 export const ravenInput = z.object({
@@ -38,6 +39,7 @@ export const ravenSchema = z.object({
   matches: z.array(z.object({ questId: z.string(), keeperThreadId: z.string() })).optional(),
   handoffs: z.number().int().nonnegative().optional(),
   nextAskHandle: z.number().int().positive().optional(),
+  ackedAt: z.number().optional(), ackError: z.string().optional(),
   reply: z.object({ text: z.string(), at: z.number(), sent: z.boolean() }).nullable(),
 });
 export type Raven = z.infer<typeof ravenSchema>;
@@ -50,6 +52,7 @@ export const ravenKeeperSchema = z.object({ charge: z.string(), name: z.string()
 export type RavenKeeper = z.infer<typeof ravenKeeperSchema>;
 export const ravenFactsSchema = z.object({
   lastGoodRead: z.number().nullable(), itemsToday: z.number(), lastError: z.string().nullable(), replyError: z.string().nullable().optional(),
+  ackError: z.string().nullable().optional(),
   undelivered: z.array(z.object({ link, reason: z.string() })),
   keepers: z.array(ravenKeeperSchema),
   home: ravenKeeperSchema.nullable().optional(),

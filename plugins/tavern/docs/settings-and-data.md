@@ -13,7 +13,7 @@ Configure Tavern on the **Settings** page or with `bb tavern` commands. Search S
 | **Limits** | Storage and delivery budgets for long prose, briefs, the Journal, drafts, tool results, and [ravens](ravens.md#tune-the-limits). Search by setting, tool name, or a pasted `Limit:` notice. Changes apply to new calls, not saved work. |
 | **Classes and models** | Per-class provider, model, and reasoning overrides, plus Warden reopen counts and rates by model. |
 | **Scopes** | Scope mode (`enforce`, `watch`, or `off`) and `scopes.send_tools` patterns or prefixes. |
-| **Ravens** | Choose and save the home thread separately from command setup. You or a Keeper, Smith or unscoped agent with the settings grant can apply the read command, reply command and ask-answer switch. See who set them up, the last good read, and what was not delivered. |
+| **Ravens** | Choose and save the home thread separately from command setup. You or a Keeper, Smith or unscoped agent with the settings grant can apply the read, reply, and acknowledgement commands and the ask-answer switch. See who set them up, the last good read, command errors, and what was not delivered. |
 | **Where work runs** | Remote maker and checker slots (default 2 each), machine placement rules, and forge profiles. |
 | **Memory profiles** | Switch between built-in Durable memory and an external command store. |
 | **Atmosphere** | Widget row, character strip, speech level, Quiet timer, contextual speech, ambient motion, lantern light, and character levels. |

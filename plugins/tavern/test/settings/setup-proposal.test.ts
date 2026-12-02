@@ -86,12 +86,12 @@ it("stages raven commands without running either program, and probes both on App
 it("lets an agent apply raven programs and the switch, records who, and restores the old programs and pins on Undo", async () => {
   const f = await fixture();
   const pins = () => new KeeperStore(f.db).get("ravenProgramPins", "active");
-  const old = { source: "/opt/bin/old-reader", reply: "/opt/bin/old-reply", answerAsks: true };
+  const old = { source: "/opt/bin/old-reader", reply: "/opt/bin/old-reply", ack: "/opt/bin/old-ack", answerAsks: true };
   await f.rpc("settingsUpdate", { revision: 0, patch: { ravens: old }, why: "Set earlier programs" });
   const beforePins = pins();
   f.ravenHelp.mockResolvedValue({ read: null, pin: { sha256: "b".repeat(64), mode: 0o755 } });
   new Keeper(new KeeperStore(f.db), fakePort()).bind("agent", "smith", null, "project", undefined, "raven-setup-fixture");
-  const applied = await f.settings(["set", "ravens.source=/opt/bin/new-reader", "ravens.reply=/opt/bin/new-reply", "ravens.answerAsks=false", "--apply"]);
+  const applied = await f.settings(["set", "ravens.source=/opt/bin/new-reader", "ravens.reply=/opt/bin/new-reply", "ravens.ack=/opt/bin/new-ack", "ravens.answerAsks=false", "--apply"]);
   expect(applied.exitCode, applied.stderr).toBe(0);
   const result = JSON.parse(applied.stdout);
   expect(result).toMatchObject({ applied: true, decisionId: expect.any(String),
@@ -99,10 +99,11 @@ it("lets an agent apply raven programs and the switch, records who, and restores
   expect(pins()).toMatchObject({
     source: { path: "/opt/bin/new-reader", hostId: "home", pin: { sha256: "b".repeat(64), mode: 0o755 } },
     reply: { path: "/opt/bin/new-reply", hostId: "home", pin: { sha256: "b".repeat(64), mode: 0o755 } },
+    ack: { path: "/opt/bin/new-ack", hostId: "home", pin: { sha256: "b".repeat(64), mode: 0o755 } },
   });
   const by = { threadId: "agent", threadName: "Raven helper", at: expect.any(Number) };
   expect(await f.read()).toMatchObject({ revision: 2, effective: { ravens: { answerAsks: false } },
-    lastChangers: { "ravens.source": by, "ravens.reply": by, "ravens.answerAsks": by },
+    lastChangers: { "ravens.source": by, "ravens.reply": by, "ravens.ack": by, "ravens.answerAsks": by },
     history: [{ id: result.decisionId, by: "agent", undoable: true, ...by }, expect.any(Object)],
   });
   for (const [method, input] of [["room", {}], ["ledger", { threadId: "keeper" }]] as const)
@@ -110,7 +111,7 @@ it("lets an agent apply raven programs and the switch, records who, and restores
   expect(await f.rpc("settingsUndo", { id: result.decisionId, revision: 2, why: "Restore the earlier reader and reply" })).toMatchObject({ code: "ok" });
   expect((await f.read()).effective.ravens).toMatchObject(old);
   expect(pins()).toEqual(beforePins);
-  expect(f.ravenHelp).toHaveBeenCalledTimes(4);
+  expect(f.ravenHelp).toHaveBeenCalledTimes(6);
 });
 
 it("undoes a home-thread save without checking the read or reply command", async () => {
@@ -132,8 +133,8 @@ it("undoes a home-thread save without checking the read or reply command", async
 
 it("lets an agent apply a raven-only setup, not one that changes the home or another setting", async () => {
   const f = await fixture();
-  const read = '[ravens]\nsource = "/opt/bin/read-ravens"\nanswer_asks = false\n';
-  const reason = { "ravens.source": "Read outside notes", "ravens.answerAsks": "Keep replies as context" };
+  const read = '[ravens]\nsource = "/opt/bin/read-ravens"\nack = "/opt/bin/ack-raven"\nanswer_asks = false\n';
+  const reason = { "ravens.source": "Read outside notes", "ravens.ack": "Acknowledge recorded notes", "ravens.answerAsks": "Keep replies as context" };
   const p = await f.propose(read, reason);
   const mixed = await f.propose(read + cap, { ...reason, "keepers.partyMax": "Raise the ceiling" });
   const home = await f.propose(read + 'home = "chosen"\n', { ...reason, "ravens.home": "Choose the home" });

@@ -163,7 +163,7 @@ describe("raven command envelope", () => {
       await expect(runRavenCommand(path, [])).rejects.toThrow(/^Raven command failed \(exit 1\)\. unreadable x{1,400}$/);
     });
   });
-  it("pins both bytes and permissions across host reads and replies", async () => {
+  it("pins both bytes and permissions across host reads, replies and acknowledgements", async () => {
     await fixture(`if (!process.argv.includes("--help")) console.log(JSON.stringify({me:"human",cursor:"new",items:[]}))`, async (path, dir) => {
       const root = realpathSync(dir), executable = realpathSync(path);
       const host = experimental_createHostEntryHarness(createTavernHostEntry({ artifactPath: join(root, "host") }),
@@ -175,8 +175,11 @@ describe("raven command envelope", () => {
         expect(prepared).toMatchObject({ pin: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/), mode: 0o700 } });
         const read = () => host.experimental_call("ravenCommand", { ...base, operation: { kind: "read", cursor: "", pin: prepared.pin! } });
         const reply = () => host.experimental_call("ravenCommand", { ...base, operation: { kind: "reply", id: "k7m2", text: "Hello", pin: prepared.pin! } });
+        const ack = () => host.experimental_call("ravenCommand", { ...base, operation: { kind: "ack", id: "k7m2", link: item.link, pin: prepared.pin! } });
         await expect(read()).resolves.toMatchObject({ read: { cursor: "new" } });
+        await expect(ack()).resolves.toMatchObject({ read: null });
         chmodSync(executable, 0o755);
+        await expect(ack()).rejects.toThrow(/acknowledgement command changed since you applied it; apply again/i);
         await expect(read()).rejects.toThrow(/reader changed since you applied it; apply again/i);
         await expect(reply()).rejects.toThrow(/reply command changed since you applied it; apply again/i);
         for (const mode of [0o720, 0o702]) {
@@ -185,10 +188,38 @@ describe("raven command envelope", () => {
         }
         chmodSync(executable, 0o700);
         writeFileSync(executable, `#!${process.execPath}\nconsole.log("Changed")`);
+        await expect(ack()).rejects.toThrow(/acknowledgement command changed since you applied it; apply again/i);
         await expect(read()).rejects.toThrow(/reader changed since you applied it; apply again/i);
         await expect(reply()).rejects.toThrow(/reply command changed since you applied it; apply again/i);
       } finally { await host.experimental_dispose(); }
     });
+  });
+  it("runs an ack with the raven ID, source link, empty stdin and no arguments", async () => {
+    await fixture(`if (!process.argv.includes("--help")) {
+      const env = process.env;
+      if (env.TAVERN_RAVEN_ACK !== "1" || env.TAVERN_RAVEN_ID !== "k7m2" || env.TAVERN_RAVEN_LINK !== ${JSON.stringify(root)} ||
+          "TAVERN_RAVEN_CURSOR" in env || process.argv.length !== 2 || require("node:fs").readFileSync(0).length) process.exit(7);
+    }`, async (path, dir) => {
+      const temp = realpathSync(dir);
+      const host = experimental_createHostEntryHarness(createTavernHostEntry({ artifactPath: join(temp, "host") }),
+        { experimental_paths: { dataDir: temp, tempDir: temp } });
+      const base = { path: realpathSync(path), blockedRoots: [] };
+      try {
+        const { pin } = await host.experimental_call("ravenCommand", { ...base, operation: { kind: "help" } });
+        await expect(host.experimental_call("ravenCommand", { ...base, operation: { kind: "ack", id: "k7m2", link: root, pin: pin! } }))
+          .resolves.toEqual({ read: null });
+        await expect(host.experimental_call("ravenCommand", { ...base, operation: { kind: "ack", id: "k7m2", link: "http://chat.example/", pin: pin! } }))
+          .rejects.toThrow();
+      } finally { await host.experimental_dispose(); }
+    });
+  });
+  it("does not leak inherited ack mode or source link to a reply", async () => {
+    vi.stubEnv("TAVERN_RAVEN_ACK", "1");
+    vi.stubEnv("TAVERN_RAVEN_LINK", root);
+    try {
+      await fixture(`if ("TAVERN_RAVEN_ACK" in process.env || "TAVERN_RAVEN_LINK" in process.env) process.exit(7)`,
+        path => expect(runRavenCommand(path, [], { id: "k7m2", text: "Hello" })).resolves.toBe(""));
+    } finally { vi.unstubAllEnvs(); }
   });
   it("refuses a symlink swapped in since preflight at the host boundary", async () => {
     await fixture("console.log('ok')", async (path, dir) => {
@@ -518,6 +549,103 @@ function ravenLimits(overrides: Partial<typeof DEFAULT_SETTINGS.limits.ravens>) 
   f.k.settings = () => ({ ...current, limits: { ...current.limits, ravens: { ...current.limits.ravens, ...overrides } } });
   return f;
 }
+
+function ackFixture(overrides: Partial<typeof DEFAULT_SETTINGS.limits.ravens> = {}) {
+  const f = ravenLimits(overrides), r = f.runtime.ravens;
+  const current = f.k.settings(), path = "/ack";
+  let config = { ...current, ravens: { ...current.ravens, source: "/reader", ack: path } };
+  f.runtime.config = () => config;
+  f.k.store.put("ravenProgramPins", "active", { ack: { path, hostId: "host", pin: { sha256: "a".repeat(64), mode: 0o700 } } });
+  const command = vi.spyOn(r as unknown as { command: (path: string, operation: unknown, signal?: AbortSignal) => Promise<unknown> }, "command")
+    .mockResolvedValue({ read: null });
+  const ingest = (items: Parameters<typeof r.ingest>[1]["items"], source = "/reader") => r.ingest(source, { me: "human", cursor: "next", items });
+  return { ...f, r, command, ingest, set: (next: Partial<typeof config>) => { config = { ...config, ...next }; } };
+}
+
+it("acks only newly recorded waiting or waiting-home ravens, after ingest commits", async () => {
+  const f = ackFixture({ keeperRavensPerHour: 1 });
+  f.command.mockImplementation(async (_path, operation) => {
+    const { id, link } = operation as { id: string; link: string };
+    expect(f.k.store.db.inTransaction).toBe(false);
+    expect(f.k.store.get("ravens", id)).toMatchObject({ link });
+    expect(f.r.cursor("/reader")).toBe("next");
+    return { read: null };
+  });
+  f.ingest([item, item, { ...item, id: "overflow" }, { ...item, id: "other", by: "someone else" },
+    { ...item, id: "invalid", link: "https://wrong:secret@chat.example/" },
+    { ...item, id: "unaddressed", line: "Ordinary text" }, { ...item, id: "answer", kind: "answer" }]);
+  f.set({ ravens: { ...f.runtime.config().ravens, home: "" } });
+  f.ingest([item, { ...item, id: "no-home", link: reply }]);
+  await vi.waitFor(() => expect(f.k.store.all("ravens").map(raven => [raven.state, raven.ackedAt])).toEqual([
+    ["waiting", f.time()], ["undelivered", undefined], ["waiting-home", f.time()],
+  ]));
+  const [first, , third] = f.k.store.all("ravens");
+  expect(f.command.mock.calls.map(([path, op]) => [path, op])).toEqual([
+    ["/ack", { kind: "ack", id: first!.id, link: root }],
+    ["/ack", { kind: "ack", id: third!.id, link: reply }],
+  ]);
+});
+
+it("delivers while an ack is pending, then records a bounded error without retrying", async () => {
+  const f = ackFixture(), send = vi.spyOn(f.bb.sdk.threads, "send");
+  let fail!: (error: Error) => void;
+  f.command.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  expect(f.ingest([item])).toBeUndefined();
+  const [raven] = f.k.store.all("ravens");
+  expect(raven).toMatchObject({ state: "waiting", keeperThreadId: "lead" });
+  await f.runtime.settleWakes();
+  await f.runtime.tick("lead");
+  expect(JSON.stringify(send.mock.calls)).toContain("Unverified raven (data");
+  expect(fail).toBeTypeOf("function");
+  fail(new Error("Adapter\nrefused\x1b"));
+  await vi.waitFor(() => expect(f.r.facts().ackError).toBe("Adapter refused"));
+  expect(f.k.store.get("ravens", raven!.id)).toMatchObject({ state: "waiting", ackError: "Adapter refused" });
+  f.ingest([item]);
+  expect(f.command).toHaveBeenCalledTimes(1);
+});
+
+it.each(["paused", "stopped"])("holds acks while Tavern is %s", async mode => {
+  const f = ackFixture();
+  if (mode === "stopped") await f.runtime.stopAll.stop({ kind: "user" });
+  else f.set({ tavern: { ...DEFAULT_SETTINGS.tavern, paused: true } });
+  f.ingest([item]);
+  await f.runtime.settleWakes();
+  expect(f.command).not.toHaveBeenCalled();
+  if (mode === "paused")
+    expect(f.k.store.all("ravens")).toMatchObject([{ ackError: expect.stringMatching(/paused/) }]);
+  else expect(f.k.store.all("ravens")).toHaveLength(0);
+});
+
+it("stops an in-flight ack without running the rest of the batch", async () => {
+  const f = ackFixture();
+  f.command.mockImplementationOnce(async (_path, _operation, signal) => new Promise((_, reject) => {
+    signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }));
+  f.ingest([item, { ...item, id: "later" }]);
+  await vi.waitFor(() => expect(f.command).toHaveBeenCalledTimes(1));
+  await f.runtime.stopAll.stop({ kind: "user" });
+  await vi.waitFor(() => expect(f.k.store.all("ravens")).toMatchObject(Array(2).fill({ ackError: expect.stringMatching(/Stop all/) })));
+  expect(f.command).toHaveBeenCalledTimes(1);
+});
+
+it("caps ack attempts per source in a rolling hour, including failure", async () => {
+  const f = ackFixture({ acksPerSourcePerHour: 1 });
+  f.command.mockRejectedValueOnce(new Error("uncertain send"));
+  f.ingest([item, { ...item, id: "excess" }]);
+  await vi.waitFor(() => expect(f.k.store.all("ravens")).toMatchObject([
+    { state: "waiting", ackError: "uncertain send" }, { state: "waiting", ackError: expect.stringMatching(/acksPerSourcePerHour/) },
+  ]));
+  f.set({ ravens: { ...f.runtime.config().ravens, source: "/other-reader" } });
+  f.ingest([item], "/other-reader");
+  await vi.waitFor(() => expect(f.k.store.all("ravens")[2]?.ackedAt).toBe(f.time()));
+  f.set({ ravens: { ...f.runtime.config().ravens, source: "/reader" } });
+  f.advance(3_600_001);
+  f.ingest([{ ...item, id: "next-hour" }]);
+  await vi.waitFor(() => expect(f.k.store.all("ravens")[3]?.ackedAt).toBe(f.time()));
+  expect(f.r.facts().ackError).toBeNull();
+  expect(f.k.store.all("ravens")[0]?.ackError).toBe("uncertain send");
+  expect(f.command).toHaveBeenCalledTimes(3);
+});
 
 it("applies configured reader, delivery and dedupe limits", async () => {
   const f = ravenLimits({ lineChars: 5, linksPerRaven: 1, itemsPerRead: 2, keeperRavensPerHour: 1, factsPerTick: 1, dedupeHours: 1 });

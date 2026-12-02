@@ -73,6 +73,10 @@ it("filters across sections by label, help and setting key without saving a sear
  expect(visible()).toEqual(["keepers.permanentQuietMinutes"]);
  filter("ravens.reply");
  expect(visible()).toEqual(["ravens.reply"]);
+ filter("ravens.ack");
+ expect(visible()).toEqual(["limits.ravens.acksPerSourcePerHour", "ravens.ack"]);
+ filter("acksPerSourcePerHour");
+ expect(visible()).toEqual(["limits.ravens.acksPerSourcePerHour"]);
  filter("Home thread");
  expect(visible()).toEqual(["ravens.home"]);
  filter("handoffsPerRaven");
@@ -118,11 +122,12 @@ it("distinguishes same-name Keeper threads and saves home without applying the c
 
 it("lets the user reapply current raven commands and shows why they stopped running", async () => {
  const view = structuredClone(settingsView);
- view.effective.ravens = { source: "/example/raven-reader", reply: "/example/raven-reply", home: "", answerAsks: true };
+ view.effective.ravens = { source: "/example/raven-reader", reply: "/example/raven-reply", ack: "/example/raven-ack", home: "", answerAsks: true };
  view.lastChangers = { "ravens.source": { threadId: "agent", threadName: "You", by: "agent", at: Date.now() - 90_000 } };
  const save = vi.fn(() => ({ code: "ok", revision: view.revision, problems: [], settings: view }));
  const s = await section("ravens", view, { settingsUpdate: save, ravenFacts: () => ({ ...ravenFacts(),
   lastError: "The raven reader changed since you applied it; apply again.", replyError: "The raven reply command changed since you applied it; apply again.",
+  ackError: "The raven acknowledgement command changed since you applied it; apply again.",
  }) });
  const apply = await s.findByRole("button", { name: "Reapply commands" });
  expect(await s.findByText(/reader changed since you applied/)).toBeTruthy();
@@ -130,9 +135,11 @@ it("lets the user reapply current raven commands and shows why they stopped runn
  expect(by.getAttribute("title")).toBe("You");
  expect(s.getByText("Set up by", { exact: false }).textContent).toContain("an agent in You");
  expect(s.getByText(/reply command changed since you applied/)).toBeTruthy();
+ expect(s.getByText(/acknowledgement command changed since you applied/)).toBeTruthy();
+ expect((s.getByRole("textbox", { name: "Acknowledgement command" }) as HTMLInputElement).value).toBe("/example/raven-ack");
  if (process.env.TAVERN_CAPTURE_RAVENS === "1") process.stdout.write(`RAVEN_SETTINGS_CAPTURE=${Buffer.from(s.container.innerHTML).toString("base64")}\n`);
  fireEvent.click(apply);
- await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ patch: { ravens: { source: "/example/raven-reader", reply: "/example/raven-reply" } } })));
+ await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ patch: { ravens: { source: "/example/raven-reader", reply: "/example/raven-reply", ack: "/example/raven-ack" } } })));
 });
 
 it("edits contextual speech using ordinary Atmosphere settings and displays today's attempts", async () => {

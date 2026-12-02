@@ -252,7 +252,10 @@ export class TavernRuntime {
     }
     this.reviewCache = null;
     if (previous?.ravens.home !== next.ravens.home || previous.tavern.paused && !next.tavern.paused) this.ravens.deliverHome();
-    if (previous?.ravens.source !== next.ravens.source || previous?.ravens.reply !== next.ravens.reply) this.scopes?.refreshRavenGuards();
+    const ravenSourceChanged = previous?.ravens.source !== next.ravens.source || previous?.ravens.ack !== next.ravens.ack;
+    if (ravenSourceChanged || previous?.ravens.reply !== next.ravens.reply) this.scopes?.refreshRavenGuards();
+    if (next.tavern.paused && !previous?.tavern.paused) this.ravens.cancelAcks("Acknowledgement held because Tavern is paused.");
+    else if (ravenSourceChanged) this.ravens.cancelAcks("The raven source or acknowledgement command changed.");
     if (!isDeepStrictEqual(previous?.scopes.sendTools, next.scopes.sendTools)) {
       if (previous) invalidateCommunications(this.keeper, approvedCommunications(this.keeper));
       this.scopes?.refreshCommunication();

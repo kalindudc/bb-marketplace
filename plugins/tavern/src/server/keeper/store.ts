@@ -49,6 +49,7 @@ export interface Records {
   ravenProgramPins: import("../../shared/raven").RavenProgramPins;
   ravenPinUndo: { before: import("../../shared/raven").RavenProgramPins; after: import("../../shared/raven").RavenProgramPins };
   ravenReplyErrors: { error: string };
+  ravenAckErrors: { error: string };
   keeperCharges: import("./succession-store").KeeperCharge;
   keeperSpendIntervals: { chargeId: string; threadId: string; from: number | null; until: number | null; activityAt?: number };
   keeperSuccessions: import("./succession-store").KeeperSuccession;

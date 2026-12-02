@@ -88,13 +88,15 @@ export function createTavernHostEntry(options: TavernHostEntryOptions) {
           if (!matches(pin, inspect())) throw new Error("The raven command changed during Apply; try again.");
           return { read: null, pin };
         }
-        const changed = () => new Error(`The raven ${operation.kind === "read" ? "reader" : "reply command"} changed since you applied it; apply again.`);
+        const label = operation.kind === "read" ? "reader" : operation.kind === "ack" ? "acknowledgement command" : "reply command";
+        const changed = () => new Error(`The raven ${label} changed since you applied it; apply again.`);
         let pin: ReturnType<typeof inspect>;
         try { pin = inspect(); }
         catch { throw changed(); }
         if (!matches(pin, operation.pin)) throw changed();
         if (operation.kind === "read") return { read: await readRavens(path, operation.cursor, signal, limits) };
-        await runRavenCommand(path, [], { signal, limits, id: operation.id, text: operation.text });
+        const payload = operation.kind === "ack" ? { ackLink: operation.link } : { text: operation.text };
+        await runRavenCommand(path, [], { signal, limits, id: operation.id, ...payload });
         return { read: null };
       }),
       setupForgeInspect: (input, context) => invoke(context, () => inspectSetupForges(input)),

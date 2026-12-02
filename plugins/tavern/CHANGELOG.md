@@ -8,6 +8,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 - Send a raven, a short note from a source you configure. Your home thread receives every raven and can use quest matches as hints to hand it to the right Keeper, scout, propose a plan change, set it aside, or reply. The note stays unverified, and any plan it starts waits for your explicit greenlight. You can answer questions shown in a Keeper’s raven reply if your configured source verifies that you typed the answer.
 - Ask an agent to set up your raven commands and choose whether replies can answer asks. Tavern records who applied the settings, with Undo in Decided for you and the Ledger. Rangers and Wardens can propose changes but cannot apply them. You choose the home thread by Keeper name, thread title, and full thread ID, and save it without applying the commands.
+- Set an optional acknowledgement command to let your source show that Tavern received a new raven, even before a Keeper sees it. A failed acknowledgement shows on the raven card and does not hold delivery.
 
 ### Changed
 

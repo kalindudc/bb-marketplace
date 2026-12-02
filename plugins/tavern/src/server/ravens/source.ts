@@ -27,8 +27,8 @@ export function fingerprintRavenProgram(path: string) {
   } finally { closeSync(fd); }
 }
 
-type Run = { cursor?: string; id?: string; text?: string; limits?: Partial<RavenCommandLimits>; signal?: AbortSignal };
-export function runRavenCommand(path: string, args: string[], { cursor, id, text, limits, signal }: Run = {}) {
+type Run = { cursor?: string; id?: string; text?: string; ackLink?: string; limits?: Partial<RavenCommandLimits>; signal?: AbortSignal };
+export function runRavenCommand(path: string, args: string[], { cursor, id, text, ackLink, limits, signal }: Run = {}) {
   signal?.throwIfAborted();
   const { commandTimeoutMs, outputBytes, stderrBytes, cursorBytes } = { ...defaults, ...limits };
   if (cursor !== undefined) checkCursor(cursor, cursorBytes);
@@ -37,8 +37,14 @@ export function runRavenCommand(path: string, args: string[], { cursor, id, text
     const env = { ...process.env };
     delete env.TAVERN_RAVEN_ID;
     delete env.TAVERN_RAVEN_CURSOR;
+    delete env.TAVERN_RAVEN_ACK;
+    delete env.TAVERN_RAVEN_LINK;
     if (cursor !== undefined) env.TAVERN_RAVEN_CURSOR = cursor;
     if (id !== undefined) env.TAVERN_RAVEN_ID = id;
+    if (ackLink !== undefined) {
+      env.TAVERN_RAVEN_ACK = "1";
+      env.TAVERN_RAVEN_LINK = ackLink;
+    }
     const child = spawn(path, args, { cwd: homedir(), env, detached, shell: false, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = [], errors: Buffer[] = [];
     let bytes = 0, errorBytes = 0;

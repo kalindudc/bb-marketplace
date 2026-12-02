@@ -38,6 +38,7 @@ The main table uses snake_case paths for TOML. The Limits table uses the camelCa
 | `tavern.verified_pose_minutes` | Sets how long a character holds the verified pose. | `10` | User; Granted |
 | `ravens.source` | Absolute path to the trusted raven reader. Empty turns off new reads. | `""` | User; Granted |
 | `ravens.reply` | Absolute path to the trusted reply executable. Empty keeps replies in Tavern. | `""` | User; Granted |
+| `ravens.ack` | Absolute path to the trusted acknowledgement executable. Empty sends no acknowledgement. | `""` | User; Granted |
 | `ravens.home` | The top-level Keeper thread that receives every new raven. Save it separately with **Save home thread**. The stored charge follows Refresh Keeper. If unset, clear matches still go directly to their Keepers. If the chosen thread is unavailable, ravens wait in the common room. | `""` | User only |
 | `ravens.answer_asks` | Lets authenticated typed replies answer asks shown in a Keeper’s raven reply. Off leaves replies as context only. | `true` | User; Granted |
 | `away.never_while_closed` | Lists kinds to stop in the next Closing time window. | `["merge","deploy","production","sends-as-you","delete","other-writes"]` | User |
@@ -127,6 +128,7 @@ Open Settings, Limits for storage and delivery budgets. Only the user or a plain
 | `limits.ravens.itemsPerRead` | 50 items | Rejects the whole read above this count without advancing the cursor. |
 | `limits.ravens.repliesPerRaven` | 10 attempts | Caps local and external replies for one raven, including failed sends. |
 | `limits.ravens.keeperRepliesPerHour` | 10 attempts | Caps reply attempts per Keeper in a rolling hour. |
+| `limits.ravens.acksPerSourcePerHour` | 10 attempts | Caps acknowledgement attempts per source in a rolling hour, including failures. |
 | `limits.ravens.answersPerRaven` | 10 applied answers | Counts only applied ask answers, not refused choices or context. |
 | `limits.ravens.contextAnswersPerRavenPerHour` | 10 context answers | Paces contextual replies and refused-choice notices to a Keeper without spending the applied-answer quota. |
 | `limits.ravens.askListingChars` | 4,000 characters | Skips asks when their full details do not fit with the reply. |

@@ -124,6 +124,7 @@ export class StopAll {
     });
     for (const keeperId of new Set(entries.flatMap(entry => entry.role === "keeper" ? [entry.threadId] : []))) k.changed(keeperId);
     this.runtime.memory.cancel();
+    this.runtime.ravens.cancelAcks("Stop all is active.");
     this.flight = this.run(state).finally(() => { this.flight = null; });
     return this.flight;
   }

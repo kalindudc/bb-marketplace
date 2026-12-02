@@ -160,7 +160,7 @@ const sections = {
   knobs: tunablesSchema.extend({ rangerTimeboxMaxMinutes: z.number().int().min(3).max(30) }),
 };
 export const settingsSchema = z.object({
-  ravens: ravenFields.extend({ answerAsks: z.boolean().default(true) }).prefault({ source: "", reply: "", home: "" }),
+  ravens: ravenFields.extend({ ack: z.string().default(""), answerAsks: z.boolean().default(true) }).prefault({ source: "", reply: "", home: "" }),
   limits: limitsSettingsSchema,
   tavern: sections.tavern.extend({ ...defaultNumbers(KNOB_FIELDS.tavern), characterQuietUntil: characterQuietUntilSchema.default(0), voiceBeforeOff: voiceBeforeOffSchema.default(DEFAULT_VOICE),
     contextualSpeech: speechFields.contextualSpeech.default(false), speechGapMinutes: speechGapMinutesSchema.default(SPEECH_GAP.default),
