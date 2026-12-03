@@ -263,6 +263,7 @@ export default async function tavern(bb: BbPluginApi) {
   bb.events.on("message.queued", ({ entry }) => runtime.queued(entry));
   bb.events.on("message.dispatched", ({ entry }) => runtime.dispatched(entry));
   bb.events.on("message.cancelled", ({ entry }) => runtime.cancelled(entry));
+  bb.onDispose(() => runtime.ravens.cancelAskPushes("Tavern is shutting down."));
   bb.background.service("ravens", {
     async start(signal) {
       while (!signal.aborted) {

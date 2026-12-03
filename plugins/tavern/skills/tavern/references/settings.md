@@ -129,6 +129,7 @@ Open Settings, Limits for storage and delivery budgets. Only the user or a plain
 | `limits.ravens.itemsPerRead` | 50 items | Rejects the whole read above this count without advancing the cursor. |
 | `limits.ravens.repliesPerRaven` | 10 attempts | Caps local and external replies for one raven, including failed sends. |
 | `limits.ravens.keeperRepliesPerHour` | 10 attempts | Caps reply attempts per Keeper in a rolling hour. |
+| `limits.ravens.pushHoldSeconds` | 90 seconds | Gives the Keeper a chance to list a new ask in its reply before Tavern sends a separate push. Set to zero to disable. |
 | `limits.ravens.pushesPerRavenPerHour` | 10 attempts | Caps automatic ask pushes for one raven in a rolling hour, including confirmations and failed sends. |
 | `limits.ravens.keeperPushesPerHour` | 10 attempts | Caps automatic ask pushes per Keeper in a rolling hour, separately from replies. |
 | `limits.ravens.acksPerSourcePerHour` | 10 attempts | Caps acknowledgement attempts per source in a rolling hour, including failures. |

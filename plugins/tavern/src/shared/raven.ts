@@ -42,6 +42,7 @@ export const ravenSchema = z.object({
   handoffs: z.number().int().nonnegative().optional(),
   nextAskHandle: z.number().int().positive().optional(),
   ackedAt: z.number().optional(), ackError: z.string().optional(), pushError: z.string().optional(),
+  sourceThread: z.object({ url: link, source: z.string() }).optional(),
   reply: z.object({ text: z.string(), at: z.number(), sent: z.boolean() }).nullable(),
 });
 export type Raven = z.infer<typeof ravenSchema>;

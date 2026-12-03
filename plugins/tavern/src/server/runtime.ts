@@ -4732,6 +4732,8 @@ export class TavernRuntime {
             : "idle",
       thread.updatedAt,
     );
+    if (member.role === "keeper" && previous === "working" && ["idle", "error"].includes(thread.status))
+      this.ravens.keeperWentIdle();
     if (
       member.role === "member" &&
       thread.status === "error" &&

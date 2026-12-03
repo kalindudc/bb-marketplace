@@ -76,6 +76,7 @@ export class Ravens {
   private readonly replying = new Set<string>();
   private ackBrake = new AbortController();
   private pushBrake = new AbortController();
+  private pushWake: ReturnType<typeof setTimeout> | undefined;
   private pushingAsks = false;
   private askPushesChanged = false;
   constructor(private readonly runtime: TavernRuntime) {}
@@ -93,6 +94,8 @@ export class Ravens {
     this.ackBrake = new AbortController();
   }
   cancelAskPushes(reason: string) {
+    clearTimeout(this.pushWake);
+    this.pushWake = undefined;
     this.pushBrake.abort(new Error(reason));
     this.pushBrake = new AbortController();
   }
@@ -402,7 +405,8 @@ export class Ravens {
         const raven: Raven = { id: this.nextId(), keeperThreadId: null, assignedAt: null, at: input.at, arrivedAt: now, link: input.link,
           links, line, matchedQuestIds: route.questIds, matches: route.matches,
           reason: keeper ? route.reason : charge ? "The home thread is unavailable." : "No home thread is set.",
-          state: "waiting-home", outcome: null, questId: null, reply: null };
+          state: "waiting-home", outcome: null, questId: null, reply: null,
+          ...(input.typed && line !== null && input.replyThread && { sourceThread: { url: input.replyThread, source: digest(path) } }) };
         if (keeper) {
           const assigned = this.assign(raven, keeper);
           if (ack && assigned.state === "waiting") toAck.push(assigned);
@@ -567,17 +571,30 @@ export class Ravens {
     this.store.put("ravenAskPushes", askId, { askId, connection, token: randomUUID(), ...(replyTo && { replyTo }) });
     queueMicrotask(() => this.startAskPushes());
   }
+  keeperWentIdle() {
+    if (this.pushWake) this.startAskPushes();
+  }
   private startAskPushes(signal?: AbortSignal) {
     if (this.runtime.stopAll.reason() || this.runtime.config().tavern.paused || !this.pushConnection() || signal?.aborted) return;
     if (this.pushingAsks) { this.askPushesChanged = true; return; }
+    clearTimeout(this.pushWake);
+    this.pushWake = undefined;
     const brake = this.pushBrake.signal;
     void this.pushAsks(signal ? AbortSignal.any([brake, signal]) : brake)
       .catch(error => this.runtime.bb.log.warn(`Tavern raven ask push: ${String(error)}`));
   }
+  private keeperHandlingRaven(threadId: string, raven: Raven) {
+    return this.k.member(threadId)?.state === "working" || !raven.reply ||
+      !this.store.db.prepare(`SELECT 1 FROM tavern_events WHERE type='raven.replied' AND keeper_thread_id=? AND at>=?
+        AND json_extract(data,'$.ravenId')=? AND json_extract(actor,'$.kind')='agent' LIMIT 1`)
+        .get(threadId, raven.assignedAt, raven.id);
+  }
   private async pushAsks(signal: AbortSignal) {
     this.pushingAsks = true;
+    let wakeAt = Infinity;
     try {
       do {
+        wakeAt = Infinity;
         this.askPushesChanged = false;
         for (const job of this.store.all("ravenAskPushes")) {
           if (signal.aborted || this.runtime.stopAll.reason() || this.runtime.config().tavern.paused) return;
@@ -590,8 +607,13 @@ export class Ravens {
             const prior = this.store.get("ravenAskOffers", raven.id);
             const alreadyOffered = fresh && prior?.source === this.config().source && prior.entries.some(entry => entry.version === ravenAskVersion(ask));
             if (!alreadyOffered) {
-              const quest = ask.boardQuestId ? this.store.get("quests", ask.boardQuestId) : null;
               const mode = !fresh || this.offeredRaven(ask) ? "updated" : "new";
+              const holdUntil = ask.createdAt + this.limits().pushHoldSeconds * 1000;
+              if (mode === "new" && holdUntil > this.k.now() && this.keeperHandlingRaven(ask.keeperThreadId, raven)) {
+                wakeAt = Math.min(wakeAt, holdUntil);
+                continue;
+              }
+              const quest = ask.boardQuestId ? this.store.get("quests", ask.boardQuestId) : null;
               const previous = prior?.entries.find(entry => entry.askId === ask.id);
               const oldLine = previous ? ` (${raven.id}.${previous.handle})` : "";
               const replaced = ask.replacedByAskId || ask.kind === "greenlight" && ask.withdrawnCause === "plan-superseded";
@@ -609,7 +631,15 @@ export class Ravens {
           if (this.store.get("ravenAskPushes", job.askId)?.token === job.token) this.store.remove("ravenAskPushes", job.askId);
         }
       } while (this.askPushesChanged && !signal.aborted);
-    } finally { this.pushingAsks = false; }
+    } finally {
+      this.pushingAsks = false;
+      if (!signal.aborted && Number.isFinite(wakeAt)) {
+        this.pushWake = setTimeout(() => {
+          this.pushWake = undefined;
+          this.startAskPushes(signal);
+        }, Math.max(0, wakeAt - this.k.now())).unref();
+      }
+    }
   }
   private recordReplyError(path: string, error: unknown, pushedRavenId?: string) {
     const fallback = pushedRavenId ? "The raven ask push failed." : "The raven reply failed.";
@@ -640,11 +670,13 @@ export class Ravens {
       const latest = (answers: RavenAnswer[]) => answers.reduce<RavenAnswer | undefined>((last, item) => !last || item.at >= last.at ? item : last, undefined);
       const handle = push && priorOffer?.entries.find(entry => entry.askId === push.ask.id)?.handle;
       const sameAsk = handle ? latest(threads.filter(a => a.replyThread?.handles.includes(handle))) : undefined;
-      const target = named ?? sameAsk ?? latest(threads.filter(a => a.notifiedAt === undefined)) ?? (push ? latest(threads) : undefined);
-      const threadLink = target?.replyThread?.url;
-      const eligible = related.filter(a => a.notifiedAt === undefined && (threadLink
-        ? a.replyThread?.url === threadLink && a.replyThread.source === sourceKey : !a.replyThread));
-      const notices = [...eligible, ...(!threadLink && home ? allAnswers.filter(a => !a.keeperThreadId && a.notifiedAt === undefined) : [])].filter(a => a.problem || a.feedback);
+      const sourceThread = raven.sourceThread?.source === sourceKey ? raven.sourceThread.url : undefined;
+      const target = sameAsk ?? latest(threads.filter(a => a.notifiedAt === undefined)) ?? (push ? latest(threads) : undefined);
+      const threadLink = named?.replyThread?.url ?? sourceThread ?? target?.replyThread?.url;
+      const defaultThread = !threadLink || threadLink === sourceThread;
+      const eligible = related.filter(a => a.notifiedAt === undefined && (a.replyThread
+        ? a.replyThread.url === threadLink && a.replyThread.source === sourceKey : defaultThread));
+      const notices = [...eligible, ...(defaultThread && home ? allAnswers.filter(a => !a.keeperThreadId && a.notifiedAt === undefined) : [])].filter(a => a.problem || a.feedback);
       const member = this.k.require(threadId, "keeper");
       const app = ravenAppUrl(this.runtime.bb.server);
       const url = (relative: string) => app ? new URL(relative, app).href : null;
@@ -747,7 +779,10 @@ export class Ravens {
       });
       this.invalidate();
       return { sent: reply.sent, card: `::tavern-raven{id="${raven.id}"}` };
-    } finally { this.replying.delete(threadId); }
+    } finally {
+      this.replying.delete(threadId);
+      if (!push) this.startAskPushes();
+    }
   }
 }
 

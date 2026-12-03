@@ -22,6 +22,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ### Fixed
 
+- Tavern gives the Keeper a chance to include a new ask in its raven reply instead of sending a duplicate card. Replies, ask pushes and confirmations stay in the thread of a raven typed in your own Slack inbox.
 - Refreshing raven file protection skips archived and deleted threads. If a current thread’s protection fails to refresh, the warning names the thread.
 - Pull request commands can use a repository flag that matches their full URL, including from another checkout. Conflicting flags are still refused, and an exact one-time approval still only covers one attempt.
 

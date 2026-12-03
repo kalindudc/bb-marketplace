@@ -318,6 +318,7 @@ it("finds editable raven limits by key, label, help and tool name", async () => 
   ["Raven largest retry delay", "Raven largest retry delay"],
   ["rejects the whole read", "Raven items per read"],
   ["limits.ravens.pushesPerRavenPerHour", "Ask pushes per raven per hour"],
+  ["limits.ravens.pushHoldSeconds", "New ask push hold"],
   ["Ask pushes per Keeper per hour", "Ask pushes per Keeper per hour"],
   ["tavern_raven", "Replies per raven"],
  ] as const) {

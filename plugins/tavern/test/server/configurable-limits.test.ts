@@ -15,7 +15,7 @@ describe("protective limits", () => {
       transport: { draftBodyChars: 8000, toolResultChars: 18000 },
       ravens: {
         handoffsPerRaven: 4, keeperRavensPerHour: 10, factsPerTick: 3, lineChars: 280, linksPerRaven: 10, linkChars: 2048, itemsPerRead: 50,
-        repliesPerRaven: 10, keeperRepliesPerHour: 10, pushesPerRavenPerHour: 10, keeperPushesPerHour: 10, acksPerSourcePerHour: 10, answersPerRaven: 10, contextAnswersPerRavenPerHour: 10, askListingChars: 4000,
+        repliesPerRaven: 10, keeperRepliesPerHour: 10, pushHoldSeconds: 90, pushesPerRavenPerHour: 10, keeperPushesPerHour: 10, acksPerSourcePerHour: 10, answersPerRaven: 10, contextAnswersPerRavenPerHour: 10, askListingChars: 4000,
         outputBytes: 262_144, stderrBytes: 400, cursorBytes: 4096, commandTimeoutMs: 20_000, hostGraceMs: 10_000,
         readIntervalMs: 30_000, readJitterMs: 5000, backoffMinMs: 15_000, backoffMaxMs: 300_000, dedupeHours: 24,
         restatementRavens: 10, restatementBytes: 800,
