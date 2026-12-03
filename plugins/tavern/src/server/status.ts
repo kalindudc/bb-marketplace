@@ -15,6 +15,7 @@ export const statusInput = z.object({
   section: z
     .enum([
       "summary",
+      "plan",
       "brief",
       "archived",
       "holds",
@@ -33,6 +34,7 @@ export const statusInput = z.object({
       "lead-plan",
     ])
     .default("summary"),
+  version: z.number().int().positive().optional().describe("Plan version; defaults to current."),
   reportId: z.string().min(1).max(120).nullish(),
   member: z.string().min(1).max(120).nullish(),
   memberThreadId: z.string().min(1).max(120).nullish(),
@@ -67,6 +69,17 @@ export function rangerCheckpointRows(k: TavernRuntime["keeper"], keeperId: strin
   });
 }
 
+function jsonPage(kind: string, value: unknown, offset: number, max: number, more: (end: number) => string) {
+  const text = JSON.stringify(value, null, 2);
+  const start = Math.min(offset, text.length);
+  const header = (end: number) => `Saved ${kind}, characters ${start}-${end} of ${text.length} (data):`;
+  const last = `End of ${kind.split(" ")[0]}.`;
+  const framing = header(text.length).length + Math.max(more(text.length).length, last.length) + 2;
+  let end = Math.min(start + max - framing, text.length);
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
+  return `${header(end)}\n${text.slice(start, end)}\n${end < text.length ? more(end) : last}`;
+}
+
 export function readStatus(runtime: TavernRuntime, threadId: string, input: z.output<typeof statusInput>) {
   if (input.section === "placement") return runtime.placements().controller.status(threadId, input.boardQuestId ?? null).then(agentData);
   return agentData(statusData(runtime, threadId, input));
@@ -90,6 +103,24 @@ function statusData(
     return { record: record?.state === "pending" ? { ...record, request: currentLeadPlanNames(k.store, record.request) } : record,
       change: previous && plan ? planDiff(previous, plan) : "First plan", plan };
   }
+  if (input.section === "plan") {
+    if (!input.boardQuestId) throw new Error("Name the board quest id.");
+    const quest = k.quest(input.boardQuestId);
+    if (quest.keeperThreadId === threadId) k.require(threadId, "keeper");
+    else {
+      const member = k.member(threadId);
+      if (!isLiveMember(k.store, member, "brief") || member.keeperThreadId !== quest.keeperThreadId || member.boardQuestId !== quest.id)
+        throw new Error("Only the quest's Keeper or a member of that quest may read its plan.");
+    }
+    if (quest.archivedAt != null || quest.deletedAt != null)
+      throw new Error("Archived board quests remain available in the common room archive.");
+    const version = input.version ?? quest.planVersion;
+    const plan = k.store.get("plans", `${quest.id}:${version}`);
+    if (!plan) throw new Error(`No saved plan v${version}.`);
+    const max = Math.min(runtime.config().limits.transport.toolResultChars, runtime.config(quest.id).limits.transport.toolResultChars);
+    return jsonPage(`plan v${version}`, plan, input.offset, max,
+      end => `More: call tavern_status section=plan boardQuestId=${quest.id} version=${version} offset=${end}.`);
+  }
   if (input.section === "brief") {
     const memberId = input.memberThreadId ?? threadId;
     const member = k.member(memberId);
@@ -99,12 +130,9 @@ function statusData(
     if (memberId === threadId && state.scopePending) throw new Error("The brief is held for a scope decision.");
     const brief = state.brief;
     if (!brief) throw new Error("No saved brief. A Keeper can name one of their members.");
-    const text = JSON.stringify(brief, null, 2);
-    const start = Math.min(input.offset, text.length);
     const max = runtime.config(member.boardQuestId).limits.transport.toolResultChars;
-    let end = Math.min(start + Math.min(8000, max - 180), text.length);
-    if (end < text.length && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
-    return `Saved brief, characters ${start}-${end} of ${text.length} (data):\n${text.slice(start, end)}\n${end < text.length ? `More: call tavern_status section=brief with the same member and offset=${end}.` : "End of brief."}`;
+    return jsonPage("brief", brief, input.offset, max,
+      end => `More: call tavern_status section=brief with the same member and offset=${end}.`);
   }
   if (input.section === "requests") return readRequestSources(k, threadId, { memberThreadId: input.memberThreadId ?? undefined, manifestId: input.manifestId ?? undefined, sourceIndex: input.sourceIndex, offset: input.offset });
   const party = k.store.query("members", "keeperThreadId", threadId, -1);

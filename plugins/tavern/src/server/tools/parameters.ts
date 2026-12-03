@@ -8,33 +8,41 @@ function objectBranches(schema: JsonSchema): JsonSchema[] {
   return branches ? branches.flatMap(objectBranches) : [schema];
 }
 
-export function toolInput<S extends z.ZodType>(schema: S, operations?: readonly string[]) {
+export type ToolModes = readonly string[] | {
+  labels: readonly string[];
+  select: (input: Record<string, unknown>) => number;
+};
+
+export function toolInput<S extends z.ZodType>(schema: S, modesInput?: ToolModes) {
   const parameters = z.toJSONSchema(schema, { io: "input" });
   if (!parameters.anyOf && !parameters.oneOf) return { parameters, parse: (input: unknown, active: S = schema) => active.safeParse(input) };
 
   const branches = objectBranches(parameters);
-  const key = operations ? "operation" : schema instanceof z.ZodDiscriminatedUnion ? schema.def.discriminator : null;
-  if (!key || !(schema instanceof z.ZodUnion) || branches.some(branch => branch.type !== "object") ||
-    operations && (operations.length !== branches.length || operations.length !== schema.options.length))
+  const implicit = modesInput && "select" in modesInput ? modesInput : null;
+  const labelsInput = modesInput && "select" in modesInput ? modesInput.labels : modesInput;
+  const key = implicit ? null : labelsInput ? "operation" : schema instanceof z.ZodDiscriminatedUnion ? schema.def.discriminator : null;
+  if ((!key && !implicit) || !(schema instanceof z.ZodUnion) || branches.some(branch => branch.type !== "object") ||
+    labelsInput && (labelsInput.length !== branches.length || labelsInput.length !== schema.options.length))
     throw new Error("Tool input unions need flat object variants and an operation selector.");
 
   const parse = (input: unknown, active: S = schema): z.ZodSafeParseResult<z.output<S>> => {
-    if (!operations || !input || typeof input !== "object" || !Object.hasOwn(input, "operation")) return active.safeParse(input);
+    if (!labelsInput || !input || typeof input !== "object" || (!implicit && !Object.hasOwn(input, "operation"))) return active.safeParse(input);
     if (!(active instanceof z.ZodUnion)) throw new Error("Tool input operations need matching variants.");
+    if (implicit) return z.safeParse(active.options[implicit.select(input as Record<string, unknown>)]!, input) as z.ZodSafeParseResult<z.output<S>>;
     const { operation, ...args } = input as Record<string, unknown>;
-    const index = typeof operation === "string" ? operations.indexOf(operation) : -1;
-    if (index < 0) throw new Error(`operation: choose ${operations.join(" or ")}.`);
+    const index = typeof operation === "string" ? labelsInput.indexOf(operation) : -1;
+    if (index < 0) throw new Error(`operation: choose ${labelsInput.join(" or ")}.`);
     const result = z.safeParse(active.options[index]!, args);
     if (!result.success) throw new Error(`operation ${operation}: ${argumentError(result.error).message}`);
     return result as z.ZodSafeParseSuccess<z.output<S>>;
   };
-  const modes = operations ?? branches.map(branch => {
-    const selector = branch.properties?.[key];
+  const modes = labelsInput ?? branches.map(branch => {
+    const selector = branch.properties?.[key!];
     if (typeof selector !== "object" || typeof selector.const !== "string")
       throw new Error(`Tool input discriminator ${key} needs string literals.`);
     return selector.const;
   });
-  const labels = operations ?? branches.map((branch, index) => {
+  const labels = labelsInput ?? branches.map((branch, index) => {
     const mode = modes[index]!;
     if (modes.indexOf(mode) === modes.lastIndexOf(mode)) return mode;
     const qualifiers = Object.entries(branch.properties ?? {}).flatMap(([name, property]) =>
@@ -51,10 +59,10 @@ export function toolInput<S extends z.ZodType>(schema: S, operations?: readonly 
       fields.set(name, field);
     }
   }
-  const required = [key];
-  const properties: Record<string, JsonSchema> = {
+  const required = key ? [key] : [];
+  const properties: Record<string, JsonSchema> = key ? {
     [key]: { type: "string", enum: [...new Set(modes)], description: "Use fields for this operation only." },
-  };
+  } : {};
   for (const [name, field] of fields) {
     const shapes = [...field.shapes.values()];
     const shape = shapes.length === 1 ? { ...shapes[0] } : { anyOf: shapes };

@@ -22,7 +22,7 @@ After you answer, Tavern can notify the Keeper without waiting for its routine c
 
 The drawn map shows every step, with its full title, owner, status, and check. The bold dashed road shows the unfinished chain with the most steps left, not an estimate. If the columns do not fit the available space, the map shows all steps in a vertical trail instead.
 
-Updated cards and the quest page show changes since the last plan, starting with the Keeper's note. Revisions show plan-level changes and mark edits inside the done-when sentences that changed.
+Updated cards and the quest page show changes since the last plan, starting with the Keeper's note. Revisions show plan-level changes and mark edits inside the done-when sentences that changed. A Keeper can make a small revision, such as reassigning one waypoint, without resending the map. The same checks and greenlight rules apply. If someone saved a newer plan first, Tavern asks the Keeper to work from that version instead.
 
 A Keeper can record a reversible decision against a waypoint in the plan in effect or against your greenlit version if that waypoint hasn't changed. It can also cite your accepted steer for the same quest. If the quest is unclear or the reference is no longer valid, Tavern names what the Keeper needs to correct. These references do not replace an answer on an ask for consequential work.
 

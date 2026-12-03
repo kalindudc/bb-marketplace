@@ -10,6 +10,31 @@ Use this reference for ticks, routing, re-anchors, member lifecycle, Keeper chai
 - **No periodic recap:** A quiet sweep sends nothing. If someone ends a turn without reporting, the Ledger can show the gap and Tavern can nudge the idle member once per brief. An active declared wait or pending wake-up skips the private nudge. A permanent member’s long gap without a report or evidence is tracked separately.
 - **Holds and pauses:** Ticks pause while the user types, has queued input, spoke recently, or stopped the Keeper manually (manual Stop quiets only your ticks until a user message, ask answer, rule confirmation, or Resume). Global `tavern.paused` holds every tick; **Stop all** stops every live thread and holds all work across restarts.
 
+## Reading and revising plans
+
+Read the full saved plan with `tavern_status section=plan boardQuestId=...`. It defaults to the current version. Use the version and character offset in each continuation so all pages come from the same saved plan. The quest's Keeper and members of that quest can read it.
+
+For a small revision, send `boardQuestId`, the current version as `basedOn`, a `changeNote`, and `changes` to `tavern_plan`. For example, to assign a waypoint:
+
+```json
+{
+  "boardQuestId": "quest-id",
+  "basedOn": 18,
+  "changeNote": "Assign the build to the hired Smith",
+  "changes": [
+    { "op": "set-waypoint", "id": "w29", "fields": { "owner": "member-thread-id" } }
+  ]
+}
+```
+
+Each change applies in order:
+
+- `set-waypoint` takes an `id` and the `fields` to change. `add-waypoint` takes a full `waypoint` and the existing waypoint ID to insert `after`. `remove-waypoint` takes an `id`.
+- `set-plan` takes `fields` drawn from `goal`, `doneWhen`, `findings`, `assumptions`, `questions`, `reviewLoad` and `eta`.
+- `set-party` takes a zero-based `index` and a full party `entry`. Use the current party length to append. `remove-party` takes an `index` and shifts later entries down.
+
+Edit references to removed waypoints in the same call. A stale `basedOn` or invalid revision saves nothing. If the version changed, read it and check the edits against it before trying again. Full-plan submission and greenlight rules are unchanged.
+
 ## Check-ins, re-briefs, permanent members, and release
 
 - **Ranger check-ins (`tavern_judge`):** Read the checkpoint or done report. Pass its `reportId` with `action: "accept"` to finish the work, or `action: "continue"` with `minutes` and `reason` to send another bounded brief (optional `questionNumbers` picks from the current brief). Only accepted errands archive. Call `tavern_release` if the work should stop or the Ranger needs replacing.

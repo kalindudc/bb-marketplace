@@ -11,7 +11,7 @@ import {
   askSchema,
   checkerHandoffHoldDraftSchema,
   briefFields,
-  planInputFields,
+  planToolFields,
   settleWaypointFields,
   reportFields,
   reportSchema,
@@ -42,7 +42,7 @@ import { memoryToolInput } from "../../shared/memory";
 import { ravenId } from "../../shared/raven";
 import { SpawnedHireNeedsRecovery } from "../hires";
 import { argumentError, askArgumentError, askOptionsInput, decideInput, judgeInput, memberInput, reportInput } from "./arguments";
-import { toolInput } from "./parameters";
+import { toolInput, type ToolModes } from "./parameters";
 import { IntakeLimits, limitMessage } from "../../shared/limits";
 
 const id = z.string().min(1).max(120);
@@ -73,7 +73,7 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
     ) => unknown | Promise<unknown>,
     role: "keeper" | "member" | ((input: z.output<S>, threadId: string) => void) = "keeper",
     inputError?: (error: z.ZodError, input: unknown) => Error,
-    operations?: readonly string[],
+    operations?: ToolModes,
   ) => {
     const inputSpec = toolInput(typeof parameters === "function" ? parameters(new IntakeLimits()) : parameters, operations);
     bb.agents.registerTool({
@@ -466,8 +466,8 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_plan",
     "Wrote the quest map",
-    "Map owners, done-when, dependencies, lead times, review load, party and questions. Set reversible:true only for fully reversible work. List acts for pre-approval: read/workspace-write by relative path, check by recognised command. Check: warden/keeper/none for agent, you for user, keeper (tavern_gate) for outside. Warden slots name waypoints. Use explicit greenlight, Ranger exception or by-size for one party slot. Side seat: one agent waypoint and member/Ranger limits. Hiring Keeper approves fitting child plans; user approves wider or user-only plans. Schedules: server time, 0=Sun to 6=Sat. For a reversible check change, fromSteer cites the user's routed steer. Give revision cause; emit quest-map directive verbatim.",
-    planInputFields,
+    "Map owners, done-when, dependencies, lead times, review load, party and questions. Prefer changes for small revisions. Set reversible:true only for fully reversible work. Acts for pre-approval: read/workspace-write by relative path, check by recognised command. Check: warden/keeper/none for agent, you for user, keeper (tavern_gate) for outside. Warden slots name waypoints. Use explicit greenlight, Ranger exception or by-size for one party slot. Side seat: one agent waypoint, member/Ranger limits. Hiring Keeper approves fitting child plans; user approves wider or user-only plans. Schedules: server time, 0=Sun to 6=Sat. Reversible check change: fromSteer cites the user's routed steer. Give revision cause; emit quest-map directive verbatim.",
+    planToolFields,
     async (input, threadId) => {
       const plan = await runtime.plan(threadId, input);
       const quest = k.quest(plan.boardQuestId);
@@ -486,7 +486,10 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
               : " Await the user’s explicit greenlight before staffing.";
       return `Plan v${plan.version} saved.${approval} Write on its own line:\n::tavern-questmap{quest="${plan.boardQuestId}" version="${plan.version}"}${plan.fromSteer ? `\n::tavern-ledger{quest="${plan.boardQuestId}" version="${plan.version}"}` : ""}`;
     },
-    "keeper", argumentError,
+    "keeper", argumentError, {
+      labels: ["whole plan", "revision"],
+      select: input => Object.hasOwn(input, "changes") || Object.hasOwn(input, "basedOn") ? 1 : 0,
+    },
   );
   register(
     "tavern_settle",
@@ -668,9 +671,10 @@ export function registerTools(bb: BbPluginApi, runtime: TavernRuntime) {
   register(
     "tavern_status",
     "Read the party\'s status",
-    "Read bounded board state. Page reports/asks/events/rules; reportId and character offset fetch full report and brief. member takes unique live name or thread ID. Sections: pending (unrouted messages, pending briefs), brief (own or your member's, with offset), requests (member's frozen sources, sourceIndex and offset), placement (rules/slots). Summary lists released threads for tavern_release. Fetch omitted facts; re-read affected quests after re-anchor.",
+    "Read bounded board state. reportId and character offset fetch full reports. Sections: plan (boardQuestId, version, offset), brief (own/member, offset), requests (frozen sources, sourceIndex, offset), pending (unrouted messages/briefs), placement (rules/slots). Page reports/asks/events/rules. member: unique live name or thread ID. Summary lists released threads for tavern_release. Re-read after re-anchor.",
     statusInput,
     ({ member, memberThreadId, ...input }, threadId, _project, _signal, _limit, refused) => {
+      if (input.section === "plan") return readStatus(runtime, threadId, { ...input, memberThreadId: null });
       const reference = member ?? memberThreadId;
       const ownBrief = input.section === "brief" && (!reference || reference === threadId);
       try {

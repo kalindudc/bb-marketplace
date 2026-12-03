@@ -482,6 +482,29 @@ export function planInputFields(limit: IntakeLimits) {
   });
 }
 
+export function planToolFields(limit: IntakeLimits) {
+  const full = planInputFields(limit);
+  const waypoint = waypointFields(limit);
+  const waypointId = waypoint.shape.id;
+  const index = z.number().int().nonnegative();
+  const changes = z.discriminatedUnion("op", [
+    z.strictObject({ op: z.literal("set-waypoint"), id: waypointId, fields: waypoint.omit({ id: true }).partial().strict() }),
+    z.strictObject({ op: z.literal("add-waypoint"), after: waypointId, waypoint: full.shape.waypoints.element }),
+    z.strictObject({ op: z.literal("remove-waypoint"), id: waypointId }),
+    z.strictObject({ op: z.literal("set-plan"), fields: full.pick({
+      goal: true, doneWhen: true, findings: true, assumptions: true, questions: true, reviewLoad: true, eta: true,
+    }).partial().strict() }),
+    z.strictObject({ op: z.literal("set-party"), index, entry: full.shape.party.element }),
+    z.strictObject({ op: z.literal("remove-party"), index }),
+  ]);
+  return z.union([full, z.strictObject({
+    ...full.pick({ boardQuestId: true, changeNote: true }).shape,
+    basedOn: z.number().int().positive().describe("Current plan version."),
+    changes: z.array(changes).min(1).describe("Apply in order. Party indexes start at 0; set-party at the length appends."),
+  })]);
+}
+export type PlanPatch = Extract<z.output<ReturnType<typeof planToolFields>>, { basedOn: number }>;
+
 export function settleWaypointFields(limit: IntakeLimits) {
   return z.object({
     boardQuestId: id,

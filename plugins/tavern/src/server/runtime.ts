@@ -18,7 +18,7 @@ import { restingEngagement, restingMember, restingParty, restingContext, reuseRu
 import { reportTool } from "./tools/arguments";
 import { localClock } from "./clock";
 import { startSchedules, updateMemberSchedule } from "./member-schedules";
-import type { ScheduleControl, ScheduleInput } from "../shared/schema";
+import type { PlanPatch, ScheduleControl, ScheduleInput } from "../shared/schema";
 import type {
   BbPluginApi,
   MessageDispatchHookContext,
@@ -35,6 +35,7 @@ import { closeAnsweredPullRequests, previewPullRequests, recordPullRequestChoice
 import { checkedCommitSubjects, previewVerifiedWork } from "./conclude-verified-work";
 import { tags } from "../shared/contract";
 import { Keeper, partyCounts, type PlanInput } from "./keeper/service";
+import { applyPlanPatch, assertPlanBase } from "./keeper/plan-patch";
 import { KeeperSuccessionCoordinator, SUCCESSION_METADATA } from "./keeper/succession";
 import { fenceMessage } from "./keeper/succession-store";
 import { checkerAssignments, validatePartyCharacters } from "./assignments";
@@ -2186,12 +2187,18 @@ export class TavernRuntime {
         : `${prefix} link the maker's journal entry to ${waypoint.id}.`);
     return { boardQuestId: q.id, waypointId: waypoint.id, makerThreadId, entryIds: entries.map(entry => entry.id) };
   }
-  async plan(threadId: string, input: PlanInput) {
-    const q = this.keeper.owned(threadId, input.boardQuestId);
+  async plan(threadId: string, submission: PlanInput | PlanPatch) {
+    const q = this.keeper.owned(threadId, submission.boardQuestId);
     this.keeper.guard(threadId, q.id);
+    const prior = this.keeper.store.get("plans", `${q.id}:${q.planVersion}`);
+    let input: PlanInput;
+    if ("basedOn" in submission) {
+      assertPlanBase(q.planVersion, submission.basedOn);
+      if (!prior) throw new Error(`No saved plan v${q.planVersion}.`);
+      input = applyPlanPatch(prior, submission);
+    } else input = submission;
     const draft = withKeeperWaypointOwners(input, threadId, this.keeper.store.leadLinksBy("parentQuestId", q.id));
     const { waypoints } = draft;
-    const prior = this.keeper.store.get("plans", `${q.id}:${q.planVersion}`);
     const settledIds = new Set(prior ? this.keeper.summary(q.id).waypoints.filter(settled).map(w => w.id) : []);
     const links = waypoints.flatMap((waypoint, index) => {
       if (waypoint.actor !== "agent" || !waypoint.owner || keeperOwnsWaypoint(waypoint) && !keeperSubject(waypoint)) return [];
@@ -2231,6 +2238,7 @@ export class TavernRuntime {
     for (const memberId of new Set(links.map(link => link.member.threadId)))
       await this.keeper.journal.prepare(memberId);
     return this.keeper.store.atomic(() => {
+      if ("basedOn" in submission) assertPlanBase(this.keeper.quest(q.id).planVersion, submission.basedOn);
       const plan = this.keeper.plan(threadId, draft);
       for (const { waypoint, member } of links) {
         this.keeper.journal.linkWaypoint(
