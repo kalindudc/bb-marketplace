@@ -202,4 +202,17 @@ export const MIGRATIONS = [
   CREATE INDEX asks_held ON asks(held_act_id, version);
   CREATE INDEX asks_held_thread ON asks(asker_thread_id) WHERE held_act_id IS NOT NULL;
   CREATE INDEX asks_open ON asks(created_at) WHERE answer IS NULL AND withdrawn_reason IS NULL;`,
+  `CREATE TABLE worker_activity (
+    thread_id TEXT PRIMARY KEY NOT NULL REFERENCES workers(thread_id),
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    brief TEXT NOT NULL,
+    running_since INTEGER,
+    reported INTEGER NOT NULL DEFAULT 0,
+    long_noted INTEGER NOT NULL DEFAULT 0,
+    quiet_at INTEGER
+  );
+  CREATE INDEX worker_activity_quest ON worker_activity(quest_id);
+  CREATE INDEX worker_activity_long ON worker_activity(running_since) WHERE long_noted = 0;
+  ALTER TABLE verdicts ADD COLUMN journal_entry TEXT;
+  ALTER TABLE verdicts ADD COLUMN deliverable TEXT;`,
 ] as const;

@@ -3,10 +3,12 @@ import { z } from "zod";
 import { alwaysAskKinds, DEFAULT_ALWAYS_ASK, HELD_KINDS } from "../../core/held-acts.ts";
 import { guardLimits } from "../../guard/limits.ts";
 import { QUEST_SETTINGS } from "../quest-settings.ts";
+import { WORKER_SETTINGS } from "../worker-settings.ts";
 
 export function readGuardSettings(bb: BbPluginApi) {
   const settings = bb.settings.define({
     ...QUEST_SETTINGS,
+    ...WORKER_SETTINGS,
     alwaysAsk: {
       type: "string", label: "Always ask me", default: DEFAULT_ALWAYS_ASK,
       description: "Comma-separated kinds: send, production, merge, credential. Production and shared-state writes always need your card.",

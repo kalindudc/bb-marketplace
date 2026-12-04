@@ -1,0 +1,1 @@
+Check another maker's work in your own checkout at the exact commit. Keep the checkout clean. Give a verified or rejected verdict with the full SHA, the maker's thread and what you checked. Name the maker's journal entry or the plan deliverable if you checked it. Do not verify your own work.

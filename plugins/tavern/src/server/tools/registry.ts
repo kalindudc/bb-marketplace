@@ -5,6 +5,11 @@ import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Asks } from "../asks.ts";
 import type { Authority } from "../guard/route.ts";
 import type { QuestService } from "../quests.ts";
+import type { Workers } from "../workers.ts";
+import { registerHireTool } from "./tavern-hire.ts";
+import { registerReleaseTool } from "./tavern-release.ts";
+import { registerReportTool } from "./tavern-report.ts";
+import { registerTellTool } from "./tavern-tell.ts";
 import { registerJournalTool, type JournalTools } from "./journal.ts";
 import { registerAskTool } from "./tavern-ask.ts";
 import { registerCloseTool } from "./tavern-close.ts";
@@ -22,7 +27,8 @@ type RegisteredTool = Readonly<{
   id: ToolId;
   name: string;
   description: string;
-  parameters: unknown;
+  parameters: Record<string, unknown>;
+  override?: { roles: readonly AgentRole[]; parameters: Record<string, unknown> };
   instructions?: string;
   roles: readonly AgentRole[];
 }>;
@@ -30,21 +36,29 @@ type RegisteredTool = Readonly<{
 export function createToolRegistry(identity: PluginIdentity, agents?: Agents) {
   const tools = new Map<ToolId, RegisteredTool>();
   return {
-    register<Schema extends z.ZodType>(id: ToolId, roles: readonly AgentRole[], tool: Tool<Schema>): void {
+    register<Schema extends z.ZodType>(
+      id: ToolId, roles: readonly AgentRole[], tool: Tool<Schema>,
+      narrow?: { roles: readonly AgentRole[]; parameters: z.ZodType },
+    ): void {
       const name = id === "journal" ? identity.journalTool : `${identity.toolPrefix}${id}`;
       if (tools.has(id)) throw new Error(`Tool ${name} is already registered`);
       const { description, instructions } = tool;
       const parameters = tool.parameters.toJSONSchema({ io: "input" });
       agents?.registerTool<Schema>({ ...tool, name });
-      tools.set(id, { id, name, description, parameters, instructions, roles: [...roles] });
+      const override = narrow && { roles: narrow.roles, parameters: narrow.parameters.toJSONSchema({ io: "input" }) };
+      tools.set(id, { id, name, description, parameters, instructions, roles: [...roles], override });
     },
     all: () => [...tools.values()],
-    forRole: (role: AgentRole) => [...tools.values()].filter((tool) => tool.roles.includes(role)),
+    forRole: (role: AgentRole) => [...tools.values()].filter((tool) => tool.roles.includes(role)).map((tool) => {
+      const override = tool.override?.roles.includes(role) ? tool.override : undefined;
+      return { ...tool, override, parameters: override?.parameters ?? tool.parameters };
+    }),
   };
 }
 
 export function registerTavernTools(
   identity: PluginIdentity, agents?: Agents, authority?: Authority, journal?: JournalTools, quests?: QuestService, asks?: Asks,
+  workers?: Workers,
 ) {
   const registry = createToolRegistry(identity, agents);
   registerGrantTool(registry, authority);
@@ -53,5 +67,9 @@ export function registerTavernTools(
   registerLedgerTool(registry, quests);
   registerCloseTool(registry, quests);
   registerAskTool(registry, asks);
+  registerHireTool(registry, workers);
+  registerTellTool(registry, workers);
+  registerReleaseTool(registry, workers);
+  registerReportTool(registry, workers);
   return registry;
 }

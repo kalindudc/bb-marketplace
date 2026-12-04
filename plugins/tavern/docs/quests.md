@@ -8,4 +8,6 @@ The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the
 
 `bb tavern status` (also `bb tavern quests`) lists quest standings. Add `--quest <quest-id>` for one quest. The standing may be Done, Needs you, Blocked, Paused, or On track. A quest that needs you can still be paused. Use **Blocked after (minutes)** to tune when inactivity with open steps counts as blocked. Use `bb tavern pause status` to see which threads are still stopping.
 
+See [Workers and verdicts](workers.md) for hiring, reports and commit checks.
+
 Write a new message in a closed quest's Keeper thread to reopen it. Relays from other threads and plugin wakes do not reopen it. Outposts are standing quests with no finish line and cannot close; creating Outposts is not part of this slice.

@@ -1,9 +1,15 @@
-import type { QuestId } from "../core/ids.ts";
+import type { QuestId, ThreadId } from "../core/ids.ts";
 import { firstLedgerMessage, ledgerPage, LEDGER_PAGE_SIZE, LEDGER_SECTIONS, type LedgerSection } from "../core/ledger.ts";
 import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
 import { readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
+import { independence } from "./verdicts.ts";
+import { workerBrief } from "./workers.ts";
+
+const openAsks = `FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
+  WHERE a.quest_id = ? AND a.answer IS NULL AND a.withdrawn_reason IS NULL
+    AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated'))`;
 
 const sections = {
   asks: `SELECT id, asker, asker_thread_id AS threadId, created_at AS createdAt, question, why, options,
@@ -15,28 +21,43 @@ const sections = {
   workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state
     FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
   verdicts: `SELECT id, checker_thread_id AS checkerThreadId, maker_thread_id AS makerThreadId, commit_sha AS "commit",
-    checker_model_family AS checkerFamily, maker_model_family AS makerFamily, result, evidence
+    checker_model_family AS checkerFamily, maker_model_family AS makerFamily, result, evidence, journal_entry AS journalEntry, deliverable
     FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
   history: "SELECT at, kind, detail FROM history WHERE quest_id = ? ORDER BY id DESC",
 } satisfies Record<Exclude<LedgerSection, "plan">, string>;
 
-export function readLedger(db: Database, questId: QuestId, section: LedgerSection, offset = 0, size = LEDGER_PAGE_SIZE) {
+export function readLedger(
+  db: Database, questId: QuestId, section: LedgerSection, offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false,
+) {
   if (section === "plan") {
     const plan = readPlan(db, questId);
     const items = PLAN_SECTIONS.flatMap((key) => plan[key].map((item) => ({ section: key, ...item })));
     return { section, quest: readQuest(db, questId), changeCount: plan.changeCount,
       ...ledgerPage(items.slice(offset, offset + size + 1), offset, size) };
   }
+  const sql = openOnly && section === "asks"
+    ? `SELECT a.id, a.question, a.version ${openAsks} ORDER BY a.rowid DESC`
+    : openOnly && section === "held"
+      ? "SELECT id, kind, target, state FROM held_acts WHERE quest_id = ? AND state IN ('waiting', 'escalated') ORDER BY rowid DESC"
+      : sections[section];
   const rows = db.prepare<[QuestId, number, number], Record<string, unknown>>(
-    `${sections[section]} LIMIT ? OFFSET ?`,
+    `${sql} LIMIT ? OFFSET ?`,
   ).all(questId, size + 1, offset).map((row) => {
     for (const field of ["options", "answer", "evidence", "detail"]) {
       const value = row[field];
       if (typeof value === "string") row[field] = JSON.parse(value);
     }
+    if (section === "verdicts") row.independence = independence(String(row.checkerFamily), String(row.makerFamily));
     return row;
   });
   return { section, ...ledgerPage(rows, offset, size) };
+}
+
+export function readWorkerLedger(db: Database, threadId: ThreadId, questId: QuestId, section: LedgerSection, offset: number) {
+  if (section !== "plan" && section !== "asks" && section !== "held") {
+    throw new Error("Workers can read their brief, plan, open asks and held acts.");
+  }
+  return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true) };
 }
 
 export function readFirstLedgerMessage(db: Database, questId: QuestId): string {
@@ -55,9 +76,5 @@ export function observedCloseFacts(db: Database, questId: QuestId) {
 }
 
 export function countOpenAsks(db: Database, questId: QuestId): number {
-  return db.prepare<[QuestId], number>(`
-    SELECT COUNT(*) FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
-    WHERE a.quest_id = ? AND a.answer IS NULL AND a.withdrawn_reason IS NULL
-      AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated'))
-  `).pluck().get(questId)!;
+  return db.prepare<[QuestId], number>(`SELECT COUNT(*) ${openAsks}`).pluck().get(questId)!;
 }

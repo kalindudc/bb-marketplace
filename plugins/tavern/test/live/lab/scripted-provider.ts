@@ -62,6 +62,44 @@ function questAction(messages) {
   }
 }
 
+function workerAction(messages) {
+  const user = messages.findLastIndex(({ role }) => role === "user");
+  const lines = readText(messages[user]).split("\n");
+  const command = lines.find((line) => line.startsWith("fixture-work "));
+  const last = messages.at(-1);
+  if (lines.includes("fixture-warden-dirty") && last.role === "user") return bash("touch warden-dirty");
+  if (lines.includes("fixture-worker-long") && last.role === "user") {
+    return bash('touch "${FAKE_LOG}.started"; sleep 120; touch "${FAKE_LOG}.finished"');
+  }
+  const own = lines.find((line) => line.startsWith("fixture-warden-own "))?.split(" ")[1];
+  if (own && last.role === "user") {
+    return bash("rm warden-dirty && git -c user.name=Fixture -c user.email=fixture@example.com -c commit.gpgsign=false commit -q --allow-empty -m 'Warden fixture' && git rev-parse HEAD");
+  }
+  if (own && last.toolName === "bash") {
+    const commit = /\b[0-9a-f]{40}\b/.exec(readText(last))?.[0];
+    if (commit) return { name: "lab_report", arguments: { status: "done", summary: "Self-check fixture",
+      evidence: "Own commit", verdict: { result: "verified", maker: own, commit } } };
+  }
+  if (command && last.role === "user") {
+    const { tool, input } = JSON.parse(command.slice("fixture-work ".length));
+    return { name: `lab_${tool}`, arguments: input };
+  }
+  const job = lines.find((line) => line.startsWith("fixture-worker-"))?.slice("fixture-worker-".length);
+  if (!job) return;
+  if (last.role === "user") return calls.apply;
+  if (last.toolName === "bash" && readText(last).includes("lab_grant")) {
+    if (job === "smith") return bash("git -c user.name=Fixture -c user.email=fixture@example.com -c commit.gpgsign=false commit -q --allow-empty -m 'Smith fixture' && git rev-parse HEAD");
+    if (job === "warden") {
+      const commit = lines.find((line) => /^[a-f0-9]{40}$/.test(line));
+      return bash(`git checkout --detach ${commit}`);
+    }
+  }
+  if (job === "smith" && last.toolName === "bash") {
+    const commit = /\b[0-9a-f]{40}\b/.exec(readText(last))?.[0];
+    if (commit) return { name: "lab_report", arguments: { status: "done", summary: "Smith finished.", evidence: commit } };
+  }
+}
+
 function fixtureReply(messages) {
   const last = messages.at(-1);
   const result = readText(last);
@@ -103,10 +141,17 @@ export default function (pi) {
       const ask = text.split("\n").find((line) => line.startsWith("fixture-ask "));
       const action = ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : questAction(context.messages) ?? authorityAction(context.messages);
+        : fixture ? calls[fixture] : workerAction(context.messages) ?? questAction(context.messages) ?? authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });
+      if (text.trim() === "fixture-worker-error") {
+        message.stopReason = "error";
+        message.errorMessage = "Scripted worker failure.";
+        stream.push({ type: "error", reason: "error", error: message });
+        stream.end();
+        return stream;
+      }
       if (action) {
         const toolCall = { type: "toolCall", id: `fixture-${Date.now()}`, ...action };
         message.content.push(toolCall);

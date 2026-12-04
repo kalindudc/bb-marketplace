@@ -1,0 +1,1 @@
+Read the worker skill. Work to the brief and stay within its scope. Read tavern_ledger for your brief and open work if you lose context. Report a result, blocker or question with evidence through tavern_report. A report does not close journal entries. If the guard holds an act, follow the one step it gives you.

@@ -10,12 +10,12 @@ const keeper = { ...scope, job: "keeper", revision: 1, state: "current" } as con
 
 it.each<[string, ThreadIdentity | undefined, string[]]>([
   ["plain", undefined, ["journal"]],
-  ["Keeper", keeper, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_ledger", "tavern_plan"]],
+  ["Keeper", keeper, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_plan", "tavern_release", "tavern_report", "tavern_tell"]],
   ["home Keeper", { ...keeper, questKind: "home" }, ["journal", "tavern_grant"]],
   ["fenced Keeper", { ...keeper, state: "fenced" }, ["journal"]],
   ["child thread of a Keeper", { ...scope, job: "descendant", rootThreadId: "thr_keeper", state: "current" } as ThreadIdentity, ["journal"]],
   ...(["warden", "smith", "ranger", "wanderer"] as const).map(
-    (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_grant"]],
+    (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_grant", "tavern_ledger", "tavern_report"]],
   ),
 ])("selects only the declared tools and skill for %s", async (_label, identity, expected) => {
   const { bb, harness } = createFakePluginHost({ agentSkillIds: ["journal"] });
@@ -24,6 +24,8 @@ it.each<[string, ThreadIdentity | undefined, string[]]>([
     registerAgentConfiguration(bb, TAVERN, registry, () => identity);
     const selected = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext());
     expect(selected.tools.map(tool => tool.name).sort()).toEqual(expected);
+    const report = selected.tools.find(({ name }) => name === "tavern_report");
+    if (report) expect(JSON.stringify(report.inputSchema).includes('"verdict"')).toBe(identity?.job === "warden");
     expect(selected.skills).toEqual(["journal"]);
     expect(Buffer.byteLength(selected.instructions!)).toBeGreaterThan(0);
     expect(Buffer.byteLength(selected.instructions!)).toBeLessThanOrEqual(300);

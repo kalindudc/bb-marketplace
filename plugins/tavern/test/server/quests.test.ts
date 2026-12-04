@@ -82,7 +82,7 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
       harness.behavior.callAgentTool(`tavern_${tool}`, params, { threadId });
     for (const [tool, params] of [["plan", setCheck], ["ledger", { section: "plan" }], ["close", closure]] as const) {
       await expect(call(tool, { ...params, questId: quest.questId })).rejects.toThrow();
-      await expect(call(tool, params, "thr_worker")).rejects.toThrow(/current Keeper/);
+      if (tool !== "ledger") await expect(call(tool, params, "thr_worker")).rejects.toThrow(/current Keeper/);
       await expect(call(tool, params, "thr_former")).rejects.toThrow(/thr_keeper/);
     }
     await call("plan", setCheck);

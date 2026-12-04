@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { AgentRole } from "../agents/budget.ts";
+import type { WorkerJob } from "../core/jobs.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { ThreadIdentity } from "./identity.ts";
@@ -7,9 +8,10 @@ import type { createToolRegistry } from "./tools/registry.ts";
 
 export const keeperSkill = "keeper";
 export const journalSkill = "journal";
+export const workerSkill = "worker";
 
 function roleFor(identity: ThreadIdentity | undefined): AgentRole | undefined {
-  if (!identity || identity.job === "descendant") return;
+  if (!identity || identity.job === "descendant" || identity.state === "fenced") return;
   if (identity.job !== "keeper") return identity.job;
   if (identity.state === "current") return identity.questKind === "home" ? "homeKeeper" : "questKeeper";
 }
@@ -18,6 +20,7 @@ export function registerAgentConfiguration(
   bb: BbPluginApi, identity: PluginIdentity, registry: ReturnType<typeof createToolRegistry>,
   lookup: (threadId: ThreadId) => ThreadIdentity | undefined,
   keeper?: (questId: QuestId) => string,
+  worker?: (job: WorkerJob) => string,
 ) {
   const { journalTool } = identity;
   const fallback = {
@@ -29,10 +32,14 @@ export function registerAgentConfiguration(
       const owner = lookup(thread.id);
       const role = roleFor(owner);
       if (!role || !owner) return fallback;
-      const tools = registry.forRole(role).map(({ name }) => name);
+      const tools = registry.forRole(role).map(({ name, override, parameters }) => override ? { name, parameters } : name);
       if (role === "questKeeper" && keeper) {
         const instructions = keeper(owner.questId) + "\n\n" + fallback.instructions;
         return { tools, skills: [...fallback.skills, keeperSkill], instructions };
+      }
+      if (worker && owner.job !== "keeper" && owner.job !== "descendant") {
+        const instructions = worker(owner.job) + "\n\n" + fallback.instructions;
+        return { tools, skills: [...fallback.skills, workerSkill], instructions };
       }
       return { ...fallback, tools };
     } catch (error) {

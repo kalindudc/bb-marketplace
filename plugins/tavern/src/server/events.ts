@@ -4,6 +4,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
+import { stopWorkerActivity } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { SWEEP_MS } from "./outbox.ts";
 
@@ -79,6 +80,7 @@ export function observeFailures(bb: BbPluginApi, db: Database, now: () => number
     const updated = db.prepare("UPDATE thread_failures SET final = 1 WHERE thread_id = ? AND token = ? AND final = 0")
       .run(threadId, token);
     if (!updated.changes) return;
+    stopWorkerActivity(db, threadId);
     const at = now();
     appendHistory(db, { questId, at, kind: "thread-failed", detail: { threadId, requestId, error } });
     const target = owner.job !== "keeper" ? { questId } : db.prepare<[], { questId: QuestId }>(

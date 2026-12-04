@@ -1,12 +1,12 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../core/ids.ts";
+import type { WorkerJob } from "../core/jobs.ts";
 import type { QuestKind } from "../core/quest.ts";
 import type { Database } from "../store/db.ts";
 
-type WorkerJob = "ranger" | "smith" | "warden" | "wanderer";
 type QuestScope = { questId: QuestId; questKind: QuestKind };
 type KeeperIdentity = QuestScope & { job: "keeper"; revision: number; state: "current" | "fenced" };
-type WorkerIdentity = QuestScope & { job: WorkerJob; state?: never };
+type WorkerIdentity = QuestScope & { job: WorkerJob; state?: "fenced" };
 type DescendantIdentity = QuestScope & { job: "descendant"; rootThreadId: ThreadId; state: "current" | "fenced" };
 export type ThreadIdentity = KeeperIdentity | WorkerIdentity | DescendantIdentity;
 
@@ -19,15 +19,22 @@ export function resolveThreadIdentity(db: Database, threadId: ThreadId): ThreadI
   `).get(threadId);
   if (holder) return holder;
 
-  return db.prepare<[ThreadId], WorkerIdentity>(`
-    SELECT w.quest_id AS questId, q.kind AS questKind, w.job
+  const worker = db.prepare<[ThreadId], WorkerIdentity & { lifecycle: string }>(`
+    SELECT w.quest_id AS questId, q.kind AS questKind, w.job, w.state AS lifecycle
     FROM workers w JOIN quests q USING (quest_id)
     WHERE w.thread_id = ?
-  `).get(threadId) ?? db.prepare<[ThreadId], DescendantIdentity>(`
+  `).get(threadId);
+  if (worker) {
+    const { lifecycle, ...owner } = worker;
+    return lifecycle === "released" ? { ...owner, state: "fenced" } : owner;
+  }
+
+  return db.prepare<[ThreadId], DescendantIdentity>(`
     SELECT d.quest_id AS questId, q.kind AS questKind, 'descendant' AS job, d.root_thread_id AS rootThreadId,
-      CASE WHEN h.ended_at IS NOT NULL THEN 'fenced' ELSE 'current' END AS state
+      CASE WHEN h.ended_at IS NOT NULL OR w.state = 'released' THEN 'fenced' ELSE 'current' END AS state
     FROM guard_descendants d JOIN quests q USING (quest_id)
     LEFT JOIN slot_holders h ON h.thread_id = d.root_thread_id
+    LEFT JOIN workers w ON w.thread_id = d.root_thread_id
     WHERE d.thread_id = ?
   `).get(threadId);
 }

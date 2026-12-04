@@ -15,6 +15,10 @@ Use the plan tool to set one item at a time. Pass the plan's current `changeCoun
 
 The ledger also has asks, held acts, workers, verdicts, and history. Pass the returned `nextOffset` as `offset` for the next page of the same section. Read only the section you need. Use the thread's journal to track your own work, not a duplicate checklist in chat.
 
+## Workers
+
+Hire a Ranger to investigate, a Smith to build, a Warden to check a commit, or a Wanderer to watch. Give a focused brief and say what the worker may touch. Tell the worker through Tavern and release it when the quest no longer needs it. Tavern folds reports; read the worker or history section if a wake is incomplete. A report does not complete journal work. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
+
 ## Decisions and held work
 
 Ask only when the decision belongs to the user. Use the ask tool with `action: "ask"` and a `draft`: question, why, one to three options (label and detail), recommendation (one-based option number), and meanwhile (what keeps going). Put the returned directive on its own line in your reply. A plain reversible choice can name `defaultAt` (Unix time in milliseconds); it picks your recommendation. Never put consent for an exact act in a plain ask; the guard opens that card.

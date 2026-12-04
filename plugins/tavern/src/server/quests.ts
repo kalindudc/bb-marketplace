@@ -11,7 +11,7 @@ import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
-import { countOpenAsks, observedCloseFacts, readLedger } from "../store/ledger.ts";
+import { countOpenAsks, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
@@ -185,8 +185,13 @@ export function createQuestService(
     return results;
   }
 
-  const ledger = (threadId: ThreadId, section: LedgerSection, offset: number) =>
-    readLedger(db, keeperQuest(threadId), section, offset);
+  function ledger(threadId: ThreadId, section: LedgerSection, offset: number) {
+    const owner = resolveThreadIdentity(db, threadId);
+    if (owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced") {
+      return readWorkerLedger(db, threadId, owner.questId, section, offset);
+    }
+    return readLedger(db, keeperQuest(threadId), section, offset);
+  }
   return { start, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, status };
 }
 

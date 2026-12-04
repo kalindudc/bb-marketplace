@@ -13,6 +13,10 @@ import { createAsks } from "./src/server/asks.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
+import { createVerdicts } from "./src/server/verdicts.ts";
+import { observeWorkerTurns, sweepLongWorkers } from "./src/server/worker-events.ts";
+import { workerInstructions } from "./src/server/worker-instructions.ts";
+import { createWorkers } from "./src/server/workers.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
 import { followThreadAncestry, resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
@@ -50,6 +54,7 @@ export function registerTavern(
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged);
   registerTavernCli(bb, identity, pause, journal, quests, asks);
+  const workers = createWorkers(bb, db, identity, quests, settings.quests, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
@@ -83,10 +88,10 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks);
+  }, quests, asks, workers);
   const instructions = keeperInstructions(identity, import.meta.url);
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
-    (questId) => instructions(questId, settings().houseRules));
+    (questId) => instructions(questId, settings().houseRules), workerInstructions(identity, import.meta.url));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
@@ -112,6 +117,8 @@ export function registerTavern(
     }
   });
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
+    const workerRefused = workers.bindFirstTurn(context);
+    if (workerRefused) return workerRefused;
     if (context.thread.parentThreadId) await followThreadAncestry(bb, db, context.thread);
     const refused = quests.bindFirstTurn(context);
     if (refused) return refused;
@@ -133,6 +140,7 @@ export function registerTavern(
     return { action: "proceed" };
   }
   const reconcileFailures = observeFailures(bb, db);
+  observeWorkerTurns(bb, db);
   bb.background.service("outbox", {
     start: (signal) => runOutbox(async () => {
       const steps = [
@@ -140,6 +148,7 @@ export function registerTavern(
         ["authority", authority.sweep],
         ["ask defaults", asks.sweepDefaults],
         ["failures", () => reconcileFailures(signal)],
+        ["workers", async () => sweepLongWorkers(bb, db, (await settings.quests()).workerLongMinutes * 60_000, Date.now(), signal)],
         ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn)],
       ] as const;
       for (const [name, work] of steps) {

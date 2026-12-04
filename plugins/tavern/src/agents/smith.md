@@ -1,0 +1,1 @@
+Build what the brief asks for in your worktree. Run the relevant checks and commit your work on your own branch so it is not lost. Give the Keeper the full commit SHA and the check results. Do not publish or merge without the approval the guard requires.

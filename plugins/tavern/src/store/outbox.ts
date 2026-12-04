@@ -19,7 +19,7 @@ type Delivery = {
   threadId: ThreadId | null;
   event: string;
   notBefore: number;
-  state: "pending" | "folded" | "sent" | "failed";
+  state: "pending" | "folded" | "sent" | "failed" | "cancelled";
   attempts: number;
 };
 

@@ -1,4 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { QuestId, ThreadId } from "../core/ids.ts";
+import { withinBytes } from "../core/text.ts";
 import { formatWakePacket } from "../agents/wake.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
@@ -35,11 +37,19 @@ export async function sweepOutbox(
     const row = readDelivery(db, id);
     if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
     const threadId = row.threadId ?? readSlot(db, row.questId)?.threadId;
+    const quiet = row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
+      SELECT thread_id AS threadId, quiet_at AS at FROM worker_activity
+      WHERE quest_id = ? AND quiet_at IS NOT NULL ORDER BY quiet_at, thread_id
+    `).all(row.questId) : [];
+    const looseEnds = quiet.length
+      ? withinBytes(`Quiet (no report) on ${quiet.length} worker${quiet.length === 1 ? "" : "s"}: ${quiet.map(({ threadId }) => threadId).join(", ")}.`, 400)
+      : "";
+    const event = looseEnds ? `${looseEnds}\n${row.event}` : row.event;
     try {
       if (!threadId) throw new Error("Keeper slot has no holder");
       await send({
         threadId, mode: "queue-if-active",
-        input: [{ type: "text", text: formatWakePacket(identity, row.questId, row.event), mentions: [] }],
+        input: [{ type: "text", text: formatWakePacket(identity, row.questId, event), mentions: [] }],
       });
     } catch (error) {
       const at = now();
@@ -47,7 +57,8 @@ export async function sweepOutbox(
       const retiredTarget = row.threadId !== null && (status === 404 || status === 410);
       if (status === 400 || status === 422 || retiredTarget) {
         db.transaction(() => {
-          db.prepare("UPDATE outbox SET state = 'failed', attempts = attempts + 1 WHERE id = ?").run(id);
+          const changed = db.prepare("UPDATE outbox SET state = 'failed', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);
+          if (!changed.changes) return;
           appendHistory(db, {
             questId: row.questId, at, kind: "delivery-failed",
             detail: { id, threadId, error: error instanceof Error ? error.message : String(error) },
@@ -55,12 +66,18 @@ export async function sweepOutbox(
         }).immediate();
       } else {
         const delay = SWEEP_MS * (row.attempts + 1);
-        db.prepare("UPDATE outbox SET not_before = ?, attempts = attempts + 1 WHERE id = ?").run(at + delay, id);
+        db.prepare("UPDATE outbox SET not_before = ?, attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(at + delay, id);
       }
       return;
     }
     // Keep this outside the send catch: a local write failure is not a host refusal.
-    db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ?").run(id);
+    db.transaction(() => {
+      db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);
+      if (quiet.length) {
+        const clear = db.prepare("UPDATE worker_activity SET quiet_at = NULL WHERE thread_id = ? AND quiet_at = ?");
+        for (const { threadId, at } of quiet) clear.run(threadId, at);
+      }
+    }).immediate();
   }
   for (const id of dueDeliveries(db, now())) {
     if (signal?.aborted) return;

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { changePlan, emptyPlan } from "../../src/core/plan.ts";
 import { firstLedgerMessage, LEDGER_SECTIONS } from "../../src/core/ledger.ts";
 import { openDatabase } from "../../src/store/db.ts";
-import { readFirstLedgerMessage, readLedger } from "../../src/store/ledger.ts";
+import { readFirstLedgerMessage, readLedger, readWorkerLedger } from "../../src/store/ledger.ts";
 import { writePlan } from "../../src/store/plans.ts";
 import { createQuest } from "../../src/store/quests.ts";
 
@@ -23,7 +23,7 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
       db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
         VALUES (?, ?, ?, 'production', '{}', ?, 'user', 'waiting')`).run(id, quest.questId, id, id);
       db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', ?, 'test', NULL, 'active')").run(id, quest.questId, id);
-      db.prepare("INSERT INTO verdicts VALUES (?, ?, ?, ?, 'sha', 'one', 'two', 'verified', '[]')")
+      db.prepare("INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha, checker_model_family, maker_model_family, result, evidence) VALUES (?, ?, ?, ?, 'sha', 'one', 'two', 'verified', '[]')")
         .run(id, quest.questId, id, id);
       db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 0, ?, '{}')").run(quest.questId, id);
     }
@@ -32,6 +32,15 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
       expect(read).toContain("alpha");
       expect(read).not.toContain("bravo");
     }
+    db.prepare(`INSERT INTO asks (id, quest_id, question, options, version, withdrawn_reason)
+      VALUES ('withdrawn', ?, 'Withdrawn question', '[]', 1, 'Superseded')`).run(a.questId);
+    db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
+      VALUES ('settled', ?, 'alpha', 'send', '{}', 'example', 'user', 'declined')`).run(a.questId);
+    db.prepare(`INSERT INTO asks (id, quest_id, question, options, version, held_act_id)
+      VALUES ('settled', ?, 'Settled act', '[]', 1, 'settled')`).run(a.questId);
+    expect(readWorkerLedger(db, "alpha", a.questId, "asks", 0).items).toEqual([
+      { id: "alpha", question: "alpha", version: 1 },
+    ]);
     expect(readFirstLedgerMessage(db, a.questId)).toMatch(/held:.*alpha/);
     expect(readFirstLedgerMessage(db, a.questId)).not.toContain("bravo");
     db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 1, 'another', '{}')").run(a.questId);

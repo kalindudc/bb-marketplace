@@ -1,0 +1,16 @@
+# Workers and verdicts
+
+A quest Keeper can hire, tell and release workers. The hire sets the job and initial brief, including the scope of the work. The brief can be up to 8,000 UTF-8 bytes. A worker's job is fixed. Releasing a worker stops its work, cancels unsent Tavern messages to it and keeps its thread.
+
+| Job | Work | Default checkout | Default model and reasoning |
+| --- | --- | --- | --- |
+| Ranger | Investigate without changing files | Reuse the Keeper's environment | Claude Sonnet 5.5, high |
+| Smith | Make, test and commit changes | New local worktree | GPT-6.1 Sol, extra high |
+| Warden | Verify another maker's work | New local worktree | Claude Sonnet 5.5, high |
+| Wanderer | Watch for changes that matter | Reuse the Keeper's environment | Pi default |
+
+The Keeper can name an existing local environment in the quest project, or override the model at hire time. The primary local host is required so the Pi guard is available before the first call. The job text guides ordinary work; it does not add another command guard. Settings has a model and reasoning for each job and a worker cap per quest, initially 20.
+
+Workers report done, blocked or question with a summary and evidence. Reports go to the Keeper and fold over two minutes. A report does not complete a journal entry. A turn that ends without a report is recorded as quiet. Tavern carries that fact on the next outbox wake, or sends one wake when all workers are idle and no other delivery is waiting. A long-running turn produces one wake at **Worker running long (minutes)**, initially 60. Final failures also wake the Keeper. Tavern does not send periodic Keeper prompts.
+
+A Warden can record verified or rejected with a full commit SHA, the maker's thread and check evidence. The Warden must have a clean checkout at that SHA and cannot be the maker. Only known, different model families are labelled independent. A verdict can name a journal entry on the maker's thread; a verified verdict can also mark a named deliverable as seen. A Keeper can do small work and record its own checks as author evidence without a Warden.
