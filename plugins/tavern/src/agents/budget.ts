@@ -1,0 +1,80 @@
+const keeper = {
+  typeInstructions: 2_000,
+  safeChangeGuidance: 1_000,
+  startSkill: 5_000,
+  heldActReference: 2_000,
+  journalSkill: 1_500,
+  tools: 14_000,
+  wake: 2_000,
+} as const;
+
+const worker = {
+  typeInstructions: 800,
+  jobInstructions: 600,
+  startSkill: 1_500,
+  journalSkill: 1_500,
+  tools: 4_000,
+  brief: 8_000,
+} as const;
+
+const roles = {
+  questKeeper: keeper,
+  homeKeeper: { ...keeper, homeInstructions: 1_500 },
+  ranger: worker,
+  smith: worker,
+  warden: { ...worker, tools: 4_500 },
+  wanderer: worker,
+} as const;
+
+export const AGENT_BUDGET = {
+  roles,
+  tools: {
+    plan: 2_000,
+    hire: 2_200,
+    tell: 1_000,
+    release: 800,
+    ask: 1_800,
+    grant: 1_000,
+    close: 1_000,
+    ledger: 800,
+    start: 2_200,
+    replace: 1_000,
+    raven: 1_200,
+    report: 1_200,
+    journal: 1_000,
+  },
+  instructionFiles: {
+    "src/agents/keeper.md": keeper.typeInstructions,
+    "src/agents/home.md": roles.homeKeeper.homeInstructions,
+    "src/agents/safe-change.md": keeper.safeChangeGuidance,
+    "src/agents/worker.md": worker.typeInstructions,
+    "src/agents/ranger.md": worker.jobInstructions,
+    "src/agents/smith.md": worker.jobInstructions,
+    "src/agents/warden.md": worker.jobInstructions,
+    "src/agents/wanderer.md": worker.jobInstructions,
+    "skills/keeper/SKILL.md": keeper.startSkill,
+    "skills/keeper/references/held-acts.md": keeper.heldActReference,
+    "skills/worker/SKILL.md": worker.startSkill,
+    "skills/journal/SKILL.md": keeper.journalSkill,
+  },
+} as const;
+
+export type AgentRole = keyof typeof AGENT_BUDGET.roles;
+export type ToolId = keyof typeof AGENT_BUDGET.tools;
+
+export function toolBytes({ name, description, parameters, instructions }: {
+  name: string;
+  description: string;
+  parameters: unknown;
+  instructions?: string;
+}): number {
+  return Buffer.byteLength(JSON.stringify({ name, description, parameters }))
+    + Buffer.byteLength(instructions ?? "");
+}
+
+export function assertByteCeiling(label: string, bytes: number, ceiling: number): void {
+  if (bytes > ceiling) {
+    const over = bytes - ceiling;
+    throw new Error(`${label} is ${over} byte${over === 1 ? "" : "s"} over its ${ceiling}-byte ceiling (${bytes} bytes)`);
+  }
+}

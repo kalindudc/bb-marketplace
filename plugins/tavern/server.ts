@@ -1,6 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
+import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
 
 const rpc = defineRpcContract({
@@ -12,6 +13,7 @@ export function registerTavern(bb: BbPluginApi, identity: PluginIdentity): void 
     throw new Error(`Tavern expected ${identity.pluginId}, but BB loaded ${bb.pluginId}`);
   }
   openDatabase(bb.storage);
+  registerTavernTools(identity, bb.agents);
   bb.rpc.register(rpc, {
     status: () => ({ pluginId: identity.pluginId, ready: true as const }),
   });

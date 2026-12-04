@@ -1,0 +1,101 @@
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { globSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { registerTavern } from "../../server.ts";
+import { AGENT_BUDGET, assertByteCeiling, toolBytes, type AgentRole } from "../../src/agents/budget.ts";
+import { TAVERN, TAVERN_LAB } from "../../src/plugin-id.ts";
+import { createToolRegistry, registerTavernTools } from "../../src/server/tools/registry.ts";
+
+const roles = Object.keys(AGENT_BUDGET.roles) as AgentRole[];
+
+it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId", (identity) => {
+  const registry = registerTavernTools(identity);
+  const names = Object.fromEntries(roles.map((role) => {
+    const tools = registry.forRole(role);
+    for (const tool of tools) {
+      assertByteCeiling(tool.name, toolBytes(tool), AGENT_BUDGET.tools[tool.id]);
+    }
+    const bytes = tools.reduce((sum, tool) => sum + toolBytes(tool), 2 + Math.max(0, tools.length - 1));
+    assertByteCeiling(role, bytes, AGENT_BUDGET.roles[role].tools);
+    return [role, tools.map(({ name }) => name).sort()];
+  }));
+  expect(names).toMatchInlineSnapshot(`
+    {
+      "homeKeeper": [],
+      "questKeeper": [],
+      "ranger": [],
+      "smith": [],
+      "wanderer": [],
+      "warden": [],
+    }
+  `);
+});
+
+it.each([TAVERN, TAVERN_LAB])("uses the same registry on the $pluginId host", async (identity) => {
+  const { bb, harness } = createFakePluginHost({ pluginId: identity.pluginId });
+  try {
+    registerTavern(bb, identity);
+    const expected = registerTavernTools(identity).all().map(({ name }) => name).sort();
+    expect(harness.inspection.registrations.agentTools.map(({ name }) => name).sort()).toEqual(expected);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("keeps a tool's input schema, name and description and forwards its handler to BB", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN_LAB.pluginId });
+  try {
+    const registry = createToolRegistry(TAVERN_LAB, bb.agents);
+    const parameters = z.object({ note: z.string().default("done") });
+    registry.register("report", ["smith"], {
+      description: "Report evidence.",
+      parameters,
+      execute: ({ note }) => note,
+    });
+    const [tool] = registry.forRole("smith");
+    const [hostTool] = harness.inspection.registrations.agentTools;
+    expect(tool.name).toBe("lab_report");
+    expect(tool.description).toBe("Report evidence.");
+    expect(tool.parameters).toEqual(hostTool.inputSchema);
+    expect(registry.forRole("ranger")).toEqual([]);
+    expect(await harness.behavior.callAgentTool("lab_report", {})).toBe("done");
+    expect(() => registry.register("report", ["ranger"], {
+      description: "Repeat evidence.", parameters, execute: ({ note }) => note,
+    })).toThrow(/already registered/);
+    registry.register("journal", ["smith", "ranger"], {
+      description: "Read the journal.", parameters: z.object({}), execute: () => "done",
+    });
+    expect(registry.forRole("ranger").map(({ name }) => name)).toEqual(["lab_journal"]);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("accepts the byte ceiling exactly and rejects a fixture tool one byte over", () => {
+  const parameters = z.object({});
+  const fixture = (description: string) => {
+    const registry = createToolRegistry(TAVERN);
+    registry.register("report", ["warden"], { description, parameters, execute: () => "done" });
+    return registry.all()[0];
+  };
+  const ceiling = AGENT_BUDGET.tools.report;
+  const padding = "x".repeat(ceiling - toolBytes(fixture("")) - 2);
+  const exact = fixture(`é${padding}`);
+  const over = fixture(`é${padding}x`);
+  expect(toolBytes(exact)).toBe(ceiling);
+  expect(toolBytes(over)).toBe(ceiling + 1);
+  assertByteCeiling(exact.name, toolBytes(exact), ceiling);
+  expect(() => assertByteCeiling(over.name, toolBytes(over), ceiling)).toThrow(/1 byte over/);
+});
+
+it("requires every agent instruction file to have a byte ceiling and stay within it", () => {
+  const cwd = join(import.meta.dirname, "../..");
+  const budgets: Readonly<Record<string, number>> = AGENT_BUDGET.instructionFiles;
+  const paths = globSync(["src/agents/**/*.md", "skills/**/*.md"], { cwd }).sort();
+  for (const path of paths) {
+    expect(budgets[path], `No instruction budget for ${path}`).toBeGreaterThan(0);
+    assertByteCeiling(path, statSync(join(cwd, path)).size, budgets[path]);
+  }
+});

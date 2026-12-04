@@ -1,0 +1,39 @@
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { z } from "zod";
+import type { AgentRole, ToolId } from "../../agents/budget.ts";
+import type { PluginIdentity } from "../../plugin-id.ts";
+
+type Agents = Pick<BbPluginApi["agents"], "registerTool">;
+type Registration = Parameters<Agents["registerTool"]>[0];
+type Tool<Schema extends z.ZodType> = Omit<Registration, "name" | "parameters" | "execute"> & {
+  parameters: Schema;
+  execute(params: z.output<Schema>, ctx: Parameters<Registration["execute"]>[1]): ReturnType<Registration["execute"]>;
+};
+type RegisteredTool = Readonly<{
+  id: ToolId;
+  name: string;
+  description: string;
+  parameters: unknown;
+  instructions?: string;
+  roles: readonly AgentRole[];
+}>;
+
+export function createToolRegistry(identity: PluginIdentity, agents?: Agents) {
+  const tools = new Map<ToolId, RegisteredTool>();
+  return {
+    register<Schema extends z.ZodType>(id: ToolId, roles: readonly AgentRole[], tool: Tool<Schema>): void {
+      const name = id === "journal" ? identity.journalTool : `${identity.toolPrefix}${id}`;
+      if (tools.has(id)) throw new Error(`Tool ${name} is already registered`);
+      const { description, instructions } = tool;
+      const parameters = tool.parameters.toJSONSchema({ io: "input" });
+      agents?.registerTool<Schema>({ ...tool, name });
+      tools.set(id, { id, name, description, parameters, instructions, roles: [...roles] });
+    },
+    all: () => [...tools.values()],
+    forRole: (role: AgentRole) => [...tools.values()].filter((tool) => tool.roles.includes(role)),
+  };
+}
+
+export function registerTavernTools(identity: PluginIdentity, agents?: Agents) {
+  return createToolRegistry(identity, agents);
+}
