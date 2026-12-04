@@ -3,6 +3,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import type { QuestKind } from "../core/quest.ts";
 import type { Database } from "../store/db.ts";
+import { readSlot } from "../store/slots.ts";
 
 type QuestScope = { questId: QuestId; questKind: QuestKind };
 type KeeperIdentity = QuestScope & { job: "keeper"; revision: number; state: "current" | "fenced" };
@@ -37,6 +38,13 @@ export function resolveThreadIdentity(db: Database, threadId: ThreadId): ThreadI
     LEFT JOIN workers w ON w.thread_id = d.root_thread_id
     WHERE d.thread_id = ?
   `).get(threadId);
+}
+
+export function refuseFencedKeeper(db: Database, threadId: ThreadId): void {
+  const owner = resolveThreadIdentity(db, threadId);
+  if (owner?.job === "keeper" && owner.state === "fenced") {
+    throw new Error(`You no longer hold this quest. The current Keeper is ${readSlot(db, owner.questId)!.threadId}.`);
+  }
 }
 
 type ParentLink = { id: ThreadId; parentThreadId?: ThreadId | null };

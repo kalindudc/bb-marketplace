@@ -33,7 +33,7 @@ type RegisteredTool = Readonly<{
   roles: readonly AgentRole[];
 }>;
 
-export function createToolRegistry(identity: PluginIdentity, agents?: Agents) {
+export function createToolRegistry(identity: PluginIdentity, agents?: Agents, fence?: (threadId: string) => void) {
   const tools = new Map<ToolId, RegisteredTool>();
   return {
     register<Schema extends z.ZodType>(
@@ -44,7 +44,13 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents) {
       if (tools.has(id)) throw new Error(`Tool ${name} is already registered`);
       const { description, instructions } = tool;
       const parameters = tool.parameters.toJSONSchema({ io: "input" });
-      agents?.registerTool<Schema>({ ...tool, name });
+      agents?.registerTool<Schema>({
+        ...tool, name,
+        execute(params, ctx) {
+          if (id !== "journal") fence?.(ctx.threadId);
+          return tool.execute(params, ctx);
+        },
+      });
       const override = narrow && { roles: narrow.roles, parameters: narrow.parameters.toJSONSchema({ io: "input" }) };
       tools.set(id, { id, name, description, parameters, instructions, roles: [...roles], override });
     },
@@ -58,9 +64,9 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents) {
 
 export function registerTavernTools(
   identity: PluginIdentity, agents?: Agents, authority?: Authority, journal?: JournalTools, quests?: QuestService, asks?: Asks,
-  workers?: Workers,
+  workers?: Workers, fence?: (threadId: string) => void,
 ) {
-  const registry = createToolRegistry(identity, agents);
+  const registry = createToolRegistry(identity, agents, fence);
   registerGrantTool(registry, authority);
   registerJournalTool(registry, Object.keys(AGENT_BUDGET.roles) as AgentRole[], journal);
   registerPlanTool(registry, quests);

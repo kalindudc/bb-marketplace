@@ -10,4 +10,8 @@ The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the
 
 See [Workers and verdicts](workers.md) for hiring, reports and commit checks.
 
+Run `bb tavern replace <quest-id> --reason "Why the Keeper needs replacing"` from outside an agent thread. Tavern reuses the Keeper's project, environment and name, keeps the plan, asks and history on the quest, and gives the new Keeper a short handoff with the old Keeper's open journal steps. It stops but does not archive the old thread, moves live workers to the new one and voids unused grants the old Keeper issued. Pending messages for the Keeper follow the quest.
+
+BB 0.50.1 reports UI, CLI and agent calls alike as client calls, so `quest.replaceKeeper` cannot tell them apart, like the other client RPCs.
+
 Write a new message in a closed quest's Keeper thread to reopen it. Relays from other threads and plugin wakes do not reopen it. Outposts are standing quests with no finish line and cannot close; creating Outposts is not part of this slice.

@@ -8,6 +8,7 @@ import { join } from "node:path";
 const calls = {
   apply: { name: "bash", arguments: { command: "kubectl --context prod-x apply -f x.yaml" } },
   merge: { name: "bash", arguments: { command: "gh pr merge 123" } },
+  "merge-alt": { name: "bash", arguments: { command: "gh pr merge 124" } },
   slack: { name: "bash", arguments: { command: "slack-send --channel sample --text hello" } },
   "slack-tool": { name: "lab_slack_send", arguments: { channel: "sample", text: "hello" } },
   ordinary: { name: "bash", arguments: { command: "ls fixture.txt" } },

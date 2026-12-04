@@ -56,14 +56,28 @@ it("sweeps immediately at startup, waits before the next sweep and stops on abor
   }
 });
 
-it("resolves slot holders at send time and preserves explicit thread targets", async () => {
+it("resolves slot holders at send time and only re-addresses the old holder's pending rows", async () => {
   enqueue("slot", { notBefore: now + 1 });
   enqueue("direct", { threadId: "thr_a", notBefore: now + 1 });
+  enqueue("worker", { threadId: "thr_worker", notBefore: now + 1 });
   await sweep();
   expect(targets()).toEqual([]);
   replaceKeeper(db, quest.questId, 1, "thr_b", "replacement", ++now);
   await sweep();
-  expect(targets()).toEqual(["thr_b", "thr_a"]);
+  expect(targets()).toEqual(["thr_b", "thr_b", "thr_worker"]);
+});
+
+it("does not mark a wake sent if the Keeper changes during its SDK send", async () => {
+  enqueue("in-flight");
+  send.mockImplementationOnce(async () => {
+    replaceKeeper(db, quest.questId, 1, "thr_b", "replacement", now);
+    return accepted;
+  });
+  await sweep();
+  expect(readDelivery(db, "in-flight")?.state).toBe("pending");
+  await sweep();
+  expect(targets()).toEqual(["thr_a", "thr_b"]);
+  expect(readDelivery(db, "in-flight")?.state).toBe("sent");
 });
 
 it.each(["report", "raven"] as const)("folds %s within a fixed window and keeps source ids idempotent", async (kind) => {
@@ -103,14 +117,14 @@ it("accepts a BB queue receipt as delivery and backs off on a transient error", 
 
 it("records a terminal send failure atomically and keeps delivering other rows", async () => {
   send.mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }));
-  enqueue("invalid", { threadId: "thr_a" });
+  enqueue("invalid", { threadId: "thr_missing" });
   enqueue("valid");
   await sweep();
   await sweep();
   expect(send).toHaveBeenCalledTimes(2);
   expect(readDelivery(db, "invalid")).toMatchObject({ attempts: 1, state: "failed" });
   expect(readHistory(db, quest.questId, 10)).toMatchObject([
-    { kind: "delivery-failed", detail: { id: "invalid", threadId: "thr_a", error: "not found" } },
+    { kind: "delivery-failed", detail: { id: "invalid", threadId: "thr_missing", error: "not found" } },
   ]);
 });
 

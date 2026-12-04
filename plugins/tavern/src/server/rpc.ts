@@ -7,6 +7,7 @@ import type { Authority } from "./guard/route.ts";
 import type { QuestId } from "../core/ids.ts";
 import { STANDINGS } from "../core/standing.ts";
 import type { QuestService } from "./quests.ts";
+import type { KeeperReplacement } from "./replace.ts";
 import { closeFields } from "./tools/tavern-close.ts";
 import type { PauseControl } from "./guard/pause.ts";
 
@@ -21,11 +22,14 @@ const started = {
   keeper: z.object({ questId, threadId: z.string(), name: z.string(), revision: z.number() }),
 };
 
-export function registerQuestRpc(bb: BbPluginApi, quests: QuestService) {
+export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement) {
   const contract = defineRpcContract({
     "quest.start": {
       input: z.strictObject({ goal: z.string().trim().min(1), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional() }),
       output: z.object(started),
+    },
+    "quest.replaceKeeper": {
+      input: z.strictObject({ questId, reason: z.string().trim().min(1) }), output: started.keeper,
     },
     "quest.close": { input: z.strictObject({ questId, ...closeFields }), output: z.object({ questId, state: questState }) },
     "quest.status": { input: scope, output: z.array(z.object({
@@ -36,13 +40,17 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService) {
   });
   const clientOnly = (kind: string) => {
     if (kind !== "client") {
-      throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Use the Tavern client to start or close a quest." });
+      throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Use the Tavern client to start, close or replace a quest's Keeper." });
     }
   };
   bb.rpc.register(contract, {
     "quest.start": (input, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return quests.start(input);
+    },
+    "quest.replaceKeeper": ({ questId, reason }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return replacement.replace(questId, reason);
     },
     "quest.close": ({ questId, ...claims }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);

@@ -345,7 +345,13 @@ it("expires a grant at thirty minutes and voids an unused grant when its issuing
   expect(call(worker, comment).output?.block).toBe(true);
   const revoked = hold(worker, review);
   authority.decide(keeper, revoked.id, "approve", "Target checked; reviewer can be removed");
+  const waiting = hold(worker, comment);
   replaceKeeper(db, quest.questId, 1, "thr_next", "Replacement", Date.now());
+  expect(db.prepare("SELECT state FROM held_acts WHERE id = ?").pluck().get(revoked.id)).toBe("expired");
   expect(call(worker, review).output?.block).toBe(true);
-  expect(() => authority.decide(keeper, hold(worker, comment).id, "approve", "safe")).toThrow();
+  const repeated = hold(worker, review);
+  expect(repeated).toMatchObject({ state: "waiting", next: expect.stringContaining("thr_next") });
+  expect(repeated.id).not.toBe(revoked.id);
+  expect(() => authority.decide(keeper, waiting.id, "approve", "safe")).toThrow();
+  expect(authority.decide("thr_next", waiting.id, "decline", "Leave it stopped").state).toBe("declined");
 });

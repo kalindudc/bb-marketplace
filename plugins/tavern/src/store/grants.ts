@@ -2,7 +2,7 @@ import type { ThreadId } from "../core/ids.ts";
 import { discardPendingGrant, fenceGuard, grantDirectory, grantUsed, guardFenced, issueGrant } from "../guard/grants-file.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
-import type { HeldAct } from "./held-acts.ts";
+import { readHeld, type HeldAct } from "./held-acts.ts";
 
 const directories = new WeakMap<Database, string>();
 export const GRANT_MS = 30 * 60 * 1000;
@@ -19,6 +19,17 @@ export function voidSlotGrants(db: Database, threadId: ThreadId): void {
     "SELECT thread_id AS threadId FROM guard_descendants WHERE root_thread_id = ?",
   ).all(threadId);
   for (const child of descendants) fenceGuard(grantDirectory(dataDir, child.threadId));
+}
+
+export function voidKeeperGrants(db: Database, threadId: ThreadId, at: number): void {
+  const dataDir = directories.get(db);
+  if (!dataDir) return;
+  const rows = db.prepare<[ThreadId, ThreadId], string>(`
+    SELECT id FROM held_acts WHERE state = 'approved' AND digest IS NOT NULL
+      AND (issued_by_thread_id = ? OR actor_thread_id = ?)
+  `).pluck().all(threadId, threadId);
+  voidSlotGrants(db, threadId);
+  for (const id of rows) reconcileGrant(db, dataDir, readHeld(db, id)!, at);
 }
 
 export function publishGrant(dataDir: string, row: HeldAct, now: number): void {

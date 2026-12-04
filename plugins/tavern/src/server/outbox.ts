@@ -7,7 +7,7 @@ import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { dueDeliveries, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
-import { readSlot } from "../store/slots.ts";
+import { readKeeperHandoff, readSlot } from "../store/slots.ts";
 
 export const SWEEP_MS = 5_000;
 
@@ -36,7 +36,13 @@ export async function sweepOutbox(
   async function deliver(id: string) {
     const row = readDelivery(db, id);
     if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
-    const threadId = row.threadId ?? readSlot(db, row.questId)?.threadId;
+    const resolve = (delivery: typeof row) => delivery.threadId ?? readSlot(db, delivery.questId)?.threadId;
+    const threadId = resolve(row);
+    if (threadId && readKeeperHandoff(db, threadId)) return;
+    const retargeted = () => {
+      const current = readDelivery(db, id);
+      return !current || resolve(current) !== threadId;
+    };
     const quiet = row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
       SELECT thread_id AS threadId, quiet_at AS at FROM worker_activity
       WHERE quest_id = ? AND quiet_at IS NOT NULL ORDER BY quiet_at, thread_id
@@ -52,6 +58,7 @@ export async function sweepOutbox(
         input: [{ type: "text", text: formatWakePacket(identity, row.questId, event), mentions: [] }],
       });
     } catch (error) {
+      if (retargeted()) return;
       const at = now();
       const status = error instanceof Error && "status" in error ? error.status : undefined;
       const retiredTarget = row.threadId !== null && (status === 404 || status === 410);
@@ -70,6 +77,7 @@ export async function sweepOutbox(
       }
       return;
     }
+    if (retargeted()) return;
     // Keep this outside the send catch: a local write failure is not a host refusal.
     db.transaction(() => {
       db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);

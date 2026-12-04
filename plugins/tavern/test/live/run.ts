@@ -29,6 +29,8 @@ if (scenario === "lab-load") {
 } else if (scenario === "workers") {
   assert(args.length === 0, "Usage: npm run test:live -- workers");
   await import("./workers.live.ts");
+} else if (scenario === "replace") {
+  await import("./replace.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks or workers");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers or replace");
 }

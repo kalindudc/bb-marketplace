@@ -18,11 +18,12 @@ import { observeWorkerTurns, sweepLongWorkers } from "./src/server/worker-events
 import { workerInstructions } from "./src/server/worker-instructions.ts";
 import { createWorkers } from "./src/server/workers.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
-import { followThreadAncestry, resolveThreadIdentity } from "./src/server/identity.ts";
+import { followThreadAncestry, refuseFencedKeeper, resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
 import { readGuardSettings } from "./src/server/guard/settings.ts";
 import { createQuestService } from "./src/server/quests.ts";
+import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc } from "./src/server/rpc.ts";
@@ -51,14 +52,15 @@ export function registerTavern(
   const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
   const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
   const quests = createQuestService(bb, db, identity, journal, settings.quests);
+  const replacement = createKeeperReplacement(bb, db, identity, journal, settings.quests);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged);
-  registerTavernCli(bb, identity, pause, journal, quests, asks);
+  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement);
   const workers = createWorkers(bb, db, identity, quests, settings.quests, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
-  registerQuestRpc(bb, quests);
+  registerQuestRpc(bb, quests, replacement);
   const authority = createAuthority({
     db, dataDir, identity, warn, askChanged,
     alwaysAsk: () => settings().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
@@ -88,7 +90,7 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers);
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId));
   const instructions = keeperInstructions(identity, import.meta.url);
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
     (questId) => instructions(questId, settings().houseRules), workerInstructions(identity, import.meta.url));
@@ -117,6 +119,8 @@ export function registerTavern(
     }
   });
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
+    const handoff = replacement.wait(context);
+    if (handoff) return handoff;
     const workerRefused = workers.bindFirstTurn(context);
     if (workerRefused) return workerRefused;
     if (context.thread.parentThreadId) await followThreadAncestry(bb, db, context.thread);
@@ -145,6 +149,7 @@ export function registerTavern(
     start: (signal) => runOutbox(async () => {
       const steps = [
         ["pause", () => pause.sweep(signal)],
+        ["keeper handoff", () => replacement.sweep(signal)],
         ["authority", authority.sweep],
         ["ask defaults", asks.sweepDefaults],
         ["failures", () => reconcileFailures(signal)],

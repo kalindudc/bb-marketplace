@@ -4,11 +4,12 @@ import type { PluginIdentity } from "../plugin-id.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import type { Asks } from "./asks.ts";
 import type { QuestService } from "./quests.ts";
+import type { KeeperReplacement } from "./replace.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 
 export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -68,6 +69,17 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
           });
           return { exitCode: 0, stdout: options.json ? JSON.stringify({ quest, keeper })
             : `Started ${quest.title} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.` };
+        },
+      }),
+      replace: cliCommand({
+        summary: "Replace the Keeper without losing the quest (user only)",
+        positionals: [{ name: "quest", description: "Quest ID", required: true }],
+        options: { reason: { type: "string", description: "Why you are replacing the Keeper", required: true } },
+        async run({ positionals: { quest }, options: { reason } }, context) {
+          if (context.threadId) throw new PluginCliError("Replace a Keeper from outside an agent thread.", { code: "forbidden" });
+          if (!/^qst_.+$/.test(quest)) throw new PluginCliError("Pass a Tavern quest ID.", { code: "invalid_quest" });
+          const keeper = await replacement.replace(quest as QuestId, reason);
+          return { exitCode: 0, stdout: `${keeper.name} now holds ${quest} in ${keeper.threadId}.` };
         },
       }),
       pause: command("pause", "Pause work"),

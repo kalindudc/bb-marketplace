@@ -1,0 +1,105 @@
+import { randomUUID } from "node:crypto";
+import { experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
+import type { QuestId } from "../core/ids.ts";
+import { closed, journalOrder } from "../core/journal.ts";
+import { firstLedgerHeading } from "../core/ledger.ts";
+import type { PluginIdentity } from "../plugin-id.ts";
+import type { Database } from "../store/db.ts";
+import type { JournalStore } from "../store/journal.ts";
+import { readFirstLedgerMessage } from "../store/ledger.ts";
+import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper } from "../store/slots.ts";
+import { SWEEP_MS } from "./outbox.ts";
+import type { QuestSettings } from "./quest-settings.ts";
+
+const retired = (error: unknown) => error instanceof Error && "status" in error && (error.status === 404 || error.status === 410);
+
+export function createKeeperReplacement(
+  bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
+  settings: () => Promise<QuestSettings>, now = Date.now,
+) {
+  const starting = new Map<QuestId, string>();
+  const prepared = db.prepare("UPDATE keeper_handoffs SET prepared = 1 WHERE thread_id = ?");
+  const finish = db.prepare("DELETE FROM keeper_handoffs WHERE thread_id = ? AND prepared = 1");
+  bb.events.on("thread.active", ({ thread }) => { finish.run(thread.id); });
+
+  async function replace(questId: QuestId, rawReason: string) {
+    const reason = rawReason.trim();
+    if (!reason) throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Give a reason for replacing the Keeper." });
+    const slot = readSlot(db, questId);
+    if (!slot) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
+    if (starting.has(questId) || readKeeperHandoff(db, slot.threadId)) {
+      throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This quest already has a Keeper handoff in progress." });
+    }
+    const token = randomUUID();
+    starting.set(questId, token);
+    try {
+      const old = await bb.sdk.threads.get({ threadId: slot.threadId });
+      if (!old.environmentId) {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "The old Keeper has no environment to reuse." });
+      }
+      const { keeperModel, keeperReasoning } = await settings();
+      const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
+        .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
+      const thread = await bb.sdk.threads.spawn({
+        projectId: old.projectId, environment: { type: "reuse", environmentId: old.environmentId }, providerId: "pi",
+        title: slot.name, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: old.id, openJournal }),
+        pluginSubmission: { pluginId: identity.pluginId, data: token },
+        ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
+        ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
+      });
+      return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), true).slot;
+    } finally {
+      starting.delete(questId);
+    }
+  }
+
+  function wait({ thread, input, experimental_submission: submission }: MessageDispatchHookContext) {
+    if (thread.originPluginId !== identity.pluginId) return;
+    const startingReplacement = submission?.pluginId === identity.pluginId &&
+      [...starting.values()].some((token) => token === submission.data);
+    const handoff = readKeeperHandoff(db, thread.id);
+    if (startingReplacement || (handoff && (!handoff.prepared || !input.text.startsWith(firstLedgerHeading(handoff.questId))))) {
+      return { action: "wait" as const, reason: "Tavern is moving the quest to its new Keeper.", sendAt: now() + SWEEP_MS };
+    }
+  }
+
+  async function sweep(signal: AbortSignal) {
+    for (const handoff of listKeeperHandoffs(db)) {
+      if (signal.aborted) return;
+      try {
+        if (handoff.prepared) {
+          try {
+            const holder = await bb.sdk.threads.get({ threadId: handoff.threadId, signal });
+            if (holder.status !== "pending" || holder.archivedAt !== null || holder.deletedAt !== null) finish.run(handoff.threadId);
+          } catch (error) {
+            if (!retired(error)) throw error;
+            finish.run(handoff.threadId);
+          }
+          continue;
+        }
+        try { await bb.sdk.threads.stop({ threadId: handoff.previousThreadId, signal }); }
+        catch (error) { if (!retired(error)) throw error; }
+        const workers = db.prepare<[QuestId], string>(
+          "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released' ORDER BY rowid",
+        ).pluck().all(handoff.questId);
+        for (const threadId of workers) {
+          if (signal.aborted) return;
+          try {
+            const worker = await bb.sdk.threads.get({ threadId, signal });
+            if (worker.archivedAt !== null || worker.deletedAt !== null || worker.parentThreadId === handoff.threadId) continue;
+            if (!db.prepare("SELECT 1 FROM workers WHERE thread_id = ? AND state <> 'released'").get(threadId)) continue;
+            await bb.sdk.threads.update({ threadId, parentThreadId: handoff.threadId });
+          } catch (error) { if (!retired(error)) throw error; }
+        }
+        if (signal.aborted) return;
+        prepared.run(handoff.threadId);
+      } catch (error) {
+        bb.log.warn(`Tavern could not finish the Keeper handoff for ${handoff.questId}: ${String(error)}`);
+      }
+    }
+  }
+
+  return { replace, wait, sweep };
+}
+
+export type KeeperReplacement = ReturnType<typeof createKeeperReplacement>;

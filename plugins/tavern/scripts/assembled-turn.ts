@@ -27,6 +27,28 @@ function contentText({ content }: Message): string {
     : content.filter(({ type }) => type === "text").map(({ text }) => text).join("\n");
 }
 
+function tavernSystemBytes(sections: ReadonlyMap<string, string>): number | undefined {
+  const lines = (sections.get("addendum") ?? "").split("\n");
+  const end = lines.findIndex((line) => [TAVERN, TAVERN_LAB].some(({ journalTool }) =>
+    line.startsWith(`Use ${journalTool} as this thread's checklist for multi-step work or delegation.`) &&
+    line.endsWith("Read the journal skill for fields.")));
+  if (end === -1) return;
+  let role = end;
+  for (let index = end - 1; index >= 0; index--) {
+    const line = lines[index];
+    if (/^Tavern quest qst_\S+\. Read (tavern_|lab_)ledger\b/.test(line) ||
+        line.startsWith("Read the worker skill. Work to the brief and stay within its scope.")) {
+      role = index;
+      break;
+    }
+  }
+  const skills = (sections.get("skills") ?? "").matchAll(/^[ \t]*<skill>[\s\S]*?^[ \t]*<\/skill>/gm);
+  const entries = [...skills].map(([entry]) => entry).filter((entry) =>
+    /<location>[^<]*\/skills\/(keeper|worker|journal)\/SKILL\.md<\/location>/.test(entry));
+  return Buffer.byteLength(lines.slice(role, end + 1).join("\n"))
+    + entries.reduce((bytes, entry) => bytes + Buffer.byteLength(entry), 0);
+}
+
 export async function measureFirstTurn(lines: AsyncIterable<string> | Iterable<string>, notBefore = -Infinity) {
   const parents = new Map<string, Parent>();
   let lineNumber = 0;
@@ -68,8 +90,10 @@ export async function measureFirstTurn(lines: AsyncIterable<string> | Iterable<s
       const tavernTools = declarations.filter(({ name }) => [TAVERN, TAVERN_LAB].some(
         ({ journalTool, toolPrefix }) => name === journalTool || name.startsWith(toolPrefix),
       ));
+      const tavernSystem = tavernSystemBytes(sections);
       return {
         systemBytes: Buffer.byteLength([...body, ...sections.values()].filter(Boolean).join("\n\n")),
+        ...(tavernSystem !== undefined && { tavernSystemBytes: tavernSystem }),
         toolBytes: Buffer.byteLength(JSON.stringify(declarations)),
         tavernToolBytes: Buffer.byteLength(JSON.stringify(tavernTools)),
         userTextBytes: Buffer.byteLength(contentText(message)),
@@ -93,12 +117,16 @@ if (import.meta.main) {
     const input = createReadStream(file);
     const lines = createInterface({ input, crlfDelay: Infinity });
     try {
-      const { systemBytes, toolBytes, tavernToolBytes, userTextBytes } = await measureFirstTurn(lines, notBefore);
+      const { systemBytes, tavernSystemBytes, toolBytes, tavernToolBytes, userTextBytes } = await measureFirstTurn(lines, notBefore);
       console.log(`| Assembled system prompt | ${systemBytes} |
 | All tool declarations | ${toolBytes} |
 | Tavern and journal declarations (included above) | ${tavernToolBytes} |
 | First user message text | ${userTextBytes} |
 | Total, excluding transport framing | ${systemBytes + toolBytes + userTextBytes} |`);
+      if (tavernSystemBytes !== undefined) {
+        console.log(`| Tavern instructions and advertised skills (included in system prompt) | ${tavernSystemBytes} |
+| Tavern first-turn instructions, advertised skills and tools | ${tavernSystemBytes + tavernToolBytes} |`);
+      }
     } catch {
       console.error("Could not measure the first turn from the supplied Pi session.");
       process.exitCode = 1;

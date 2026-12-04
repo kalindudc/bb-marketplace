@@ -44,6 +44,19 @@ it("uses the selected turn's ancestry and compaction snapshot, not other branche
   });
 });
 
+it("separates the 0.5 Tavern instructions and advertised skill entries from the host prompt", async () => {
+  const instructions = "Tavern quest qst_fixture. Read lab_ledger before acting.\n\nRésumé.\n\n"
+    + "Use lab_journal as this thread's checklist for multi-step work or delegation. Read the journal skill for fields.";
+  const skill = "  <skill>\n    <name>keeper</name>\n    <location>/fixture/skills/keeper/SKILL.md</location>\n  </skill>";
+  const counts = await measureFirstTurn(entries(
+    system("s", null, { sections: { addendum: `Other plugin.\n\n${instructions}\n\nMore host rules.`,
+      skills: `<available_skills>\n${skill}\n  <skill>\n    <name>elsewhere</name>\n  </skill>\n</available_skills>` } }),
+    user("u", "s", "The task"),
+  ));
+  expect(counts.tavernSystemBytes).toBe(Buffer.byteLength(instructions) + Buffer.byteLength(skill));
+  expect(counts.systemBytes).toBeGreaterThan(counts.tavernSystemBytes!);
+});
+
 it("refuses incomplete or malformed input without leaking a log line", async () => {
   await expect(measureFirstTurn(entries(user("u1", "missing", "secret")))).rejects.toThrow(/missing Pi session parent/);
   await expect(measureFirstTurn([...entries(), "secret"])).rejects.toThrow(/^Invalid Pi session JSON on line 2$/);

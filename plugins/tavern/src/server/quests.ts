@@ -17,7 +17,7 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
-import { resolveThreadIdentity } from "./identity.ts";
+import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { QuestSettings } from "./quest-settings.ts";
 
@@ -113,9 +113,7 @@ export function createQuestService(
   function keeperQuest(threadId: ThreadId): QuestId {
     const owner = resolveThreadIdentity(db, threadId);
     if (owner?.job !== "keeper") throw new Error("Only the quest's current Keeper can use this tool.");
-    if (owner.state === "fenced") {
-      throw new Error(`You no longer hold this quest. The current Keeper is ${readSlot(db, owner.questId)?.threadId}.`);
-    }
+    if (owner.state === "fenced") refuseFencedKeeper(db, threadId);
     return owner.questId;
   }
 

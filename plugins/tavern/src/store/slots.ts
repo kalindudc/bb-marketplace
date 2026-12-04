@@ -2,7 +2,18 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import { advanceSlot, type KeeperSlot } from "../core/slot.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
-import { voidSlotGrants } from "./grants.ts";
+import { voidKeeperGrants } from "./grants.ts";
+
+export type KeeperHandoff = { threadId: ThreadId; questId: QuestId; previousThreadId: ThreadId; prepared: number };
+const handoffFields = "thread_id AS threadId, quest_id AS questId, previous_thread_id AS previousThreadId, prepared";
+
+export function readKeeperHandoff(db: Database, threadId: ThreadId): KeeperHandoff | undefined {
+  return db.prepare<[ThreadId], KeeperHandoff>(`SELECT ${handoffFields} FROM keeper_handoffs WHERE thread_id = ?`).get(threadId);
+}
+
+export function listKeeperHandoffs(db: Database): KeeperHandoff[] {
+  return db.prepare<[], KeeperHandoff>(`SELECT ${handoffFields} FROM keeper_handoffs ORDER BY rowid`).all();
+}
 
 export function readSlot(db: Database, questId: QuestId): KeeperSlot | undefined {
   return db.prepare<[QuestId], KeeperSlot>(`
@@ -31,6 +42,7 @@ export function createSlot(db: Database, keeper: Omit<KeeperSlot, "revision">, a
 
 export function replaceKeeper(
   db: Database, questId: QuestId, expectedRevision: number, newThreadId: ThreadId, reason: string, at: number,
+  queueHandoff = false,
 ): ReturnType<typeof advanceSlot> {
   return db.transaction(() => {
     const current = readSlot(db, questId);
@@ -45,7 +57,12 @@ export function replaceKeeper(
       questId, at, kind: "keeper-replaced",
       detail: { oldThreadId: current.threadId, newThreadId, reason, revision: slot.revision },
     });
-    voidSlotGrants(db, current.threadId);
+    db.prepare(`
+      UPDATE outbox SET target_thread_id = NULL WHERE target_thread_id = ? AND quest_id = ? AND state = 'pending'
+    `).run(current.threadId, questId);
+    if (queueHandoff) db.prepare("INSERT INTO keeper_handoffs (thread_id, quest_id, previous_thread_id) VALUES (?, ?, ?)")
+      .run(newThreadId, questId, current.threadId);
+    voidKeeperGrants(db, current.threadId, at);
     return replacement;
   }).immediate();
 }

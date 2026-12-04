@@ -1,5 +1,5 @@
 import type { QuestId, ThreadId } from "../core/ids.ts";
-import { firstLedgerMessage, ledgerPage, LEDGER_PAGE_SIZE, LEDGER_SECTIONS, type LedgerSection } from "../core/ledger.ts";
+import { firstLedgerMessage, ledgerPage, LEDGER_PAGE_SIZE, type LedgerSection } from "../core/ledger.ts";
 import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
 import { readQuest } from "./quests.ts";
@@ -60,12 +60,12 @@ export function readWorkerLedger(db: Database, threadId: ThreadId, questId: Ques
   return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true) };
 }
 
-export function readFirstLedgerMessage(db: Database, questId: QuestId): string {
+export function readFirstLedgerMessage(db: Database, questId: QuestId, handoff?: Parameters<typeof firstLedgerMessage>[3]): string {
   const quest = readQuest(db, questId);
   if (!quest) throw new Error("Quest not found.");
-  const pages = Object.fromEntries(LEDGER_SECTIONS.filter((section) => section !== "plan")
-    .map((section) => [section, readLedger(db, questId, section).items]));
-  return firstLedgerMessage(quest, readPlan(db, questId), pages);
+  const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
+    .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));
+  return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff);
 }
 
 export function observedCloseFacts(db: Database, questId: QuestId) {

@@ -215,4 +215,10 @@ export const MIGRATIONS = [
   CREATE INDEX worker_activity_long ON worker_activity(running_since) WHERE long_noted = 0;
   ALTER TABLE verdicts ADD COLUMN journal_entry TEXT;
   ALTER TABLE verdicts ADD COLUMN deliverable TEXT;`,
+  `CREATE TABLE keeper_handoffs (
+    thread_id TEXT PRIMARY KEY NOT NULL REFERENCES slot_holders(thread_id),
+    quest_id TEXT NOT NULL UNIQUE REFERENCES quests(quest_id),
+    previous_thread_id TEXT NOT NULL REFERENCES slot_holders(thread_id),
+    prepared INTEGER NOT NULL DEFAULT 0
+  );`,
 ] as const;
