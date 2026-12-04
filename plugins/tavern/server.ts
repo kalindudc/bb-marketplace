@@ -4,7 +4,7 @@ import {
 import { z } from "zod";
 import { join } from "node:path";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
-import { registerPauseCli } from "./src/server/cli.ts";
+import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
@@ -15,6 +15,11 @@ import { readGuardSettings } from "./src/server/guard/settings.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { registerPauseRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
+import { JournalRefusal } from "./src/core/journal.ts";
+import { registerAgentConfiguration } from "./src/server/agents.ts";
+import { observeJournal } from "./src/server/journal-events.ts";
+import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
+import { createJournalStore } from "./src/store/journal.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
 
@@ -37,7 +42,10 @@ export function registerTavern(
   const warn = (message: string) => bb.log.warn(message);
   const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings);
   const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
-  registerPauseCli(bb, identity, pause);
+  const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
+  registerTavernCli(bb, identity, pause, journal);
+  registerJournalRpc(bb, journal);
+  observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
   const authority = createAuthority({
     db, dataDir, identity, warn,
@@ -52,7 +60,23 @@ export function registerTavern(
       }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
     },
   });
-  registerTavernTools(identity, bb.agents, authority);
+  const registry = registerTavernTools(identity, bb.agents, authority, {
+    store: journal,
+    questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,
+    async ownerIdleSince(owner) {
+      try {
+        const thread = await bb.sdk.threads.get({ threadId: owner });
+        if (thread.archivedAt !== null || thread.deletedAt !== null) throw new JournalRefusal("Choose an unarchived owner thread.");
+        return thread.status === "idle" ? thread.updatedAt : undefined;
+      } catch (error) {
+        if (error instanceof Error && "status" in error && (error.status === 404 || error.status === 410)) {
+          throw new JournalRefusal("Owner thread not found. Use the worker's thread id.");
+        }
+        throw error;
+      }
+    },
+  });
+  registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),

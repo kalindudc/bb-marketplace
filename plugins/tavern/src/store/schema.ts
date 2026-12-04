@@ -184,4 +184,12 @@ export const MIGRATIONS = [
   );
   CREATE INDEX guard_descendants_quest ON guard_descendants(quest_id);
   CREATE INDEX guard_descendants_root ON guard_descendants(root_thread_id);`,
+  `ALTER TABLE journal ADD COLUMN next_id INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE journal_owners (
+    thread_id TEXT NOT NULL REFERENCES journal(thread_id) ON DELETE CASCADE,
+    owner TEXT NOT NULL,
+    idle_since INTEGER,
+    PRIMARY KEY (thread_id, owner)
+  );
+  CREATE INDEX journal_owners_owner ON journal_owners(owner);`,
 ] as const;

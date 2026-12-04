@@ -27,14 +27,6 @@ export default function tavernLab(bb: BbPluginApi): void {
     return { action: "wait", reason: "Live provenance probe: no provider turns" };
   }, ({ projectId }) => holdProjectId && holdProjectId === projectId
     ? Object.entries(holdEnvironment).map(([name, value]) => ({ name, value, reason: "Isolated hold fixture" })) : undefined);
-  if (holdProjectId) {
-    bb.agents.registerTool({
-      name: "lab_slack_send",
-      description: "A synthetic Slack send. It must never reach a real service.",
-      parameters: z.object({ channel: z.string(), text: z.string() }),
-      execute: () => { throw new Error("Synthetic Slack tool executed unexpectedly"); },
-    });
-  }
   if (authorityProjectId !== null) registerAuthorityProbe(bb, db, authorityProjectId);
   if (deliveryProjectId !== null) registerDeliveryProbe(bb, db, deliveryProjectId);
   bb.rpc.register(rpc, {

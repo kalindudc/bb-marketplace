@@ -1,8 +1,9 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
-import type { AgentRole, ToolId } from "../../agents/budget.ts";
+import { AGENT_BUDGET, type AgentRole, type ToolId } from "../../agents/budget.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Authority } from "../guard/route.ts";
+import { registerJournalTool, type JournalTools } from "./journal.ts";
 import { registerGrantTool } from "./tavern-grant.ts";
 
 type Agents = Pick<BbPluginApi["agents"], "registerTool">;
@@ -36,8 +37,9 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents) {
   };
 }
 
-export function registerTavernTools(identity: PluginIdentity, agents?: Agents, authority?: Authority) {
+export function registerTavernTools(identity: PluginIdentity, agents?: Agents, authority?: Authority, journal?: JournalTools) {
   const registry = createToolRegistry(identity, agents);
   registerGrantTool(registry, authority);
+  registerJournalTool(registry, Object.keys(AGENT_BUDGET.roles) as AgentRole[], journal);
   return registry;
 }

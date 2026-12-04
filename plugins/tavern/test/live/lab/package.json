@@ -13,7 +13,8 @@
     "branding": { "icon": "FlaskConical" },
     "server": "./test/live/lab/server.ts",
     "host": "./host.ts",
-    "skills": []
+    "app": "./app.tsx",
+    "skills": ["./skills"]
   },
   "dependencies": {
     "zod": "4.6.7"

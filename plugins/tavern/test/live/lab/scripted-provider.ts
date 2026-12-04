@@ -1,5 +1,6 @@
 // @ts-nocheck: Pi resolves its own extension API modules at runtime.
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +39,13 @@ function authorityAction(messages) {
 }
 
 export default function (pi) {
+  if (process.env.FAKE_LOG) pi.registerTool({
+    name: "lab_slack_send",
+    label: "Fixture send",
+    description: "A synthetic send that must not reach a real service.",
+    parameters: Type.Object({ channel: Type.String(), text: Type.String() }),
+    execute: () => { throw new Error("Synthetic send tool executed unexpectedly"); },
+  });
   const { HOME: home } = process.env;
   const agentDir = realpathSync(getAgentDir());
   if (agentDir !== join(home, ".pi", "agent")) throw new Error("Pi is not using the fixture agent directory");
@@ -55,7 +63,9 @@ export default function (pi) {
       const last = context.messages.at(-1);
       const text = last?.role === "user" ? readText(last) : "";
       const fixture = Object.keys(calls).find((key) => text.split("\n").some((line) => line.trim() === `fixture-${key}`));
-      const action = fixture ? calls[fixture] : authorityAction(context.messages);
+      const journal = text.split("\n").find((line) => line.startsWith("fixture-journal "));
+      const action = journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
+        : fixture ? calls[fixture] : authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });
@@ -65,9 +75,16 @@ export default function (pi) {
         stream.push({ type: "toolcall_start", contentIndex: 0, partial: message });
         stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message });
       } else {
-        const reply = text.split("\n").some((line) => line.trim() === "fixture-show-draft")
-          ? "Here is the proposed comment for PR 123:\n\nThe tests pass on the new head."
-          : "Fixture turn complete.";
+        const lines = text.split("\n");
+        let reply = "Fixture turn complete.";
+        if (lines.includes("fixture-show-draft")) reply = "Here is the proposed comment for PR 123:\n\nThe tests pass on the new head.";
+        if (lines.includes("fixture-journal-tools")) {
+          const tools = pi.getActiveTools().filter((name) => name.startsWith("lab_")).sort();
+          const prompt = context.messages.filter(({ role }) => role === "system")
+            .flatMap((message) => [readText(message), ...Object.values(message.sections ?? {})]).join("\n");
+          reply = `Fixture tools: ${tools.join(",")}; journal skill: ${prompt.includes("/journal/SKILL.md")}`;
+        }
+        if (last?.role === "toolResult" && last.toolName === "lab_journal") reply = `Fixture journal: ${readText(last)}`;
         message.content.push({ type: "text", text: reply });
         stream.push({ type: "text_start", contentIndex: 0, partial: message });
         stream.push({ type: "text_delta", contentIndex: 0, delta: reply, partial: message });

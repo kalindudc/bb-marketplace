@@ -10,7 +10,7 @@ Long-running work scales without losing context: refresh a Keeper onto a fresh t
 
 ## A journal in every thread
 
-Every bb thread gets a Journal checklist with steps, blockers, evidence, assigned Warden verification, and grouped Undo. Linked work requires evidence, and only its assigned Warden can verify or reject it. Journal reminders never start agent turns, and Keepers' board quests stay separate from personal thread checklists.
+Every bb thread gets a journal for steps, blockers, evidence and undo. You can tick or reopen work from the thread context. The journal shows when an owner goes idle without waking either thread.
 
 ## Guardrails, machines and control
 
