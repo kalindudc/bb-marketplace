@@ -4,6 +4,10 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
+## 0.4.0 (2026-12-04)
+
+Ravens bring outside notes into Tavern. Send a short note from a source you configure, such as your own Slack inbox, and your home thread hands it to the right Keeper. The Keeper's reply, new asks and plan contents come back in the same thread, and if you allow it, you can answer there. Keepers can now revise a saved plan without resending it and use Pi's tools by default. Tavern holds recognized sends and cluster writes until they're approved, by you or by the Keeper, as your **Always ask** list says.
+
 ### Added
 
 - Keepers can revise a quest plan without resending it. Tavern refuses edits based on an old version and still asks for greenlight when the revision needs it. Keepers and their quest members can read the full saved plan in pages.
