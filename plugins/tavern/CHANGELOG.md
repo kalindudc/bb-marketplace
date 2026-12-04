@@ -4,7 +4,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
-Tavern 0.5.0 is being rebuilt from the ground up. The new message store keeps recent provenance for quest threads. BB 0.50.1 does not distinguish a typed follow-up from an unscoped command-line send, so neither counts as an approval in this build. The new command matcher recognizes sends, production and shared-state writes, changes to shared branches, and credential reads. It is tested on command strings and is not yet wired into the Pi guard.
+Tavern 0.5.0 is being rebuilt from the ground up. The new message store keeps recent provenance for quest threads. BB 0.50.1 does not distinguish a typed follow-up from an unscoped command-line send, so neither counts as an approval in this build. The new command matcher recognizes sends, production and shared-state writes, changes to shared branches, and credential reads. It is tested on command strings and is not yet wired into the Pi guard. Quest notifications wait in a durable outbox that follows Keeper replacements and respects quest holds. Failures are recorded only after BB settles in error without a pending retry.
 
 ## 0.4.0 (2026-12-04)
 

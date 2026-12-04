@@ -143,4 +143,20 @@ export const MIGRATIONS = [
     PRIMARY KEY (thread_id, row_id),
     FOREIGN KEY (thread_id, row_id) REFERENCES seen_dispatch_rows(thread_id, row_id) ON DELETE CASCADE
   );`,
+  `ALTER TABLE outbox ADD COLUMN fold_until INTEGER;
+  CREATE INDEX outbox_fold ON outbox(quest_id, kind, fold_key, fold_until) WHERE state = 'pending';
+  CREATE TABLE quest_holds (
+    quest_id TEXT PRIMARY KEY NOT NULL REFERENCES quests(quest_id)
+  );
+  CREATE TABLE thread_failures (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    request_id TEXT,
+    thread_updated_at INTEGER,
+    error TEXT,
+    observed_at INTEGER NOT NULL,
+    token TEXT NOT NULL,
+    final INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX thread_failures_pending ON thread_failures(observed_at) WHERE final = 0;`,
 ] as const;

@@ -1,0 +1,60 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
+
+const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+
+export default function (pi) {
+  pi.on("session_before_compact", async ({ preparation, reason, signal }) => {
+    if (reason !== "manual") return;
+    writeFileSync(".fixture-compacting", "1");
+    while (!existsSync(".fixture-compact-release")) await setTimeout(50, undefined, { signal });
+    return { compaction: {
+      summary: "Offline compaction summary.", firstKeptEntryId: preparation.firstKeptEntryId,
+      tokensBefore: preparation.tokensBefore,
+    } };
+  });
+  pi.registerProvider("delivery-fixture", {
+    baseUrl: "http://127.0.0.1",
+    apiKey: "local-fixture",
+    api: "delivery-fixture",
+    models: [{
+      type: "chat", id: "offline", name: "Offline fixture", reasoning: false, input: ["text"],
+      cost, contextWindow: 128000, maxTokens: 8192,
+    }],
+    streamSimple(model, context, options) {
+      const stream = createAssistantMessageEventStream();
+      const latest = context.messages.findLast(({ role }) => role === "user");
+      const prompt = typeof latest?.content === "string" ? latest.content :
+        latest?.content?.map(({ text }) => text ?? "").join("") ?? "";
+      const message = {
+        role: "assistant", api: model.api, provider: model.provider, model: model.id, timestamp: Date.now(),
+        usage: { input: 128, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 129, cost }, content: [],
+      };
+      function fail(reason) {
+        const error = { ...message, stopReason: reason, errorMessage: "Deterministic lab failure" };
+        stream.push({ type: "error", reason, error });
+        stream.end();
+      }
+      if (prompt === "fixture stop") {
+        if (options.signal?.aborted) fail("aborted");
+        else options.signal?.addEventListener("abort", () => fail("aborted"), { once: true });
+        return stream;
+      }
+      if (prompt === "fixture final" || (prompt === "fixture retry" && !existsSync(".fixture-retried"))) {
+        writeFileSync(".fixture-retried", "1");
+        fail("error");
+        return stream;
+      }
+      stream.push({ type: "start", partial: message });
+      const text = "Offline fixture response.";
+      const final = { ...message, content: [{ type: "text", text }], stopReason: "stop" };
+      stream.push({ type: "text_start", contentIndex: 0, partial: final });
+      stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: final });
+      stream.push({ type: "text_end", contentIndex: 0, content: text, partial: final });
+      stream.push({ type: "done", reason: "stop", message: final });
+      stream.end();
+      return stream;
+    },
+  });
+}

@@ -1,0 +1,65 @@
+import type { QuestId, ThreadId } from "../core/ids.ts";
+import type { Database } from "./db.ts";
+
+const FOLD_WINDOW_MS = 120_000;
+
+export type Wake = {
+  id: string;
+  questId: QuestId;
+  threadId?: ThreadId;
+  kind: string;
+  event: string;
+  notBefore?: number;
+  foldKey?: string;
+};
+
+type Delivery = {
+  id: string;
+  questId: QuestId;
+  threadId: ThreadId | null;
+  event: string;
+  notBefore: number;
+  state: "pending" | "folded" | "sent" | "failed";
+  attempts: number;
+};
+
+export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
+  const { id, questId, kind, event } = wake;
+  const threadId = wake.threadId ?? null;
+  const foldKey = kind === "report" || kind === "raven" ? wake.foldKey ?? kind : null;
+  const foldUntil = foldKey === null ? null : now + FOLD_WINDOW_MS;
+  const notBefore = Math.max(wake.notBefore ?? now, foldUntil ?? now);
+  return db.transaction(() => {
+    const batch = foldKey === null ? undefined : db.prepare<
+      [QuestId, string | null, string, string, number], { id: string }
+    >(`
+      SELECT id FROM outbox WHERE quest_id = ? AND target_thread_id IS ? AND kind = ?
+      AND fold_key = ? AND fold_until > ? AND state = 'pending' AND attempts = 0
+      ORDER BY rowid LIMIT 1
+    `).get(questId, threadId, kind, foldKey, now);
+    const inserted = db.prepare(`
+      INSERT INTO outbox (id, quest_id, target_thread_id, kind, payload, not_before, fold_key, state, fold_until)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
+    `).run(id, questId, threadId, kind, batch ? "" : event, notBefore, foldKey, batch ? "folded" : "pending", foldUntil);
+    if (!inserted.changes) return false;
+    if (batch) {
+      db.prepare("UPDATE outbox SET payload = payload || char(10) || ?, not_before = MAX(not_before, ?) WHERE id = ?")
+        .run(event, wake.notBefore ?? now, batch.id);
+    }
+    return true;
+  }).immediate();
+}
+
+export function readDelivery(db: Database, id: string): Delivery | undefined {
+  return db.prepare<[string], Delivery>(`
+    SELECT id, quest_id AS questId, target_thread_id AS threadId, payload AS event,
+      not_before AS notBefore, state, attempts
+    FROM outbox WHERE id = ?
+  `).get(id);
+}
+
+export function dueDeliveries(db: Database, now: number): string[] {
+  return db.prepare<[number], { id: string }>(
+    "SELECT id FROM outbox WHERE state = 'pending' AND not_before <= ? ORDER BY rowid",
+  ).all(now).map(({ id }) => id);
+}

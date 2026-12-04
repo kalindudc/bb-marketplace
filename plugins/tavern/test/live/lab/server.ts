@@ -3,7 +3,8 @@ import { z } from "zod";
 import { registerTavern } from "../../../server.ts";
 import { TAVERN_LAB } from "../../../src/plugin-id.ts";
 import { classifyDispatch } from "../../../src/server/provenance.ts";
-import { probeProjectId } from "./probe-config.ts";
+import { registerDeliveryProbe } from "./delivery.ts";
+import { deliveryProjectId, probeProjectId } from "./probe-config.ts";
 
 const rpc = defineRpcContract({
   "lab.whoami": { input: z.null(), output: z.json() },
@@ -17,11 +18,12 @@ const probeRpc = defineRpcContract({
 
 export default function tavernLab(bb: BbPluginApi): void {
   const observations: string[] = [];
-  registerTavern(bb, TAVERN_LAB, probeProjectId === null ? undefined : (context) => {
+  const db = registerTavern(bb, TAVERN_LAB, probeProjectId === null ? undefined : (context) => {
     if (context.project.id !== probeProjectId) return;
     observations.push(JSON.stringify({ context, classified: classifyDispatch(context) }));
     return { action: "wait", reason: "Live provenance probe: no provider turns" };
   });
+  if (deliveryProjectId !== null) registerDeliveryProbe(bb, db, deliveryProjectId);
   bb.rpc.register(rpc, {
     "lab.whoami": (_input, { experimental_caller, experimental_signal }) => ({
       experimental_caller,

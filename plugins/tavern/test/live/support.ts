@@ -60,7 +60,7 @@ export function installedTavern(plugins: PluginRow[]) {
   return { id, version, enabled, status, source, rootDir };
 }
 
-export function stageLab(root: string, projectId?: string): string {
+export function stageLab(root: string, projectId?: string, probe: "provenance" | "delivery" = "provenance"): string {
   const staging = mkdtempSync(join(root, "stage-"));
   const labDir = join(staging, "lab");
   try {
@@ -72,7 +72,8 @@ export function stageLab(root: string, projectId?: string): string {
     cpSync(join(liveDir, "lab/package.json"), join(labDir, "package.json"));
     if (projectId !== undefined) {
       writeFileSync(join(labDir, "test/live/lab/probe-config.ts"),
-        `export const probeProjectId = ${JSON.stringify(projectId)};\n`);
+        `export const probeProjectId = ${probe === "provenance" ? JSON.stringify(projectId) : "null"};\n` +
+        `export const deliveryProjectId = ${probe === "delivery" ? JSON.stringify(projectId) : "null"};\n`);
     }
     return labDir;
   } catch (error) {

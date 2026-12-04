@@ -1,7 +1,11 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import type { ThreadId } from "../core/ids.ts";
+import { randomUUID } from "node:crypto";
+import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
+import { appendHistory } from "../store/history.ts";
+import { enqueueWake } from "../store/outbox.ts";
 import { resolveThreadIdentity } from "./identity.ts";
+import { SWEEP_MS } from "./outbox.ts";
 
 export function observeAssistantText(bb: BbPluginApi, db: Database, now: () => number = Date.now) {
   const replies = new Map<ThreadId, { at: number; text: string }>();
@@ -19,5 +23,94 @@ export function observeAssistantText(bb: BbPluginApi, db: Database, now: () => n
   return (threadId: ThreadId, before: number): string | null => {
     const reply = replies.get(threadId);
     return reply && reply.at < before ? reply.text : null;
+  };
+}
+
+type Failure = {
+  threadId: ThreadId;
+  questId: QuestId;
+  requestId: string | null;
+  threadUpdatedAt: number | null;
+  error: string | null;
+  observedAt: number;
+  token: string;
+  final: number;
+};
+
+export function observeFailures(bb: BbPluginApi, db: Database, now: () => number = Date.now) {
+  const columns = `thread_id AS threadId, quest_id AS questId, request_id AS requestId,
+    thread_updated_at AS threadUpdatedAt, error, observed_at AS observedAt, token, final`;
+  const current = db.prepare<[ThreadId], Failure>(`SELECT ${columns} FROM thread_failures WHERE thread_id = ?`);
+  const pending = db.prepare<[number], Failure>(`SELECT ${columns} FROM thread_failures WHERE final = 0 AND observed_at <= ?`);
+  const remove = db.prepare("DELETE FROM thread_failures WHERE thread_id = ? AND token = ?");
+  const save = db.prepare(`
+    INSERT INTO thread_failures (thread_id, quest_id, request_id, thread_updated_at, error, observed_at, token)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (thread_id) DO UPDATE SET request_id = excluded.request_id,
+      thread_updated_at = excluded.thread_updated_at, error = excluded.error,
+      observed_at = excluded.observed_at, token = excluded.token, final = 0
+  `);
+  const record = (threadId: ThreadId, requestId: string | null, updatedAt: number | null, error: string | null) => {
+    const identity = resolveThreadIdentity(db, threadId);
+    if (!identity || (identity.job === "keeper" && identity.state === "fenced")) return;
+    const previous = current.get(threadId);
+    if (previous && ((requestId !== null && requestId === previous.requestId) ||
+        (updatedAt !== null && updatedAt === previous.threadUpdatedAt))) return;
+    const related = previous && !previous.final &&
+      (requestId === null ? previous.threadUpdatedAt === null : previous.requestId === null);
+    save.run(threadId, identity.questId, requestId ?? (related ? previous.requestId : null),
+      updatedAt ?? (related ? previous.threadUpdatedAt : null), error ?? (related ? previous.error : null), now(), randomUUID());
+  };
+  bb.events.on("thread.failed", ({ thread, error }) => { record(thread.id, null, thread.updatedAt, error); });
+  bb.events.on("turn.failed", ({ threadId, requestId }) => { record(threadId, requestId, null, null); });
+  const clear = ({ thread }: { thread: { id: ThreadId } }) => {
+    db.prepare("DELETE FROM thread_failures WHERE thread_id = ?").run(thread.id);
+  };
+  bb.events.on("thread.idle", clear);
+  bb.events.on("thread.archived", clear);
+  bb.events.on("thread.deleted", clear);
+
+  const finalize = db.transaction(({ threadId, questId, requestId, error, observedAt, token }: Failure) => {
+    const owner = resolveThreadIdentity(db, threadId);
+    if (!owner || (owner.job === "keeper" && owner.state === "fenced")) {
+      remove.run(threadId, token);
+      return;
+    }
+    const updated = db.prepare("UPDATE thread_failures SET final = 1 WHERE thread_id = ? AND token = ? AND final = 0")
+      .run(threadId, token);
+    if (!updated.changes) return;
+    const at = now();
+    appendHistory(db, { questId, at, kind: "thread-failed", detail: { threadId, requestId, error } });
+    const target = owner.job !== "keeper" ? { questId } : db.prepare<[], { questId: QuestId }>(
+      "SELECT quest_id AS questId FROM quests WHERE kind = 'home'",
+    ).get();
+    if (target && (owner.job !== "keeper" || target.questId !== questId)) {
+      enqueueWake(db, {
+        ...target, id: `failure:${threadId}:${requestId ?? observedAt}`, kind: "failure",
+        event: `Thread ${threadId} in quest ${questId} failed with no retry pending.${error ? ` ${error}` : ""}`,
+      }, at);
+    }
+  }).immediate;
+
+  return async (signal?: AbortSignal) => {
+    // Both event announcements and automatic retry handlers get a sweep to settle.
+    for (const candidate of pending.all(now() - SWEEP_MS)) {
+      if (signal?.aborted) return;
+      const { threadId, token } = candidate;
+      try {
+        const queue = await bb.sdk.threads.queuedMessages.list({ threadId });
+        if (queue.some(({ payload, state }) => payload.kind === "retry" && state !== "failed_exhausted")) continue;
+        const thread = await bb.sdk.threads.get({ threadId });
+        if (signal?.aborted) return;
+        if (thread.status === "idle" || thread.archivedAt !== null || thread.deletedAt !== null) {
+          remove.run(threadId, token);
+        } else if (thread.status === "error" && thread.runtime.displayStatus === "error") {
+          finalize(candidate);
+        }
+      } catch (error) {
+        if (signal?.aborted) return;
+        bb.log.warn(`Tavern could not check thread failure for ${threadId}: ${String(error)}`);
+      }
+    }
   };
 }

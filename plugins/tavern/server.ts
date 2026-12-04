@@ -4,7 +4,8 @@ import {
 import { z } from "zod";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
 import { createDispatchHandler } from "./src/server/dispatch.ts";
-import { observeAssistantText } from "./src/server/events.ts";
+import { observeAssistantText, observeFailures } from "./src/server/events.ts";
+import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
 
@@ -16,7 +17,7 @@ export function registerTavern(
   bb: BbPluginApi,
   identity: PluginIdentity,
   probe?: (context: MessageDispatchHookContext) => MessageDispatchHookDecision | undefined,
-): void {
+): ReturnType<typeof openDatabase> {
   if (bb.pluginId !== identity.pluginId) {
     throw new Error(`Tavern expected ${identity.pluginId}, but BB loaded ${bb.pluginId}`);
   }
@@ -30,9 +31,17 @@ export function registerTavern(
     const decision = dispatch(context);
     return probe?.(context) ?? decision;
   });
+  const reconcileFailures = observeFailures(bb, db);
+  bb.background.service("outbox", {
+    start: (signal) => runOutbox(async () => {
+      await reconcileFailures(signal);
+      await sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal);
+    }, signal),
+  });
   bb.rpc.register(rpc, {
     status: () => ({ pluginId: identity.pluginId, ready: true as const }),
   });
+  return db;
 }
 
 export default function tavern(bb: BbPluginApi): void {

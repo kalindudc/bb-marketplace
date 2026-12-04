@@ -15,7 +15,8 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
     const optionallyOwned = new Set(["journal", "ravens"]);
     expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining([
       "_bb_migrations", "asks", "held_acts", "history", "journal", "outbox", "plans",
-      "quests", "ravens", "seen_dispatch_rows", "settings", "slot_holders", "slots", "typed_messages", "verdicts", "workers",
+      "quest_holds", "quests", "ravens", "seen_dispatch_rows", "settings", "slot_holders", "slots",
+      "thread_failures", "typed_messages", "verdicts", "workers",
     ]));
     for (const { name, sql } of tables) {
       if (notOwned.has(name)) continue;
