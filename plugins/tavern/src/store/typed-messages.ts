@@ -19,11 +19,18 @@ export function readTypedMessage(db: Database, threadId: ThreadId, rowId: string
   `).get(threadId, rowId, now - RETENTION_MS, now);
 }
 
+export function newestTypedMessage(db: Database, threadId: ThreadId, now: number): TypedMessage | undefined {
+  return db.prepare<[ThreadId, number, number], TypedMessage>(`
+    SELECT row_id AS rowId, text, digest, at, last_assistant_text AS lastAssistantText
+    FROM typed_messages WHERE thread_id = ? AND at > ? AND at <= ? ORDER BY at DESC, rowid DESC LIMIT 1
+  `).get(threadId, now - RETENTION_MS, now);
+}
+
 export function recordDispatchRows(
   db: Database, questId: QuestId, threadId: ThreadId, now: number,
   record: (seen: (rowId: string) => boolean, write: (
     rowId: string, at: number, candidate?: {text: string; lastAssistantText: string | null},
-  ) => void) => void,
+  ) => boolean) => void,
 ): void {
   db.transaction(() => {
     const cutoff = now - RETENTION_MS;
@@ -38,9 +45,10 @@ export function recordDispatchRows(
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
     record((rowId) => lookup.get(threadId, rowId) !== undefined, (rowId, at, candidate) => {
-      if (at <= cutoff || at > now || !mark.run(questId, threadId, rowId, at).changes || !candidate) return;
+      if (at <= cutoff || at > now || !mark.run(questId, threadId, rowId, at).changes || !candidate) return false;
       const digest = createHash("sha256").update(candidate.text.trim()).digest("hex");
       insert.run(questId, threadId, rowId, at, candidate.text, digest, candidate.lastAssistantText);
+      return true;
     });
   })();
 }

@@ -14,6 +14,9 @@ if (scenario === "lab-load") {
 } else if (scenario === "pause") {
   assert(args.length === 0, "Usage: npm run test:live -- pause");
   await import("./pause.live.ts");
+} else if (scenario === "authority") {
+  assert(args.length === 0, "Usage: npm run test:live -- authority");
+  await import("./authority.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold or pause");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause or authority");
 }

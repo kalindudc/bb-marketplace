@@ -4,6 +4,8 @@ Run: December 4, 2026 (BB 0.50.1). The disposable server used a fresh home and B
 
 **Verdict: No. BB 0.50.1 did not expose an authorship field that distinguished an actual composer follow-up from an unscoped CLI follow-up. The CLI can also call a lab card RPC and is reported as the generic `client`.** Neither signal can authorize an act. The hook classified none of the observed rows as typed. The store's app-origin cases are SDK fixtures, not proof of trustworthy attribution on this host.
 
+Slice 2c uses these observations with the user's chosen trust model: a user-initiated message with no sender thread or plugin attribution counts as typed, including null-origin follow-ups. The table below preserves the classifier's results at the time of the spike.
+
 ## Cases
 
 “Yes” means the case reached the dispatch hook or RPC. “Typed?” is the classification, not whether a person really typed the message.

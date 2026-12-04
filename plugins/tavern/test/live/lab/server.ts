@@ -3,6 +3,8 @@ import { z } from "zod";
 import { registerTavern } from "../../../server.ts";
 import { TAVERN_LAB } from "../../../src/plugin-id.ts";
 import { classifyDispatch } from "../../../src/server/provenance.ts";
+import { registerAuthorityProbe } from "./authority.ts";
+import { authorityProjectId } from "./authority-config.ts";
 import { registerDeliveryProbe } from "./delivery.ts";
 import { holdEnvironment, holdProjectId } from "./hold-config.ts";
 import { deliveryProjectId, probeProjectId } from "./probe-config.ts";
@@ -33,6 +35,7 @@ export default function tavernLab(bb: BbPluginApi): void {
       execute: () => { throw new Error("Synthetic Slack tool executed unexpectedly"); },
     });
   }
+  if (authorityProjectId !== null) registerAuthorityProbe(bb, db, authorityProjectId);
   if (deliveryProjectId !== null) registerDeliveryProbe(bb, db, deliveryProjectId);
   bb.rpc.register(rpc, {
     "lab.whoami": (_input, { experimental_caller, experimental_signal }) => ({

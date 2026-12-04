@@ -19,10 +19,14 @@ The adapter supplies the working directory and Git facts for the command's check
 
 ## One-use grants
 
-The host installs a marked shim without replacing unmarked extensions. A per-thread environment variable points it at the guard directory in Tavern's data. Held, refused, recorded and granted calls leave a local receipt. A server-issued grant binds the thread to the digest and an expiration time; the shim claims it by moving the pending file before letting the call proceed. A failed tool call still spends the grant. Approval routing and the user-facing card are a separate step.
+The host installs a marked shim without replacing unmarked extensions. A per-thread environment variable points it at the guard directory in Tavern's data. Held, refused, recorded and granted calls leave a local receipt. A server-issued grant binds the thread to the digest and an expiration time; the shim claims it by moving the pending file before letting the call proceed. A failed tool call still spends the grant. An unused grant expires after 30 minutes. Replacing a Keeper also voids grants they issued that have not yet been claimed.
+
+For a held call, use `tavern_grant` with the digest shown in the hold. Tavern first checks recent typed consent for the exact target and, for a send with a body, the exact draft or text. If the call cannot be bound to that consent, the request goes to the worker's Keeper, the home Keeper for a quest Keeper's own act, or you for the home Keeper's own act. A Keeper can inspect the hold by its ID and approve, decline or escalate it with a check of the act, target, safety and undo.
+
+In Tavern's plugin settings, **Always ask me** defaults to `production, credential`. Production and shared-state writes always need an exact-act card, even if you remove them from the list. Only one card opens in a Keeper thread at a time. Use **Run it once** or **Decline**, or reply `yes`, `approve`, `run it`, `no` or `decline` in that thread after the production card opens. Other text and replies from agents leave the card open.
 
 ## What this cannot see
 
 This is a classifier, not a shell sandbox or proof of human authorship. It can split literal shell chains and inspect common inline shell wrappers, but it cannot see commands hidden in a script file that runs later or in encoded or dynamically built commands. It does not resolve shell aliases, arbitrary code, environment expansions or runtime configuration. Exact matching of a shell command using an external payload file does not pin that file's contents.
 
-Tavern trusts agents not to fake your approval, and bb 0.50.1 cannot distinguish a message you typed from an unscoped CLI message.
+BB 0.50.1 records an unscoped command-line tell the same way as a message you typed.

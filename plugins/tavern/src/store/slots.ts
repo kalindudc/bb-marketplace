@@ -2,6 +2,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import { advanceSlot, type KeeperSlot } from "../core/slot.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
+import { voidSlotGrants } from "./grants.ts";
 
 export function readSlot(db: Database, questId: QuestId): KeeperSlot | undefined {
   return db.prepare<[QuestId], KeeperSlot>(`
@@ -44,6 +45,7 @@ export function replaceKeeper(
       questId, at, kind: "keeper-replaced",
       detail: { oldThreadId: current.threadId, newThreadId, reason, revision: slot.revision },
     });
+    voidSlotGrants(db, current.threadId);
     return replacement;
   }).immediate();
 }

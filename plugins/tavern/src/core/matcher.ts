@@ -18,7 +18,7 @@ export interface MatchContext {
   resolvePrBase?: (query: { cwd: string; repository?: string; selector: string }) => string | undefined;
 }
 
-type HeldKind = "send" | "production" | "merge" | "credential";
+export type HeldKind = "send" | "production" | "merge" | "credential";
 type Effect = { kind: HeldKind | "recorded"; target: string; destination?: string }
   | { kind: "refused"; target: string; reason: "unsafe-plan" | "force-unlock" | "tavern-data"; fixedCommand?: string };
 export type MatchResult = { kind: "none" } | Effect & {

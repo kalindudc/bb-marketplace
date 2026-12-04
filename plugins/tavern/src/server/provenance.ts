@@ -13,8 +13,7 @@ export interface DispatchRow {
 function classify(row: Attribution, seen: boolean): Provenance {
   if (seen || row.initiator === "system") return "reattempt";
   if (row.originPluginId !== null || row.origin === "plugin") return "plugin";
-  // App attribution is a candidate signal, not proof of human consent.
-  if (row.initiator === "user" && row.senderThreadId === null && row.origin === "app") return "typed";
+  if (row.initiator === "user" && row.senderThreadId === null) return "typed";
   return "relayed";
 }
 

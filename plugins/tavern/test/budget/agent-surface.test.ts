@@ -21,16 +21,14 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
     assertByteCeiling(role, bytes, AGENT_BUDGET.roles[role].tools);
     return [role, tools.map(({ name }) => name).sort()];
   }));
-  expect(names).toMatchInlineSnapshot(`
-    {
-      "homeKeeper": [],
-      "questKeeper": [],
-      "ranger": [],
-      "smith": [],
-      "wanderer": [],
-      "warden": [],
-    }
-  `);
+  expect(names).toEqual({
+    homeKeeper: [`${identity.toolPrefix}grant`],
+    questKeeper: [`${identity.toolPrefix}grant`],
+    ranger: [`${identity.toolPrefix}grant`],
+    smith: [`${identity.toolPrefix}grant`],
+    wanderer: [`${identity.toolPrefix}grant`],
+    warden: [`${identity.toolPrefix}grant`],
+  });
 });
 
 it.each([TAVERN, TAVERN_LAB])("uses the same registry on the $pluginId host", async (identity) => {

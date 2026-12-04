@@ -1,0 +1,243 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFakePluginHost, makeMessageDispatchHookContext, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import tavernGuard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
+import { grantDirectory, readGuardRecords } from "../../src/guard/grants-file.ts";
+import { TAVERN_LAB } from "../../src/plugin-id.ts";
+import { authorityHandlers, authorityRpc } from "../../src/server/authority-rpc.ts";
+import { createDispatchHandler } from "../../src/server/dispatch.ts";
+import { createAuthority } from "../../src/server/guard/route.ts";
+import { openDatabase } from "../../src/store/db.ts";
+import { createQuest } from "../../src/store/quests.ts";
+import { replaceKeeper } from "../../src/store/slots.ts";
+import { scratchRepo } from "../fixtures/scratch.ts";
+
+const worker = "thr_worker", keeper = "thr_keeper", home = "thr_home";
+const body = "The tests pass on the new head.";
+const draft = `Here's the proposed comment for PR 123:\n\n${body}`;
+const request = "post this comment on PR 123 and re-request review";
+const comment = `gh pr comment 123 --body '${body}'`;
+const review = "gh pr edit 123 --add-reviewer teammate";
+const production = "kubectl --context production-east apply -f x.yaml";
+let fixture: ReturnType<typeof setup>;
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), "tavern-authority-"));
+  const repo = scratchRepo(root), dataDir = join(root, "tavern");
+  const host = createFakePluginHost();
+  const db = openDatabase(host.bb.storage);
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now);
+  const quest = createQuest(db, { kind: "quest", shortName: "work", title: "Work", mandate: "Check", keeper: { name: "Keeper", threadId: keeper } }, now);
+  createQuest(db, { kind: "home", shortName: "home", title: "Home", mandate: "Check", keeper: { name: "Home", threadId: home } }, now);
+  db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', 'Worker', 'test', NULL, 'active')").run(worker, quest.questId);
+  let alwaysAsk = "production, credential";
+  const authority = createAuthority({ db, dataDir, identity: TAVERN_LAB, alwaysAsk: () => alwaysAsk, changed: () => {} });
+  let shown = draft;
+  const dispatch = createDispatchHandler(db, () => shown, Date.now, (error) => { throw error; }, undefined, authority.reply);
+  function tell(threadId: string, id: string, text: string, senderThreadId: string | null = null, at = Date.now()) {
+    const row = makeQueueEntry({ id, threadId, initiator: senderThreadId ? "agent" : "user", senderThreadId,
+      origin: null, originPluginId: null, createdAt: at, content: [{ type: "text", text, mentions: [] }] });
+    return dispatch(makeMessageDispatchHookContext({ thread: makeThreadResponse({ id: threadId }), queuedMessages: [row] }));
+  }
+  function call(actor: string, command: string) {
+    const dir = grantDirectory(dataDir, actor);
+    let hook: ToolCallHook | undefined;
+    const env = { ...repo.env, BB_THREAD_ID: actor, TAVERN_LAB_GUARD: dir };
+    tavernGuard({ on: (_, cb) => { hook = cb; } }, TAVERN_LAB, env);
+    const output = hook!({ toolName: "bash", input: { command } }, { cwd: repo.cwd });
+    const record = readGuardRecords(dir).at(-1)!;
+    if (output) expect(output.reason).toBe(`Tavern held ${record.match.kind}: call lab_grant with digest ${record.match.act.digest}.`);
+    return { output, record, run: () => execFileSync(record.match.shell!.argv[0], record.match.shell!.argv.slice(1), { cwd: repo.cwd, env }) };
+  }
+  function hold(actor: string, command: string, messageId?: string) {
+    const { record, output } = call(actor, command);
+    expect(output?.block).toBe(true);
+    return authority.request(actor, record.match.act.digest, messageId);
+  }
+  return { root, repo, host, db, quest, authority, tell, call, hold, now,
+    show: (text: string) => { shown = text; },
+    setList: (list: string) => { alwaysAsk = list; },
+  };
+}
+beforeEach(() => { fixture = setup(); });
+afterEach(async () => {
+  await fixture.host.harness.lifecycle.dispose();
+  rmSync(fixture.root, { recursive: true, force: true });
+  vi.restoreAllMocks();
+});
+
+it("queues inline consent for a stable receipt without queuing ordinary text", () => {
+  const { db, authority, now } = fixture;
+  const dispatch = createDispatchHandler(db, () => draft, Date.now, (error) => { throw error; }, undefined, authority.reply);
+  const send = (text: string) => dispatch(makeMessageDispatchHookContext({
+    thread: makeThreadResponse({ id: keeper }), origin: null, senderThreadId: null,
+    initiator: "user", originPluginId: null, input: { blocks: [{ type: "text", text, mentions: [] }], text },
+  }));
+  expect(send("Ordinary work")).toEqual({ action: "proceed" });
+  expect(send("yes")).toEqual({ action: "proceed" });
+  expect(send(request)).toMatchObject({ action: "wait", sendAt: now });
+  fixture.tell(keeper, "consent", request);
+  vi.mocked(Date.now).mockReturnValue(now + 1);
+  expect(send("Don't post the comment after all")).toEqual({ action: "proceed" });
+  expect(fixture.hold(keeper, comment).state).toBe("waiting");
+  fixture.hold(worker, production);
+  expect(send("yes")).toMatchObject({ action: "wait", sendAt: now + 1 });
+});
+
+it("posts the shown comment and re-requests review once per act without a card or another prompt", () => {
+  const { tell, hold, call, repo, authority } = fixture;
+  tell(keeper, "typed-request", request);
+  for (const command of [comment, review]) {
+    expect(hold(keeper, command, "typed-request").state).toBe("approved");
+    const attempt = call(keeper, command);
+    expect(attempt.output).toBeUndefined();
+    attempt.run();
+    expect(hold(keeper, command, "typed-request").state).toBe("waiting");
+  }
+  expect(authority.card(keeper)).toBeNull();
+  const log = readFileSync(repo.log, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  expect(log.map(({ program, argv }) => [program, argv])).toEqual([
+    ["gh", ["pr", "comment", "123", "--body", body]], ["gh", ["pr", "edit", "123", "--add-reviewer", "teammate"]],
+  ]);
+});
+
+it.each([
+  ["scoped tell", request, "thr_sender", comment],
+  ["wrong PR", request.replace("123", "124"), null, comment],
+  ["changed text", request, null, comment.replace("pass", "failed")],
+  ["wrong operation", "re-request review on PR 123", null, comment],
+  ["shell expansion", request, null, `gh pr comment 123 --body \"${body} $(printf changed)\"`],
+  ["compound send", request, null, `${comment} && ${review}`],
+] as const)("routes %s instead of granting", (_name, message, sender, command) => {
+  const { tell, hold, repo, db, authority } = fixture;
+  tell(keeper, "request", message, sender);
+  const held = hold(keeper, command, "request");
+  expect(held).toMatchObject({ state: "waiting", next: expect.stringContaining(home) });
+  expect(db.prepare("SELECT kind, payload FROM outbox").all()).toEqual([
+    { kind: "held-act", payload: expect.stringContaining(held.id) },
+  ]);
+  expect(authority.card(keeper)).toBeNull();
+  expect(existsSync(repo.log)).toBe(false);
+});
+
+it("does not bind a send to just one paragraph of the shown draft", () => {
+  const { show, tell, hold } = fixture;
+  show(`${draft}\n\nOne more review is needed.`);
+  tell(keeper, "request", request);
+  expect(hold(keeper, comment, "request").state).toBe("waiting");
+});
+
+it("matches named merges and credential reads, including listed credentials, for one use", () => {
+  const { tell, hold, call } = fixture;
+  tell(keeper, "merge", "Merge PR 123");
+  expect(hold(keeper, "gh pr merge 123", "merge").state).toBe("approved");
+  expect(call(keeper, "gh pr merge 124").output?.block).toBe(true);
+  expect(call(keeper, "gh pr merge 123").output).toBeUndefined();
+  tell(keeper, "read", "Read ~/.ssh/id_example");
+  expect(hold(keeper, "cat ~/.ssh/id_example", "read").state).toBe("approved");
+  expect(call(keeper, "cat ~/.ssh/id_example").output).toBeUndefined();
+});
+
+it("does not reuse an old typed message", () => {
+  const { tell, hold, now } = fixture;
+  tell(keeper, "old", request);
+  vi.mocked(Date.now).mockReturnValue(now + 24 * 60 * 60 * 1000);
+  expect(hold(keeper, comment, "old").state).toBe("waiting");
+});
+
+it("allows a Keeper's exact citation for its worker even when that kind is on the user's list", () => {
+  const { tell, hold, setList, authority, call } = fixture;
+  setList("send, production, credential");
+  tell(keeper, "typed-request", request);
+  const held = hold(worker, comment);
+  expect(authority.card(keeper)?.id).toBe(held.id);
+  expect(authority.decide(keeper, held.id, "approve", undefined, "typed-request").state).toBe("approved");
+  expect(authority.card(keeper)).toBeNull();
+  expect(call(worker, comment).output).toBeUndefined();
+});
+
+it("routes one level up, refuses self and unrelated approval, and escalates one level at a time", () => {
+  const { hold, authority } = fixture;
+  const held = hold(worker, comment);
+  expect(held.next).toContain(keeper);
+  expect(() => authority.decide(worker, held.id, "approve", "looks safe")).toThrow();
+  expect(() => authority.decide(home, held.id, "approve", "looks safe")).toThrow();
+  expect(authority.decide(keeper, held.id, "escalate", "Check the target first").next).toContain(home);
+  expect(authority.decide(home, held.id, "escalate", "Cannot undo after sending").state).toBe("escalated");
+  expect(authority.card(keeper)).toMatchObject({ id: held.id, target: "123" });
+  expect(hold(home, review).next).toContain("Run it once");
+  expect(authority.card(home)).not.toBeNull();
+});
+
+it("opens a production card even when the actor does not call the grant tool", () => {
+  const { authority, call } = fixture;
+  expect(call(worker, production).output?.block).toBe(true);
+  expect(authority.card(keeper)).toBeNull();
+  authority.sweep();
+  expect(authority.card(keeper)).toMatchObject({ command: production, canReply: true });
+  const initial = authority.card(keeper)?.id;
+  authority.sweep();
+  expect(authority.card(keeper)?.id).toBe(initial);
+});
+
+it("opens one exact production card and accepts only a fresh typed yes or its named button", () => {
+  const { authority, call, hold, tell, now, repo } = fixture;
+  tell(keeper, "early", "yes");
+  const held = hold(worker, production, "early");
+  const second = hold(worker, "terraform apply");
+  expect(authority.card(keeper)).toMatchObject({ id: held.id, target: "production-east", runLabel: "Run it once" });
+  expect(authority.card(worker)).toBeNull();
+  expect(() => authority.decide(keeper, held.id, "approve", "safe")).toThrow();
+  expect(authority.answerCard(keeper, second.id, "approve")).toBe(false);
+  vi.mocked(Date.now).mockReturnValue(now + 10);
+  tell(keeper, "relayed", "yes", home);
+  tell(keeper, "custom", "looks fine");
+  tell(keeper, "early", "yes", null, now);
+  tell(home, "other-thread", "yes");
+  expect(authority.card(keeper)?.id).toBe(held.id);
+  tell(keeper, "current", "yes");
+  const attempt = call(worker, production);
+  expect(attempt.output).toBeUndefined();
+  attempt.run();
+  authority.sweep();
+  expect(authority.card(keeper)?.id).toBe(second.id);
+  tell(keeper, "current", "yes");
+  expect(authority.card(keeper)?.id).toBe(second.id);
+  expect(authority.answerCard(keeper, second.id, "decline")).toBe(true);
+  expect(authority.answerCard(keeper, second.id, "approve")).toBe(false);
+  expect(call(worker, production).output?.block).toBe(true);
+  expect(readFileSync(repo.log, "utf8").trim().split("\n")).toHaveLength(1);
+});
+
+it("binds the named-button RPC to the current card and rejects plugin callers", async () => {
+  const { hold, authority, host, call } = fixture;
+  host.bb.rpc.register(authorityRpc, authorityHandlers(authority));
+  const { id } = hold(worker, production);
+  const rpc = host.harness.behavior.callRpc;
+  const params = { threadId: keeper, id, decision: "approve" };
+  expect(await rpc("heldCard", { threadId: keeper })).toMatchObject({ id, runLabel: "Run it once", command: production });
+  await expect(rpc("answerHeldCard", params, { experimental_caller: { kind: "plugin", pluginId: "example" } }))
+    .rejects.toMatchObject({ code: "forbidden" });
+  await expect(rpc("answerHeldCard", { ...params, threadId: worker })).rejects.toMatchObject({ code: "conflict" });
+  expect(await rpc("answerHeldCard", params)).toBe(true);
+  await expect(rpc("answerHeldCard", params)).rejects.toMatchObject({ code: "conflict" });
+  expect(call(worker, production).output).toBeUndefined();
+  expect(call(worker, production).output?.block).toBe(true);
+});
+
+it("expires a grant at thirty minutes and voids an unused grant when its issuing Keeper is replaced", () => {
+  const { hold, authority, call, db, quest, now } = fixture;
+  const expiring = hold(worker, comment);
+  expect(authority.decide(keeper, expiring.id, "approve", "Target checked; comment can be deleted").state).toBe("approved");
+  vi.mocked(Date.now).mockReturnValue(now + 30 * 60_000);
+  expect(call(worker, comment).output?.block).toBe(true);
+  const revoked = hold(worker, review);
+  authority.decide(keeper, revoked.id, "approve", "Target checked; reviewer can be removed");
+  replaceKeeper(db, quest.questId, 1, "thr_next", "Replacement", Date.now());
+  expect(call(worker, review).output?.block).toBe(true);
+  expect(() => authority.decide(keeper, hold(worker, comment).id, "approve", "safe")).toThrow();
+});

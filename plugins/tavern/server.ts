@@ -2,14 +2,18 @@ import {
   defineRpcContract, type BbPluginApi, type MessageDispatchHookContext, type MessageDispatchHookDecision,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { join } from "node:path";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
 import { registerPauseCli } from "./src/server/cli.ts";
 import { createDispatchHandler } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
+import { createAuthority } from "./src/server/guard/route.ts";
+import { readAlwaysAskSetting } from "./src/server/guard/settings.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { registerPauseRpc } from "./src/server/rpc.ts";
+import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
 
@@ -31,18 +35,23 @@ export function registerTavern(
   const pause = createPauseControl(bb, db);
   registerPauseCli(bb, identity, pause);
   registerPauseRpc(bb, pause);
-  registerTavernTools(identity, bb.agents);
+  const authority = createAuthority({
+    db, dataDir: join(bb.server.experimental_dataDir, "plugins", identity.pluginId), identity,
+    alwaysAsk: readAlwaysAskSetting(bb), changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
+  });
+  registerTavernTools(identity, bb.agents, authority);
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
-    db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`), pause,
+    db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
+    pause, authority.reply,
   );
   bb.experimental_hooks.on("message.dispatch", async (context) => {
     const decision = dispatch(context);
-    if (decision.action === "wait") {
+    if (decision.action === "wait" && pause.wait(context)) {
       await pause.typedResume(context);
-      const stillHeld = pause.wait(context);
-      if (stillHeld) return stillHeld;
-    } else if (decision.action === "reject") {
+      const afterResume = dispatch(context);
+      if (afterResume.action !== "proceed") return afterResume;
+    } else if (decision.action !== "proceed") {
       return decision;
     }
     const proof = probe?.(context);
@@ -54,6 +63,8 @@ export function registerTavern(
   bb.background.service("outbox", {
     start: (signal) => runOutbox(async () => {
       await pause.sweep(signal);
+      if (signal.aborted) return;
+      authority.sweep();
       await reconcileFailures(signal);
       await sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal);
     }, signal),
@@ -61,6 +72,7 @@ export function registerTavern(
   bb.rpc.register(rpc, {
     status: () => ({ pluginId: identity.pluginId, ready: true as const }),
   });
+  bb.rpc.register(authorityRpc, authorityHandlers(authority));
   return db;
 }
 

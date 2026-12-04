@@ -160,4 +160,21 @@ export const MIGRATIONS = [
   );
   CREATE INDEX thread_failures_pending ON thread_failures(observed_at) WHERE final = 0;`,
   `ALTER TABLE quest_holds ADD COLUMN since INTEGER;`,
+  `ALTER TABLE held_acts ADD COLUMN digest TEXT;
+  ALTER TABLE held_acts ADD COLUMN receipt_id TEXT;
+  ALTER TABLE held_acts ADD COLUMN card_thread_id TEXT;
+  ALTER TABLE held_acts ADD COLUMN card_opened_at INTEGER;
+  ALTER TABLE held_acts ADD COLUMN issued_by_thread_id TEXT;
+  CREATE UNIQUE INDEX held_acts_receipt ON held_acts(receipt_id);
+  CREATE UNIQUE INDEX held_acts_open_card ON held_acts(card_thread_id)
+    WHERE card_thread_id IS NOT NULL AND state IN ('waiting', 'escalated');
+  CREATE INDEX held_acts_actor_digest ON held_acts(actor_thread_id, digest);
+  CREATE TABLE consent_uses (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    source_thread_id TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    PRIMARY KEY (source_thread_id, row_id, operation),
+    FOREIGN KEY (source_thread_id, row_id) REFERENCES typed_messages(thread_id, row_id) ON DELETE CASCADE
+  );`,
 ] as const;

@@ -20,8 +20,8 @@ it.each([
   ["inline composer", {}, "typed"],
   ["composer steer", { attempt: "join-turn" }, "typed"],
   ["agent tell", { initiator: "agent", origin: "cli", senderThreadId: "thr_sender" }, "relayed"],
-  ["CLI with no sender", { origin: "cli" }, "relayed"],
-  ["follow-up with no origin", { origin: null }, "relayed"],
+  ["CLI with no sender", { origin: "cli" }, "typed"],
+  ["follow-up with no origin", { origin: null }, "typed"],
   ["raven", { origin: "plugin", originPluginId: "tavern" }, "plugin"],
   ["plugin composer submission", { experimental_submission: { pluginId: "example", data: null } }, "plugin"],
   ["core retry", { initiator: "system", origin: null }, "reattempt"],
@@ -85,7 +85,7 @@ it("stores the exact queued text, a trimmed digest and the preceding assistant t
 });
 
 it("keeps two identical messages distinct, and never upgrades a previously relayed row", () => {
-  dispatch({ ...inline, queuedMessages: [{ ...queued("relayed", now, "same"), origin: null }] });
+  dispatch({ ...inline, queuedMessages: [{ ...queued("relayed", now, "same"), initiator: "agent", senderThreadId: "thr_sender" }] });
   dispatch({ ...inline, queuedMessages: [queued("relayed", now, "same"), queued("first", now, "same"), queued("second", now, "same")] });
   expect(readTypedMessage(db, thread.id, "relayed", now)).toBeUndefined();
   expect(readTypedMessage(db, thread.id, "first", now)?.rowId).toBe("first");
@@ -100,7 +100,7 @@ it("never attaches an assistant reply newer than the queued message", async () =
 
 it("never stores inline, relayed or unrelated messages as evidence", () => {
   dispatch(inline);
-  dispatch({ ...inline, queuedMessages: [{ ...queued("cli", now), origin: "cli" }] });
+  dispatch({ ...inline, queuedMessages: [{ ...queued("cli", now), origin: "cli", initiator: "agent", senderThreadId: "thr_sender" }] });
   dispatch({ ...inline, thread: makeThreadResponse({ id: "thr_other" }), queuedMessages: [queued("unrelated", now)] });
   expect(db.prepare("SELECT row_id FROM typed_messages").all()).toEqual([]);
 });

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { ToolInput } from "../../src/core/act.ts";
@@ -65,7 +66,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       recordGuardCall(dir, { ...record, decision: "granted", grantId });
       return;
     }
-    recordGuardCall(dir, { ...record, decision: "held" });
-    return { block: true, reason: `Tavern held ${match.kind}: call ${identity.toolPrefix}grant for act ${match.act.digest} to request one run.` };
+    recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" });
+    return { block: true, reason: `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
   });
 }

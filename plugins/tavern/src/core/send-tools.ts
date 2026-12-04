@@ -87,11 +87,18 @@ function recipient(values: readonly (Json | undefined)[]): string | undefined {
   }
 }
 
-export function sendToolTarget(toolName: string, input: ToolInput): string | undefined {
+export function sendToolArgs(toolName: string, input: ToolInput) {
   const proxied = toolName === "tg_call" && typeof input.tool === "string";
-  const name = (proxied ? input.tool as string : toolName).toLowerCase().replace(/^(?:mcp__tool_gateway__|tg_|lab_)/, "");
-  const args = proxied ? (object(input.args) ? input.args : {}) : input;
   const fallback = proxied ? input.tool as string : toolName;
+  return {
+    name: fallback.toLowerCase().replace(/^(?:mcp__tool_gateway__|tg_|lab_)/, ""),
+    args: proxied ? (object(input.args) ? input.args : {}) : input,
+    fallback,
+  };
+}
+
+export function sendToolTarget(toolName: string, input: ToolInput): string | undefined {
+  const { name, args, fallback } = sendToolArgs(toolName, input);
   if (name === "slack_send_message_to_self") return "Your Slack inbox";
   if (/^slack_(?:send(?:_message(?:_draft)?)?|schedule_message|post_message|(?:create|update)_draft)$/.test(name)) {
     return recipient([args.channel_id, args.channel, args.target, args.user_ids]) ?? fallback;
