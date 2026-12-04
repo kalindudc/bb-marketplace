@@ -2,6 +2,7 @@ import type { MessageDispatchHookContext, MessageDispatchHookDecision } from "@g
 import type { ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
 import { recordDispatchRows } from "../store/typed-messages.ts";
+import type { PauseControl } from "./guard/pause.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 
@@ -10,6 +11,7 @@ export function createDispatchHandler(
   lastAssistantText: (threadId: ThreadId, before: number) => string | null,
   now: () => number,
   reportError: (error: unknown) => void,
+  pause?: PauseControl,
 ) {
   return (context: MessageDispatchHookContext): MessageDispatchHookDecision => {
     const threadId = context.thread.id;
@@ -31,6 +33,6 @@ export function createDispatchHandler(
     } catch (error) {
       reportError(error);
     }
-    return { action: "proceed" };
+    return pause?.wait(context) ?? { action: "proceed" };
   };
 }

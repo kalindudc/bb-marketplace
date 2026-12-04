@@ -159,4 +159,5 @@ export const MIGRATIONS = [
     final INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX thread_failures_pending ON thread_failures(observed_at) WHERE final = 0;`,
+  `ALTER TABLE quest_holds ADD COLUMN since INTEGER;`,
 ] as const;

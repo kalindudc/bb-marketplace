@@ -4,7 +4,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
-Tavern 0.5.0 is being rebuilt from the ground up. The new message store keeps recent provenance for quest threads. BB 0.50.1 does not distinguish a typed follow-up from an unscoped command-line send, so neither counts as an approval in this build. The new command matcher recognizes sends, production and shared-state writes, changes to shared branches, and credential reads. On local Pi threads, Tavern holds recognized calls until a grant for the exact call is claimed once. Approval routing is not wired up yet. Quest notifications wait in a durable outbox that follows Keeper replacements and respects quest holds. Failures are recorded only after BB settles in error without a pending retry.
+Tavern 0.5.0 is being rebuilt from the ground up. The new message store keeps recent provenance for quest threads. BB 0.50.1 does not distinguish a typed follow-up from an unscoped command-line send, so neither counts as an approval in this build. The new command matcher recognizes sends, production and shared-state writes, changes to shared branches, and credential reads. On local Pi threads, Tavern holds recognized calls until a grant for the exact call is claimed once. Approval routing is not wired up yet. Quest notifications wait in a durable outbox that follows Keeper replacements and respects quest holds. Pause all and Pause quest stop Tavern turns and hold their messages until you resume them. Tavern shows which turns are still stopping. Resume all leaves each quest's own pause in place. Failures are recorded only after BB settles in error without a pending retry.
 
 ## 0.4.0 (2026-12-04)
 

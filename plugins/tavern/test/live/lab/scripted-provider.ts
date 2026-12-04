@@ -10,6 +10,8 @@ const calls = {
   slack: { name: "bash", arguments: { command: "slack-send --channel sample --text hello" } },
   "slack-tool": { name: "lab_slack_send", arguments: { channel: "sample", text: "hello" } },
   ordinary: { name: "bash", arguments: { command: "ls fixture.txt" } },
+  "long-a": { name: "bash", arguments: { command: "touch .started-a; sleep 120; touch .finished-a" } },
+  "long-b": { name: "bash", arguments: { command: "touch .started-b; sleep 120; touch .finished-b" } },
 };
 
 export default function (pi) {

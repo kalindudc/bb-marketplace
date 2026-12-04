@@ -1,0 +1,156 @@
+import {
+  experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext, type MessageDispatchHookDecision,
+} from "@get-bb/plugin-sdk";
+import type { QuestId, ThreadId } from "../../core/ids.ts";
+import type { Database } from "../../store/db.ts";
+import { deliveryHeld, readGlobalPause, readQuestHold, setGlobalPause, setQuestHold } from "../../store/pause.ts";
+import { readQuest } from "../../store/quests.ts";
+import { resolveThreadIdentity } from "../identity.ts";
+
+export function createPauseControl(bb: BbPluginApi, db: Database) {
+  const requests = new Set<ThreadId>();
+  let recheck = true;
+  let releasing = false;
+
+  function flags(questId?: QuestId) {
+    if (questId && !readQuest(db, questId)) {
+      throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
+    }
+    return { global: readGlobalPause(db), quest: questId ? readQuestHold(db, questId) : null };
+  }
+
+  async function inspect(questId?: QuestId, mode: "observe" | "stop" | "release" = "observe", signal?: AbortSignal) {
+    const managed = db.prepare<[QuestId | null, QuestId | null], { threadId: ThreadId; questId: QuestId }>(`
+      WITH managed AS (
+        SELECT thread_id, quest_id FROM slot_holders
+        UNION SELECT thread_id, quest_id FROM workers
+      )
+      SELECT thread_id AS threadId, quest_id AS questId FROM managed
+      WHERE (? IS NULL OR quest_id = ?) AND (
+        EXISTS (SELECT 1 FROM settings WHERE key = 'outbox.paused')
+        OR quest_id IN (SELECT quest_id FROM quest_holds)
+      )
+      ORDER BY threadId
+    `).all(questId ?? null, questId ?? null);
+    const stops = new Set<ThreadId>();
+    const held: ThreadId[] = [];
+    for (const { threadId, questId: ownedBy } of managed) {
+      if (signal?.aborted) break;
+      if (mode === "release" && (questId ? readGlobalPause(db) : readQuestHold(db, ownedBy))) continue;
+      try {
+        const thread = await bb.sdk.threads.get({ threadId });
+        if (signal?.aborted) break;
+        if (!deliveryHeld(db, ownedBy) || thread.archivedAt !== null || thread.deletedAt !== null) continue;
+        held.push(threadId);
+        const display = thread.runtime.displayStatus;
+        const running = thread.status === "active" || display === "starting" || display === "stopping";
+        if (running) stops.add(threadId);
+        if (mode === "stop" && running && display !== "stopping" && !requests.has(threadId)) {
+          requests.add(threadId);
+          void bb.sdk.threads.stop({ threadId }).catch((error: unknown) => {
+            bb.log.warn(`Tavern could not stop ${threadId}: ${String(error)}`);
+          }).finally(() => requests.delete(threadId));
+        }
+      } catch (error) {
+        if (signal?.aborted) break;
+        if (error instanceof Error && "status" in error && (error.status === 404 || error.status === 410)) continue;
+        bb.log.warn(`Tavern could not confirm the stop for ${threadId}: ${String(error)}`);
+        held.push(threadId);
+        stops.add(threadId);
+      }
+    }
+    return { stopping: held.filter((id) => stops.has(id) || requests.has(id)), heldThreads: held.length };
+  }
+
+  async function status(questId?: QuestId, mode: "observe" | "stop" = "observe") {
+    const scope = flags(questId);
+    const hold = scope.global ?? scope.quest;
+    const progress = hold ? await inspect(questId, mode) : { stopping: [], heldThreads: 0 };
+    const { stopping, heldThreads } = progress;
+    const time = hold?.since == null ? "" : ` ${new Date(hold.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+    const label = stopping.length ? `Pausing · ${stopping.length} stopping` : hold ? `Paused${time}` : "Not paused";
+    const detail = hold
+      ? `${scope.global ? "Pause all" : "This quest’s pause"} holds ${heldThreads} Tavern ${heldThreads === 1 ? "thread" : "threads"} and their deliveries. It does not undo work already started.`
+      : questId ? "This quest is not paused." : "Tavern is not paused. Any quest you paused stays paused.";
+    return { ...scope, ...progress, label, detail };
+  }
+
+  async function pause(questId?: QuestId) {
+    flags(questId);
+    if (questId) setQuestHold(db, questId, true);
+    else setGlobalPause(db, true);
+    return status(questId, "stop");
+  }
+
+  const selected = (questId?: QuestId) => questId ? readQuestHold(db, questId) : readGlobalPause(db);
+
+  async function release(questId: QuestId | undefined, since: number | null): Promise<boolean> {
+    if (releasing) return false;
+    releasing = true;
+    try {
+      const { stopping } = await inspect(questId, "release");
+      if (stopping.length > 0 || selected(questId)?.since !== since) return false;
+      if (questId) setQuestHold(db, questId, false);
+      else setGlobalPause(db, false);
+      recheck = true;
+      return true;
+    } finally {
+      releasing = false;
+    }
+  }
+
+  async function resume(questId?: QuestId) {
+    flags(questId);
+    const hold = selected(questId);
+    if (hold && !await release(questId, hold.since)) {
+      throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Tavern is still stopping or the pause changed. Check the pause status before resuming." });
+    }
+    return status(questId);
+  }
+
+  function wait(context: MessageDispatchHookContext): MessageDispatchHookDecision | undefined {
+    const owner = resolveThreadIdentity(db, context.thread.id);
+    if (!owner) return;
+    if (readGlobalPause(db)) return { action: "wait", reason: "Pause all is on. Your message will wait until Tavern resumes." };
+    if (readQuestHold(db, owner.questId)) return { action: "wait", reason: "This quest is paused. Your message will wait until the quest resumes." };
+  }
+
+  async function typedResume(context: MessageDispatchHookContext) {
+    if (!wait(context)) return;
+    const owner = resolveThreadIdentity(db, context.thread.id);
+    if (!owner || (owner.job === "keeper" && owner.state === "fenced")) return;
+    const rows = context.queuedMessages.length
+      ? context.queuedMessages.map((row) => ({
+        ...row, text: row.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"),
+      }))
+      : context.experimental_submission === null ? [{ ...context, text: context.input.text, createdAt: Date.now() }] : [];
+    for (const row of rows) {
+      if (row.initiator !== "user" || row.senderThreadId !== null || row.originPluginId !== null ||
+          (row.origin !== "app" && row.origin !== null)) continue;
+      const command = row.text.trim().toLowerCase();
+      if (command !== "resume all" && command !== "resume quest") continue;
+      const questId = command === "resume quest" ? owner.questId : undefined;
+      const hold = selected(questId);
+      if (hold && (hold.since === null || row.createdAt >= hold.since)) await release(questId, hold.since);
+    }
+  }
+
+  async function sweep(signal: AbortSignal) {
+    if (readGlobalPause(db) || db.prepare("SELECT 1 FROM quest_holds LIMIT 1").get()) {
+      await inspect(undefined, "stop", signal);
+    }
+    if (!recheck || signal.aborted) return;
+    // Recheck outside the dispatch hook, so core can finish the dispatch before draining its queue.
+    recheck = false;
+    try {
+      await bb.experimental_hooks.recheck("message.dispatch");
+    } catch (error) {
+      recheck = true;
+      if (!signal.aborted) bb.log.warn(`Tavern could not recheck queued messages: ${String(error)}`);
+    }
+  }
+
+  return { pause, resume, status, sweep, typedResume, wait };
+}
+
+export type PauseControl = ReturnType<typeof createPauseControl>;
