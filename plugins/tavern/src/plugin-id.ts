@@ -1,5 +1,5 @@
 export interface PluginIdentity {
-  pluginId: string;
+  pluginId: "tavern" | "tavern-lab";
   toolPrefix: string;
   journalTool: string;
   cliName: string;

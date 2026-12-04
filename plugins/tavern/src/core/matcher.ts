@@ -13,22 +13,28 @@ export interface MatchContext {
   cwd: string;
   home?: string;
   ravenReplyCommand?: string;
+  protectedWrite?: (path: string, cwd: string) => boolean;
   resolveGit?: (query: { cwd: string; remote?: string }) => GitFacts | undefined;
   resolvePrBase?: (query: { cwd: string; repository?: string; selector: string }) => string | undefined;
 }
 
 type HeldKind = "send" | "production" | "merge" | "credential";
 type Effect = { kind: HeldKind | "recorded"; target: string; destination?: string }
-  | { kind: "refused"; target: string; reason: "unsafe-plan" | "force-unlock"; fixedCommand?: string };
-export type MatchResult = { kind: "none" } | Effect & { act: ExactAct; effects: readonly Effect[] };
+  | { kind: "refused"; target: string; reason: "unsafe-plan" | "force-unlock" | "tavern-data"; fixedCommand?: string };
+export type MatchResult = { kind: "none" } | Effect & {
+  act: ExactAct;
+  effects: readonly Effect[];
+  shell?: Extract<ExactAct, { type: "shell" }>;
+};
 
 const rank: Record<Effect["kind"], number> = { recorded: 0, send: 1, merge: 2, credential: 3, production: 4, refused: 5 };
 const assignment = /^[A-Za-z_]\w*=/;
+const fileWriters = new Set(["cp", "mv", "rm", "mkdir", "rmdir", "touch", "chmod", "chown", "ln", "tee", "truncate", "install", "dd", "sqlite3"]);
 const help = (args: readonly string[]) => args.slice(0, args.includes("--") ? args.indexOf("--") : args.length)
   .some((arg) => ["--help", "-help", "--version"].includes(arg));
 const quote = (arg: string) => /^[\w./:=-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
 
-type Part = { argv: string[]; cwd: string; stdin: string[]; env: Map<string, string> };
+type Part = { argv: string[]; cwd: string; stdin: string[]; output: string[]; env: Map<string, string> };
 
 const unquote = (word: string) => word.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
   (_token, single, double, escaped) => single ?? (double === undefined ? escaped : double.replace(/\\([\\"$`])/g, "$1")));
@@ -57,7 +63,7 @@ function* shellTokens(source: string): Generator<string> {
 }
 
 function* shellParts(source: string, cwd: string, inherited = new Map<string, string>()): Generator<Part> {
-  let argv: string[] = [], stdin: string[] = [], redirect: string | undefined;
+  let argv: string[] = [], stdin: string[] = [], output: string[] = [], redirect: string | undefined;
   for (const raw of shellTokens(source)) {
     if (/^(?:&&|\|\||[;\n&|])$/.test(raw)) {
       const env = new Map(inherited);
@@ -91,13 +97,15 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
       if (program === "cd" && args.length === 1 && !/[~$`*]/.test(args[0])) cwd = resolve(partCwd, args[0]);
       if (["sh", "bash", "dash", "zsh"].includes(program) && /^-[a-z]*c[a-z]*$/.test(args[0] ?? "") && args[1]) {
         yield* shellParts(args[1], partCwd, env);
-      } else if (command.length || stdin.length) yield { argv: command, cwd: partCwd, stdin, env };
-      argv = []; stdin = []; redirect = undefined;
+        if (output.length) yield { argv: [], cwd: partCwd, stdin: [], output, env };
+      } else if (command.length || stdin.length || output.length) yield { argv: command, cwd: partCwd, stdin, output, env };
+      argv = []; stdin = []; output = []; redirect = undefined;
       continue;
     }
     if (/^(?:<|<<<|<<-?|>|>>)$/.test(raw)) { redirect = raw; continue; }
     const word = unquote(raw);
     if (redirect === "<") stdin.push(word);
+    if (redirect === ">" || redirect === ">>") output.push(word);
     if (!redirect) argv.push(word);
     redirect = undefined;
   }
@@ -255,14 +263,19 @@ export function matchCommand(source: string, context: MatchContext): MatchResult
   const entries = [];
   for (const part of shellParts(source, context.cwd)) {
     const [exe, ...args] = part.argv;
-    if (help(args)) continue;
     const program = basename(exe ?? "");
+    const operands = fileWriters.has(program) || ["sed", "perl"].includes(program) && args.some((arg) => arg.startsWith("-i"))
+      ? args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^of=/, "")) : [];
+    const dataTarget = [...part.output, ...operands].find((path) => context.protectedWrite?.(path, part.cwd));
+    const invocation = { type: "shell" as const, source, argv: part.argv, cwd: part.cwd, invocationCwd: context.cwd };
+    if (dataTarget) entries.push({ effect: { kind: "refused", target: dataTarget, reason: "tavern-data" } as const, invocation });
+    if (help(args)) continue;
     const send = sendCommandTarget(program, args);
     const matches = [terraformEffect(part, program, args, context.cwd), clusterEffect(program, args),
       mergeEffect(program, args, part.cwd, read), credentialEffect(part, program, args, context.home),
       send ? { kind: source === context.ravenReplyCommand ? "recorded" : "send", target: send } as const : undefined,
       program === "gh" && args[0] === "pr" && args[1] === "create" && args.includes("--draft") ? { kind: "recorded", target: "draft pull request" } as const : undefined];
-    for (const effect of matches) if (effect) entries.push({ effect, invocation: { type: "shell" as const, source, argv: part.argv, cwd: part.cwd, invocationCwd: context.cwd } });
+    for (const effect of matches) if (effect) entries.push({ effect, invocation });
   }
   return finish(entries);
 }
@@ -272,7 +285,11 @@ export function matchToolCall(toolName: string, input: ToolInput, context: Match
   if (["bash", "Bash"].includes(toolName) && typeof input.command === "string") {
     const result = matchCommand(input.command, context);
     if (result.kind === "none") return result;
-    return { ...result, act: exactAct(call, result.target, [result.act.digest]) };
+    return { ...result, ...(result.act.type === "shell" ? { shell: result.act } : {}),
+      act: exactAct(call, result.target, [result.act.digest]) };
+  }
+  if (/^(?:write|edit)$/i.test(toolName) && typeof input.path === "string" && context.protectedWrite?.(input.path, context.cwd)) {
+    return finish([{ effect: { kind: "refused", reason: "tavern-data", target: input.path }, invocation: call }]);
   }
   let effect: Effect | undefined;
   const target = sendToolTarget(toolName, input);

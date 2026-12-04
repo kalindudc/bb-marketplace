@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["server.ts", "src", "test", "vitest.config.ts"]
+  "include": ["server.ts", "host.ts", "adapters", "src", "test", "vitest.config.ts"]
 }

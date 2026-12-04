@@ -12,6 +12,7 @@
     "description": "Test fixture for Tavern on a running BB host.",
     "branding": { "icon": "FlaskConical" },
     "server": "./test/live/lab/server.ts",
+    "host": "./host.ts",
     "skills": []
   },
   "dependencies": {

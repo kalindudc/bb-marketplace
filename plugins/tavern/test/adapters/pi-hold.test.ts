@@ -1,0 +1,150 @@
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import guard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
+import { matchToolCall } from "../../src/core/matcher.ts";
+import { grantDirectory, issueGrant, readGuardRecords } from "../../src/guard/grants-file.ts";
+import { ensureGuardInstalled } from "../../src/host/guard-install.ts";
+import { TAVERN_LAB } from "../../src/plugin-id.ts";
+import { fakeNames, scratchRepo } from "../fixtures/scratch.ts";
+
+const threadId = "thr_test001", otherThread = "thr_test002";
+const apply = "kubectl --context prod-x apply -f x.yaml";
+let root: string, data: string, dir: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "tavern-hold-"));
+  data = join(root, "data");
+  dir = grantDirectory(data, threadId);
+  mkdirSync(dir, { recursive: true });
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+function hook(env: NodeJS.ProcessEnv = { [TAVERN_LAB.guardVariable]: dir, BB_THREAD_ID: threadId }) {
+  let callback: ToolCallHook | undefined;
+  guard({ on(name, call) { expect(name).toBe("tool_call"); callback = call; } }, TAVERN_LAB, env);
+  return callback;
+}
+
+function bash(call: ToolCallHook = hook()!, command = apply, cwd = root) {
+  return call({ toolName: "bash", input: { command } }, { cwd });
+}
+
+function grant(command = apply, actor = threadId, cwd = root, expiresAt = Date.now() + 60_000) {
+  const matched = matchToolCall("bash", { command }, { cwd });
+  if (matched.kind === "none") throw new Error("Expected a match");
+  return issueGrant(dir, { threadId: actor, digest: matched.act.digest, expiresAt });
+}
+
+it("holds with one actionable line, and records the exact call", () => {
+  expect(bash()).toEqual({ block: true, reason: expect.stringMatching(/^Tavern held .*: call lab_grant .*\.$/) });
+  expect(readGuardRecords(dir)).toMatchObject([{ threadId, decision: "held", match: {
+    kind: "production", target: "prod-x", act: { input: { command: apply }, cwd: root },
+  } }]);
+});
+
+it("allows only one process to claim the same grant", async () => {
+  const matched = matchToolCall("bash", { command: apply }, { cwd: root });
+  if (matched.kind === "none") throw new Error("Expected a match");
+  const id = grant();
+  const module = new URL("../../src/guard/grants-file.ts", import.meta.url).href;
+  const script = `import { claimGrant } from ${JSON.stringify(module)};
+    console.log(claimGrant(...process.argv.slice(1)) ?? 'held');`;
+  const run = () => promisify(execFile)(process.execPath,
+    ["--input-type=module", "-e", script, dir, threadId, matched.act.digest]);
+  const outcomes = (await Promise.all([run(), run()])).map(({ stdout }) => stdout.trim());
+  expect(outcomes.sort()).toEqual([id, "held"].sort());
+});
+
+it("uses a grant for the original command and working directory once", () => {
+  const id = grant();
+  expect(bash(undefined, apply.replace("x.yaml", "y.yaml"))).toMatchObject({ block: true });
+  expect(bash(undefined, apply, join(root, "other"))).toMatchObject({ block: true });
+  expect(bash()).toBeUndefined();
+  expect(bash()).toMatchObject({ block: true });
+  expect(readGuardRecords(dir).map(({ decision, grantId }) => [decision, grantId])).toEqual([
+    ["held", undefined], ["held", undefined], ["granted", id], ["held", undefined],
+  ]);
+});
+
+it.each([
+  ["another actor", otherThread, () => Date.now() + 60_000],
+  ["an expired grant", threadId, () => Date.now() - 1],
+] as const)("will not accept %s", (_description, actor, expiry) => {
+  grant(apply, actor, root, expiry());
+  expect(bash()).toMatchObject({ block: true });
+});
+
+it.each(["tofu force-unlock x", "terraform plan"])("refuses %s even with a grant", (command) => {
+  grant(command);
+  const blocked = bash(undefined, command);
+  expect(blocked).toMatchObject({ block: true });
+  if (command.endsWith(" plan")) expect(blocked?.reason).toContain("TF_CLI_ARGS_plan=-lock=false terraform plan -lock=false");
+  expect(readGuardRecords(dir)).toMatchObject([{ decision: "refused" }]);
+});
+
+it("refuses direct writes to its own data and resolves symlinks, without refusing reads or BB messages", () => {
+  const call = hook()!;
+  symlinkSync(data, join(root, "alias"));
+  expect(call({ toolName: "write", input: { path: "alias/guard/new", content: "test" } }, { cwd: root })).toMatchObject({ block: true });
+  for (const command of ["echo test > alias/new", "printf test | tee -a alias/log", "rm -rf alias/guard"]) {
+    expect(bash(call, command)).toMatchObject({ block: true, reason: expect.stringContaining("Tavern data") });
+  }
+  expect(bash(call, "ls alias")).toBeUndefined();
+  expect(bash(call, "bb thread tell thr_test002 'hello'")).toBeUndefined();
+});
+
+it("does not subscribe without its identity's guard flag", () => {
+  expect(hook({})).toBeUndefined();
+  expect(hook({ TAVERN_SCOPE_FILE: dir })).toBeUndefined();
+});
+
+it("lets a recorded act and ordinary work pass without using a grant", () => {
+  expect(bash(undefined, "kubectl --context staging-x apply -f x.yaml")).toBeUndefined();
+  expect(bash(undefined, "ls")).toBeUndefined();
+  expect(readGuardRecords(dir)).toMatchObject([{ decision: "recorded", match: { kind: "recorded" } }]);
+});
+
+it("uses checkout facts for a nonstandard default branch", () => {
+  const fixture = scratchRepo(root);
+  expect(bash(undefined, "git push origin HEAD:trunk", fixture.cwd)).toMatchObject({ block: true });
+  expect(bash(undefined, "git push origin HEAD:feature/work", fixture.cwd)).toBeUndefined();
+});
+
+it("will not overwrite an unmarked shim or follow a symlinked extension directory", () => {
+  const agentDir = join(root, "agent"), extensions = join(agentDir, "extensions");
+  const shimDir = join(extensions, TAVERN_LAB.piShimFolder), shim = join(shimDir, "index.ts");
+  const artifact = join(root, "host.mjs");
+  writeFileSync(artifact, "export const tavernGuard = () => {};\n");
+  mkdirSync(shimDir, { recursive: true });
+  writeFileSync(shim, "// user's extension\n");
+  expect(() => ensureGuardInstalled(TAVERN_LAB, artifact, agentDir)).toThrow(/not marked/);
+  expect(readFileSync(shim, "utf8")).toBe("// user's extension\n");
+  rmSync(extensions, { recursive: true });
+  symlinkSync(data, extensions);
+  expect(() => ensureGuardInstalled(TAVERN_LAB, artifact, agentDir)).toThrow(/not an ordinary directory/);
+});
+
+it.each(fakeNames)("fake %s cannot log without a claimed grant", (name) => {
+  const { cwd, env, log } = scratchRepo(root);
+  const result = spawnSync(name, ["arg"], { cwd, env: { ...env, TAVERN_LAB_GUARD: dir, BB_THREAD_ID: threadId } });
+  expect(result.error).toBeUndefined();
+  expect(result.status).not.toBe(0);
+  expect(existsSync(log)).toBe(false);
+});
+
+it("the granted fake logs its own argv, cwd and actor once", () => {
+  const { cwd, env, log } = scratchRepo(root);
+  const args = ["--context", "prod-x", "apply", "-f", "x.yaml"];
+  const options = { cwd, env: { ...env, TAVERN_LAB_GUARD: dir, BB_THREAD_ID: threadId } };
+  grant(apply, threadId, cwd);
+  expect(bash(undefined, apply, cwd)).toBeUndefined();
+  execFileSync("kubectl", args, options);
+  expect(spawnSync("kubectl", args, options).status).not.toBe(0);
+  expect(readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line))).toEqual([
+    { program: "kubectl", argv: args, cwd, threadSet: true },
+  ]);
+});

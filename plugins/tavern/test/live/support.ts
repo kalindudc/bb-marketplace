@@ -66,7 +66,7 @@ export function stageLab(root: string, projectId?: string, probe: "provenance" |
   try {
     // BB's loader refuses imports outside the installed package root.
     mkdirSync(join(labDir, "test/live"), { recursive: true });
-    for (const file of ["server.ts", "src", "node_modules/zod", "test/live/lab"]) {
+    for (const file of ["server.ts", "host.ts", "src", "adapters", "node_modules/zod", "test/live/lab"]) {
       cpSync(join(pluginDir, file), join(labDir, file), { recursive: true });
     }
     cpSync(join(liveDir, "lab/package.json"), join(labDir, "package.json"));

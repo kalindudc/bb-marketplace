@@ -1,6 +1,6 @@
 # Command matcher
 
-The matcher classifies an agent's literal shell command or tool call. It does not run the command or issue a grant. The Pi adapter will use it before a local tool call; this slice does not enforce it on any host.
+The matcher classifies an agent's literal shell command or tool call. It does not run the command or issue a grant. The Pi adapter applies it before tool calls on Tavern threads on BB's primary host. Other harnesses and remote machines still use their own approvals.
 
 | Result | Examples |
 | --- | --- |
@@ -8,14 +8,18 @@ The matcher classifies an agent's literal shell command or tool call. It does no
 | Production | Production Kubernetes writes (including dry runs, exec and copy), and Terraform, OpenTofu and Terragrunt state writes in any environment |
 | Merge | A push or merge into the default branch or a protected branch |
 | Credential | Reading known SSH, cloud and Kubernetes credential files, or explicitly retrieving a keychain password or GitHub token |
-| Refused | A plan without both lock-free settings, or a state force-unlock |
+| Refused | A plan without both lock-free settings, a state force-unlock, or a recognized write to Tavern's own data or Pi shim |
 | Recorded or none | Reads, suitably named staging and sandbox contexts, feature branch pushes, draft pull requests and ordinary work. A pinned raven reply is recorded, not held. |
 
 The strictest match wins for a shell chain or pipeline. It still returns every recognized effect so that approval for one part is not treated as consent for another. The digest binds the complete invocation, working directory and resolved effects, not just the strictest command. A refused result is not eligible for a grant.
 
 ## Host facts
 
-The adapter supplies the working directory and Git facts for the command's checkout and destination remote. The matcher asks once per checkout and remote in a call. The host should provide the default branch, known protected branch names and effective destinations for configured push mappings. Where the default cannot be resolved, the matcher recognizes `main` and `master`; it does not discover remote protections by itself. A GitHub merge whose base is unresolved is held. A Kubernetes context is treated as production unless its name clearly marks it as staging or sandbox; a direct server override is also treated as production.
+The adapter supplies the working directory and Git facts for the command's checkout and destination remote. The matcher asks once per checkout and remote in a call. The Pi adapter reads the current branch, locally cached remote HEAD and effective upstream push ref with `git for-each-ref`. Where the default cannot be resolved, the matcher recognizes `main` and `master`. It can accept protected branch facts from a host, but the local adapter does not discover protections from a forge. GitHub merges are held when the base cannot be resolved. A Kubernetes context is treated as production unless its name clearly marks it as staging or sandbox; a direct server override is also treated as production.
+
+## One-use grants
+
+The host installs a marked shim without replacing unmarked extensions. A per-thread environment variable points it at the guard directory in Tavern's data. Held, refused, recorded and granted calls leave a local receipt. A server-issued grant binds the thread to the digest and an expiration time; the shim claims it by moving the pending file before letting the call proceed. A failed tool call still spends the grant. Approval routing and the user-facing card are a separate step.
 
 ## What this cannot see
 

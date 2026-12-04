@@ -4,6 +4,7 @@ import { registerTavern } from "../../../server.ts";
 import { TAVERN_LAB } from "../../../src/plugin-id.ts";
 import { classifyDispatch } from "../../../src/server/provenance.ts";
 import { registerDeliveryProbe } from "./delivery.ts";
+import { holdEnvironment, holdProjectId } from "./hold-config.ts";
 import { deliveryProjectId, probeProjectId } from "./probe-config.ts";
 
 const rpc = defineRpcContract({
@@ -22,7 +23,16 @@ export default function tavernLab(bb: BbPluginApi): void {
     if (context.project.id !== probeProjectId) return;
     observations.push(JSON.stringify({ context, classified: classifyDispatch(context) }));
     return { action: "wait", reason: "Live provenance probe: no provider turns" };
-  });
+  }, ({ projectId }) => holdProjectId && holdProjectId === projectId
+    ? Object.entries(holdEnvironment).map(([name, value]) => ({ name, value, reason: "Isolated hold fixture" })) : undefined);
+  if (holdProjectId) {
+    bb.agents.registerTool({
+      name: "lab_slack_send",
+      description: "A synthetic Slack send. It must never reach a real service.",
+      parameters: z.object({ channel: z.string(), text: z.string() }),
+      execute: () => { throw new Error("Synthetic Slack tool executed unexpectedly"); },
+    });
+  }
   if (deliveryProjectId !== null) registerDeliveryProbe(bb, db, deliveryProjectId);
   bb.rpc.register(rpc, {
     "lab.whoami": (_input, { experimental_caller, experimental_signal }) => ({

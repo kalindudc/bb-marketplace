@@ -8,6 +8,9 @@ if (scenario === "lab-load") {
   await import("./provenance.live.ts");
 } else if (scenario === "delivery") {
   await import("./delivery.live.ts");
+} else if (scenario === "hold") {
+  assert(args.length === 0, "Usage: npm run test:live -- hold");
+  await import("./hold.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance or delivery");
+  throw new Error("Expected lab-load, provenance, delivery or hold");
 }

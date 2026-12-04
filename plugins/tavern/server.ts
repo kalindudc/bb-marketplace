@@ -5,6 +5,7 @@ import { z } from "zod";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
 import { createDispatchHandler } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
+import { registerGuardEnv } from "./src/server/guard/env.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
@@ -17,11 +18,13 @@ export function registerTavern(
   bb: BbPluginApi,
   identity: PluginIdentity,
   probe?: (context: MessageDispatchHookContext) => MessageDispatchHookDecision | undefined,
+  labEnv?: Parameters<typeof registerGuardEnv>[3],
 ): ReturnType<typeof openDatabase> {
   if (bb.pluginId !== identity.pluginId) {
     throw new Error(`Tavern expected ${identity.pluginId}, but BB loaded ${bb.pluginId}`);
   }
   const db = openDatabase(bb.storage);
+  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv);
   registerTavernTools(identity, bb.agents);
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
@@ -29,7 +32,7 @@ export function registerTavern(
   );
   bb.experimental_hooks.on("message.dispatch", (context) => {
     const decision = dispatch(context);
-    return probe?.(context) ?? decision;
+    return probe?.(context) ?? decision ?? prepareGuard(context);
   });
   const reconcileFailures = observeFailures(bb, db);
   bb.background.service("outbox", {
