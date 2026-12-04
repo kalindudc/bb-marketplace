@@ -10,7 +10,7 @@
   "bb": {
     "name": "Tavern",
     "description": "Keep quests, outposts and their workers organized around a quest ledger.",
-    "branding": { "icon": "ScrollText" },
+    "branding": { "icon": "ScrollText", "experimental_icons": { "journal": "./icons/journal.svg" } },
     "server": "./server.ts",
     "host": "./host.ts",
     "app": "./app.tsx",

@@ -222,4 +222,5 @@ export const MIGRATIONS = [
     prepared INTEGER NOT NULL DEFAULT 0
   );`,
   `ALTER TABLE verdicts ADD COLUMN maker_confirmed INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE journal ADD COLUMN activity TEXT NOT NULL DEFAULT '{"redo":[],"history":[]}';`,
 ] as const;

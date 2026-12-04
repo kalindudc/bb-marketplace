@@ -58,6 +58,37 @@ it("drops undo on archive, refuses edits there and does not restore undo on unar
   expect(() => journal.undo("test")).toThrow(/Nothing to undo/);
 });
 
+it("keeps redo bounded with undo, restores entry stamps, and drops redo on a new write or archive", () => {
+  const id = journal.add("test", { text: "proof" });
+  journal.editFromClient("test", { action: "done", id });
+  journal.undo("test");
+  expect(journal.notebook("test")).toMatchObject({ canRedo: true, entries: [{ status: "todo", doneAt: null }] });
+  const restarted = createJournalStore(db, () => undefined, () => 99);
+  restarted.editFromClient("test", { action: "redo" });
+  expect(restarted.notebook("test")).toMatchObject({ canRedo: false, entries: [{ status: "done", doneAt: 0 }] });
+  restarted.undo("test");
+  restarted.editFromClient("test", { action: "note", id, text: "new branch" });
+  expect(() => restarted.editFromClient("test", { action: "redo" })).toThrow(/Nothing to redo/);
+  restarted.undo("test");
+  restarted.archive("test");
+  expect(restarted.notebook("test")).toMatchObject({ readOnly: true, canUndo: false, canRedo: false });
+  restarted.unarchive("test");
+  expect(() => restarted.editFromClient("test", { action: "redo" })).toThrow(/Nothing to redo/);
+});
+
+it("reads existing undo patches without inventing when they happened", () => {
+  const old = [{ id: "000001", text: "legacy", status: "todo", parent: null, owner: null, notes: "", evidence: [] }];
+  db.prepare("INSERT INTO journal (thread_id, entries, undo, next_id) VALUES (?, ?, ?, 2)").run("old",
+    JSON.stringify(old), JSON.stringify([[{ id: "000001", entry: null, index: -1 }]]));
+  expect(journal.notebook("old")).toMatchObject({ canUndo: true, canRedo: false,
+    entries: [{ id: "000001", createdAt: null }], history: [{ at: null, entryIds: ["000001"] }],
+  });
+  journal.undo("old");
+  expect(journal.read("old")).toEqual([]);
+  journal.editFromClient("old", { action: "redo" });
+  expect(journal.read("old")).toEqual(old);
+});
+
 it("copies fork entries but no undo or delegated ownership and leaves the original alone", () => {
   const a = journal.add("source", { text: "parent", owner: "thr_leaf" });
   const b = journal.add("source", { text: "step", parent: a });

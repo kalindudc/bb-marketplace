@@ -1,0 +1,180 @@
+/* Tavern kit: tokens and shared primitives. "A warm tavern at work": day in light themes, lantern-lit at night.
+   Only bb theme tokens, mixed under --tavern-* names; square corners and the theme's font come from the host. */
+.tavern {
+  --tavern-teal: var(--timeline-accent);
+  --tavern-plum: var(--pr-merged);
+  --tavern-ink: color-mix(in oklab, var(--foreground) 90%, var(--timeline-accent));
+  --tavern-muted: color-mix(in oklab, var(--muted-foreground) 78%, var(--foreground));
+  --tavern-line: var(--border-seam, var(--border));
+  --tavern-control-compact: 24px;
+  --tavern-control-standard: 30px;
+  --tavern-raised: var(--card);
+  --tavern-recessed: color-mix(in oklab, var(--background) 60%, var(--surface-recessed-solid, var(--muted)));
+  --tavern-ease: cubic-bezier(.2, .8, .2, 1);
+  /* Motion (motion.ts holds the budgets): moves between places, and the three durations; 1200 ms is the cap for the two moments. */
+  --tavern-ease-move: cubic-bezier(.65, 0, .35, 1);
+  --tavern-dur-cue: 300ms;
+  --tavern-dur-move: 450ms;
+  /* The hearth's fire is the theme's primary ("busy" everywhere); banked mixes in the muted ink. Both hold 3:1 on every board and notice surface. */
+  --tavern-wax: color-mix(in oklab, var(--primary) 86%, var(--pr-merged));
+  --tavern-you: var(--attention);
+  --tavern-you-fill: color-mix(in oklab, var(--attention) 12%, var(--card));
+  --tavern-hover: var(--state-hover, color-mix(in oklab, var(--foreground) 8%, transparent));
+  /* A control inside a hoverable row: a step above --tavern-hover, so it reads as its own target. */
+  --tavern-inner-hover: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --tavern-lantern: transparent;
+  --tavern-shadow: color-mix(in oklab, var(--foreground) 40%, transparent);
+  --tavern-blocked: var(--warning-text, var(--warning));
+  --tavern-bad: var(--destructive-text, var(--destructive));
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  min-width: 0;
+}
+/* The journal's page (README "Journal paper"). bb's --warning is warm in every theme (wax is aqua in gruvbox dark); 3% keeps every text on it,
+   hover and the current row included, at 4.95:1 or better (gruvbox dark's --tavern-bad on the current row is the lowest). Measured: design/alive/paper.md. */
+.tavern {
+  --tavern-paper: color-mix(in oklab, var(--warning) 3%, var(--background));
+  --tavern-paper-rule: color-mix(in oklab, var(--foreground) 9%, var(--tavern-paper));
+  --tavern-paper-spine: color-mix(in oklab, var(--foreground) 22%, var(--tavern-paper));
+  --tavern-paper-lantern: transparent;
+}
+html.dark .tavern { --tavern-paper-lantern: var(--tavern-glow-chat); }
+html.dark .tavern { --tavern-lantern: color-mix(in oklab, var(--attention) 13%, transparent); --tavern-shadow: color-mix(in oklab, var(--background) 70%, transparent); }
+.tavern, .tavern * { box-sizing: border-box; }
+.tavern :is(h2, h3, h4, p, ul, ol, dl, dd, figure) { margin: 0; }
+.tavern :is(ul, ol) { padding: 0; list-style: none; }
+.tavern h2 { font-size: 13px; font-weight: 700; }
+.tavern h3 { font-size: 12px; font-weight: 700; }
+.tavern .m { color: var(--tavern-muted); }
+.tavern .small { font-size: 12px; }
+.tavern .num { font-variant-numeric: tabular-nums; }
+.tavern .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.tavern .anc { font-size: 11px; font-weight: 400; color: var(--tavern-muted); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.tavern .anc::before { content: "("; } .tavern .anc::after { content: ")"; }
+.tavern .lbl { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); }
+.tavern :is(code, pre) { font-family: var(--font-mono); font-size: 12px; }
+.tavern pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tavern a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); text-underline-offset: 2px; }
+.tavern :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--ring, var(--primary)); outline-offset: 1px; }
+.tavern :is(button, input, select, textarea) { font: inherit; color: inherit; }
+.tavern :is(input, select, textarea) { min-height: 28px; padding: 3px 7px; color: var(--foreground); background: var(--background); border: 1px solid var(--input); border-radius: var(--radius); max-width: 100%; font-size: 12px; }
+.tavern textarea { display: block; width: 100%; min-height: 56px; resize: vertical; }
+.tavern label { font-size: 12px; }
+.tavern summary { cursor: pointer; list-style: none; }
+.tavern summary::-webkit-details-marker { display: none; }
+.tavern .fold-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: var(--tavern-control-standard); overflow-wrap: anywhere; }
+.tavern .fold-summary > .act-i { width: 16px; height: 16px; color: inherit; }
+.tavern details[open] > .fold-summary > .act-i { transform: rotate(-90deg); }
+
+/* Buttons: native-weight chrome; .pri is the one main action, .seal the greenlight */
+.tavern .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--tavern-control-standard); padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--foreground); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none; }
+.tavern .btn.sm { min-height: var(--tavern-control-compact); padding: 0 8px; font-weight: 500; }
+.tavern .btn:hover:not(:disabled) { background: var(--tavern-hover); }
+.tavern .btn.pri { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.tavern .btn.pri:hover:not(:disabled) { background: color-mix(in oklab, var(--primary) 88%, var(--foreground)); }
+.tavern .btn.danger { border-color: var(--tavern-bad); color: var(--tavern-bad); }
+.tavern .btn.ghost { border-color: transparent; }
+.tavern .btn:disabled { opacity: .5; cursor: not-allowed; }
+.tavern .lnk { border: 0; background: none; padding: 0; color: var(--tavern-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.tavern .lnk:hover { color: var(--foreground); }
+.tavern .ibtn { position: relative; display: inline-grid; place-items: center; flex: none; width: var(--tavern-control-compact); height: var(--tavern-control-compact); padding: 0; border: 0; border-radius: var(--radius); background: transparent; color: var(--tavern-muted); cursor: pointer; }
+.tavern .ibtn:hover:not(:disabled), .tavern .ibtn[aria-expanded="true"] { background: var(--tavern-hover); color: var(--foreground); }
+.tavern .ibtn[aria-pressed="true"] { color: var(--tavern-blocked); }
+.tavern .ibtn:disabled { opacity: .35; cursor: not-allowed; }
+.tavern .tavern-glyph { flex: none; display: block; }
+.tavern .tavern-glyph.down { transform: rotate(90deg); }
+
+/* Overflow menu */
+.tavern .menu-anchor { position: relative; display: inline-flex; }
+/* A text menu trigger (Export ▾) is a target like any button: 24 px, 44 on touch. Icon triggers use .ibtn, sized there. */
+.tavern .menu-trigger { display: inline-flex; align-items: center; min-height: var(--tavern-control-compact); border: 0; background: none; padding: 0; cursor: pointer; }
+.tavern .tavern-menu { position: absolute; top: calc(100% + 4px); z-index: 60; min-width: 190px; padding: 4px; background: var(--popover); color: var(--popover-foreground, var(--foreground)); border: 1px solid var(--border); box-shadow: 0 12px 28px -14px var(--tavern-shadow); display: flex; flex-direction: column; }
+.tavern .tavern-menu.end { right: 0; } .tavern .tavern-menu.start { left: 0; }
+.tavern .tavern-menu { max-width: min(340px, calc(100vw - 24px)); }
+.tavern .tavern-menu [role=menuitem].rich { white-space: normal; min-width: 0; width: 100%; padding: 6px 8px; }
+.tavern .tavern-menu .menu-sep { height: 1px; margin: 4px 0; background: var(--tavern-line); }
+.tavern .tavern-menu [role^=menuitem] { display: flex; align-items: center; gap: 8px; min-height: var(--tavern-control-standard); padding: 0 8px; border: 0; background: none; text-align: left; font-size: 12px; cursor: pointer; color: inherit; white-space: nowrap; }
+.tavern .tavern-menu [role=menuitem] .gap { width: 14px; }
+.tavern .tavern-menu [role^=menuitem]:is(:hover, :focus-visible) { background: var(--tavern-hover); outline: none; }
+.tavern .tavern-menu [role=menuitem].danger { color: var(--tavern-bad); }
+.tavern .tavern-menu [role=menuitem]:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Tags and status */
+.tavern .smark { display: block; flex: none; overflow: visible; }
+.tavern .smark .box { fill: none; stroke: color-mix(in oklab, var(--foreground) 62%, transparent); stroke-width: 1.4; }
+.tavern .smark .fill { fill: var(--primary); }
+.tavern .smark .tick, .tavern .smark .bar { fill: none; stroke: var(--foreground); stroke-width: 1.9; stroke-linecap: square; }
+.tavern .smark.s-doing .box { stroke: var(--primary); }
+.tavern .smark.s-done .box { stroke: var(--foreground); }
+.tavern .smark.s-verified .box { fill: var(--tavern-wax); stroke: var(--tavern-wax); }
+.tavern .smark.s-verified .tick { stroke: var(--primary-foreground); }
+.tavern .smark.s-blocked .box { stroke: var(--tavern-blocked); stroke-dasharray: 2.4 1.6; }
+.tavern .smark.s-blocked .bar { stroke: var(--tavern-blocked); }
+.tavern .smark.s-rejected .box, .tavern .smark.s-rejected .tick { stroke: var(--tavern-bad); }
+.tavern .evidence-list { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.tavern .evidence-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: baseline; }
+.tavern .evidence-list .ek { font-size: 11px; color: var(--tavern-muted); min-width: 52px; }
+.tavern .evidence-list .er { min-width: 0; display: flex; gap: 6px; align-items: baseline; }
+.tavern .evidence-list .er :is(a, code) { flex: 1 1 0; width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tavern .evidence-list .exit { font-size: 11px; white-space: nowrap; }
+.tavern .evidence-list .exit.bad { color: var(--tavern-bad); }
+.tavern .evidence-list .ed { grid-column: 2; min-width: 0; overflow-wrap: anywhere; color: var(--tavern-muted); font-size: 11px; }
+.tavern.problem, .tavern .problem { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 10px; border: 1px solid var(--destructive); border-left-width: 3px; background: var(--card); font-size: 12px; }
+.tavern .loading { padding: 8px 12px; font-size: 12px; }
+
+@media (pointer: coarse), (max-width: 560px) {
+  .tavern { --tavern-control-compact: 44px; --tavern-control-standard: 44px; }
+  .tavern :is(input, select) { min-height: 44px; font-size: 16px; }
+  .tavern .tavern-menu [role^=menuitem] { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .tavern, .tavern::before, .tavern::after, .tavern *, .tavern *::before, .tavern *::after { animation: none !important; transition: none !important; } }
+
+/* ---- Elevation: five levels, one surface, line and shadow each. bb's themes set their own shadows to none, so Tavern draws its own.
+   Light themes shade with the foreground; dark themes shade with black, because no theme colour is darker than its background,
+   and add a faint top highlight so raised edges still read. This is the only place a colour outside the theme tokens is allowed. ---- */
+.tavern {
+  --tavern-shade-1: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --tavern-shade-2: color-mix(in oklab, var(--foreground) 16%, transparent);
+  --tavern-shade-3: color-mix(in oklab, var(--foreground) 24%, transparent);
+  --tavern-highlight: transparent;
+  --tavern-elev-recessed-bg: var(--tavern-recessed);
+  --tavern-elev-recessed-shadow: inset 0 1px 3px var(--tavern-shade-1);
+  --tavern-elev-raised-bg: var(--card);
+  --tavern-elev-raised-shadow: 0 1px 0 var(--tavern-shade-1), 0 3px 8px -3px var(--tavern-shade-2);
+  /* A card that sits on a card: its own surface and a firmer line, no shadow. By day a near-white sheet, by night a darker panel, so the glow
+     (which darkens the parent by day and lightens it by night) only widens the difference. */
+  /* Lantern glow: a warm radial light on main cards and the board. Day is a faint wash; night is the lantern. */
+  --tavern-glow: color-mix(in oklab, var(--attention) 7%, transparent);
+  /* Chat cards sit in the conversation: their glow is barely there. */
+  --tavern-glow-chat: color-mix(in oklab, var(--attention) 3%, transparent);
+  /* Wide surfaces (the map) light a whole screen: by day the same peak over that much area reads as a tinted page, so it is quieter. */
+}
+/* Day glow is the inverse of the night lantern: a light card is already the lightest thing on screen, so by day the glow darkens and warms
+   (an ember on paper) where by night it lightens. Light themes darken every accent to pass as text, so the day tint is its own colour:
+   the theme's attention hue at a mid lightness and high chroma. Measured at the peak in gruve light and bb's default light: cards ΔE2000
+   10 to 13 and luminance -19%, chat ΔE 4.9 to 6.8 and -10%; all text over the peak 4.5:1 or more (wax 4.7, muted 5.4). Night is unchanged. */
+@supports (color: oklch(from red l c h)) {
+  .tavern {
+    --tavern-glow-tint: oklch(from var(--attention) 0.68 0.14 h);
+    --tavern-glow: color-mix(in oklab, var(--tavern-glow-tint) 22%, transparent);
+    --tavern-glow-chat: color-mix(in oklab, var(--tavern-glow-tint) 10%, transparent);
+  }
+}
+html.dark .tavern {
+  --tavern-shade-1: color-mix(in oklab, black 30%, transparent);
+  --tavern-shade-2: color-mix(in oklab, black 45%, transparent);
+  --tavern-shade-3: color-mix(in oklab, black 58%, transparent);
+  --tavern-highlight: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --tavern-elev-recessed-bg: color-mix(in oklab, var(--background) 82%, black);
+  --tavern-elev-recessed-shadow: inset 0 2px 4px var(--tavern-shade-2), inset 0 0 0 1px var(--tavern-shade-1);
+  --tavern-elev-raised-shadow: inset 0 1px 0 var(--tavern-highlight), 0 1px 0 var(--tavern-shade-1), 0 4px 10px -3px var(--tavern-shade-2);
+  --tavern-glow: var(--tavern-lantern);
+  --tavern-glow-chat: color-mix(in oklab, var(--attention) 5%, transparent);
+  /* bb's destructive text is 3.4:1 on gruvbox dark's card and 4.7:1 on gruve dark's. Mixed toward the foreground it passes on every plain
+     surface (5.5 to 7.6:1 in gruve dark, 4.5 to 6.7:1 in gruvbox dark) and still reads red. Light themes keep bb's colour (5.2:1 or more). */
+  --tavern-bad: color-mix(in oklab, var(--destructive-text, var(--destructive)) 70%, var(--foreground));
+}
+.tavern :is(.elev-recessed, .party, .tw-lane) { background: var(--tavern-elev-recessed-bg); box-shadow: var(--tavern-elev-recessed-shadow); }
+.tavern .journal-entry.open { box-shadow: var(--tavern-elev-raised-shadow); }

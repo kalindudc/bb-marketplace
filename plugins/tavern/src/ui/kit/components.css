@@ -1,0 +1,50 @@
+.tavern.journal { display: flex; flex-direction: column; min-height: 100%; font-size: 13px; }
+.tavern .journal-head { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 8px; background: var(--background); border-bottom: 1px solid var(--tavern-line); }
+.tavern .journal-title { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.tavern .journal-title h2 { flex: 1; min-width: 0; }
+.tavern .narrow-only { display: none; }
+@media (max-width: 760px) { .tavern .narrow-only { display: inline-flex; } }
+/* Segmented control: one bordered group (.segc, role group) of .seg buttons split by hairlines; the current one is filled, bold and underlined. "More" (.seg-more) sits outside the group as a quiet link. */
+.tavern .segc { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--tavern-line); background: var(--tavern-elev-raised-bg); }
+.tavern .seg { display: inline-flex; align-items: center; gap: 5px; min-height: var(--tavern-control-compact); padding: 0 9px; border: 0; background: transparent; font: inherit; font-size: 12px; color: var(--tavern-muted); cursor: pointer; white-space: nowrap; }
+.tavern .seg + .seg { box-shadow: inset 1px 0 0 var(--tavern-line); }
+.tavern .seg .num { font-size: 11px; color: var(--tavern-muted); }
+.tavern .seg:hover { background: var(--tavern-hover); color: var(--foreground); }
+.tavern .seg[aria-pressed="true"] { color: var(--foreground); background: var(--surface-selected); font-weight: 700; box-shadow: inset 0 -2px 0 var(--primary); }
+/* On the selected fill (a pressed segment, a selected or current row), muted text mixes further toward the foreground, as the glow lift
+   does: plain --tavern-muted measures 4.32:1 there in gruvbox dark (Steve's machines audit). 47% of the muted colour is the 60% mix of
+   --tavern-muted with the foreground, written from --muted-foreground because a property can't be mixed from itself. */
+/* The page's --tv-text-2 is computed from --tavern-muted higher up, so it is re-pointed here too, or page text keeps the old colour. */
+.tavern :is(.seg[aria-pressed="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"])) { --tavern-muted: color-mix(in oklab, var(--muted-foreground) 47%, var(--foreground)); --tv-text-2: var(--tavern-muted); }
+.tavern .seg + .seg[aria-pressed="true"] { box-shadow: inset 1px 0 0 var(--tavern-line), inset 0 -2px 0 var(--primary); }
+.tavern .seg[aria-pressed="true"] .num { color: var(--foreground); }
+.tavern .seg-more { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 4px; font-size: 12px; color: var(--tavern-muted); cursor: pointer; white-space: nowrap; }
+.tavern .fold { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 6px; border: 0; background: none; color: var(--tavern-muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.tavern .fold:hover { color: var(--foreground); }
+.tavern .lnk-btn { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 6px; border: 0; background: transparent; color: var(--foreground); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tavern .journal-title h2 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.tavern .journal-title h2 .anc { white-space: normal; }
+.tavern.journal { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+/* ---- Journal tally and ribbon (README "Journal tally and ribbon") ---- */
+.tavern .tally-slot { display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 0; }
+.tavern .tally { display: block; flex: none; overflow: visible; }
+.tavern .tally .tl { stroke-width: 2; stroke-linecap: butt; fill: none; }
+/* Only finished entries are chalked up; what is still open, blocked or rejected is counted in words beside the tally. */
+.tavern .tally .tl.d { stroke: var(--foreground); }
+/* A Warden-verified entry's stroke: wax and heavier, so it reads apart from a ticked one in every theme, not by colour alone. */
+.tavern .tally .tl.d.v { stroke: var(--tavern-wax); stroke-width: 2.75; }
+/* The journal's one-shot cues (journal-cues.ts, README "Journal motion"). The new stroke is drawn: it scales along its own line from its start
+   point (the README's one exception to scale outside the moments), with a constant width, and fades in over the first third. */
+.tavern .tally line { vector-effect: non-scaling-stroke; }
+.tavern .tally line.mo-chalk { transform-box: fill-box; transform-origin: 50% 0; animation: tavern-chalk 180ms cubic-bezier(.45, 0, .25, 1) 1 both; }
+.tavern .tally line.mo-slash { transform-box: fill-box; transform-origin: 0 100%; animation: tavern-slash 180ms cubic-bezier(.45, 0, .25, 1) 1 both; }
+.tavern .smark.mo-verified { animation: tavern-verified 260ms var(--tavern-ease) 1 both; }
+@keyframes tavern-chalk { from { opacity: 0; transform: scaleY(0); } 33% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes tavern-slash { from { opacity: 0; transform: scale(0); } 33% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes tavern-verified { from { opacity: .2; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+.tavern .tally-fold { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.tavern .tally-fold .gate { width: 9px; height: 12px; }
+.tavern .tally-fold .gate line { stroke: var(--foreground); stroke-width: 1.6; }
+.tavern .ribbon { display: block; flex: none; background: var(--primary); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4px), 0 100%); }
+.tavern .ribbon.row { position: absolute; left: 0; top: 0; width: 7px; height: calc(100% + 6px); z-index: 1; }
+.tavern .ribbon.mark { width: 7px; align-self: stretch; margin-right: 3px; }
