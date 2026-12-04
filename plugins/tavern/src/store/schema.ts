@@ -124,4 +124,23 @@ export const MIGRATIONS = [
     key TEXT PRIMARY KEY NOT NULL,
     value TEXT NOT NULL
   );`,
+  `CREATE TABLE seen_dispatch_rows (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    thread_id TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, row_id)
+  );
+  CREATE INDEX seen_dispatch_rows_expiry ON seen_dispatch_rows(at);
+  CREATE TABLE typed_messages (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    thread_id TEXT NOT NULL,
+    row_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    last_assistant_text TEXT,
+    PRIMARY KEY (thread_id, row_id),
+    FOREIGN KEY (thread_id, row_id) REFERENCES seen_dispatch_rows(thread_id, row_id) ON DELETE CASCADE
+  );`,
 ] as const;

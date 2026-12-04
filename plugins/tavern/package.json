@@ -17,7 +17,7 @@
   "scripts": {
     "build": "bb plugin build",
     "test": "vitest run",
-    "test:live": "node test/live/lab-load.live.ts",
+    "test:live": "node test/live/run.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

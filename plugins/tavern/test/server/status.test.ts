@@ -19,6 +19,19 @@ it.each([["tavern", tavern], ["tavern-lab", lab]] as const)("registers status un
   try {
     await plugin(bb);
     expect(await harness.behavior.callRpc("status", null)).toEqual({ pluginId, ready: true });
+    if (pluginId === "tavern-lab") {
+      expect(await harness.behavior.callRpc("lab.whoami", null)).toEqual({
+        experimental_caller: { kind: "client" }, experimental_signal: { aborted: false, reason: null },
+      });
+      expect(await harness.behavior.callRpc("lab.whoami", null, {
+        experimental_caller: { kind: "plugin", pluginId: "test-caller" },
+      })).toEqual({
+        experimental_caller: { kind: "plugin", pluginId: "test-caller" },
+        experimental_signal: { aborted: false, reason: null },
+      });
+    } else {
+      expect(harness.inspection.registrations.rpcMethods).not.toContain("lab.whoami");
+    }
     expect(bb.storage.database().prepare("SELECT name FROM sqlite_master WHERE name = 'quests'").get())
       .toEqual({ name: "quests" });
   } finally {

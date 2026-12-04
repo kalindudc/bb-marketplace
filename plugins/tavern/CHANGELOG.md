@@ -4,7 +4,7 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 ## Unreleased
 
-Tavern 0.5.0 is being rebuilt from the ground up.
+Tavern 0.5.0 is being rebuilt from the ground up. The new message store keeps recent provenance for quest threads. BB 0.50.1 does not distinguish a typed follow-up from an unscoped command-line send, so neither counts as an approval in this build.
 
 ## 0.4.0 (2026-12-04)
 

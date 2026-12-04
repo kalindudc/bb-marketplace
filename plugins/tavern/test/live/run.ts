@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+
+const [scenario = "lab-load", ...args] = process.argv.slice(2);
+if (scenario === "lab-load") {
+  assert(args.length === 0, "Usage: npm run test:live -- lab-load");
+  await import("./lab-load.live.ts");
+} else if (scenario === "provenance") {
+  await import("./provenance.live.ts");
+} else {
+  throw new Error("Expected lab-load or provenance");
+}
