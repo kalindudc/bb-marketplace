@@ -4,7 +4,7 @@ Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. 
 
 The **Keeper model** and **Keeper reasoning** settings control new Keeper threads. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
 
-The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger can be read in sections: plan, asks, held acts, workers, verdicts, and recent history. The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It closes with a summary, evidence or "not met" for each done-when, and any unfinished work. Tavern records the verdicts and used grants it observed separately.
+The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger can be read in sections: plan, asks, held acts, workers, verdicts, and recent history. The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It closes with a summary, evidence or "not met" for each done-when, and any unfinished work. Tavern records the verdicts and used grants it observed separately.
 
 `bb tavern status` (also `bb tavern quests`) lists quest standings. Add `--quest <quest-id>` for one quest. The standing may be Done, Needs you, Blocked, Paused, or On track. A quest that needs you can still be paused. Use **Blocked after (minutes)** to tune when inactivity with open steps counts as blocked. Use `bb tavern pause status` to see which threads are still stopping.
 

@@ -1,5 +1,9 @@
 import { defineRpcContract, experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { answerInput, AskRefusal, askId, askVersion, askView } from "../core/ask.ts";
+import type { Asks } from "./asks.ts";
+import { cardTag } from "./authority-rpc.ts";
+import type { Authority } from "./guard/route.ts";
 import type { QuestId } from "../core/ids.ts";
 import { STANDINGS } from "../core/standing.ts";
 import type { QuestService } from "./quests.ts";
@@ -28,7 +32,7 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService) {
       ...started, state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(),
       keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
       lastActivityAt: z.number(), quiet: z.boolean(),
-    })) },
+    })), tags: () => [ASKS_TAG] },
   });
   const clientOnly = (kind: string) => {
     if (kind !== "client") {
@@ -47,6 +51,54 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService) {
     "quest.status": ({ questId }) => quests.status(questId),
   });
 }
+export const ASKS_TAG = "asks";
+export const askTag = (id: string) => `ask:${id}`;
+export const askRpc = defineRpcContract({
+  "ask.list": {
+    input: scope,
+    output: z.array(askView), tags: () => [ASKS_TAG],
+  },
+  "ask.get": {
+    input: z.union([z.strictObject({ id: askId, threadId: z.string().optional() }), z.strictObject({ heldThreadId: z.string().min(1) })]),
+    output: askView.nullable(), tags: (input) => "id" in input ? [askTag(input.id)] : [cardTag(input.heldThreadId)],
+  },
+  "ask.answer": {
+    input: z.strictObject({ id: askId, version: askVersion, answer: answerInput }),
+    output: askView,
+  },
+});
+
+export function registerAskRpc(bb: BbPluginApi, asks: Asks, authority: Authority) {
+  const client = (kind: string) => {
+    if (kind !== "client") throw new experimental_PluginRpcRefusal({
+      code: "forbidden", message: "Use the Tavern client to view or answer an ask.",
+    });
+  };
+  bb.rpc.register(askRpc, {
+    "ask.list": ({ questId }, { experimental_caller }) => {
+      client(experimental_caller.kind);
+      return asks.list(questId);
+    },
+    "ask.get": (input, { experimental_caller }) => {
+      client(experimental_caller.kind);
+      return "id" in input ? asks.get(input.id, input.threadId) : asks.heldCard(input.heldThreadId);
+    },
+    "ask.answer": ({ id, version, answer }, { experimental_caller }) => {
+      client(experimental_caller.kind);
+      try {
+        if (answer.action === "approve" || answer.action === "decline") {
+          authority.answerAsk(id, version, answer.action, answer.note);
+          return asks.get(id)!;
+        }
+        return asks.answer(id, version, answer);
+      } catch (error) {
+        if (!(error instanceof AskRefusal)) throw error;
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: error.message });
+      }
+    },
+  });
+}
+
 const hold = z.object({ since: z.number().nullable() }).nullable();
 const state = z.object({
   global: hold, quest: hold, stopping: z.array(z.string()), heldThreads: z.number(),

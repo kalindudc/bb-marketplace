@@ -9,6 +9,7 @@ import { JournalRefusal } from "./src/core/journal.ts";
 import { observeJournal } from "./src/server/journal-events.ts";
 import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
 import { createJournalStore } from "./src/store/journal.ts";
+import { createAsks } from "./src/server/asks.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
@@ -20,7 +21,7 @@ import { readGuardSettings } from "./src/server/guard/settings.ts";
 import { createQuestService } from "./src/server/quests.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
-import { registerPauseRpc, registerQuestRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
@@ -46,13 +47,15 @@ export function registerTavern(
   const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
   const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
   const quests = createQuestService(bb, db, identity, journal, settings.quests);
-  registerTavernCli(bb, identity, pause, journal, quests);
+  const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
+  const asks = createAsks(db, askChanged);
+  registerTavernCli(bb, identity, pause, journal, quests, asks);
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
   registerQuestRpc(bb, quests);
   const authority = createAuthority({
-    db, dataDir, identity, warn,
+    db, dataDir, identity, warn, askChanged,
     alwaysAsk: () => settings().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
     opened: (threadId) => {
       void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
@@ -64,6 +67,7 @@ export function registerTavern(
       }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
     },
   });
+  registerAskRpc(bb, asks, authority);
   const registry = registerTavernTools(identity, bb.agents, authority, {
     store: journal,
     questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,
@@ -79,14 +83,14 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests);
+  }, quests, asks);
   const instructions = keeperInstructions(identity, import.meta.url);
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
     (questId) => instructions(questId, settings().houseRules));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
-    pause, authority.reply,
+    pause, authority.reply, asks.reply,
   );
   for (const event of ["thread.created", "experimental_thread.parentChanged"] as const) {
     bb.events.on(event, ({ thread }) => {
@@ -134,6 +138,7 @@ export function registerTavern(
       const steps = [
         ["pause", () => pause.sweep(signal)],
         ["authority", authority.sweep],
+        ["ask defaults", asks.sweepDefaults],
         ["failures", () => reconcileFailures(signal)],
         ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn)],
       ] as const;

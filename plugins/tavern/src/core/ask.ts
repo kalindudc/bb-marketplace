@@ -1,0 +1,68 @@
+import { z } from "zod";
+import { HELD_KINDS } from "./held-acts.ts";
+
+export const OWN_WORDS = "In my own words";
+export const ASK_DIRECTIVE = "tavern-ask";
+export const askId = z.uuid();
+export const askVersion = z.number().int().positive();
+const text = z.string().trim().min(1);
+const option = z.object({ label: text, detail: text });
+const pick = z.number().int().min(1).max(3);
+export const draftFields = {
+  question: text, why: text, options: z.array(option).min(1).max(3), recommendation: pick,
+  meanwhile: text, defaultAt: z.number().int().positive().optional(),
+};
+export const askDraft = z.strictObject(draftFields)
+  .refine(({ options, recommendation }) => recommendation <= options.length, "Recommend one of the listed options.");
+export type AskDraft = z.output<typeof askDraft>;
+
+export const answerInput = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("option"), option: pick, note: text.optional() }),
+  z.strictObject({ action: z.literal("words"), text }),
+  z.strictObject({ action: z.enum(["approve", "decline"]), note: text.optional() }),
+]);
+export type AnswerInput = z.output<typeof answerInput>;
+export const receipt = z.object({
+  by: z.enum(["user", "default"]), surface: z.enum(["card", "thread", "timer"]), at: z.number(),
+  text: z.string(), option: pick.optional(), note: z.string().optional(),
+});
+export type Receipt = z.output<typeof receipt>;
+export const exactCard = z.object({
+  kind: z.enum(HELD_KINDS), target: z.string(), command: z.string(), cwd: z.string(),
+  actor: z.string(), check: z.string().nullable(), canReply: z.boolean(),
+  state: z.enum(["waiting", "approved", "declined", "escalated", "used", "expired"]),
+  expiresAt: z.number().nullable(),
+});
+export const askView = z.object({
+  id: askId, questId: z.string(), threadId: z.string(), asker: z.string(), createdAt: z.number(),
+  question: z.string(), why: z.string(), meanwhile: z.string(), options: z.array(option),
+  recommendation: pick.nullable(), custom: z.literal(OWN_WORDS), defaultAt: z.number().nullable(),
+  version: askVersion, status: z.enum(["open", "answered", "withdrawn", "expired"]),
+  withdrawnReason: z.string().nullable(), replacedBy: askId.nullable(), answer: receipt.nullable(),
+  exact: exactCard.nullable(),
+});
+export type AskView = z.output<typeof askView>;
+
+export class AskRefusal extends Error {}
+
+export function plainReceipt(
+  ask: Pick<AskView, "options">, input: AnswerInput, surface: Receipt["surface"], at: number,
+): Receipt {
+  const author = { by: surface === "timer" ? "default" as const : "user" as const, surface, at };
+  if (input.action === "words") return { ...author, text: input.text };
+  if (input.action === "option") {
+    const option = ask.options[input.option - 1];
+    if (option) return { ...author, option: input.option, text: option.label, ...(input.note && { note: input.note }) };
+  }
+  throw new AskRefusal("Choose an option on this ask or answer in your own words.");
+}
+
+export function threadAnswer(text: string) {
+  const match = /^answer ([0-9a-f-]+) v([1-9][0-9]*)(?: option ([123]))?:\s*([\s\S]*)$/i.exec(text.trim());
+  if (!match || !askId.safeParse(match[1]).success || !askVersion.safeParse(Number(match[2])).success) return;
+  const value = match[4].trim();
+  const input: AnswerInput = match[3]
+    ? { action: "option", option: Number(match[3]), ...(value && { note: value }) }
+    : { action: "words", text: value };
+  return { id: match[1].toLowerCase(), version: Number(match[2]), input };
+}

@@ -30,6 +30,13 @@ export function readHeld(db: Database, id: string): HeldAct | undefined {
   return row && decode(row);
 }
 
+export function readHeldByIds(db: Database, ids: string[]): Map<string, HeldAct> {
+  if (!ids.length) return new Map();
+  const rows = db.prepare<[string], Row>(`SELECT ${fields} FROM held_acts WHERE id IN (SELECT value FROM json_each(?))`)
+    .all(JSON.stringify(ids));
+  return new Map(rows.map((row) => [row.id, decode(row)]));
+}
+
 export function approvedForCall(db: Database, actor: ThreadId, digest: string): HeldAct | undefined {
   const row = db.prepare<[ThreadId, string], Row>(`SELECT ${fields} FROM held_acts
     WHERE actor_thread_id = ? AND digest = ? AND state = 'approved'`).get(actor, digest);

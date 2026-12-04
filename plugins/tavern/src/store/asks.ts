@@ -1,22 +1,98 @@
-import type { QuestId } from "../core/ids.ts";
+import { randomUUID } from "node:crypto";
+import { AskRefusal, OWN_WORDS, type AskView, type Receipt } from "../core/ask.ts";
+import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
 import { enqueueWake } from "./outbox.ts";
 
-export function applyAskAnswer(
-  db: Database, input: { questId: QuestId; askId: string; version: number; answer: string }, at: number,
-): boolean {
-  const { questId, askId, version, answer } = input;
-  return db.transaction(() => {
-    const updated = db.prepare(`
-      UPDATE asks SET answer = ? WHERE quest_id = ? AND id = ? AND version = ? AND answer IS NULL
-    `).run(answer, questId, askId, version);
-    if (!updated.changes) return false;
-    appendHistory(db, { questId, at, kind: "ask-answered", detail: { askId, version, answer } });
-    const queued = enqueueWake(db, {
-      id: `ask-answer:${askId}:${version}`, questId, kind: "answer", event: `Ask ${askId} was answered: ${answer}`,
-    }, at);
-    if (!queued) throw new Error("Answer already has a delivery");
-    return true;
+export type StoredAsk = Omit<AskView, "questId" | "status" | "exact"> & { questId: QuestId; heldActId: string | null };
+type Insert = Pick<StoredAsk, "questId" | "threadId" | "asker" | "createdAt" | "question" | "why" | "options" |
+  "recommendation" | "meanwhile" | "defaultAt" | "heldActId" | "version">;
+
+const fields = `id, quest_id AS questId, asker_thread_id AS threadId, asker, created_at AS createdAt,
+  question, why, options, CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
+  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer`;
+type Row = Omit<StoredAsk, "options" | "answer" | "custom"> & { options: string; answer: string | null };
+const decode = (row: Row): StoredAsk => ({
+  ...row, options: JSON.parse(row.options), answer: row.answer === null ? null : JSON.parse(row.answer), custom: OWN_WORDS,
+});
+const open = "answer IS NULL AND withdrawn_reason IS NULL";
+const deadlineId = (id: string) => `ask-default:${id}`;
+
+export function readAsk(db: Database, id: string): StoredAsk | undefined {
+  const row = db.prepare<[string], Row>(`SELECT ${fields} FROM asks WHERE id = ?`).get(id);
+  return row && decode(row);
+}
+
+export function latestHeldAsk(db: Database, heldActId: string): StoredAsk | undefined {
+  const row = db.prepare<[string], Row>(
+    `SELECT ${fields} FROM asks WHERE held_act_id = ? ORDER BY version DESC LIMIT 1`,
+  ).get(heldActId);
+  return row && decode(row);
+}
+
+export function lastHeldAsk(db: Database, threadId: ThreadId): StoredAsk | undefined {
+  const row = db.prepare<[ThreadId], Row>(`SELECT ${fields} FROM asks WHERE held_act_id IS NOT NULL AND asker_thread_id = ?
+    ORDER BY rowid DESC LIMIT 1`).get(threadId);
+  return row && decode(row);
+}
+
+export function readOpenAsks(db: Database, questId?: QuestId): StoredAsk[] {
+  return db.prepare<[QuestId | null, QuestId | null], Row>(
+    `SELECT ${fields} FROM asks WHERE ${open} AND (? IS NULL OR quest_id = ?) ORDER BY created_at, rowid`,
+  ).all(questId ?? null, questId ?? null).map(decode);
+}
+
+export function insertAsk(db: Database, input: Insert): StoredAsk {
+  if (input.heldActId && input.defaultAt !== null) throw new AskRefusal("An exact act cannot have a timed default.");
+  const id = randomUUID();
+  db.transaction(() => {
+    db.prepare(`INSERT INTO asks (id, quest_id, asker_thread_id, asker, created_at, question, why, options,
+      recommendation, meanwhile, default_at, held_act_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, input.questId, input.threadId, input.asker, input.createdAt, input.question, input.why, JSON.stringify(input.options),
+        input.recommendation, input.meanwhile, input.defaultAt, input.heldActId, input.version);
+    appendHistory(db, { questId: input.questId, at: input.createdAt, kind: "ask-opened", detail: { id, version: input.version } });
+    if (input.defaultAt !== null) enqueueWake(db, {
+      id: deadlineId(id), questId: input.questId, kind: "ask-default", event: id, notBefore: input.defaultAt,
+    }, input.createdAt);
+  }).immediate();
+  return readAsk(db, id)!;
+}
+
+export function requireOpenAsk(db: Database, id: string, version: number): StoredAsk {
+  const ask = readAsk(db, id);
+  if (!ask) throw new AskRefusal("This ask was not found.");
+  if (ask.version !== version) throw new AskRefusal(`Stale ask version. The card is v${ask.version}.`);
+  if (ask.withdrawnReason) throw new AskRefusal(`This ask was withdrawn: ${ask.withdrawnReason}${ask.replacedBy ? ` (replaced by ${ask.replacedBy})` : ""}`);
+  if (ask.answer) throw new AskRefusal(`Already answered: ${ask.answer.text} (${ask.answer.surface}, ${new Date(ask.answer.at).toISOString()}).`);
+  return ask;
+}
+
+function voidDefault(db: Database, id: string) {
+  db.prepare("DELETE FROM outbox WHERE id = ? AND state = 'pending'").run(deadlineId(id));
+}
+
+export function withdrawAsk(db: Database, ask: StoredAsk, reason: string, at: number, replacedBy: string | null = null): void {
+  db.transaction(() => {
+    const updated = db.prepare(`UPDATE asks SET withdrawn_reason = ?, replaced_by = ? WHERE id = ? AND version = ? AND ${open}`)
+      .run(reason, replacedBy, ask.id, ask.version);
+    if (updated.changes !== 1) throw new AskRefusal("This ask is no longer open.");
+    voidDefault(db, ask.id);
+    appendHistory(db, { questId: ask.questId, at, kind: "ask-withdrawn", detail: { id: ask.id, version: ask.version, reason, replacedBy } });
+  }).immediate();
+}
+
+export function applyAskAnswer(db: Database, ask: StoredAsk, answer: Receipt, wake: boolean): void {
+  db.transaction(() => {
+    const updated = db.prepare(`UPDATE asks SET answer = ? WHERE id = ? AND version = ? AND ${open}`)
+      .run(JSON.stringify(answer), ask.id, ask.version);
+    if (updated.changes !== 1) throw new AskRefusal("This ask is no longer open.");
+    voidDefault(db, ask.id);
+    appendHistory(db, { questId: ask.questId, at: answer.at, kind: "ask-answered",
+      detail: { askId: ask.id, version: ask.version, answer } });
+    if (wake && !enqueueWake(db, {
+      id: `ask-answer:${ask.id}`, questId: ask.questId, kind: "answer",
+      event: `Ask ${ask.id} v${ask.version} was answered: ${answer.text}${answer.note ? `\nNote: ${answer.note}` : ""}`,
+    }, answer.at)) throw new Error("Answer already has a delivery");
   }).immediate();
 }

@@ -22,7 +22,7 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
     return [role, tools.map(({ name }) => name).sort()];
   }));
   const expected = [`${identity.toolPrefix}grant`, identity.journalTool].sort();
-  const questKeeper = [...expected, ...["close", "ledger", "plan"].map((name) => identity.toolPrefix + name)].sort();
+  const questKeeper = [...expected, ...["ask", "close", "ledger", "plan"].map((name) => identity.toolPrefix + name)].sort();
   expect(names).toEqual(Object.fromEntries(roles.map((role) => [role, role === "questKeeper" ? questKeeper : expected])));
 });
 

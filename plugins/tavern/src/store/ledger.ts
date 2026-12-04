@@ -6,7 +6,10 @@ import { readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
 
 const sections = {
-  asks: "SELECT id, question, options, recommendation, meanwhile, version, held_act_id AS heldActId, answer FROM asks WHERE quest_id = ? ORDER BY answer IS NOT NULL, rowid DESC",
+  asks: `SELECT id, asker, asker_thread_id AS threadId, created_at AS createdAt, question, why, options,
+    CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
+    version, held_act_id AS heldActId, answer, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy
+    FROM asks WHERE quest_id = ? ORDER BY answer IS NOT NULL OR withdrawn_reason IS NOT NULL, rowid DESC`,
   held: `SELECT id, kind, target, actor_thread_id AS actorThreadId, approver, state, checked_by AS checkedBy
     FROM held_acts WHERE quest_id = ? ORDER BY state NOT IN ('waiting', 'escalated'), rowid DESC`,
   workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state
@@ -27,7 +30,7 @@ export function readLedger(db: Database, questId: QuestId, section: LedgerSectio
   const rows = db.prepare<[QuestId, number, number], Record<string, unknown>>(
     `${sections[section]} LIMIT ? OFFSET ?`,
   ).all(questId, size + 1, offset).map((row) => {
-    for (const field of ["options", "evidence", "detail"]) {
+    for (const field of ["options", "answer", "evidence", "detail"]) {
       const value = row[field];
       if (typeof value === "string") row[field] = JSON.parse(value);
     }
@@ -52,10 +55,9 @@ export function observedCloseFacts(db: Database, questId: QuestId) {
 }
 
 export function countOpenAsks(db: Database, questId: QuestId): number {
-  return db.prepare<[QuestId, QuestId], number>(`
-    SELECT (SELECT COUNT(*) FROM asks WHERE quest_id = ? AND answer IS NULL)
-      + (SELECT COUNT(*) FROM held_acts h WHERE h.quest_id = ? AND h.approver = 'user'
-        AND h.state IN ('waiting', 'escalated')
-        AND NOT EXISTS (SELECT 1 FROM asks a WHERE a.quest_id = h.quest_id AND a.held_act_id = h.id AND a.answer IS NULL))
-  `).pluck().get(questId, questId)!;
+  return db.prepare<[QuestId], number>(`
+    SELECT COUNT(*) FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
+    WHERE a.quest_id = ? AND a.answer IS NULL AND a.withdrawn_reason IS NULL
+      AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated'))
+  `).pluck().get(questId)!;
 }

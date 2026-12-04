@@ -45,9 +45,11 @@ export function recordDispatchRows(
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `);
     record((rowId) => lookup.get(threadId, rowId) !== undefined, (rowId, at, candidate) => {
-      if (at <= cutoff || at > now || !mark.run(questId, threadId, rowId, at).changes || !candidate) return false;
-      const digest = createHash("sha256").update(candidate.text.trim()).digest("hex");
-      insert.run(questId, threadId, rowId, at, candidate.text, digest, candidate.lastAssistantText);
+      if (at <= cutoff || at > now || !mark.run(questId, threadId, rowId, at).changes) return false;
+      if (candidate) {
+        const digest = createHash("sha256").update(candidate.text.trim()).digest("hex");
+        insert.run(questId, threadId, rowId, at, candidate.text, digest, candidate.lastAssistantText);
+      }
       return true;
     });
   })();

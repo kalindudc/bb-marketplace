@@ -3,7 +3,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { runOutbox, sweepOutbox } from "../../src/server/outbox.ts";
-import { applyAskAnswer } from "../../src/store/asks.ts";
+import { createAsks } from "../../src/server/asks.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { readHistory } from "../../src/store/history.ts";
 import { enqueueWake, readDelivery } from "../../src/store/outbox.ts";
@@ -166,39 +166,31 @@ it("honors a hold set while another row is in flight", async () => {
 });
 
 function seedAsk() {
-  db.prepare("INSERT INTO asks (id, quest_id, question, options, version) VALUES ('ask', ?, '?', '[]', 1)")
-    .run(quest.questId);
-  return { questId: quest.questId, askId: "ask", version: 1, answer: "yes" };
+  const asks = createAsks(db, () => {}, () => now);
+  const ask = asks.create("thr_a", {
+    question: "Keep the fixture?", why: "Your fixture.", meanwhile: "Keep working.",
+    options: [{ label: "yes", detail: "Keep it." }], recommendation: 1,
+  });
+  return () => asks.answer(ask.id, 1, { action: "option", option: 1 });
 }
 
-it("answers only a matching version, then makes reapplication a no-op", async () => {
-  const request = seedAsk();
-  expect(applyAskAnswer(db, { ...request, version: 2 }, now)).toBe(false);
-  expect(applyAskAnswer(db, request, now)).toBe(true);
-  expect(applyAskAnswer(db, { ...request, answer: "no" }, now)).toBe(false);
-  await sweep();
-  expect(packets()).toEqual([expect.stringContaining("yes")]);
-  expect(readHistory(db, quest.questId, 10).map(({ kind }) => kind)).toEqual(["ask-answered"]);
-  expect(db.prepare("SELECT answer FROM asks").get()).toEqual({ answer: "yes" });
-});
-
 it("rolls back the answer if enqueue fails", () => {
-  const request = seedAsk();
+  const answer = seedAsk();
   db.exec("CREATE TRIGGER fail_enqueue BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'write failed'); END");
-  expect(() => applyAskAnswer(db, request, now)).toThrow("write failed");
+  expect(answer).toThrow("write failed");
   expect(db.prepare("SELECT answer FROM asks").get()).toEqual({ answer: null });
-  expect(readHistory(db, quest.questId, 10)).toEqual([]);
+  expect(readHistory(db, quest.questId, 10).map(({ kind }) => kind)).toEqual(["ask-opened"]);
 });
 
 it("after a crash between acceptance and marking, duplicates only the message, not the answer", async () => {
-  const request = seedAsk();
-  applyAskAnswer(db, request, now);
+  const answer = seedAsk();
+  answer();
   db.exec("CREATE TRIGGER crash BEFORE UPDATE ON outbox BEGIN SELECT RAISE(ABORT, 'crash'); END");
   await expect(sweep()).rejects.toThrow("crash");
   db.exec("DROP TRIGGER crash");
   await sweep();
   await sweep();
   expect(packets()).toEqual([packets()[0], packets()[0]]);
-  expect(applyAskAnswer(db, request, now)).toBe(false);
-  expect(readHistory(db, quest.questId, 10)).toHaveLength(1);
+  expect(answer).toThrow(/Already answered/);
+  expect(readHistory(db, quest.questId, 10).filter(({ kind }) => kind === "ask-answered")).toHaveLength(1);
 });

@@ -192,4 +192,14 @@ export const MIGRATIONS = [
     PRIMARY KEY (thread_id, owner)
   );
   CREATE INDEX journal_owners_owner ON journal_owners(owner);`,
+  `ALTER TABLE asks ADD COLUMN asker TEXT;
+  ALTER TABLE asks ADD COLUMN asker_thread_id TEXT;
+  ALTER TABLE asks ADD COLUMN created_at INTEGER;
+  ALTER TABLE asks ADD COLUMN why TEXT;
+  ALTER TABLE asks ADD COLUMN default_at INTEGER;
+  ALTER TABLE asks ADD COLUMN withdrawn_reason TEXT;
+  ALTER TABLE asks ADD COLUMN replaced_by TEXT REFERENCES asks(id);
+  CREATE INDEX asks_held ON asks(held_act_id, version);
+  CREATE INDEX asks_held_thread ON asks(asker_thread_id) WHERE held_act_id IS NOT NULL;
+  CREATE INDEX asks_open ON asks(created_at) WHERE answer IS NULL AND withdrawn_reason IS NULL;`,
 ] as const;

@@ -19,7 +19,7 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
       const id = quest.shortName;
       const plan = changePlan(emptyPlan(), { basedOn: 0, section: "notes", id, text: id });
       writePlan(db, quest.questId, plan);
-      db.prepare("INSERT INTO asks VALUES (?, ?, ?, '[]', NULL, NULL, NULL, 1, NULL)").run(id, quest.questId, id);
+      db.prepare("INSERT INTO asks (id, quest_id, question, options, recommendation, meanwhile, held_act_id, version, answer) VALUES (?, ?, ?, '[]', NULL, NULL, NULL, 1, NULL)").run(id, quest.questId, id);
       db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
         VALUES (?, ?, ?, 'production', '{}', ?, 'user', 'waiting')`).run(id, quest.questId, id, id);
       db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', ?, 'test', NULL, 'active')").run(id, quest.questId, id);

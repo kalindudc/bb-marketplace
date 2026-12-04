@@ -1,5 +1,6 @@
 import type { MessageDispatchHookContext, MessageDispatchHookDecision } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
+import { AskRefusal, threadAnswer } from "../core/ask.ts";
 import { mightBindConsent } from "../core/binding.ts";
 import type { ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
@@ -30,6 +31,7 @@ export function createDispatchHandler(
   reportError: (error: unknown) => void,
   pause?: PauseControl,
   onTyped?: (threadId: ThreadId, rowId: string, text: string, at: number) => void,
+  onAskReply?: (threadId: ThreadId, text: string, at: number) => void,
 ) {
   return (context: MessageDispatchHookContext): MessageDispatchHookDecision => {
     const threadId = context.thread.id;
@@ -40,7 +42,7 @@ export function createDispatchHandler(
           const [inline] = classifyDispatch(context);
           if (inline.kind === "typed" && inline.text.trim() && !pause?.wait(context)) {
             const at = now();
-            if (mightBindConsent(inline.text) || (cardAnswer(inline.text) && openCard(db, threadId))) {
+            if ((onAskReply && threadAnswer(inline.text)) || mightBindConsent(inline.text) || (cardAnswer(inline.text) && openCard(db, threadId))) {
               // Give consent a stable row ID even when BB would have dispatched inline.
               return { action: "wait", reason: "Tavern is recording this message.", sendAt: at };
             }
@@ -51,14 +53,26 @@ export function createDispatchHandler(
         }
         if (context.queuedMessages.length > 0) {
           const fresh: { rowId: string; at: number; text: string }[] = [];
+          let refusal: AskRefusal | undefined;
           recordDispatchRows(db, owner.questId, threadId, now(), (seen, write) => {
             for (const { rowId, at, kind, text } of classifyDispatch(context, seen)) {
               if (rowId === null || at === null || kind === "reattempt") continue;
-              if (write(rowId, at, kind === "typed" && text.trim()
-                ? { text, lastAssistantText: lastAssistantText(threadId, at) }
-                : undefined)) fresh.push({ rowId, at, text });
+              const typed = kind === "typed" && Boolean(text.trim());
+              if (typed && onAskReply && threadAnswer(text)) {
+                // An answer or note is not a source of exact-act consent.
+                if (write(rowId, at)) {
+                  try { onAskReply(threadId, text, at); }
+                  catch (error) {
+                    if (!(error instanceof AskRefusal)) throw error;
+                    refusal = error;
+                  }
+                }
+              } else if (write(rowId, at, typed ? { text, lastAssistantText: lastAssistantText(threadId, at) } : undefined) && typed) {
+                fresh.push({ rowId, at, text });
+              }
             }
           });
+          if (refusal && context.queuedMessages.length === 1) return { action: "reject", message: refusal.message };
           for (const { rowId, at, text } of fresh) onTyped?.(threadId, rowId, text, at);
         }
       }

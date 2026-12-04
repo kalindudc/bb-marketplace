@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+import { answerInput, AskRefusal, askDraft, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskView } from "../core/ask.ts";
+import type { QuestId, ThreadId } from "../core/ids.ts";
+import { applyAskAnswer, insertAsk, lastHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
+import type { Database } from "../store/db.ts";
+import { readHeld, readHeldByIds, type HeldAct } from "../store/held-acts.ts";
+import { appendHistory } from "../store/history.ts";
+import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
+import { deliveryHeld } from "../store/pause.ts";
+import { readQuest } from "../store/quests.ts";
+import { readSlot } from "../store/slots.ts";
+import { actCardDetails } from "./guard/card-reply.ts";
+import { resolveThreadIdentity } from "./identity.ts";
+
+export function createAsks(db: Database, changed: (id: string) => void, now = Date.now) {
+  function keeper(threadId: ThreadId) {
+    const identity = resolveThreadIdentity(db, threadId);
+    if (identity?.job !== "keeper" || identity.state !== "current") {
+      throw new AskRefusal("Only the current Keeper can open, revise or withdraw an ask.");
+    }
+    if (readQuest(db, identity.questId)?.state !== "open") throw new AskRefusal("Reopen the quest before asking.");
+    return readSlot(db, identity.questId)!;
+  }
+
+  function open(slot: ReturnType<typeof keeper>, draft: AskDraft, at: number, version: number) {
+    const { defaultAt, ...fields } = askDraft.parse(draft);
+    if (defaultAt !== undefined && defaultAt <= at) throw new AskRefusal("Choose a future default time.");
+    return insertAsk(db, {
+      ...fields, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
+      createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null,
+    });
+  }
+
+  function owned(questId: QuestId, id: string, version: number) {
+    const ask = readAsk(db, id);
+    if (!ask || ask.questId !== questId || ask.heldActId) throw new AskRefusal("Choose an open decision on this quest.");
+    return requireOpenAsk(db, id, version);
+  }
+
+  function view({ heldActId, ...ask }: StoredAsk, held?: HeldAct): AskView {
+    return { ...ask, exact: held ? actCardDetails(held) : null, status: ask.withdrawnReason ? "withdrawn"
+      : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
+  }
+
+  function get(id: string, threadId?: ThreadId) {
+    const ask = readAsk(db, id);
+    if (!ask || (threadId && ask.threadId !== threadId)) return null;
+    return view(ask, ask.heldActId ? readHeld(db, ask.heldActId) : undefined);
+  }
+
+  function create(threadId: ThreadId, draft: AskDraft) {
+    const ask = open(keeper(threadId), draft, now(), 1);
+    changed(ask.id);
+    return view(ask);
+  }
+
+  function revise(threadId: ThreadId, id: string, version: number, reason: string, draft: AskDraft) {
+    const slot = keeper(threadId);
+    const at = now();
+    const next = db.transaction(() => {
+      const old = owned(slot.questId, id, version);
+      const next = open(slot, draft, at, version + 1);
+      withdrawAsk(db, old, reason, at, next.id);
+      return next;
+    }).immediate();
+    changed(id);
+    changed(next.id);
+    return view(next);
+  }
+
+  function withdraw(threadId: ThreadId, id: string, version: number, reason: string) {
+    const slot = keeper(threadId);
+    withdrawAsk(db, owned(slot.questId, id, version), reason, now());
+    changed(id);
+    return get(id)!;
+  }
+
+  function answer(id: string, version: number, raw: AnswerInput) {
+    const input = answerInput.parse(raw);
+    db.transaction(() => {
+      const ask = requireOpenAsk(db, id, version);
+      const at = now();
+      if (!ask.heldActId) {
+        applyAskAnswer(db, ask, plainReceipt(ask, input, "card", at), true);
+        return;
+      }
+      const held = readHeld(db, ask.heldActId);
+      if (!held || !["waiting", "escalated"].includes(held.state) || held.cardThread !== ask.threadId
+          || readSlot(db, ask.questId)?.threadId !== ask.threadId) {
+        throw new AskRefusal("This exact-act card is no longer open in this thread.");
+      }
+      if (input.action !== "words") throw new AskRefusal("Use the exact-act card's named button or decline.");
+      const noteId = `ask-message:${randomUUID()}`;
+      enqueueWake(db, { id: noteId, questId: ask.questId, kind: "ask-message",
+        event: `Message about ask ${ask.id} (approves nothing): ${input.text}` }, at);
+      appendHistory(db, { questId: ask.questId, at, kind: "ask-message", detail: { id, version, noteId, text: input.text } });
+    }).immediate();
+    changed(id);
+    return get(id)!;
+  }
+
+  function reply(threadId: ThreadId, text: string, at: number) {
+    const parsed = threadAnswer(text);
+    if (!parsed) return;
+    const { questId } = keeper(threadId);
+    const { id, version, input } = parsed;
+    db.transaction(() => {
+      const ask = owned(questId, id, version);
+      if (at < ask.createdAt) throw new AskRefusal("This message is older than the ask.");
+      if (input.action === "words" && !input.text) throw new AskRefusal("Write an answer after the colon.");
+      applyAskAnswer(db, ask, plainReceipt(ask, input, "thread", now()), false);
+    }).immediate();
+    changed(id);
+  }
+
+  function sweepDefaults() {
+    const at = now();
+    for (const id of dueDeliveries(db, at, "ask-default")) {
+      const applied = db.transaction(() => {
+        const row = readDelivery(db, id);
+        if (!row || row.state !== "pending" || deliveryHeld(db, row.questId)) return;
+        const ask = readAsk(db, row.event);
+        if (!ask || ask.heldActId || ask.answer || ask.withdrawnReason || ask.recommendation === null) {
+          throw new Error("A pending timed default must refer to an open plain ask.");
+        }
+        const input = { action: "option" as const, option: ask.recommendation };
+        applyAskAnswer(db, ask, plainReceipt(ask, input, "timer", at), true);
+        return ask.id;
+      }).immediate();
+      if (applied) changed(applied);
+    }
+  }
+
+  return {
+    create, revise, withdraw, get, answer, reply, sweepDefaults,
+    heldCard: (threadId: ThreadId) => {
+      const ask = lastHeldAsk(db, threadId);
+      return ask?.heldActId ? view(ask, readHeld(db, ask.heldActId)) : null;
+    },
+    list: (questId?: QuestId) => {
+      const rows = readOpenAsks(db, questId);
+      const acts = readHeldByIds(db, rows.flatMap(({ heldActId }) => heldActId ? [heldActId] : []));
+      return rows.map((row) => view(row, row.heldActId ? acts.get(row.heldActId) : undefined)).filter(({ status }) => status === "open");
+    },
+  };
+}
+
+export type Asks = ReturnType<typeof createAsks>;

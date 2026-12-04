@@ -7,6 +7,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import tavernGuard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
 import { grantDirectory, readGuardRecords } from "../../src/guard/grants-file.ts";
 import { TAVERN_LAB } from "../../src/plugin-id.ts";
+import { createAsks } from "../../src/server/asks.ts";
+import { registerAskRpc } from "../../src/server/rpc.ts";
+import { countOpenAsks } from "../../src/store/ledger.ts";
 import { authorityHandlers, authorityRpc } from "../../src/server/authority-rpc.ts";
 import { createDispatchHandler } from "../../src/server/dispatch.ts";
 import { createAuthority } from "../../src/server/guard/route.ts";
@@ -277,6 +280,39 @@ it("opens one exact production card and accepts only a fresh typed yes or its na
   expect(authority.answerCard(keeper, second.id, "decline")).toBe(true);
   expect(authority.answerCard(keeper, second.id, "approve")).toBe(false);
   expect(call(worker, production).output?.block).toBe(true);
+  expect(readFileSync(repo.log, "utf8").trim().split("\n")).toHaveLength(1);
+});
+
+it("exposes an escalated act as an ask without granting it from notes, options or a second answer", async () => {
+  const { hold, authority, host, db, quest, call, tell, now, repo } = fixture;
+  const asks = createAsks(db, () => {});
+  registerAskRpc(host.bb, asks, authority);
+  const rpc = host.harness.behavior.callRpc;
+  const { id } = hold(worker, comment);
+  authority.decide(keeper, id, "escalate", "User should check the recipient.");
+  authority.decide(home, id, "escalate", "User should approve this send.");
+  const [ask] = asks.list(quest.questId);
+  expect(ask).toMatchObject({ recommendation: null, defaultAt: null, exact: { kind: "send", command: comment } });
+  expect(countOpenAsks(db, quest.questId)).toBe(1);
+  const submit = (answer: object) => rpc("ask.answer", { id: ask.id, version: ask.version, answer });
+  await expect(rpc("ask.answer", { id: ask.id, version: 1, answer: { action: "approve" } },
+    { experimental_caller: { kind: "plugin", pluginId: "other" } })).rejects.toMatchObject({ code: "forbidden" });
+  await expect(submit({ action: "words", text: request })).resolves.toMatchObject({ status: "open" });
+  await expect(submit({ action: "option", option: 1 })).rejects.toMatchObject({ code: "conflict" });
+  expect(call(worker, comment).output?.block).toBe(true);
+  expect(countOpenAsks(db, quest.questId)).toBe(1);
+  vi.mocked(Date.now).mockReturnValue(now + 10);
+  tell(keeper, "typed-yes-for-send", "yes");
+  expect(asks.get(ask.id)?.status).toBe("open");
+  await expect(submit({ action: "approve" })).resolves.toMatchObject({ status: "answered", answer: { surface: "card" } });
+  await expect(submit({ action: "approve" })).rejects.toThrow(/Already answered/);
+  const granted = call(worker, comment);
+  expect(granted.output).toBeUndefined();
+  granted.run();
+  expect(call(worker, comment).output?.block).toBe(true);
+  authority.sweep();
+  expect(asks.get(ask.id)?.exact?.state).toBe("used");
+  expect(countOpenAsks(db, quest.questId)).toBe(0);
   expect(readFileSync(repo.log, "utf8").trim().split("\n")).toHaveLength(1);
 });
 

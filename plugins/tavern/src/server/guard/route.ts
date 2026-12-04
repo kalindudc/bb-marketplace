@@ -1,8 +1,10 @@
+import { AskRefusal } from "../../core/ask.ts";
 import { boundConsent } from "../../core/binding.ts";
 import { approverFor, isHeld, type HeldState } from "../../core/held-acts.ts";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { drainProductionHolds, grantDirectory, readGuardRecords, type GuardRecord } from "../../guard/grants-file.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
+import { applyAskAnswer, insertAsk, latestHeldAsk, requireOpenAsk, withdrawAsk } from "../../store/asks.ts";
 import type { Database } from "../../store/db.ts";
 import { GRANT_MS, publishGrant, reconcileGrant, useGrantDirectory } from "../../store/grants.ts";
 import { approvedForCall, getOrInsertHeld, holdsForSweep, openCard, readHeld, rememberConsent, type HeldAct } from "../../store/held-acts.ts";
@@ -11,17 +13,15 @@ import { enqueueWake } from "../../store/outbox.ts";
 import { readSlot } from "../../store/slots.ts";
 import { newestTypedMessage, readTypedMessage, type TypedMessage } from "../../store/typed-messages.ts";
 import { resolveThreadIdentity } from "../identity.ts";
-import { cardAnswer, RUN_ONCE, type CardAnswer } from "./card-reply.ts";
+import { actCardDetails, cardAnswer, exact, RUN_ONCE, type CardAnswer } from "./card-reply.ts";
 
 type Decision = CardAnswer | "escalate";
 type Result = { id: string; state: HeldState; next: string };
 const pending = (row: HeldAct) => row.state === "waiting" || row.state === "escalated";
-const exact = ({ match }: HeldAct) => match.shell?.source ?? (match.act.type === "tool"
-  ? `${match.act.toolName} ${JSON.stringify(match.act.input)}` : match.act.source);
-
-export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, opened, warn }: {
+export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, askChanged, opened, warn }: {
   db: Database; dataDir: string; identity: PluginIdentity; alwaysAsk: () => string;
-  changed: (threadId: ThreadId) => void; opened: (threadId: ThreadId) => void; warn: (message: string) => void;
+  changed: (threadId: ThreadId) => void; askChanged?: (id: string) => void;
+  opened: (threadId: ThreadId) => void; warn: (message: string) => void;
 }) {
   useGrantDirectory(db, dataDir);
   const home = () => db.prepare<[], { id: QuestId }>("SELECT quest_id AS id FROM quests WHERE kind = 'home'").get()?.id;
@@ -34,8 +34,20 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
     return actor?.job === "keeper" ? row.actor : actor ? readSlot(db, actor.questId)?.threadId : undefined;
   };
   const tool = `${identity.toolPrefix}grant`;
+  function refresh(row: HeldAct) {
+    if (row.cardThread) changed(row.cardThread);
+    const ask = latestHeldAsk(db, row.id);
+    if (ask) askChanged?.(ask.id);
+  }
+
+  function reconcile(row: HeldAct, at: number) {
+    reconcileGrant(db, dataDir, row, at);
+    if (readHeld(db, row.id)?.state !== row.state) refresh(row);
+  }
+
   function announce(threadId: ThreadId) {
-    changed(threadId);
+    const row = openCard(db, threadId);
+    if (row) refresh(row);
     opened(threadId);
   }
 
@@ -43,11 +55,39 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
     appendHistory(db, { questId: row.questId, at, kind: `held-act-${state}`, detail: { id: row.id, ...detail } });
   }
 
+  function ensureAsk(row: HeldAct, threadId: ThreadId, at: number) {
+    const previous = latestHeldAsk(db, row.id);
+    if (previous && !previous.withdrawnReason && previous.threadId === threadId) return previous;
+    const slot = readSlot(db, row.questId)!;
+    const ask = insertAsk(db, {
+      questId: row.questId, threadId, asker: slot.name, createdAt: at, heldActId: row.id,
+      version: (previous?.version ?? 0) + 1, defaultAt: null, recommendation: null,
+      question: row.match.effects.some(({ kind }) => kind === "production")
+        ? "Approve a production or shared-state write?" : "Approve this exact act?",
+      why: "Tavern held this act for your approval.",
+      options: [{ label: RUN_ONCE, detail: "Allow only this act, once." }, { label: "Decline", detail: "Leave the act stopped." }],
+      meanwhile: "The exact act stays stopped until you decide.",
+    });
+    if (previous) db.prepare("UPDATE asks SET replaced_by = ? WHERE id = ?").run(ask.id, previous.id);
+    return ask;
+  }
+
   function route(row: HeldAct, at: number) {
     if (row.approver === "user") {
       const threadId = cardThread(row);
-      if (!threadId || threadId === row.cardThread || openCard(db, threadId)) return;
-      db.prepare("UPDATE held_acts SET card_thread_id = ?, card_opened_at = ? WHERE id = ?").run(threadId, at, row.id);
+      if (!threadId) return;
+      if (threadId === row.cardThread) {
+        if (!latestHeldAsk(db, row.id)) {
+          const ask = ensureAsk(row, threadId, row.openedAt ?? at);
+          askChanged?.(ask.id);
+        }
+        return;
+      }
+      if (openCard(db, threadId)) return;
+      db.transaction(() => {
+        db.prepare("UPDATE held_acts SET card_thread_id = ?, card_opened_at = ? WHERE id = ?").run(threadId, at, row.id);
+        ensureAsk(row, threadId, at);
+      }).immediate();
       return threadId;
     }
     enqueueWake(db, { id: `held:${row.id}:${row.approver}`, questId: row.approver, kind: "held-act",
@@ -64,16 +104,23 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
   }
 
   function decideRow(row: HeldAct, decision: CardAnswer, at: number, issuer: ThreadId | null,
-    check: string | null, message?: { threadId: ThreadId; value: TypedMessage }, wake = true) {
+    check: string | null, message?: { threadId: ThreadId; value: TypedMessage }, wake = true, note?: string) {
     const state = decision === "approve" ? "approved" : "declined";
     db.prepare(`UPDATE held_acts SET state = ?, checked_by = ?, issued_by_thread_id = ?, grant_expiry = ? WHERE id = ?`)
       .run(state, check ?? row.check, issuer, state === "approved" ? at + GRANT_MS : null, row.id);
     audit(row, state, { issuer, check, ...(message ? {
       sourceThreadId: message.threadId, rowId: message.value.rowId, quote: message.value.text,
     } : {}) }, at);
+    if (row.cardThread) {
+      const ask = ensureAsk(row, row.cardThread, row.openedAt ?? at);
+      applyAskAnswer(db, ask, { by: "user", surface: message ? "thread" : "card", at,
+        text: decision === "approve" ? RUN_ONCE : "Decline", option: decision === "approve" ? 1 : 2,
+        ...((note || message) && { note: note ?? message?.value.text }) }, false);
+    }
+    const outcome = state === "approved" ? `Act ${row.id} is approved. Repeat the original call exactly once.`
+      : `Act ${row.id} was declined. Leave the original call stopped.`;
     if (wake) enqueueWake(db, { id: `held-decision:${row.id}`, questId: row.questId, threadId: row.actor, kind: "held-decision",
-      event: state === "approved" ? `Act ${row.id} is approved. Repeat the original call exactly once.`
-        : `Act ${row.id} was declined. Leave the original call stopped.` }, at);
+      event: outcome + (note ? `\nNote: ${note}` : "") }, at);
     return readHeld(db, row.id)!;
   }
 
@@ -98,7 +145,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
     if (!member || !recordId || !isHeld(match)) throw new Error("No active Tavern hold.");
     const at = Date.now();
     const previous = approvedForCall(db, actor, match.act.digest);
-    if (previous) reconcileGrant(db, dataDir, previous, at);
+    if (previous) reconcile(previous, at);
     let opened: ThreadId | undefined;
     const row = db.transaction(() => {
       const nextKeeper = member.job !== "keeper" ? member.questId : member.questKind === "home" ? undefined : home();
@@ -113,7 +160,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
     }).immediate();
     publishGrant(dataDir, row, at);
     if (opened) announce(opened);
-    if (row.cardThread && row.state === "approved") changed(row.cardThread);
+    if (row.cardThread && row.state === "approved") refresh(row);
     return result(row);
   }
 
@@ -158,30 +205,41 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
     }).immediate();
     publishGrant(dataDir, output, at);
     if (opened) announce(opened);
-    if (output.cardThread && !pending(output)) changed(output.cardThread);
+    if (output.cardThread && !pending(output)) refresh(output);
     return result(output);
   }
 
   function card(threadId: ThreadId) {
     const row = openCard(db, threadId);
-    return row && cardThread(row) === threadId ? {
-      id: row.id, kind: row.match.kind, target: row.match.target, command: exact(row), cwd: row.match.act.cwd,
-      check: row.check, actor: row.actor, runLabel: RUN_ONCE as typeof RUN_ONCE, canReply: row.match.effects.some(({ kind }) => kind === "production"),
-    } : null;
+    if (!row || cardThread(row) !== threadId) return null;
+    const { state: _state, expiresAt: _expiresAt, ...details } = actCardDetails(row);
+    return { id: row.id, ...details, runLabel: RUN_ONCE as typeof RUN_ONCE };
   }
 
-  function answerCard(threadId: ThreadId, id: string, decision: CardAnswer, message?: TypedMessage): boolean {
+  function answerCard(threadId: ThreadId, id: string, decision: CardAnswer, message?: TypedMessage, note?: string,
+    expectedAsk?: { id: string; version: number }): boolean {
     const at = Date.now();
     const output = db.transaction(() => {
       const row = openCard(db, threadId);
       if (!row || row.id !== id || cardThread(row) !== threadId) return;
       if (message && (!row.match.effects.some(({ kind }) => kind === "production") || row.openedAt === null || message.at <= row.openedAt)) return;
-      return decideRow(row, decision, at, null, null, message ? { threadId, value: message } : undefined);
+      if (expectedAsk) {
+        const ask = requireOpenAsk(db, expectedAsk.id, expectedAsk.version);
+        if (ask.id !== latestHeldAsk(db, row.id)?.id) return;
+      }
+      return decideRow(row, decision, at, null, null, message ? { threadId, value: message } : undefined, true, note);
     }).immediate();
     if (!output) return false;
     publishGrant(dataDir, output, at);
-    changed(threadId);
+    refresh(output);
     return true;
+  }
+
+  function answerAsk(id: string, version: number, decision: CardAnswer, note?: string) {
+    const ask = requireOpenAsk(db, id, version);
+    if (!ask.heldActId || !answerCard(ask.threadId, ask.heldActId, decision, undefined, note, { id, version })) {
+      throw new AskRefusal("This exact-act card is no longer open in this thread.");
+    }
   }
 
   function reply(threadId: ThreadId, rowId: string, text: string) {
@@ -201,15 +259,21 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
       try {
         const row = readHeld(db, id);
         if (!row) continue;
-        if (row.state === "approved") reconcileGrant(db, dataDir, row, at);
-        else if (!live(row.actor) || (row.cardThread && cardThread(row) !== row.cardThread)) {
+        if (row.state === "approved") {
+          reconcile(row, at);
+        } else if (!live(row.actor) || (row.cardThread && cardThread(row) !== row.cardThread)) {
           const actor = live(row.actor);
-          db.prepare("UPDATE held_acts SET card_thread_id = NULL, card_opened_at = NULL, state = ? WHERE id = ?")
-            .run(actor ? row.state : "expired", row.id);
-          if (row.cardThread) changed(row.cardThread);
-          const next = actor && route(readHeld(db, row.id)!, at);
+          const old = latestHeldAsk(db, row.id);
+          const next = db.transaction(() => {
+            db.prepare("UPDATE held_acts SET card_thread_id = NULL, card_opened_at = NULL, state = ? WHERE id = ?")
+              .run(actor ? row.state : "expired", row.id);
+            if (old && actor) withdrawAsk(db, old, "The Keeper changed.", at);
+            return actor && route(readHeld(db, row.id)!, at);
+          }).immediate();
+          refresh(row);
+          if (old) askChanged?.(old.id);
           if (next) announce(next);
-        } else if (!row.cardThread) {
+        } else {
           const next = route(row, at);
           if (next) announce(next);
         }
@@ -219,7 +283,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ope
     }
   }
 
-  return { request, inspect, decide, card, answerCard, reply, sweep };
+  return { request, inspect, decide, card, answerCard, answerAsk, reply, sweep };
 }
 
 export type Authority = ReturnType<typeof createAuthority>;

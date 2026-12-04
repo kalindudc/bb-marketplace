@@ -58,8 +58,9 @@ export function readDelivery(db: Database, id: string): Delivery | undefined {
   `).get(id);
 }
 
-export function dueDeliveries(db: Database, now: number): string[] {
+export function dueDeliveries(db: Database, now: number, kind?: "ask-default"): string[] {
   return db.prepare<[number], { id: string }>(
-    "SELECT id FROM outbox WHERE state = 'pending' AND not_before <= ? ORDER BY rowid",
+    `SELECT id FROM outbox WHERE state = 'pending' AND not_before <= ?
+      AND kind ${kind ? "=" : "!="} 'ask-default' ORDER BY rowid`,
   ).all(now).map(({ id }) => id);
 }

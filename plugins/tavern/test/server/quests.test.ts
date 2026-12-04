@@ -183,7 +183,7 @@ it("shares quest standing between RPC and CLI and keeps a pause tag on an open a
     setQuestHold(db, quest.questId, true);
     db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
       VALUES ('hold', ?, ?, 'production', '{}', 'example', 'user', 'waiting')`).run(quest.questId, keeper.id);
-    db.prepare("INSERT INTO asks VALUES ('ask', ?, 'Choose', '[]', NULL, NULL, 'hold', 1, NULL)").run(quest.questId);
+    db.prepare("INSERT INTO asks (id, quest_id, question, options, recommendation, meanwhile, held_act_id, version, answer) VALUES ('ask', ?, 'Choose', '[]', NULL, NULL, 'hold', 1, NULL)").run(quest.questId);
     const data = await harness.behavior.callRpc("quest.status", { questId: quest.questId });
     expect(data).toMatchObject([{ state: "Needs you", paused: true, openAsks: 1 }]);
     const cli = await harness.behavior.runCli(["status", "--quest", quest.questId, "--json"]);

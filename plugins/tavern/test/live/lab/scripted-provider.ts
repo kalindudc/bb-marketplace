@@ -100,7 +100,9 @@ export default function (pi) {
       const text = last?.role === "user" ? readText(last) : "";
       const fixture = Object.keys(calls).find((key) => text.split("\n").some((line) => line.trim() === `fixture-${key}`));
       const journal = text.split("\n").find((line) => line.startsWith("fixture-journal "));
-      const action = journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
+      const ask = text.split("\n").find((line) => line.startsWith("fixture-ask "));
+      const action = ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
+        : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
         : fixture ? calls[fixture] : questAction(context.messages) ?? authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
@@ -121,6 +123,10 @@ export default function (pi) {
           reply = `Fixture tools: ${tools.join(",")}; journal skill: ${prompt.includes("/journal/SKILL.md")}`;
         }
         if (last?.role === "toolResult" && last.toolName === "lab_journal") reply = `Fixture journal: ${readText(last)}`;
+        if (last?.role === "toolResult" && last.toolName === "lab_ask") reply = readText(last);
+        for (const marker of ["Fixture own answer", "Fixture note for Keeper", "Fixture exact-act message"]) {
+          if (text.includes(marker)) reply = `Received once: ${marker}`;
+        }
         message.content.push({ type: "text", text: reply });
         stream.push({ type: "text_start", contentIndex: 0, partial: message });
         stream.push({ type: "text_delta", contentIndex: 0, delta: reply, partial: message });

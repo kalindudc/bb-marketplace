@@ -2,11 +2,13 @@ import { cliCommand, defineCli, PluginCliError, type BbPluginApi } from "@get-bb
 import type { QuestId } from "../core/ids.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { PauseControl } from "./guard/pause.ts";
+import type { Asks } from "./asks.ts";
 import type { QuestService } from "./quests.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 
-export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore, quests: QuestService) {
+export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
+  quests: QuestService, asks: Asks) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -72,6 +74,27 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
       resume: command("resume", "Resume work (user only)"),
       status: standings,
       quests: standings,
+      asks: cliCommand({
+        summary: "List open asks and link to their cards",
+        async run() {
+          const rows = asks.list();
+          if (!rows.length) return { exitCode: 0, stdout: "No open asks." };
+          const base = bb.server.experimental_appUrl ?? bb.server.loopbackBaseUrl;
+          const projects = new Map<string, string>();
+          const lines: string[] = [];
+          for (const { id, version, question, asker, threadId } of rows) {
+            if (!projects.has(threadId)) {
+              const thread = await bb.sdk.threads.get({ threadId });
+              projects.set(threadId, thread.projectId ?? "");
+            }
+            const projectId = projects.get(threadId);
+            const path = projectId ? `/projects/${encodeURIComponent(projectId)}` : "";
+            const link = new URL(`${path}/threads/${encodeURIComponent(threadId)}#ask-${id}`, base);
+            lines.push(`${asker} · ${question.replace(/\p{Cc}/gu, " ")} · v${version} · ${link}`);
+          }
+          return { exitCode: 0, stdout: lines.join("\n") };
+        },
+      }),
       "pause status": command("status", "Show what is paused and what is still stopping"),
       journal: cliCommand({
         summary: "Read a thread's journal",
