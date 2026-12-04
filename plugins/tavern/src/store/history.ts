@@ -1,0 +1,20 @@
+import type { QuestId } from "../core/ids.ts";
+import type { Database } from "./db.ts";
+
+export interface HistoryEntry {
+  questId: QuestId;
+  at: number;
+  kind: string;
+  detail: Record<string, unknown>;
+}
+
+export function appendHistory(db: Database, entry: HistoryEntry): void {
+  db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)")
+    .run(entry.questId, entry.at, entry.kind, JSON.stringify(entry.detail));
+}
+
+export function readHistory(db: Database, questId: QuestId, limit: number): HistoryEntry[] {
+  return db.prepare<[QuestId, number], Omit<HistoryEntry, "detail"> & { detail: string }>(
+    "SELECT quest_id AS questId, at, kind, detail FROM history WHERE quest_id = ? ORDER BY id DESC LIMIT ?",
+  ).all(questId, limit).map(({ detail, ...row }) => ({ ...row, detail: JSON.parse(detail) }));
+}

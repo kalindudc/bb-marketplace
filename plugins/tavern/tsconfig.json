@@ -3,31 +3,10 @@
     "strict": true,
     "target": "ES2022",
     "module": "ESNext",
-    "moduleResolution": "bundler",
-    "jsx": "react-jsx",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [
-      "node"
-    ],
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
     "noEmit": true,
-    "skipLibCheck": false
+    "types": ["node"]
   },
-  "include": [
-    "server.ts",
-    "app.tsx",
-    "src",
-    "components",
-    "lib",
-    "test",
-    "vitest.config.ts"
-  ]
+  "include": ["server.ts", "src", "test", "vitest.config.ts"]
 }

@@ -1,0 +1,16 @@
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { MIGRATIONS } from "./schema.ts";
+
+type Storage = BbPluginApi["storage"];
+export type Database = ReturnType<Storage["database"]>;
+
+export function openDatabase(storage: Storage): Database {
+  const db = storage.database();
+  const oldTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'questlog_history'").get();
+  if (oldTable) {
+    throw new Error("Tavern 0.4.0 database found. Back up and move data.db and its WAL/SHM files before starting Tavern 0.5.0.");
+  }
+  db.pragma("foreign_keys = ON");
+  storage.migrate(db, [...MIGRATIONS]);
+  return db;
+}

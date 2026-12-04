@@ -1,0 +1,127 @@
+// BB records the exact statement hash at each index. Only append.
+export const MIGRATIONS = [
+  `CREATE TABLE quests (
+    quest_id TEXT PRIMARY KEY NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('home', 'quest', 'outpost')),
+    short_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    mandate TEXT NOT NULL,
+    outpost_id TEXT REFERENCES quests(quest_id),
+    state TEXT NOT NULL CHECK (state = 'open' OR (kind = 'quest' AND state = 'closed')),
+    CHECK (kind = 'quest' OR outpost_id IS NULL)
+  );
+  CREATE UNIQUE INDEX quests_one_home ON quests(kind) WHERE kind = 'home';`,
+  `CREATE TABLE slots (
+    quest_id TEXT PRIMARY KEY NOT NULL REFERENCES quests(quest_id),
+    name TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1)
+  );`,
+  `CREATE TABLE slot_holders (
+    quest_id TEXT NOT NULL REFERENCES slots(quest_id),
+    revision INTEGER NOT NULL,
+    thread_id TEXT NOT NULL UNIQUE,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    reason TEXT,
+    PRIMARY KEY (quest_id, revision),
+    CHECK ((ended_at IS NULL) = (reason IS NULL))
+  );
+  CREATE UNIQUE INDEX slot_holders_one_current ON slot_holders(quest_id) WHERE ended_at IS NULL;`,
+  `CREATE TABLE workers (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    job TEXT NOT NULL CHECK (job IN ('ranger', 'smith', 'warden', 'wanderer')),
+    name TEXT NOT NULL,
+    model_family TEXT NOT NULL,
+    round_interval_ms INTEGER,
+    state TEXT NOT NULL
+  );
+  CREATE INDEX workers_quest ON workers(quest_id);`,
+  `CREATE TABLE history (
+    id INTEGER PRIMARY KEY,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    detail TEXT NOT NULL
+  );
+  CREATE INDEX history_quest ON history(quest_id, id);`,
+  `CREATE TABLE plans (
+    quest_id TEXT PRIMARY KEY NOT NULL REFERENCES quests(quest_id),
+    done_when TEXT NOT NULL,
+    deliverables TEXT NOT NULL,
+    rules TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    change_count INTEGER NOT NULL
+  );`,
+  `CREATE TABLE asks (
+    id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    question TEXT NOT NULL,
+    options TEXT NOT NULL,
+    recommendation TEXT,
+    meanwhile TEXT,
+    held_act_id TEXT REFERENCES held_acts(id),
+    version INTEGER NOT NULL,
+    answer TEXT
+  );
+  CREATE INDEX asks_quest ON asks(quest_id);`,
+  `CREATE TABLE held_acts (
+    id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    actor_thread_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    exact_act TEXT NOT NULL,
+    target TEXT NOT NULL,
+    approver TEXT NOT NULL,
+    checked_by TEXT,
+    state TEXT NOT NULL,
+    grant_expiry INTEGER
+  );
+  CREATE INDEX held_acts_quest ON held_acts(quest_id);`,
+  `CREATE TABLE verdicts (
+    id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    checker_thread_id TEXT NOT NULL,
+    maker_thread_id TEXT NOT NULL,
+    commit_sha TEXT NOT NULL,
+    checker_model_family TEXT NOT NULL,
+    maker_model_family TEXT NOT NULL,
+    result TEXT NOT NULL,
+    evidence TEXT NOT NULL
+  );
+  CREATE INDEX verdicts_quest ON verdicts(quest_id);`,
+  `CREATE TABLE outbox (
+    id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    target_thread_id TEXT,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    not_before INTEGER NOT NULL,
+    fold_key TEXT,
+    state TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX outbox_quest ON outbox(quest_id);
+  CREATE INDEX outbox_due ON outbox(state, not_before);`,
+  `CREATE TABLE ravens (
+    source TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    quest_id TEXT REFERENCES quests(quest_id),
+    line TEXT NOT NULL,
+    outcome TEXT,
+    reader_cursor TEXT,
+    PRIMARY KEY (source, item_id)
+  );
+  CREATE INDEX ravens_quest ON ravens(quest_id);`,
+  `CREATE TABLE journal (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT REFERENCES quests(quest_id),
+    entries TEXT NOT NULL,
+    undo TEXT NOT NULL
+  );
+  CREATE INDEX journal_quest ON journal(quest_id);`,
+  `CREATE TABLE settings (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL
+  );`,
+] as const;

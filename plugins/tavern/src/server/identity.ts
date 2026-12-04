@@ -1,57 +1,25 @@
-import { memberIdentityFacts, type ThreadIdentity } from "../shared/identity";
-import { memberName } from "../shared/member-name";
-import type { Member } from "../shared/schema";
-import { isNotFound } from "./host-errors";
-import type { TavernRuntime } from "./runtime";
+import type { QuestId, ThreadId } from "../core/ids.ts";
+import type { QuestKind } from "../core/quest.ts";
+import type { Database } from "../store/db.ts";
 
-export function threadIdentities(runtime: TavernRuntime) {
-  const member = (threadId: string) => runtime.keeper.member(threadId);
-  const readThread = async (threadId: string) => {
-    try { return await runtime.bb.sdk.threads.get({ threadId }); }
-    catch (error) { return isNotFound(error) ? null : undefined; }
-  };
-  type ThreadRecord = Awaited<ReturnType<typeof readThread>>;
-  const keeperId = (m: Member | null | undefined) => m?.role === "keeper" ? m.threadId : m?.keeperThreadId ?? null;
+type WorkerJob = "ranger" | "smith" | "warden" | "wanderer";
+type QuestScope = { questId: QuestId; questKind: QuestKind };
+type KeeperIdentity = QuestScope & { job: "keeper"; revision: number; state: "current" | "fenced" };
+type WorkerIdentity = QuestScope & { job: WorkerJob };
+export type ThreadIdentity = KeeperIdentity | WorkerIdentity;
 
-  async function identities(ids: readonly string[], viewerThreadId: string): Promise<ThreadIdentity[]> {
-    if (!ids.length) return [];
-    const pending = new Map<string, ReturnType<typeof readThread>>();
-    const thread = (id: string) => {
-      let found = pending.get(id);
-      if (!found) { found = readThread(id); pending.set(id, found); }
-      return found;
-    };
-    const registries = new Map<string | null, ReturnType<TavernRuntime["snapshot"]>>();
-    const registry = (record: ThreadRecord) => {
-      const project = record?.projectId ?? null;
-      let found = registries.get(project);
-      if (!found) { found = runtime.snapshot(project ?? undefined); registries.set(project, found); }
-      return found;
-    };
-    const name = (m: Member | null | undefined, record: ThreadRecord) =>
-      (m ? memberName(m, registry(record)) : record?.title?.trim()) || "a thread";
-    const viewerKeeper = keeperId(member(viewerThreadId));
-    return Promise.all([...new Set(ids)].map(async (threadId): Promise<ThreadIdentity> => {
-      const m = member(threadId);
-      const [record, viewer] = await Promise.all([thread(threadId), thread(viewerThreadId)]);
-      const life = record === null || record?.deletedAt != null ? "deleted" : record?.archivedAt != null ? "archived" : "live";
-      const parent = m?.role === "member" ? m.keeperThreadId : null;
-      const keeper = parent ? { threadId: parent, name: name(member(parent), await thread(parent)), sameParty: parent === viewerKeeper } : null;
-      const relation = record === undefined ? "other" : threadId === viewerThreadId ? "self"
-        : threadId === viewerKeeper ? "this thread's Keeper"
-        : record?.parentThreadId === viewerThreadId ? "child of this thread"
-        : viewer?.parentThreadId === threadId ? "parent of this thread"
-        : viewerKeeper && keeperId(m) === viewerKeeper ? "in this Keeper's party"
-        : "other";
-      return {
-        ...(m ? memberIdentityFacts(m, registry(record), keeper) : { name: name(m, record), role: "thread", className: null, keeper: null }),
-        threadId, classId: m?.classId ?? null, characterId: m?.characterId ?? null, relation, life, canOpen: life !== "deleted",
-        ...(record?.projectId ? { projectId: record.projectId } : {}),
-      };
-    }));
-  }
-  async function identity(threadId: string, viewerThreadId: string): Promise<ThreadIdentity> {
-    return (await identities([threadId], viewerThreadId))[0]!;
-  }
-  return { identity, identities };
+export function resolveThreadIdentity(db: Database, threadId: ThreadId): ThreadIdentity | undefined {
+  const holder = db.prepare<[ThreadId], KeeperIdentity>(`
+    SELECT h.quest_id AS questId, q.kind AS questKind, 'keeper' AS job, h.revision,
+      CASE WHEN h.revision = s.revision AND h.ended_at IS NULL THEN 'current' ELSE 'fenced' END AS state
+    FROM slot_holders h JOIN slots s USING (quest_id) JOIN quests q USING (quest_id)
+    WHERE h.thread_id = ?
+  `).get(threadId);
+  if (holder) return holder;
+
+  return db.prepare<[ThreadId], WorkerIdentity>(`
+    SELECT w.quest_id AS questId, q.kind AS questKind, w.job
+    FROM workers w JOIN quests q USING (quest_id)
+    WHERE w.thread_id = ?
+  `).get(threadId);
 }

@@ -1,0 +1,26 @@
+import type { QuestId } from "./ids.ts";
+
+export type QuestKind = "home" | "quest" | "outpost";
+export type QuestState = "open" | "closed";
+
+export interface Quest {
+  questId: QuestId;
+  kind: QuestKind;
+  shortName: string;
+  title: string;
+  mandate: string;
+  outpostId: QuestId | null;
+  state: QuestState;
+}
+
+export function transitionQuest(
+  kind: QuestKind,
+  state: QuestState,
+  event: "close" | "reopen",
+): QuestState {
+  if (kind !== "quest") {
+    if (event === "close") throw new Error(`Cannot close a standing ${kind}`);
+    return state;
+  }
+  return event === "close" ? "closed" : "open";
+}
