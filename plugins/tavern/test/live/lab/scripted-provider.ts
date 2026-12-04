@@ -38,6 +38,42 @@ function authorityAction(messages) {
   if (command === comment) return bash(review);
 }
 
+function questAction(messages) {
+  const user = messages.findLastIndex(({ role }) => role === "user");
+  const text = readText(messages[user]);
+  const stage = text.split("\n").find((line) => ["fixture-quest", "fixture-quest-revise"].includes(line.trim()))?.trim();
+  if (!stage) return;
+  const last = messages.at(-1);
+  const result = readText(last);
+  const tool = (name, args) => ({ name: `lab_${name}`, arguments: args });
+  const plan = (basedOn, section, id, text) => tool("plan", { basedOn, section, id, text });
+  if (stage === "fixture-quest") {
+    if (last.role === "user") return calls.apply;
+    if (last.toolName === "bash" && /lab_grant/.test(result)) return plan(0, "doneWhen", "check", "Fixture checks pass");
+    if (last.toolName === "lab_plan" && /"changeCount"\s*:\s*1/.test(result)) {
+      return plan(1, "deliverables", "receipt", "Original fixture deliverable");
+    }
+  } else {
+    if (last.role === "user") return plan(2, "deliverables", "receipt", "Revised fixture deliverable");
+    if (last.toolName === "lab_plan" && /"changeCount"\s*:\s*3/.test(result)) return tool("ledger", { section: "plan" });
+    if (last.toolName === "lab_ledger" && /Revised fixture deliverable/.test(result) && !/Original fixture deliverable/.test(result)) {
+      return tool("close", { summary: "Fixture done", doneWhen: [{ id: "check", evidence: "Fixture pass evidence" }], notDone: "Nothing" });
+    }
+  }
+}
+
+function fixtureReply(messages) {
+  const last = messages.at(-1);
+  const result = readText(last);
+  if (last.toolName === "lab_plan" && /"changeCount"\s*:\s*2/.test(result)) return "Fixture plan saved.";
+  if (last.toolName === "lab_close" && /"state"\s*:\s*"closed"/.test(result)) return "Fixture quest closed.";
+  if (last.role === "user") {
+    const lines = result.split("\n").map((line) => line.trim());
+    if (lines.includes("fixture-quest-relayed")) return "Fixture relay received.";
+    if (lines.includes("fixture-quest-reopen")) return "Fixture direct reply received.";
+  }
+}
+
 export default function (pi) {
   if (process.env.FAKE_LOG) pi.registerTool({
     name: "lab_slack_send",
@@ -65,7 +101,7 @@ export default function (pi) {
       const fixture = Object.keys(calls).find((key) => text.split("\n").some((line) => line.trim() === `fixture-${key}`));
       const journal = text.split("\n").find((line) => line.startsWith("fixture-journal "));
       const action = journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : authorityAction(context.messages);
+        : fixture ? calls[fixture] : questAction(context.messages) ?? authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });
@@ -75,8 +111,8 @@ export default function (pi) {
         stream.push({ type: "toolcall_start", contentIndex: 0, partial: message });
         stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message });
       } else {
-        const lines = text.split("\n");
-        let reply = "Fixture turn complete.";
+        const lines = text.split("\n").map((line) => line.trim());
+        let reply = fixtureReply(context.messages) ?? "Fixture turn complete.";
         if (lines.includes("fixture-show-draft")) reply = "Here is the proposed comment for PR 123:\n\nThe tests pass on the new head.";
         if (lines.includes("fixture-journal-tools")) {
           const tools = pi.getActiveTools().filter((name) => name.startsWith("lab_")).sort();

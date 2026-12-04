@@ -1,10 +1,11 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { AgentRole } from "../agents/budget.ts";
-import type { ThreadId } from "../core/ids.ts";
+import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { ThreadIdentity } from "./identity.ts";
 import type { createToolRegistry } from "./tools/registry.ts";
 
+export const keeperSkill = "keeper";
 export const journalSkill = "journal";
 
 function roleFor(identity: ThreadIdentity | undefined): AgentRole | undefined {
@@ -16,17 +17,27 @@ function roleFor(identity: ThreadIdentity | undefined): AgentRole | undefined {
 export function registerAgentConfiguration(
   bb: BbPluginApi, identity: PluginIdentity, registry: ReturnType<typeof createToolRegistry>,
   lookup: (threadId: ThreadId) => ThreadIdentity | undefined,
+  keeper?: (questId: QuestId) => string,
 ) {
   const { journalTool } = identity;
-  const instructions = `Use ${journalTool} as this thread's checklist for multi-step work or delegation. Start what you are doing, keep it current, and mark work done with evidence. Read the journal skill for fields.`;
+  const fallback = {
+    tools: [journalTool], skills: [journalSkill],
+    instructions: `Use ${journalTool} as this thread's checklist for multi-step work or delegation. Start what you are doing, keep it current, and mark work done with evidence. Read the journal skill for fields.`,
+  };
   bb.agents.configure(({ thread }) => {
-    let role: AgentRole | undefined;
     try {
-      role = roleFor(lookup(thread.id));
+      const owner = lookup(thread.id);
+      const role = roleFor(owner);
+      if (!role || !owner) return fallback;
+      const tools = registry.forRole(role).map(({ name }) => name);
+      if (role === "questKeeper" && keeper) {
+        const instructions = keeper(owner.questId) + "\n\n" + fallback.instructions;
+        return { tools, skills: [...fallback.skills, keeperSkill], instructions };
+      }
+      return { ...fallback, tools };
     } catch (error) {
       bb.log.warn(`Could not select Tavern role for ${thread.id}: ${String(error)}`);
+      return fallback;
     }
-    const tools = role ? registry.forRole(role).map(({ name }) => name) : [journalTool];
-    return { tools, skills: [journalSkill], instructions };
   });
 }

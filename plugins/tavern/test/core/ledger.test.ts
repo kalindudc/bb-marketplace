@@ -1,0 +1,49 @@
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { expect, it } from "vitest";
+import { changePlan, emptyPlan } from "../../src/core/plan.ts";
+import { firstLedgerMessage, LEDGER_SECTIONS } from "../../src/core/ledger.ts";
+import { openDatabase } from "../../src/store/db.ts";
+import { readFirstLedgerMessage, readLedger } from "../../src/store/ledger.ts";
+import { writePlan } from "../../src/store/plans.ts";
+import { createQuest } from "../../src/store/quests.ts";
+
+it("reads only the named quest in each section and bounds the handoff by bytes", async () => {
+  const { bb, harness } = createFakePluginHost();
+  try {
+    const db = openDatabase(bb.storage);
+    const create = (name: string) => createQuest(db, {
+      kind: "quest", shortName: name, title: name, mandate: name, keeper: { threadId: `thr_${name}`, name },
+    }, 0);
+    const a = create("alpha"), b = create("bravo");
+    for (const quest of [a, b]) {
+      const id = quest.shortName;
+      const plan = changePlan(emptyPlan(), { basedOn: 0, section: "notes", id, text: id });
+      writePlan(db, quest.questId, plan);
+      db.prepare("INSERT INTO asks VALUES (?, ?, ?, '[]', NULL, NULL, NULL, 1, NULL)").run(id, quest.questId, id);
+      db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
+        VALUES (?, ?, ?, 'production', '{}', ?, 'user', 'waiting')`).run(id, quest.questId, id, id);
+      db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', ?, 'test', NULL, 'active')").run(id, quest.questId, id);
+      db.prepare("INSERT INTO verdicts VALUES (?, ?, ?, ?, 'sha', 'one', 'two', 'verified', '[]')")
+        .run(id, quest.questId, id, id);
+      db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 0, ?, '{}')").run(quest.questId, id);
+    }
+    for (const section of LEDGER_SECTIONS) {
+      const read = JSON.stringify(readLedger(db, a.questId, section));
+      expect(read).toContain("alpha");
+      expect(read).not.toContain("bravo");
+    }
+    expect(readFirstLedgerMessage(db, a.questId)).toMatch(/held:.*alpha/);
+    expect(readFirstLedgerMessage(db, a.questId)).not.toContain("bravo");
+    db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 1, 'another', '{}')").run(a.questId);
+    expect(readLedger(db, a.questId, "history", 0, 1)).toMatchObject({ nextOffset: 1 });
+    expect(readLedger(db, a.questId, "history", 1, 1)).toMatchObject({ items: [{ kind: "alpha" }], nextOffset: null });
+    const long = "🌿".repeat(8_000);
+    const message = firstLedgerMessage(a, { ...emptyPlan(), notes: [{ id: "next", text: "Read me first" }],
+      deliverables: [{ id: "long", text: long, state: "claimed" }] });
+    expect(Buffer.byteLength(message)).toBeLessThanOrEqual(6_000);
+    expect(message).toContain("Read me first");
+    expect(message).not.toContain("�");
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

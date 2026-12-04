@@ -10,7 +10,7 @@ const keeper = { ...scope, job: "keeper", revision: 1, state: "current" } as con
 
 it.each<[string, ThreadIdentity | undefined, string[]]>([
   ["plain", undefined, ["journal"]],
-  ["Keeper", keeper, ["journal", "tavern_grant"]],
+  ["Keeper", keeper, ["journal", "tavern_close", "tavern_grant", "tavern_ledger", "tavern_plan"]],
   ["home Keeper", { ...keeper, questKind: "home" }, ["journal", "tavern_grant"]],
   ["fenced Keeper", { ...keeper, state: "fenced" }, ["journal"]],
   ["child thread of a Keeper", { ...scope, job: "descendant", rootThreadId: "thr_keeper", state: "current" } as ThreadIdentity, ["journal"]],

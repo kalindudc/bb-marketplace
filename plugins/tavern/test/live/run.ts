@@ -20,6 +20,9 @@ if (scenario === "lab-load") {
 } else if (scenario === "journal") {
   assert(args.length === 0 || (args.length === 1 && args[0] === "--inspect"), "Usage: npm run test:live -- journal [--inspect]");
   await import("./journal.live.ts");
+} else if (scenario === "quest") {
+  assert(args.length === 0, "Usage: npm run test:live -- quest");
+  await import("./quest.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority or journal");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal or quest");
 }

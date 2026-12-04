@@ -2,10 +2,11 @@ import { cliCommand, defineCli, PluginCliError, type BbPluginApi } from "@get-bb
 import type { QuestId } from "../core/ids.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { PauseControl } from "./guard/pause.ts";
+import type { QuestService } from "./quests.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 
-export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore) {
+export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore, quests: QuestService) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -27,13 +28,51 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
       }
     },
   });
+  const standings = cliCommand({
+    summary: "Show the standing of your quests and outposts",
+    options: {
+      quest: { type: "string", description: "Show just this quest ID" },
+      json: { type: "boolean", description: "Return structured standings" },
+    },
+    async run({ options: { quest, json } }) {
+      if (quest !== undefined && !/^qst_.+$/.test(quest)) {
+        throw new PluginCliError("--quest must be a Tavern quest ID.", { code: "invalid_quest" });
+      }
+      const rows = await quests.status(quest as QuestId | undefined);
+      if (json) return { exitCode: 0, stdout: JSON.stringify(rows) };
+      const lines = rows.map(({ state, quest, keeper, paused }) =>
+        `${state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId}`);
+      const hold = await pause.status(quest as QuestId | undefined);
+      if (hold.global || hold.quest) lines.unshift(hold.label, hold.detail, ...hold.stopping);
+      return { exitCode: 0, stdout: lines.join("\n") || "No Tavern quests yet." };
+    },
+  });
   bb.cli.register(defineCli({
     name: identity.pluginId,
-    summary: "Read the journal or manage Tavern work",
+    summary: "Start and check quests, or pause and resume Tavern work",
     commands: {
+      start: cliCommand({
+        summary: "Start a quest on Pi or adopt an existing Pi thread",
+        positionals: [{ name: "goal", description: "The quest goal", required: true }],
+        options: {
+          project: { type: "string", description: "Project ID for a new Keeper thread" },
+          thread: { type: "string", description: "Existing Pi thread ID to adopt, instead of spawning" },
+          json: { type: "boolean", description: "Return the quest and Keeper as JSON" },
+        },
+        async run({ positionals: { goal }, options }, context) {
+          if (context.threadId) throw new PluginCliError("Start a quest from outside an agent thread.", { code: "forbidden" });
+          const { quest, keeper } = await quests.start({
+            goal, threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
+          });
+          return { exitCode: 0, stdout: options.json ? JSON.stringify({ quest, keeper })
+            : `Started ${quest.title} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.` };
+        },
+      }),
       pause: command("pause", "Pause work"),
       resume: command("resume", "Resume work (user only)"),
-      status: command("status", "Show what is paused and what is still stopping"),
+      status: standings,
+      quests: standings,
+      "pause status": command("status", "Show what is paused and what is still stopping"),
       journal: cliCommand({
         summary: "Read a thread's journal",
         options: { thread: { type: "string", description: "Thread ID (defaults to the calling thread)" } },

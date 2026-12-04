@@ -23,9 +23,12 @@ export function createQuest(db: Database, { keeper, outpostId, ...definition }: 
   }).immediate();
 }
 
+const fields = "quest_id AS questId, kind, short_name AS shortName, title, mandate, outpost_id AS outpostId, state";
+
 export function readQuest(db: Database, questId: QuestId): Quest | undefined {
-  return db.prepare<[QuestId], Quest>(`
-    SELECT quest_id AS questId, kind, short_name AS shortName, title, mandate, outpost_id AS outpostId, state
-    FROM quests WHERE quest_id = ?
-  `).get(questId);
+  return db.prepare<[QuestId], Quest>(`SELECT ${fields} FROM quests WHERE quest_id = ?`).get(questId);
+}
+
+export function listQuests(db: Database): Quest[] {
+  return db.prepare<[], Quest>(`SELECT ${fields} FROM quests ORDER BY rowid DESC`).all();
 }

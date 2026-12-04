@@ -1,11 +1,12 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { alwaysAskKinds, DEFAULT_ALWAYS_ASK, HELD_KINDS } from "../../core/held-acts.ts";
-
 import { guardLimits } from "../../guard/limits.ts";
+import { QUEST_SETTINGS } from "../quest-settings.ts";
 
 export function readGuardSettings(bb: BbPluginApi) {
   const settings = bb.settings.define({
+    ...QUEST_SETTINGS,
     alwaysAsk: {
       type: "string", label: "Always ask me", default: DEFAULT_ALWAYS_ASK,
       description: "Comma-separated kinds: send, production, merge, credential. Production and shared-state writes always need your card.",
@@ -28,11 +29,11 @@ export function readGuardSettings(bb: BbPluginApi) {
       experimental_schema: z.number().int().positive(),
     },
   });
-  let value = { ...guardLimits, alwaysAsk: HELD_KINDS.join(", ") };
+  let value = { ...guardLimits, alwaysAsk: HELD_KINDS.join(", "), houseRules: "" };
   // Subscribe before loading so a concurrent edit cannot be overwritten by a stale read.
   let updated = false;
   settings.onChange((next) => { updated = true; value = next; });
   void settings.get().then((initial) => { if (!updated) value = initial; })
-    .catch((error: unknown) => bb.log.error(`Tavern could not load guard settings: ${String(error)}`));
-  return () => value;
+    .catch((error: unknown) => bb.log.error(`Tavern could not load settings: ${String(error)}`));
+  return Object.assign(() => value, { quests: () => settings.get() });
 }

@@ -9,6 +9,19 @@ import { cardAnswer } from "./guard/card-reply.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
+import { reopenQuest } from "./quests.ts";
+
+export function reopenOnTypedDispatch(db: Database, context: MessageDispatchHookContext, now: () => number): void {
+  const threadId = context.thread.id;
+  const owner = resolveThreadIdentity(db, threadId);
+  if (owner?.job !== "keeper" || owner.state !== "current" || owner.questKind !== "quest") return;
+  for (const row of classifyDispatch(context)) {
+    if (row.kind === "typed" && row.text.trim()) {
+      const at = now();
+      reopenQuest(db, owner.questId, threadId, at, row.at ?? at);
+    }
+  }
+}
 
 export function createDispatchHandler(
   db: Database,

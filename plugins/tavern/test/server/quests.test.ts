@@ -1,0 +1,210 @@
+import {
+  createFakePluginHost, makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeQueueEntry, makeThreadResponse,
+} from "@get-bb/plugin-sdk/testing";
+import { expect, it, vi } from "vitest";
+import { TAVERN } from "../../src/plugin-id.ts";
+import { createQuest } from "../../src/store/quests.ts";
+import { readHistory } from "../../src/store/history.ts";
+import { setQuestHold } from "../../src/store/pause.ts";
+import { registerTavern } from "../../server.ts";
+import { resolveThreadIdentity } from "../../src/server/identity.ts";
+
+const keeper = makeThreadResponse({ id: "thr_keeper", providerId: "pi", projectId: "proj_sample" });
+const closure = { summary: "Finished", doneWhen: [{ id: "check", evidence: "npm test passed" }], notDone: "Nothing" };
+const setCheck = { basedOn: 0, section: "doneWhen", id: "check", text: "Tests pass" };
+
+it("registers the Keeper and writes history before the first dispatch reaches the guard", async () => {
+  const { bb, harness } = createFakePluginHost({
+    pluginId: TAVERN.pluginId, settings: { keeperModel: "fixture/model", keeperReasoning: "low" },
+  });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const dispatch = (token: string) => harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+      thread: { ...keeper, originPluginId: TAVERN.pluginId, status: "pending" },
+      requestedExecution: { providerId: "pi" }, attempt: "start-turn",
+      experimental_submission: { pluginId: TAVERN.pluginId, data: token },
+    }));
+    expect(await dispatch("unknown-token")).toMatchObject({ action: "reject" });
+    const atGuard = vi.fn(async () => {
+      const owner = resolveThreadIdentity(db, keeper.id)!;
+      expect(owner).toMatchObject({ job: "keeper", state: "current" });
+      expect(readHistory(db, owner.questId, 1)[0]).toMatchObject({ kind: "quest-started" });
+      return { primaryHostId: null };
+    });
+    harness.sdk.stub("system.config", atGuard);
+    harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
+      expect(input).toMatchObject({ projectId: keeper.projectId, providerId: "pi", model: "fixture/model",
+        reasoningLevel: "low", prompt: "Test the loop" });
+      expect(await dispatch(input.pluginSubmission!.data as string)).toEqual({ action: "proceed" });
+      return keeper;
+    });
+    expect(await harness.behavior.callRpc("quest.start", { goal: "Test the loop", projectId: keeper.projectId }))
+      .toMatchObject({ quest: { title: "Test the loop" }, keeper: { threadId: keeper.id } });
+    expect(atGuard).toHaveBeenCalledTimes(1);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("adopts only an unassigned Pi thread; a worker and another Keeper cannot be adopted", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    harness.sdk.stub("threads.get", async ({ threadId }) => threadId === "thr_running"
+      ? makeThreadResponse({ ...keeper, id: threadId, status: "active", runtime: { displayStatus: "active" } })
+      : { ...keeper, id: threadId });
+    const start = (threadId: string) => harness.behavior.callRpc("quest.start", { goal: "Adopt", threadId });
+    const cli = await harness.behavior.runCli(["start", "Adopt", "--thread", keeper.id], { threadId: "thr_agent" });
+    expect(cli.exitCode).not.toBe(0);
+    expect(cli.stderr).toContain("outside an agent thread");
+    await expect(harness.behavior.callRpc("quest.start", { goal: "Adopt", threadId: keeper.id }, {
+      experimental_caller: { kind: "plugin", pluginId: "sample" },
+    })).rejects.toThrow(/Tavern client/);
+    await expect(start("thr_running")).rejects.toThrow(/not running/);
+    const first = await start(keeper.id) as { quest: { questId: string } };
+    db.prepare("INSERT INTO workers VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', NULL, 'active')").run(first.quest.questId);
+    await expect(start(keeper.id)).rejects.toThrow(/already belongs/);
+    await expect(start("thr_worker")).rejects.toThrow(/already belongs/);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("scopes plan, ledger and close to the current Keeper and reopens only for new typed text", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
+      keeper: { name: "Wren", threadId: keeper.id } }, 0);
+    db.prepare("INSERT INTO workers VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', NULL, 'active')").run(quest.questId);
+    db.prepare("INSERT INTO slot_holders VALUES (?, 2, 'thr_former', 0, 1, 'fenced')").run(quest.questId);
+    const call = (tool: string, params: object, threadId = keeper.id) =>
+      harness.behavior.callAgentTool(`tavern_${tool}`, params, { threadId });
+    for (const [tool, params] of [["plan", setCheck], ["ledger", { section: "plan" }], ["close", closure]] as const) {
+      await expect(call(tool, { ...params, questId: quest.questId })).rejects.toThrow();
+      await expect(call(tool, params, "thr_worker")).rejects.toThrow(/current Keeper/);
+      await expect(call(tool, params, "thr_former")).rejects.toThrow(/thr_keeper/);
+    }
+    await call("plan", setCheck);
+    await expect(call("close", { ...closure, doneWhen: [] })).rejects.toThrow(/every done-when/);
+    expect(await call("ledger", { section: "plan" })).toMatch(/Tests pass/);
+    db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
+      VALUES ('grant-sample', ?, ?, 'merge', '{}', 'example', 'user', 'used')`).run(quest.questId, keeper.id);
+    await call("close", closure);
+    const closed = () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(quest.questId);
+    expect(closed()).toBe("closed");
+    await expect(call("plan", { ...setCheck, basedOn: 1, text: "Change a closed quest" })).rejects.toThrow(/new message/);
+    await expect(call("close", closure)).rejects.toThrow(/already closed/);
+    expect(await call("ledger", { section: "plan" })).toMatch(/Tests pass/);
+    const row = makeQueueEntry({ id: "stale", createdAt: 1, initiator: "user",
+      content: [{ type: "text", text: "Earlier", mentions: [] }] });
+    const dispatch = (overrides: Parameters<typeof makeMessageDispatchHookContext>[0]) =>
+      harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+        thread: keeper, input: { text: "Continue" }, ...overrides,
+      }));
+    harness.sdk.stub("system.config", async () => ({ primaryHostId: null }));
+    await dispatch({ initiator: "agent", senderThreadId: "thr_relay" });
+    await dispatch({ queuedMessages: [row] });
+    expect(closed()).toBe("closed");
+    await dispatch({ initiator: "user", senderThreadId: null, origin: "app", originPluginId: null });
+    expect(closed()).toBe("open");
+    expect(readHistory(db, quest.questId, 2)).toMatchObject([
+      { kind: "quest-reopened" }, { kind: "quest-closed", detail: { claims: closure, observed: {
+        verdicts: [], usedGrants: [{ id: "grant-sample", kind: "merge", target: "example" }],
+      } } },
+    ]);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("adopts only a new user-started Pi thread when the default job is Keeper", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const primary = vi.fn(async () => ({ primaryHostId: null }));
+    harness.sdk.stub("system.config", primary);
+    const dispatch = (id: string, options: Partial<NonNullable<Parameters<typeof makeMessageDispatchHookContext>[0]>> = {}) =>
+      harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+        thread: { ...keeper, id, status: "pending" }, requestedExecution: { providerId: "pi" },
+        attempt: "start-turn", input: { text: "Start this quest" },
+        initiator: "user", senderThreadId: null, origin: "app", originPluginId: null, ...options,
+      }));
+    await dispatch("thr_disabled");
+    expect(resolveThreadIdentity(db, "thr_disabled")).toBeUndefined();
+    await harness.behavior.setSettings({ defaultJob: "keeper" });
+    await dispatch("thr_agent", { initiator: "agent", senderThreadId: "thr_sender" });
+    await dispatch("thr_fork", { thread: { ...keeper, id: "thr_fork", status: "pending", originKind: "fork" } });
+    expect(resolveThreadIdentity(db, "thr_agent")).toBeUndefined();
+    expect(resolveThreadIdentity(db, "thr_fork")).toBeUndefined();
+    expect(primary).not.toHaveBeenCalled();
+
+    await dispatch("thr_person");
+    const owner = resolveThreadIdentity(db, "thr_person")!;
+    expect(owner).toMatchObject({ job: "keeper", state: "current" });
+    expect(readHistory(db, owner.questId, 1)[0].kind).toBe("quest-adopted");
+    expect(primary).toHaveBeenCalledTimes(1);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("advises the current Keeper with the bounded pointer and house rules, not unrelated threads", async () => {
+  const houseRules = "ø".repeat(500);
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId,
+    agentSkillIds: ["keeper", "journal"], settings: { houseRules } });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
+      keeper: { name: "Wren", threadId: keeper.id } }, 0);
+    await harness.behavior.setSettings({ houseRules });
+    const selected = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: keeper.id } }));
+    const pointer = selected.instructions!.split("\n\n", 1)[0];
+    expect(pointer).toContain(quest.questId);
+    expect(Buffer.byteLength(pointer)).toBeLessThanOrEqual(200);
+    expect(selected.instructions).toContain("House rules:\n" + houseRules);
+    expect(selected.skills).toContain("keeper");
+    expect(selected.tools.map(({ name }) => name).sort()).toEqual(expect.arrayContaining(["tavern_close", "tavern_ledger", "tavern_plan"]));
+    const other = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: "thr_other" } }));
+    expect(other.skills).not.toContain("keeper");
+    expect(other.tools.map(({ name }) => name)).not.toContain("tavern_plan");
+    await expect(harness.behavior.setSettings({ houseRules: houseRules + "x" })).rejects.toThrow(/1,000 bytes/);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("shares quest standing between RPC and CLI and keeps a pause tag on an open ask", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: { threads: { get: async () => keeper } } });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
+      keeper: { name: "Wren", threadId: keeper.id } }, 0);
+    setQuestHold(db, quest.questId, true);
+    db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
+      VALUES ('hold', ?, ?, 'production', '{}', 'example', 'user', 'waiting')`).run(quest.questId, keeper.id);
+    db.prepare("INSERT INTO asks VALUES ('ask', ?, 'Choose', '[]', NULL, NULL, 'hold', 1, NULL)").run(quest.questId);
+    const data = await harness.behavior.callRpc("quest.status", { questId: quest.questId });
+    expect(data).toMatchObject([{ state: "Needs you", paused: true, openAsks: 1 }]);
+    const cli = await harness.behavior.runCli(["status", "--quest", quest.questId, "--json"]);
+    expect(cli.exitCode).toBe(0);
+    expect(JSON.parse(cli.stdout!)).toEqual(data);
+    const text = await harness.behavior.runCli(["quests"]);
+    expect(text.stdout).toMatch(/Needs you \(paused\).*Sample/);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it.each(["home", "outpost"] as const)("cannot close a standing %s", async (kind) => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    createQuest(db, { kind, title: "Standing", shortName: "standing", mandate: "Always open",
+      keeper: { threadId: keeper.id, name: "Wren" } }, 0);
+    await expect(harness.behavior.callAgentTool("tavern_close", { ...closure, doneWhen: [] }, { threadId: keeper.id }))
+      .rejects.toThrow(/Cannot close a standing/);
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

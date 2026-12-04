@@ -4,22 +4,24 @@ import {
 import { z } from "zod";
 import { join } from "node:path";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
+import { registerAgentConfiguration } from "./src/server/agents.ts";
+import { JournalRefusal } from "./src/core/journal.ts";
+import { observeJournal } from "./src/server/journal-events.ts";
+import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
+import { createJournalStore } from "./src/store/journal.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
-import { createDispatchHandler } from "./src/server/dispatch.ts";
+import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
 import { followThreadAncestry, resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
 import { readGuardSettings } from "./src/server/guard/settings.ts";
+import { createQuestService } from "./src/server/quests.ts";
+import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
-import { registerPauseRpc } from "./src/server/rpc.ts";
+import { registerPauseRpc, registerQuestRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
-import { JournalRefusal } from "./src/core/journal.ts";
-import { registerAgentConfiguration } from "./src/server/agents.ts";
-import { observeJournal } from "./src/server/journal-events.ts";
-import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
-import { createJournalStore } from "./src/store/journal.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { openDatabase } from "./src/store/db.ts";
 
@@ -43,10 +45,12 @@ export function registerTavern(
   const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings);
   const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
   const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
-  registerTavernCli(bb, identity, pause, journal);
+  const quests = createQuestService(bb, db, identity, journal, settings.quests);
+  registerTavernCli(bb, identity, pause, journal, quests);
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
+  registerQuestRpc(bb, quests);
   const authority = createAuthority({
     db, dataDir, identity, warn,
     alwaysAsk: () => settings().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
@@ -75,8 +79,10 @@ export function registerTavern(
         throw error;
       }
     },
-  });
-  registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId));
+  }, quests);
+  const instructions = keeperInstructions(identity, import.meta.url);
+  registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
+    (questId) => instructions(questId, settings().houseRules));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
@@ -97,12 +103,15 @@ export function registerTavern(
       // bb fails the message when a hook throws, so only a thread Tavern manages may be stopped by Tavern's own error.
       let managed = false;
       try { managed = resolveThreadIdentity(db, context.thread.id) !== undefined; } catch { /* unknown counts as unmanaged */ }
-      if (managed) throw error;
+      if (managed || context.thread.originPluginId === identity.pluginId) throw error;
       return { action: "proceed" as const };
     }
   });
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
     if (context.thread.parentThreadId) await followThreadAncestry(bb, db, context.thread);
+    const refused = quests.bindFirstTurn(context);
+    if (refused) return refused;
+    await quests.adoptOnFirstMessage(context);
     const decision = dispatch(context);
     if (decision.action === "wait" && pause.wait(context)) {
       await pause.typedResume(context);
@@ -114,7 +123,10 @@ export function registerTavern(
     const proof = probe?.(context);
     if (proof) return proof;
     const guard = await prepareGuard(context);
-    return pause.wait(context) ?? guard ?? { action: "proceed" };
+    const hold = pause.wait(context) ?? guard;
+    if (hold) return hold;
+    reopenOnTypedDispatch(db, context, Date.now);
+    return { action: "proceed" };
   }
   const reconcileFailures = observeFailures(bb, db);
   bb.background.service("outbox", {

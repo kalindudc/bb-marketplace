@@ -1,0 +1,206 @@
+import { randomUUID } from "node:crypto";
+import { experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
+import type { QuestId, ThreadId } from "../core/ids.ts";
+import { progress } from "../core/journal.ts";
+import type { JournalStore } from "../store/journal.ts";
+import type { LedgerSection } from "../core/ledger.ts";
+import { nextName } from "../core/names.ts";
+import { changePlan, type PlanChange } from "../core/plan.ts";
+import { transitionQuest } from "../core/quest.ts";
+import { projectStanding } from "../core/standing.ts";
+import { withinBytes } from "../core/text.ts";
+import type { Database } from "../store/db.ts";
+import { appendHistory, readHistory } from "../store/history.ts";
+import { countOpenAsks, observedCloseFacts, readLedger } from "../store/ledger.ts";
+import type { PluginIdentity } from "../plugin-id.ts";
+import { deliveryHeld } from "../store/pause.ts";
+import { readPlan, writePlan } from "../store/plans.ts";
+import { createQuest, listQuests, readQuest } from "../store/quests.ts";
+import { readSlot } from "../store/slots.ts";
+import { resolveThreadIdentity } from "./identity.ts";
+import { classifyDispatch } from "./provenance.ts";
+import type { QuestSettings } from "./quest-settings.ts";
+
+type Start = { goal: string; projectId?: string; threadId?: string };
+export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: string }[]; notDone: string };
+
+export function createQuestService(
+  bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
+  settings: () => Promise<QuestSettings>, now = Date.now,
+) {
+  const starting = new Map<string, { goal: string; projectId: string; bound?: ReturnType<typeof bind> }>();
+  function requireQuest(questId: QuestId) {
+    const quest = readQuest(db, questId);
+    if (!quest) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
+    return quest;
+  }
+
+  function bind(threadId: ThreadId, goal: string, kickoff: boolean) {
+    return db.transaction(() => {
+      if (resolveThreadIdentity(db, threadId)) {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
+      }
+      const used = db.prepare<[], string>("SELECT name FROM slots").pluck().all();
+      const name = nextName("keeper", used);
+      const at = now();
+      const title = withinBytes(goal.split("\n", 1)[0], 200);
+      const shortName = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "quest";
+      const quest = createQuest(db, {
+        kind: "quest", title, shortName, mandate: goal, keeper: { name, threadId },
+      }, at);
+      appendHistory(db, { questId: quest.questId, at, kind: kickoff ? "quest-started" : "quest-adopted", detail: { threadId, name } });
+      return { quest, keeper: readSlot(db, quest.questId)! };
+    }).immediate();
+  }
+
+  async function start({ goal, projectId, threadId }: Start) {
+    const body = goal.trim();
+    if (!body || (!threadId && !projectId)) {
+      throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Provide a goal and a project or a thread." });
+    }
+    if (threadId) {
+      const thread = await bb.sdk.threads.get({ threadId });
+      if (projectId && thread.projectId !== projectId) {
+        throw new experimental_PluginRpcRefusal({ code: "invalid", message: "This thread is not in that project." });
+      }
+      if (thread.providerId !== "pi" || thread.archivedAt !== null || thread.deletedAt !== null ||
+          !["idle", "pending", "error"].includes(thread.runtime.displayStatus)) {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Choose a Pi thread that is not running or archived." });
+      }
+      return bind(thread.id, body, false);
+    }
+
+    const { keeperModel, keeperReasoning } = await settings();
+    const token = randomUUID();
+    const pending: { goal: string; projectId: string; bound?: ReturnType<typeof bind> } = { goal: body, projectId: projectId! };
+    starting.set(token, pending);
+    try {
+      const thread = await bb.sdk.threads.spawn({
+        projectId: pending.projectId, providerId: "pi", environment: { type: "project-default" },
+        title: withinBytes(body.split("\n", 1)[0], 200), prompt: body,
+        pluginMetadata: {}, pluginSubmission: { pluginId: identity.pluginId, data: token },
+        ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
+        ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
+      });
+      if (pending.bound?.keeper.threadId !== thread.id) throw new Error("BB did not bind the Keeper before its first turn.");
+      return pending.bound;
+    } finally {
+      starting.delete(token);
+    }
+  }
+
+  function bindFirstTurn(context: MessageDispatchHookContext) {
+    const { thread, experimental_submission: submission } = context;
+    if (thread.originPluginId !== identity.pluginId || resolveThreadIdentity(db, thread.id)) return;
+    const pending = submission?.pluginId === identity.pluginId && typeof submission.data === "string"
+      ? starting.get(submission.data) : undefined;
+    if (!pending || pending.bound || pending.projectId !== thread.projectId || thread.providerId !== "pi") {
+      return { action: "reject" as const, message: "Tavern could not bind this thread before its first turn. Start the quest again." };
+    }
+    pending.bound = bind(thread.id, pending.goal, true);
+  }
+
+  async function adoptOnFirstMessage(context: MessageDispatchHookContext): Promise<void> {
+    const { thread } = context;
+    if (context.attempt !== "start-turn" || thread.status !== "pending" || thread.providerId !== "pi" ||
+        thread.originPluginId !== null || thread.originKind !== null || thread.parentThreadId !== null ||
+        resolveThreadIdentity(db, thread.id)) return;
+    const typed = classifyDispatch(context).find(({ kind, text }) => kind === "typed" && text.trim());
+    if (!typed || (await settings()).defaultJob !== "keeper" || resolveThreadIdentity(db, thread.id)) return;
+    bind(thread.id, typed.text.trim(), false);
+  }
+
+  function keeperQuest(threadId: ThreadId): QuestId {
+    const owner = resolveThreadIdentity(db, threadId);
+    if (owner?.job !== "keeper") throw new Error("Only the quest's current Keeper can use this tool.");
+    if (owner.state === "fenced") {
+      throw new Error(`You no longer hold this quest. The current Keeper is ${readSlot(db, owner.questId)?.threadId}.`);
+    }
+    return owner.questId;
+  }
+
+  function plan(threadId: ThreadId, change: PlanChange) {
+    return db.transaction(() => {
+      const questId = keeperQuest(threadId);
+      if (requireQuest(questId).state === "closed") throw new Error("The quest is closed. A new message from the user reopens it.");
+      const previous = readPlan(db, questId);
+      const next = changePlan(previous, change);
+      if (previous !== next) {
+        writePlan(db, questId, next);
+        appendHistory(db, { questId, at: now(), kind: "plan-changed", detail: {
+          threadId, section: change.section, id: change.id, changeCount: next.changeCount, removed: change.remove === true,
+        } });
+      }
+      return { changeCount: next.changeCount };
+    }).immediate();
+  }
+
+  function close(questId: QuestId, claims: CloseClaims) {
+    return db.transaction(() => {
+      const quest = requireQuest(questId);
+      const state = transitionQuest(quest.kind, quest.state, "close");
+      if (quest.state === state) throw new Error("The quest is already closed.");
+      const doneWhen = readPlan(db, questId).doneWhen;
+      const claimed = new Set(claims.doneWhen.map(({ id }) => id));
+      if (claimed.size !== claims.doneWhen.length || claimed.size !== doneWhen.length ||
+          doneWhen.some(({ id }) => !claimed.has(id))) {
+        throw new Error("Name every done-when item once and include evidence or 'not met'. Read the current plan in the ledger.");
+      }
+      const at = now();
+      db.prepare("UPDATE quests SET state = ? WHERE quest_id = ?").run(state, questId);
+      appendHistory(db, { questId, at, kind: "quest-closed", detail: { claims, observed: observedCloseFacts(db, questId) } });
+      return { questId, state };
+    }).immediate();
+  }
+
+  async function status(questId?: QuestId) {
+    const { blockedMinutes } = await settings();
+    const selected = questId ? [requireQuest(questId)] : listQuests(db);
+    const results = [];
+    for (const { questId: id } of selected) {
+      const keeper = readSlot(db, id)!;
+      let thread: Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>> | undefined;
+      try {
+        thread = await bb.sdk.threads.get({ threadId: keeper.threadId });
+      } catch (error) {
+        if (!(error instanceof Error && "status" in error && (error.status === 404 || error.status === 410))) throw error;
+      }
+      const quest = requireQuest(id);
+      const history = readHistory(db, id, 1);
+      const plan = readPlan(db, id);
+      const closed = quest.state === "closed";
+      const display = thread?.runtime.displayStatus;
+      const steps = progress(journal.read(keeper.threadId));
+      results.push({ quest, keeper, ...projectStanding({
+        closed, paused: deliveryHeld(db, id), openAsks: countOpenAsks(db, id),
+        keeperFailed: !thread || thread.deletedAt !== null || thread.archivedAt !== null ||
+          (db.prepare("SELECT 1 FROM thread_failures WHERE thread_id = ? AND final = 1").get(keeper.threadId) !== undefined),
+        keeperActive: display === "active" || display === "starting" || display === "provisioning",
+        blockedSteps: steps.blocked,
+        openSteps: steps.done < steps.total ||
+          plan.doneWhen.length > 0 || plan.deliverables.some(({ state }) => state === "claimed"),
+        lastActivityAt: Math.max(history[0]?.at ?? 0, thread?.updatedAt ?? 0), now: now(), blockedMinutes,
+      }) });
+    }
+    return results;
+  }
+
+  const ledger = (threadId: ThreadId, section: LedgerSection, offset: number) =>
+    readLedger(db, keeperQuest(threadId), section, offset);
+  return { start, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, status };
+}
+
+export type QuestService = ReturnType<typeof createQuestService>;
+
+export function reopenQuest(db: Database, questId: QuestId, threadId: ThreadId, at: number, messageAt: number): void {
+  const quest = readQuest(db, questId);
+  if (quest?.state !== "closed") return;
+  const closedAt = db.prepare<[QuestId], number>(
+    "SELECT at FROM history WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1",
+  ).pluck().get(questId);
+  if (closedAt !== undefined && messageAt < closedAt) return;
+  db.transaction(() => {
+    db.prepare("UPDATE quests SET state = ? WHERE quest_id = ?").run(transitionQuest(quest.kind, quest.state, "reopen"), questId);
+    appendHistory(db, { questId, at, kind: "quest-reopened", detail: { threadId } });
+  }).immediate();
+}
