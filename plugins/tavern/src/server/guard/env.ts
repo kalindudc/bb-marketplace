@@ -31,6 +31,8 @@ export function registerGuardEnv(bb: BbPluginApi, db: Database, identity: Plugin
     Promise<MessageDispatchHookDecision | undefined> => {
     if (requestedExecution.providerId !== "pi" || attempt !== "start-turn") return;
     if (environmentIntent?.kind === "provider" && environmentIntent.machine.type === "new") return;
+    // Every thread on the server passes through here; never wait on the host for one Tavern doesn't manage.
+    if (labEnv === undefined && resolveThreadIdentity(db, thread.id) === undefined) return;
     const primary = await primaryHost();
     const hostId = host?.id ?? (environmentIntent?.kind === "provider" && environmentIntent.machine.type === "existing"
       ? environmentIntent.machine.hostId : primary);

@@ -8,6 +8,7 @@ import { registerPauseCli } from "./src/server/cli.ts";
 import { createDispatchHandler } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
+import { resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
 import { readAlwaysAskSetting } from "./src/server/guard/settings.ts";
@@ -46,6 +47,18 @@ export function registerTavern(
     pause, authority.reply,
   );
   bb.experimental_hooks.on("message.dispatch", async (context) => {
+    try {
+      return await decide(context);
+    } catch (error) {
+      bb.log.error(`Tavern dispatch hook failed: ${String(error)}`);
+      // bb fails the message when a hook throws, so only a thread Tavern manages may be stopped by Tavern's own error.
+      let managed = false;
+      try { managed = resolveThreadIdentity(db, context.thread.id) !== undefined; } catch { /* unknown counts as unmanaged */ }
+      if (managed) throw error;
+      return { action: "proceed" as const };
+    }
+  });
+  async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
     const decision = dispatch(context);
     if (decision.action === "wait" && pause.wait(context)) {
       await pause.typedResume(context);
@@ -58,7 +71,7 @@ export function registerTavern(
     if (proof) return proof;
     const guard = await prepareGuard(context);
     return pause.wait(context) ?? guard ?? { action: "proceed" };
-  });
+  }
   const reconcileFailures = observeFailures(bb, db);
   bb.background.service("outbox", {
     start: (signal) => runOutbox(async () => {
