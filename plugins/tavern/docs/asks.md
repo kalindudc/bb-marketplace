@@ -11,6 +11,8 @@ A Keeper asks when you need to make a decision. Each ask shows the quest and Kee
 
 A held act that needs you is an ask too. Check its exact command or tool input, target, working directory, and the thread that will run it. Use **Run it once** to approve only that act, or **Decline** to leave it stopped. For a production or shared-state card, you can also reply `yes`, `approve` or `run it` (or `no` or `decline`) in that thread after it opens. There is only one active exact-act card per thread.
 
+You can refer to a PR by number in your typed approval if the Keeper's preceding draft names that exact repository and PR. If the draft names the same number in another repository too, the number alone does not approve it.
+
 The text field on an exact-act ask sends a message to the Keeper without approving anything. A note, relay, timer, or numbered option cannot grant an act. The grant still expires and can be used only once by the thread it names.
 
 BB cannot distinguish every unscoped CLI call from your own action. Agents must not pose as you.

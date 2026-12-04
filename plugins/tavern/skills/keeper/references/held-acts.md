@@ -2,7 +2,7 @@
 
 Inspect the exact command or input and target. Your check states what it will do, why it is safe, and how to undo it. Decline if you cannot explain it, or escalate if the decision belongs to the user. A grant runs one exact act once. A changed act, target, or retry needs a new grant.
 
-- Send: read the exact text and check the destination, recipient, and identity. Citing approval requires their own typed words for this act, not a forwarded quote or your draft.
+- Send: read the exact text and check the destination, recipient, and identity. Citing approval requires their own typed words for this act, not a forwarded quote or your draft. When showing a PR draft, name its exact target as `owner/repo#n` or the URL.
 - Shared-branch change: check the remote, destination branch or pull request, intended commit, and verification. Check what the rollback would restore.
 - Production or shared-state write: check the cluster context and namespace or the workspace and state target, the exact change and undo, and the staged checks. Only the exact-act card can approve it. Plans use both no-lock controls; if state is already locked, report the lock ID and holder and stop.
 - Credential read: check whose credential, its path or account, and why access is needed. Limit exposure and never repeat values. Follow any Always ask me setting.

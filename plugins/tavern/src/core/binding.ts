@@ -29,8 +29,9 @@ function exactBody(body: string, input: Message): boolean {
   });
 }
 
-function prRefs(text: string): string[] {
+function prRefs(text: string, qualifiedOnly = false): string[] {
   return [...text.matchAll(/https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b|\b([\w.-]+\/[\w.-]+)#(\d+)\b|\b(?:PR|pull request)\s*#?(\d+)\b|(?<![\w/])#(\d+)\b/gi)]
+    .filter((m) => !qualifiedOnly || m[1] || (m[4] && !/[\w./@-]/.test(text[m.index - 1] ?? "")))
     .map((m) => m[1] ? `${m[1]}/${m[2]}#${m[3]}` : m[4] ? `${m[4]}#${m[5]}` : m[6] ?? m[7]);
 }
 
@@ -39,8 +40,16 @@ function matchesTarget(target: string, input: Message): boolean {
   if (/^(?:\d+|[\w.-]+\/[\w.-]+#\d+|https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+)$/i.test(target)) {
     const expected = prRefs(/^\d+$/.test(target) ? `PR ${target}` : target)[0].toLowerCase();
     const refs = prRefs(input.text);
-    return (refs.length ? refs : prRefs(preceding)).length > 0 &&
-      (refs.length ? refs : prRefs(preceding)).every((ref) => ref.toLowerCase() === expected);
+    const number = /^[\w.-]+\/[\w.-]+#(\d+)$/.exec(expected)?.[1];
+    if (number && refs.length && refs.every((ref) => ref === number)) {
+      const shown = prRefs(preceding, true).filter((ref) => ref.endsWith(`#${number}`));
+      return shown.length > 0 && shown.every((ref) => {
+        const target = ref.toLowerCase();
+        return target === expected || target === `github.com/${expected}`;
+      });
+    }
+    const named = refs.length ? refs : prRefs(preceding);
+    return named.length > 0 && named.every((ref) => ref.toLowerCase() === expected);
   }
   const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!/^[\w~$@#./{}:-]+$/.test(target)) return false;
