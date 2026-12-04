@@ -5,11 +5,13 @@ import { alwaysAskKinds, DEFAULT_ALWAYS_ASK, HELD_KINDS } from "../../core/held-
 import { guardLimits } from "../../guard/limits.ts";
 import { QUEST_SETTINGS } from "../quest-settings.ts";
 import { WORKER_SETTINGS } from "../worker-settings.ts";
+import { LIMIT_SETTINGS, limits } from "../limit-settings.ts";
 
 export function readGuardSettings(bb: BbPluginApi) {
   const settings = bb.settings.define({
     ...QUEST_SETTINGS,
     ...WORKER_SETTINGS,
+    ...LIMIT_SETTINGS,
     askTextBytes: {
       type: "number", label: "Ask text limit (bytes)", default: DEFAULT_ASK_TEXT_BYTES,
       description: "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). A longer field is refused so the Keeper shortens it.",
@@ -37,7 +39,7 @@ export function readGuardSettings(bb: BbPluginApi) {
       experimental_schema: z.number().int().positive(),
     },
   });
-  let value = { ...guardLimits, alwaysAsk: HELD_KINDS.join(", "), houseRules: "", askTextBytes: DEFAULT_ASK_TEXT_BYTES };
+  let value = { ...guardLimits, ...limits, alwaysAsk: HELD_KINDS.join(", "), houseRules: "", askTextBytes: DEFAULT_ASK_TEXT_BYTES };
   // Subscribe before loading so a concurrent edit cannot be overwritten by a stale read.
   let updated = false;
   settings.onChange((next) => { updated = true; value = next; });

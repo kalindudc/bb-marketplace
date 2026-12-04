@@ -10,7 +10,7 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
     parameters: z.strictObject({ section: z.enum(LEDGER_SECTIONS).optional(), offset: z.number().int().min(0).optional() }),
     execute({ section = "plan", offset = 0 }, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
-      return JSON.stringify(quests.ledger(threadId, section, offset));
+      return quests.ledger(threadId, section, offset);
     },
   });
 }

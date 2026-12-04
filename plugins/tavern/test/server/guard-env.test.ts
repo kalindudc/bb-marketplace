@@ -12,6 +12,7 @@ function fixture() {
   const config = vi.fn(async () => ({ primaryHostId: "local" }));
   const get = vi.fn(async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId }));
   const bb = {
+    events: { on: vi.fn() },
     providers: { experimental_contributeEnv: (provider: string, callback: typeof resolve) => {
       expect(provider).toBe("pi");
       resolve = callback;
@@ -21,7 +22,10 @@ function fixture() {
     hosts: { experimental_client: () => ({ call: install }) },
     log: { error: vi.fn() },
   } as unknown as BbPluginApi;
-  const db = { prepare: () => ({ get: (id: string) => id === "thr_owned" ? { job: "smith" } : undefined }) } as unknown as Database;
+  const db = {
+    prepare: () => ({ get: (id: string) => id === "thr_owned" ? { job: "smith" } : undefined }),
+    transaction: (fn: unknown) => fn,
+  } as unknown as Database;
   const prepare = registerGuardEnv(bb, db, TAVERN_LAB);
   return { prepare, resolve: resolve!, install, config, get };
 }
@@ -48,7 +52,7 @@ it("rejects a local Pi start when installation fails, without installing on othe
   expect(await prepare({ ...context, attempt: "join-turn" })).toBeUndefined();
   expect(await prepare({ ...context, requestedExecution: { ...context.requestedExecution, providerId: "codex" } })).toBeUndefined();
   expect(await prepare({ ...context, host: { ...context.host!, id: "remote" } })).toBeUndefined();
-  expect(install).toHaveBeenCalledTimes(3);
+  expect(install).toHaveBeenCalledTimes(2);
   expect(install).toHaveBeenLastCalledWith("installGuard", "tavern-lab", { hostId: "local", timeoutMs: 3_000 });
 });
 
@@ -71,7 +75,7 @@ it("contributes a distinct local guard directory to a descendant and records its
     id: threadId, parentThreadId: threadId === "thr_child" ? "thr_mid" : "thr_owned",
   }));
   let resolve: ((context: ExperimentalPluginProviderEnvContext) => unknown) | undefined;
-  const stub = { providers: { experimental_contributeEnv: (_provider: string, handler: typeof resolve) => { resolve = handler; } },
+  const stub = { events: { on: vi.fn() }, providers: { experimental_contributeEnv: (_provider: string, handler: typeof resolve) => { resolve = handler; } },
     sdk: { system: { config: async () => ({ primaryHostId: "local" }) }, threads: { get } },
     server: { experimental_dataDir: "/tmp/guard-fixture" }, hosts: { experimental_client: () => ({ call: vi.fn() }) },
   } as unknown as BbPluginApi;

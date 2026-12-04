@@ -15,6 +15,7 @@ export type Wake = {
 
 type Delivery = {
   id: string;
+  kind: string;
   questId: QuestId;
   threadId: ThreadId | null;
   event: string;
@@ -52,7 +53,7 @@ export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
 
 export function readDelivery(db: Database, id: string): Delivery | undefined {
   return db.prepare<[string], Delivery>(`
-    SELECT id, quest_id AS questId, target_thread_id AS threadId, payload AS event,
+    SELECT id, kind, quest_id AS questId, target_thread_id AS threadId, payload AS event,
       not_before AS notBefore, state, attempts
     FROM outbox WHERE id = ?
   `).get(id);

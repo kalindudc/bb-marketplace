@@ -61,15 +61,15 @@ it("drops undo on archive, refuses edits there and does not restore undo on unar
 it("keeps redo bounded with undo, restores entry stamps, and drops redo on a new write or archive", () => {
   const id = journal.add("test", { text: "proof" });
   journal.editFromClient("test", { action: "done", id });
-  journal.undo("test");
+  journal.editFromClient("test", { action: "undo" });
   expect(journal.notebook("test")).toMatchObject({ canRedo: true, entries: [{ status: "todo", doneAt: null }] });
   const restarted = createJournalStore(db, () => undefined, () => 99);
   restarted.editFromClient("test", { action: "redo" });
   expect(restarted.notebook("test")).toMatchObject({ canRedo: false, entries: [{ status: "done", doneAt: 0 }] });
-  restarted.undo("test");
+  restarted.editFromClient("test", { action: "undo" });
   restarted.editFromClient("test", { action: "note", id, text: "new branch" });
   expect(() => restarted.editFromClient("test", { action: "redo" })).toThrow(/Nothing to redo/);
-  restarted.undo("test");
+  restarted.editFromClient("test", { action: "undo" });
   restarted.archive("test");
   expect(restarted.notebook("test")).toMatchObject({ readOnly: true, canUndo: false, canRedo: false });
   restarted.unarchive("test");

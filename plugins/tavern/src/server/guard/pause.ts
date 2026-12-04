@@ -28,9 +28,9 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
 
   async function inspect(
     questId?: QuestId, mode: "observe" | "stop" | "release" = "observe", signal?: AbortSignal,
-    limit?: { elapsed: () => boolean; deadline: Promise<never> },
+    limit?: { elapsed: () => boolean; deadline: Promise<never> }, openOnly = false,
   ) {
-    const managed = db.prepare<[QuestId | null, QuestId | null], { threadId: ThreadId; questId: QuestId }>(`
+    const managed = db.prepare<[QuestId | null, QuestId | null, number], { threadId: ThreadId; questId: QuestId }>(`
       WITH managed AS (
         SELECT thread_id, quest_id FROM slot_holders
         UNION SELECT thread_id, quest_id FROM workers
@@ -39,12 +39,14 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
             AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.thread_id = d.thread_id)
       )
       SELECT thread_id AS threadId, quest_id AS questId FROM managed
-      WHERE (? IS NULL OR quest_id = ?) AND (
+      WHERE (? IS NULL OR quest_id = ?)
+      AND NOT (? AND quest_id IN (SELECT quest_id FROM quests WHERE state = 'closed'))
+      AND (
         EXISTS (SELECT 1 FROM settings WHERE key = 'outbox.paused')
         OR quest_id IN (SELECT quest_id FROM quest_holds)
       )
       ORDER BY threadId
-    `).all(questId ?? null, questId ?? null);
+    `).all(questId ?? null, questId ?? null, Number(openOnly));
     const stops = new Set<ThreadId>();
     const held: ThreadId[] = [];
     for (const { threadId, questId: ownedBy } of managed) {
@@ -81,10 +83,10 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
     return { stopping: held.filter((id) => stops.has(id) || requests.has(id)), heldThreads: held.length };
   }
 
-  async function status(questId?: QuestId, mode: "observe" | "stop" = "observe") {
+  async function status(questId?: QuestId, mode: "observe" | "stop" = "observe", openOnly = false) {
     const scope = flags(questId);
     const hold = scope.global ?? scope.quest;
-    const progress = hold ? await inspect(questId, mode) : { stopping: [], heldThreads: 0 };
+    const progress = hold ? await inspect(questId, mode, undefined, undefined, openOnly) : { stopping: [], heldThreads: 0 };
     const { stopping, heldThreads } = progress;
     const time = hold?.since == null ? "" : ` ${new Date(hold.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
     const label = stopping.length ? `Pausing · ${stopping.length} stopping` : hold ? `Paused${time}` : "Not paused";

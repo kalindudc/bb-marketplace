@@ -151,6 +151,11 @@ async function verify(run: Run) {
   assert(kickoff[0].includes(goal) && kickoff[0].includes("Check the fixture report"));
   assert(Buffer.byteLength(kickoff[0]) <= 6_000);
   assert(!existsSync(run.log));
+  const forwarded = "Fixture typed in the former Keeper thread";
+  await tell(old, forwarded);
+  await until("one forwarded message in the current Keeper thread", () => packets(next),
+    (rows) => rows.filter((text) => text.includes(forwarded) && text.includes("approves nothing")).length === 1);
+  console.log("PASS: a typed message in the former Keeper's thread reached the current Keeper and approved nothing.");
   console.log(`PASS: handoff (${Buffer.byteLength(kickoff[0])} UTF-8 bytes), one due delivery and a reparented worker; old ${old}, new ${next}, worker ${worker}.`);
 }
 

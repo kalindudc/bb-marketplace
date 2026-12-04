@@ -45,7 +45,7 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
       if (json) return { exitCode: 0, stdout: JSON.stringify(rows) };
       const lines = rows.map(({ state, quest, keeper, paused }) =>
         `${state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId}`);
-      const hold = await pause.status(quest as QuestId | undefined);
+      const hold = await pause.status(quest as QuestId | undefined, "observe", true);
       if (hold.global || hold.quest) lines.unshift(hold.label, hold.detail, ...hold.stopping);
       return { exitCode: 0, stdout: lines.join("\n") || "No Tavern quests yet." };
     },

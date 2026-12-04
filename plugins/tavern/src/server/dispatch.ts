@@ -5,6 +5,9 @@ import { mightBindConsent } from "../core/binding.ts";
 import type { ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
 import { openCard } from "../store/held-acts.ts";
+import { appendHistory } from "../store/history.ts";
+import { enqueueWake } from "../store/outbox.ts";
+import { readQuest } from "../store/quests.ts";
 import { recordDispatchRows } from "../store/typed-messages.ts";
 import { cardAnswer } from "./guard/card-reply.ts";
 import type { PauseControl } from "./guard/pause.ts";
@@ -37,6 +40,27 @@ export function createDispatchHandler(
     const threadId = context.thread.id;
     try {
       const owner = resolveThreadIdentity(db, threadId);
+      if (owner?.job === "keeper" && owner.state === "fenced" && readQuest(db, owner.questId)?.state === "open") {
+        const at = now();
+        if (!context.queuedMessages.length) {
+          const [row] = classifyDispatch(context);
+          if (row.kind === "typed" && row.text.trim()) {
+            return { action: "wait", reason: "Tavern is forwarding this message to the current Keeper.", sendAt: at };
+          }
+          return pause?.wait(context) ?? { action: "proceed" };
+        }
+        recordDispatchRows(db, owner.questId, threadId, at, (seen, write) => {
+          for (const row of classifyDispatch(context, seen)) {
+            if (row.kind !== "typed" || !row.text.trim() || row.rowId === null || row.at === null || !write(row.rowId, row.at)) continue;
+            const id = `former-keeper:${threadId}:${row.rowId}`;
+            if (enqueueWake(db, { id, questId: owner.questId, kind: "ask-message",
+              event: `Forwarded from former Keeper thread ${threadId} (approves nothing; full message in ledger history): ${row.text}` }, at)) {
+              appendHistory(db, { questId: owner.questId, at, kind: "former-keeper-message",
+                detail: { threadId, rowId: row.rowId, text: row.text } });
+            }
+          }
+        });
+      }
       if (owner && owner.state !== "fenced") {
         if (context.queuedMessages.length === 0 && onTyped) {
           const [inline] = classifyDispatch(context);
@@ -64,7 +88,11 @@ export function createDispatchHandler(
                   try { onAskReply(threadId, text, at); }
                   catch (error) {
                     if (!(error instanceof AskRefusal)) throw error;
-                    refusal = error;
+                    if (context.queuedMessages.length === 1) refusal = error;
+                    else enqueueWake(db, {
+                      id: `ask-refusal:${threadId}:${rowId}`, questId: owner.questId, threadId,
+                      kind: "ask-refusal", event: error.message.replace(/[\r\n]+/g, " "),
+                    }, now());
                   }
                 }
               } else if (write(rowId, at, typed ? { text, lastAssistantText: lastAssistantText(threadId, at) } : undefined) && typed) {
@@ -72,7 +100,7 @@ export function createDispatchHandler(
               }
             }
           });
-          // BB can show a refusal for the dispatch attempt, not for an individual queued row.
+          // A batch keeps its valid rows; the outbox replies separately to each refusal.
           if (refusal) return { action: "reject", message: refusal.message };
           for (const { rowId, at, text } of fresh) onTyped?.(threadId, rowId, text, at);
         }

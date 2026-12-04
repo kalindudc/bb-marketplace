@@ -65,12 +65,14 @@ export function readWorkerLedger(db: Database, threadId: ThreadId, questId: Ques
   return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true) };
 }
 
-export function readFirstLedgerMessage(db: Database, questId: QuestId, handoff?: Parameters<typeof firstLedgerMessage>[3]): string {
+export function readFirstLedgerMessage(
+  db: Database, questId: QuestId, handoff?: Parameters<typeof firstLedgerMessage>[3], limits?: Parameters<typeof firstLedgerMessage>[4],
+): string {
   const quest = readQuest(db, questId);
   if (!quest) throw new Error("Quest not found.");
   const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
     .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));
-  return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff);
+  return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff, limits);
 }
 
 export function observedCloseFacts(db: Database, questId: QuestId) {

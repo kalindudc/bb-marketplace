@@ -10,8 +10,10 @@ The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the
 
 See [Workers and verdicts](workers.md) for hiring, reports and commit checks.
 
-Run `bb tavern replace <quest-id> --reason "Why the Keeper needs replacing"` from outside an agent thread. Tavern reuses the Keeper's project, environment and name, keeps the plan, asks and history on the quest, and gives the new Keeper a short handoff with the old Keeper's open journal steps. It stops but does not archive the old thread, moves live workers to the new one and voids unused grants the old Keeper issued. Pending messages for the Keeper follow the quest.
+Run `bb tavern replace <quest-id> --reason "Why the Keeper needs replacing"` from outside an agent thread. Tavern reuses the Keeper's project, environment and name, keeps the plan, asks and history on the quest, and gives the new Keeper a short handoff with the old Keeper's open journal steps. It stops but does not archive the old thread, moves live workers to the new one and voids unused grants the old Keeper issued. Pending messages for the Keeper follow the quest. The former Keeper names the current one and forwards new typed messages there as notes, never as approval. Reopen a closed quest before replacing its Keeper. A replacement already underway must finish before another can start.
+
+The **Limits** settings cap plan items, close summaries, evidence, ledger pages, and the new Keeper's first message and ledger excerpts in UTF-8 bytes. Oversized inputs and ledger pages are refused. Handoff excerpts include only whole entries, with the plan before the ledger excerpts.
 
 Any program that can reach bb's local API, including an agent's `bb plugin rpc call`, can press a card's button. BB also reports those callers alike for `quest.replaceKeeper`.
 
-Closing a quest releases its workers and withdraws its plain asks. Write a new message in a closed quest's Keeper thread to reopen it. Relays from other threads and plugin wakes do not reopen it. Outposts are standing quests with no finish line and cannot close; creating Outposts is not part of this slice.
+Closing a quest releases its workers and withdraws its plain asks. Closing it again leaves it unchanged. Write a new message in a closed quest's Keeper thread to reopen it. Relays from other threads and plugin wakes do not reopen it. Outposts are standing quests with no finish line and cannot close; creating Outposts is not part of this slice.

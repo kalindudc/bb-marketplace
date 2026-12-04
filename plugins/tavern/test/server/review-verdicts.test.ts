@@ -57,6 +57,23 @@ it("refuses a Warden-only commit when the Warden names the Smith as maker", asyn
   } finally { await f.dispose(); }
 });
 
+it("accepts a commit in the maker worktree's HEAD reflog after the maker switches away", async () => {
+  const f = await fixture();
+  try {
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, {
+      cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: f.root, GIT_CONFIG_GLOBAL: "/dev/null" },
+    }).trim();
+    const base = git(f.makerPath, "rev-parse", "HEAD");
+    git(f.makerPath, "-c", "user.name=Maker", "-c", "user.email=m@example.com", "-c", "commit.gpgsign=false",
+      "commit", "--allow-empty", "-m", "Made the change");
+    const commit = git(f.makerPath, "rev-parse", "HEAD");
+    git(f.makerPath, "switch", "--detach", base);
+    git(f.cwd, "switch", "--detach", commit);
+    expect(await f.call("report", { status: "done", summary: "Checked", evidence: "Tests pass",
+      verdict: { result: "verified", maker: f.maker, commit } }, f.checker)).toContain('"makerConfirmed":true');
+  } finally { await f.dispose(); }
+});
+
 it("a maker from another quest is refused (pins verdicts.ts maker.questId check)", async () => {
   const f = await fixture();
   try {
@@ -98,6 +115,24 @@ it("does not run the checkout's configured filesystem monitor when reading statu
     execFileSync("git", ["config", "core.fsmonitor", monitor], { cwd: f.cwd });
     const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: f.cwd, encoding: "utf8" }).trim();
     expect(await checkCheckout(f.cwd, commit)).toBe("clean");
+    expect(existsSync(called)).toBe(false);
+  } finally { await f.dispose(); }
+});
+
+it("does not execute repository clean or process filters even when tracked files are dirty", async () => {
+  const f = await fixture();
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: f.cwd, encoding: "utf8" }).trim();
+    const called = join(f.root, "filter-called");
+    writeFileSync(join(f.cwd, ".gitattributes"), "README.md filter=example\n");
+    writeFileSync(join(f.cwd, "README.md"), "original\n");
+    git("add", ".gitattributes", "README.md");
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "Track filtered file");
+    writeFileSync(join(f.cwd, "README.md"), "dirty file\n");
+    git("config", "filter.example.clean", `touch '${called}'; cat`);
+    git("config", "filter.example.process", `touch '${called}'; exit 1`);
+    git("config", "filter.example.required", "true");
+    expect(await checkCheckout(f.cwd, git("rev-parse", "HEAD"))).toBe("dirty");
     expect(existsSync(called)).toBe(false);
   } finally { await f.dispose(); }
 });

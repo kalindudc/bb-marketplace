@@ -52,6 +52,12 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
     expect(Buffer.byteLength(message)).toBeLessThanOrEqual(6_000);
     expect(message).toContain("Read me first");
     expect(message).not.toContain("�");
+    const handoff = firstLedgerMessage(a, { ...emptyPlan(), doneWhen: [{ id: "must", text: "Keep this whole" }] },
+      { asks: [{ question: "Short" }, { question: "🌿".repeat(100) }] }, undefined,
+      { handoffMessageBytes: 300, handoffSectionBytes: 30 });
+    expect(Buffer.byteLength(handoff)).toBeLessThanOrEqual(300);
+    expect(handoff.indexOf("must: Keep this whole")).toBeLessThan(handoff.indexOf("asks: "));
+    expect(JSON.parse(handoff.split("asks: ")[1])).toEqual([{ question: "Short" }]);
   } finally {
     await harness.lifecycle.dispose();
   }

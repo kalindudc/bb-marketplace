@@ -22,13 +22,14 @@ import { releaseWorker } from "../store/workers.ts";
 import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { QuestSettings } from "./quest-settings.ts";
+import { requireBytes, type Limits } from "./limit-settings.ts";
 
 type Start = { goal: string; projectId?: string; threadId?: string };
 export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: string }[]; notDone: string };
 
 export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<QuestSettings>, now = Date.now, askChanged?: (id: string) => void,
+  settings: () => Promise<QuestSettings & Limits>, now = Date.now, askChanged?: (id: string) => void,
 ) {
   const starting = new Map<string, { goal: string; projectId: string; bound?: ReturnType<typeof bind> }>();
   function requireQuest(questId: QuestId) {
@@ -119,10 +120,12 @@ export function createQuestService(
     return owner.questId;
   }
 
-  function plan(threadId: ThreadId, change: PlanChange) {
+  async function plan(threadId: ThreadId, change: PlanChange) {
+    const { planItemBytes } = await settings();
     return db.transaction(() => {
       const questId = keeperQuest(threadId);
       if (requireQuest(questId).state === "closed") throw new Error("The quest is closed. A new message from the user reopens it.");
+      requireBytes("Plan item text", change.text?.trim(), planItemBytes);
       const previous = readPlan(db, questId);
       const next = changePlan(previous, change);
       if (previous !== next) {
@@ -136,10 +139,16 @@ export function createQuestService(
   }
 
   async function close(questId: QuestId, claims: CloseClaims) {
+    const current = requireQuest(questId);
+    if (current.kind === "quest" && current.state === "closed") return { questId, state: current.state };
+    const { closeSummaryBytes, reportEvidenceBytes } = await settings();
     const { result, openAsks, workers } = db.transaction(() => {
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
-      if (quest.state === state) throw new Error("The quest is already closed.");
+      if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [] };
+      requireBytes("Close summary", claims.summary, closeSummaryBytes);
+      requireBytes("Not-done summary", claims.notDone, closeSummaryBytes);
+      for (const { evidence } of claims.doneWhen) requireBytes("Done-when evidence", evidence, reportEvidenceBytes);
       const doneWhen = readPlan(db, questId).doneWhen;
       const claimed = new Set(claims.doneWhen.map(({ id }) => id));
       if (claimed.size !== claims.doneWhen.length || claimed.size !== doneWhen.length ||
@@ -171,11 +180,11 @@ export function createQuestService(
     const { blockedMinutes } = await settings();
     const selected = questId ? [requireQuest(questId)] : listQuests(db);
     const results = [];
-    for (const { questId: id } of selected) {
+    for (const { questId: id, state } of selected) {
       const keeper = readSlot(db, id)!;
       let thread: Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>> | undefined;
       try {
-        thread = await bb.sdk.threads.get({ threadId: keeper.threadId });
+        if (state !== "closed") thread = await bb.sdk.threads.get({ threadId: keeper.threadId });
       } catch (error) {
         if (!(error instanceof Error && "status" in error && (error.status === 404 || error.status === 410))) throw error;
       }
@@ -187,8 +196,8 @@ export function createQuestService(
       const steps = progress(journal.read(keeper.threadId));
       results.push({ quest, keeper, ...projectStanding({
         closed, paused: deliveryHeld(db, id), openAsks: countOpenAsks(db, id),
-        keeperFailed: !thread || thread.deletedAt !== null || thread.archivedAt !== null ||
-          (db.prepare("SELECT 1 FROM thread_failures WHERE thread_id = ? AND final = 1").get(keeper.threadId) !== undefined),
+        keeperFailed: !closed && (!thread || thread.deletedAt !== null || thread.archivedAt !== null ||
+          db.prepare("SELECT 1 FROM thread_failures WHERE thread_id = ? AND final = 1").get(keeper.threadId) !== undefined),
         keeperActive: display === "active" || display === "starting" || display === "provisioning",
         blockedSteps: steps.blocked,
         openSteps: steps.done < steps.total ||
@@ -199,12 +208,15 @@ export function createQuestService(
     return results;
   }
 
-  function ledger(threadId: ThreadId, section: LedgerSection, offset: number) {
+  async function ledger(threadId: ThreadId, section: LedgerSection, offset: number) {
+    const { ledgerPageBytes } = await settings();
     const owner = resolveThreadIdentity(db, threadId);
-    if (owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced") {
-      return readWorkerLedger(db, threadId, owner.questId, section, offset);
-    }
-    return readLedger(db, keeperQuest(threadId), section, offset);
+    const page = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced"
+      ? readWorkerLedger(db, threadId, owner.questId, section, offset)
+      : readLedger(db, keeperQuest(threadId), section, offset);
+    const result = JSON.stringify(page);
+    requireBytes("Ledger page", result, ledgerPageBytes);
+    return result;
   }
   return { start, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, status };
 }

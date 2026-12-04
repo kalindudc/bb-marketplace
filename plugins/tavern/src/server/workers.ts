@@ -2,6 +2,7 @@ import type { BbPluginApi, MessageDispatchHookContext } from "@get-bb/plugin-sdk
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { AGENT_BUDGET } from "../agents/budget.ts";
+import { wakeEventBytes } from "../agents/wake.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { JOBS, modelFamily, type WorkerJob } from "../core/jobs.ts";
 import { nextName } from "../core/names.ts";
@@ -19,6 +20,7 @@ import { classifyDispatch } from "./provenance.ts";
 import type { QuestService } from "./quests.ts";
 import type { WorkerSettings } from "./worker-settings.ts";
 import type { Verdicts } from "./verdicts.ts";
+import { requireBytes, type Limits } from "./limit-settings.ts";
 
 type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
@@ -26,7 +28,7 @@ type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; 
 
 export function createWorkers(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService,
-  settings: () => Promise<WorkerSettings>, verdicts: Verdicts, now = Date.now,
+  settings: () => Promise<WorkerSettings & Limits>, verdicts: Verdicts, now = Date.now,
 ) {
   const starting = new Map<string, Starting>();
 
@@ -160,13 +162,21 @@ export function createWorkers(
     return worker;
   }
 
-  const tell = db.transaction((keeper: ThreadId, target: ThreadId, message: string) => {
+  const queueTell = db.transaction((keeper: ThreadId, target: ThreadId, message: string, wakeBytes: number) => {
     const questId = quests.keeperQuest(keeper);
     if (readQuest(db, questId)?.state === "closed") throw new Error("This quest is closed.");
     ownedWorker(keeper, target);
+    const limit = wakeEventBytes(identity, questId, wakeBytes);
+    if (Buffer.byteLength(message) > limit) {
+      throw new Error(`Shorten the tell to ${limit} bytes (wake limit: ${wakeBytes} bytes), or put the detail in a plan note or hire brief.`);
+    }
     enqueueWake(db, { id: randomUUID(), questId, threadId: target, kind: "tell", event: message }, now());
     return "Message queued.";
   }).immediate;
+
+  async function tell(keeper: ThreadId, target: ThreadId, message: string) {
+    return queueTell(keeper, target, message, (await settings()).wakeBytes);
+  }
 
   async function release(keeper: ThreadId, target: ThreadId) {
     const { questId } = ownedWorker(keeper, target, true);
@@ -185,6 +195,9 @@ export function createWorkers(
       return owner;
     }
     const owner = canReport();
+    const { reportSummaryBytes, reportEvidenceBytes } = await settings();
+    requireBytes("Report summary", input.summary, reportSummaryBytes);
+    requireBytes("Report evidence", input.evidence, reportEvidenceBytes);
     if (input.verdict && owner.job !== "warden") throw new Error("Only a Warden can give a verdict.");
     if (input.verdict && !input.evidence?.trim()) throw new Error("Include the checks that support the verdict.");
     const checked = input.verdict && await verdicts.verify(threadId, owner.questId, input.verdict, signal);

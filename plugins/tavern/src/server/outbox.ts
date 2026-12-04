@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { withinBytes } from "../core/text.ts";
-import { formatWakePacket } from "../agents/wake.ts";
+import { DEFAULT_WAKE_BYTES, formatWakePacket, wakeEventBytes } from "../agents/wake.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
@@ -31,7 +31,7 @@ type Send = BbPluginApi["sdk"]["threads"]["send"];
 
 export async function sweepOutbox(
   db: Database, send: Send, identity: PluginIdentity, now: () => number = Date.now, signal?: AbortSignal,
-  warn?: (message: string) => void,
+  warn?: (message: string) => void, wakeBytes = Number(DEFAULT_WAKE_BYTES),
 ): Promise<void> {
   async function deliver(id: string) {
     const row = readDelivery(db, id);
@@ -53,9 +53,12 @@ export async function sweepOutbox(
     const event = looseEnds ? `${looseEnds}\n${row.event}` : row.event;
     try {
       if (!threadId) throw new Error("Keeper slot has no holder");
+      if (row.kind === "tell" && row.threadId !== null && Buffer.byteLength(event) > wakeEventBytes(identity, row.questId, wakeBytes)) {
+        throw Object.assign(new Error(`Worker tell no longer fits the ${wakeBytes} bytes wake limit.`), { status: 422 });
+      }
       await send({
         threadId, mode: "queue-if-active",
-        input: [{ type: "text", text: formatWakePacket(identity, row.questId, event), mentions: [] }],
+        input: [{ type: "text", text: row.kind === "ask-refusal" ? event : formatWakePacket(identity, row.questId, event, wakeBytes), mentions: [] }],
       });
     } catch (error) {
       if (retargeted()) return;

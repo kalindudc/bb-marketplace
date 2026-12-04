@@ -6,16 +6,18 @@ import { firstLedgerHeading } from "../core/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
+import { readQuest } from "../store/quests.ts";
 import { readFirstLedgerMessage } from "../store/ledger.ts";
 import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper } from "../store/slots.ts";
 import { SWEEP_MS } from "./outbox.ts";
 import type { QuestSettings } from "./quest-settings.ts";
+import type { Limits } from "./limit-settings.ts";
 
 const retired = (error: unknown) => error instanceof Error && "status" in error && (error.status === 404 || error.status === 410);
 
 export function createKeeperReplacement(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<QuestSettings>, now = Date.now,
+  settings: () => Promise<QuestSettings & Limits>, now = Date.now,
 ) {
   const starting = new Map<QuestId, string>();
   const prepared = db.prepare("UPDATE keeper_handoffs SET prepared = 1 WHERE thread_id = ?");
@@ -27,6 +29,12 @@ export function createKeeperReplacement(
     if (!reason) throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Give a reason for replacing the Keeper." });
     const slot = readSlot(db, questId);
     if (!slot) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
+    const requireOpen = () => {
+      if (readQuest(db, questId)?.state === "closed") {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Reopen the quest first" });
+      }
+    };
+    requireOpen();
     if (starting.has(questId) || readKeeperHandoff(db, slot.threadId)) {
       throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This quest already has a Keeper handoff in progress." });
     }
@@ -37,17 +45,26 @@ export function createKeeperReplacement(
       if (!old.environmentId) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "The old Keeper has no environment to reuse." });
       }
-      const { keeperModel, keeperReasoning } = await settings();
+      const options = await settings();
+      const { keeperModel, keeperReasoning } = options;
+      requireOpen();
       const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
       const thread = await bb.sdk.threads.spawn({
         projectId: old.projectId, environment: { type: "reuse", environmentId: old.environmentId }, providerId: "pi",
-        title: slot.name, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: old.id, openJournal }),
+        title: slot.name, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: old.id, openJournal }, options),
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
       });
-      return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), true).slot;
+      try {
+        requireOpen();
+        return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), true).slot;
+      } catch (error) {
+        try { await bb.sdk.threads.stop({ threadId: thread.id }); }
+        catch (stopError) { bb.log.warn(`Tavern could not stop unbound Keeper ${thread.id}: ${String(stopError)}`); }
+        throw error;
+      }
     } finally {
       starting.delete(questId);
     }

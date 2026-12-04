@@ -1,7 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { experimental_ThreadContextCardRow as CardRow, experimental_useAppPanel, experimental_useRpcMutation, experimental_useRpcQuery, experimental_useThreadContextKind, type ExperimentalThreadContextCardProps, type ExperimentalThreadContextSegmentInput, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
-import { journalRpc, type JournalNotebookEntry as JournalEntry } from "../../server/journal-rpc.ts";
-import { closed } from "../../core/journal.ts";
+import { journalRpc, type JournalNotebookEntry } from "../../server/journal-rpc.ts";
 import { Glyph } from "../kit/glyphs.tsx";
 import { StatusMark } from "../kit/primitives.tsx";
 import { QueryState, SkBlock, SkGlyph, SkLine, Skeleton, useSkeletonDelay } from "../kit/skeleton.tsx";
@@ -10,19 +9,12 @@ import { JOURNAL_TAB } from "./tabs.ts";
 import { useCardShown, useCardShownRef } from "./card-shown.ts";
 import "./journal-segment.css";
 
+type JournalEntry = Pick<JournalNotebookEntry, "id" | "text" | "status">;
 type JournalProgress = { done: number; total: number; blocked: number };
 
 /** "Journal (checklist): 17 of 22 done, 1 blocked": the accessible name and tooltip at every width. */
 export function journalSummaryLabel({ done, total, blocked }: JournalProgress) {
   return `Journal (checklist): ${done} of ${total} done${blocked > 0 ? `, ${blocked} blocked` : ""}`;
-}
-
-/** The current entry first, then the open entries in journal order (each top-level entry followed by its steps). */
-export function nextEntries(entries: JournalEntry[], currentId: string | null, limit: number) {
-  const open = entries.filter(e => !closed(e));
-  const current = open.find(e => e.id === currentId);
-  const list = current ? [current, ...open.filter(e => e !== current)] : open;
-  return { shown: list.slice(0, limit), more: Math.max(0, list.length - limit) };
 }
 
 function useProgress(threadId: string) {
@@ -111,24 +103,18 @@ function useJournalActions(threadId: string) {
 
 /** The thread context card's Journal section: the same glance as the segment, in bb's card rows. Its root tells the segment when the card is on screen. */
 export function JournalCardSection({ threadId }: ExperimentalThreadContextCardProps) {
-  const progress = useProgress(threadId).data;
-  const ref = useCardShownRef(threadId);
-  if (!progress || progress.total === 0) return null;
-  return <div ref={ref} className="jseg-card"><CardSectionRows threadId={threadId} progress={progress} /></div>;
-}
-
-function CardSectionRows({ threadId, progress }: { threadId: string; progress: JournalProgress }) {
-  const journal = experimental_useRpcQuery({ contract: journalRpc, method: "journal.get", input: { threadId } });
+  const journal = experimental_useRpcQuery({ contract: journalRpc, method: "journal.preview", input: { threadId } });
   const { openJournal, tick, tickLabel, pending, error } = useJournalActions(threadId);
-  const data = journal.data && "history" in journal.data ? journal.data : undefined;
-  const { shown } = nextEntries(data?.entries ?? [], data?.next?.id ?? null, 3);
+  const ref = useCardShownRef(threadId);
+  const progress = journal.data;
+  if (!progress || progress.total === 0) return journal.error ? <div className="tavern"><QueryState error={journal.error} /></div> : null;
   const label = journalSummaryLabel(progress);
-  return <>
+  return <div ref={ref} className="jseg-card">
     <CardRow icon="tavern/journal" label={`${progress.done} of ${progress.total} done${progress.blocked ? ` · ${progress.blocked} blocked` : ""}`} title={`${label}. Open the journal`} trailing={<span className="tavern jseg-card-bar"><ProgressBar progress={progress} /></span>} onClick={() => openJournal()} />
-    {shown.map(e => (
+    {progress.entries.map(e => (
       <CardRow key={e.id} leading={<span className="tavern jseg-lead"><StatusMark status={e.status} size={14} /></span>} label={e.text} title={`Open “${e.text}” in the journal`} onClick={() => openJournal(e.id)}
-        action={<button type="button" className="tavern jseg-tick" disabled={pending || data?.readOnly} aria-label={tickLabel(e)} title={tickLabel(e)} onClick={() => tick(e)}><Glyph name="check" size={13} /></button>} />
+        action={<button type="button" className="tavern jseg-tick" disabled={pending || progress.readOnly} aria-label={tickLabel(e)} title={tickLabel(e)} onClick={() => tick(e)}><Glyph name="check" size={13} /></button>} />
     ))}
     {!!(error ?? journal.error) && <div className="tavern"><QueryState error={error ?? journal.error} /></div>}
-  </>;
+  </div>;
 }

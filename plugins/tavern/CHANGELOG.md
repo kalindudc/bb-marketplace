@@ -15,6 +15,11 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Closing a quest withdraws its open decisions and releases its workers. A held act that needs you stays visible in the ask list even when another card opens first, and the Keeper sees your decision and note on a worker’s act.
 - A Warden checks a separate checkout and confirms the commit is in the maker’s history before Tavern labels the verdict independent. Tavern also recovers worker turns that end during a reload.
 
+- A replaced Keeper names the new thread and forwards your typed messages without forwarding consent. The new Keeper sees the plan before ledger excerpts, and Tavern refuses a second replacement while a handoff is in progress.
+- Tavern tells you when a worker message, plan item, report, close summary or ledger page exceeds its byte limit instead of silently dropping text.
+- Journal Undo only reverses your own changes. An Undo receipt cannot reverse a later edit, and an agent cannot undo a Warden's verdict.
+- A Warden can verify a commit from the maker worktree's HEAD reflog after the maker switches branches. Closed quests do not need a Keeper lookup to show their status.
+
 ## 0.4.0 (2026-12-04)
 
 Ravens bring outside notes into Tavern. Send a short note from a source you configure, such as your own Slack inbox, and your home thread hands it to the right Keeper. The Keeper's reply, new asks and plan contents come back in the same thread, and if you allow it, you can answer there. Keepers can now revise a saved plan without resending it and use Pi's tools by default. Tavern holds recognized sends and cluster writes until they're approved, by you or by the Keeper, as your **Always ask** list says.

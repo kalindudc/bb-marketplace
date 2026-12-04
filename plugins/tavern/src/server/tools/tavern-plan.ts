@@ -10,9 +10,9 @@ export function registerPlanTool(registry: ReturnType<typeof createToolRegistry>
       basedOn: z.number().int().min(0), section: z.enum(PLAN_SECTIONS), id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
       text: z.string().optional(), remove: z.boolean().optional(),
     }),
-    execute(change, { threadId }) {
+    async execute(change, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
-      return JSON.stringify(quests.plan(threadId, change));
+      return JSON.stringify(await quests.plan(threadId, change));
     },
   });
 }

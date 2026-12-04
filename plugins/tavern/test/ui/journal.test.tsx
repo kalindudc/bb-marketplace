@@ -7,11 +7,11 @@ import type { JournalNotebook, JournalNotebookEntry } from "../../src/server/jou
 import { currency, trackerGroups } from "../../src/shared/journal-tracker.ts";
 import { diffJournal, journalSnapshot } from "../../src/ui/kit/journal-cues.ts";
 import { tallyMarks } from "../../src/ui/kit/journal-marks.tsx";
-import { JournalSegmentSummary, nextEntries } from "../../src/ui/thread/journal-segment.tsx";
+import { JournalSegmentSummary } from "../../src/ui/thread/journal-segment.tsx";
 import { JournalTab } from "../../src/ui/thread/journal.tsx";
 
 const mocks = vi.hoisted(() => ({
-  query: vi.fn(), mutate: vi.fn().mockResolvedValue(true), openTab: vi.fn(), call: vi.fn().mockResolvedValue(true),
+  query: vi.fn(), mutate: vi.fn().mockResolvedValue({ historyId: 42 }), openTab: vi.fn(), call: vi.fn().mockResolvedValue(true),
   useEffect: vi.fn(),
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
@@ -76,7 +76,6 @@ it("opens the notebook from the progress segment, which shows its marker and cou
   expect(findElements(root).find(el => el.props.className === "jseg-short")?.props.children).toEqual([2, "/", 8]);
   button?.props.onClick?.();
   expect(mocks.openTab).toHaveBeenCalledWith({ tab: { id: "journal", context: { kind: "thread" }, availability: "action" } });
-  expect(nextEntries(entries, "000003", 3).shown.map(e => e.id)).toEqual(["000003", "000002", "000004"]);
 });
 
 it("puts the ribbon on the server's current step, keeps done in its fold, and ticks through the client RPC", async () => {

@@ -13,7 +13,7 @@ it("drives all notebook edits through the client RPC and shows their effects and
   try {
     registerTavern(bb, TAVERN);
     const edit = async (action: string, fields = {}) => {
-      await expect(harness.behavior.callRpc("journal.edit", { threadId, action, ...fields })).resolves.toBe(true);
+      await expect(harness.behavior.callRpc("journal.edit", { threadId, action, ...fields })).resolves.toEqual({ historyId: expect.any(Number) });
     };
     const get = () => harness.behavior.callRpc("journal.get", { threadId });
     const entry = (value: object) => expect(get()).resolves.toMatchObject({ entries: expect.arrayContaining([expect.objectContaining(value)]) });
@@ -54,6 +54,26 @@ it("drives all notebook edits through the client RPC and shows their effects and
   } finally {
     await harness.lifecycle.dispose();
   }
+});
+
+it("returns only progress and up to three actionable rows for the card", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  try {
+    registerTavern(bb, TAVERN);
+    for (const text of ["Done", "First", "Current", "After", "Outside preview"]) {
+      await harness.behavior.callRpc("journal.edit", { threadId, action: "add", text });
+    }
+    await harness.behavior.callRpc("journal.edit", { threadId, action: "done", id: parent });
+    await harness.behavior.callRpc("journal.edit", { threadId, action: "start", id: another });
+    expect(await harness.behavior.callRpc("journal.preview", { threadId })).toEqual({
+      done: 1, total: 5, blocked: 0, readOnly: false,
+      entries: [
+        { id: another, text: "Current", status: "doing" },
+        { id: step, text: "First", status: "todo" },
+        { id: "000004", text: "After", status: "todo" },
+      ],
+    });
+  } finally { await harness.lifecycle.dispose(); }
 });
 
 it("refuses plugin callers, malformed client edits and attempts to set verdicts", async () => {

@@ -54,7 +54,7 @@ function setup() {
     const record = readGuardRecords(dir).at(-1)!;
     return authority.request(actor, record.match.act.digest);
   }
-  return { root, host, db, quest, authority, asks, tell, hold, now };
+  return { root, host, db, quest, authority, asks, tell, hold, now, dispatch };
 }
 beforeEach(() => { f = setup(); });
 afterEach(async () => { await f.host.harness.lifecycle.dispose(); rmSync(f.root, { recursive: true, force: true }); vi.restoreAllMocks(); });
@@ -153,9 +153,28 @@ it("after a Keeper change the held ask is withdrawn, v1's button is refused and 
 it.each([false, true])("shows a clear refusal for a tagged worker answer (batched: %s)", (batched) => {
   const { asks, tell } = f;
   const ask = asks.create(keeper, draft);
-  expect(tell(worker, "w", `answer ${ask.id} v1 option 1: ok`, Date.now(), batched)).toEqual({
+  const result = tell(worker, "w", `answer ${ask.id} v1 option 1: ok`, Date.now(), batched);
+  expect(result).toEqual(batched ? { action: "proceed" } : {
     action: "reject", message: "Answer this ask in its Keeper's thread.",
   });
+});
+
+it("keeps a valid tagged answer and sends exactly one separate line for the refused answer", async () => {
+  const { asks, db, dispatch, now } = f;
+  const good = asks.create(keeper, draft), bad = asks.create(keeper, draft);
+  const row = (id: string, text: string) => makeQueueEntry({ id, threadId: keeper, initiator: "user", senderThreadId: null,
+    originPluginId: null, createdAt: now, content: [{ type: "text", text, mentions: [] }] });
+  const rows = [row("bad", `answer ${bad.id} v2 option 1: stale`), row("good", `answer ${good.id} v1 option 1: valid`)];
+  const context = makeMessageDispatchHookContext({ thread: makeThreadResponse({ id: keeper }), queuedMessages: rows });
+  expect(dispatch(context)).toEqual({ action: "proceed" });
+  expect(dispatch(context)).toEqual({ action: "proceed" });
+  expect(asks.get(good.id)?.status).toBe("answered");
+  expect(asks.get(bad.id)?.status).toBe("open");
+  const send = vi.fn<import("@get-bb/plugin-sdk").BbPluginApi["sdk"]["threads"]["send"]>().mockResolvedValue({ ok: true, delivery: "sent", messageSequence: 1 });
+  await sweepOutbox(db, send, TAVERN);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toMatchObject({ threadId: keeper, input: [{ text: expect.stringMatching(/^[^\n]+$/) }] });
+  expect(db.prepare("SELECT COUNT(*) FROM outbox WHERE kind = 'ask-refusal'").pluck().get()).toBe(1);
 });
 
 it("the user's decision and note on a worker's exact act reach the worker and wake its Keeper once", () => {

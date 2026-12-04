@@ -128,7 +128,7 @@ function Notebook({ threadId, params }: ExperimentalThreadTabProps & { params: J
   }, [params, threadId, !!data]);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState("");
-  const [receipt, setReceipt] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ text: string; historyId: number } | null>(null);
   const [jump, setJump] = useState<string | null>(null);
   const [allDone, setAllDone] = useState(false);
   const [allHistory, setAllHistory] = useState(false);
@@ -150,7 +150,12 @@ function Notebook({ threadId, params }: ExperimentalThreadTabProps & { params: J
   }, [jump, threadId, filter, showDone]);
   const change: Change = async value => {
     setError(null);
-    try { await edit.mutate({ threadId, ...value }); setMessage(journalActionText(value)); if (value.action !== "clear") setReceipt(null); return true; }
+    try {
+      const result = await edit.mutate({ threadId, ...value });
+      setMessage(journalActionText(value));
+      setReceipt(value.action === "clear" && result.historyId !== null ? { text: `Cleared ${data?.done ?? 0} done`, historyId: result.historyId } : null);
+      return true;
+    }
     catch (e) { setError(e); return false; }
   };
   const toggle = (id: string) => setOpenIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id].slice(-200));
@@ -193,7 +198,7 @@ function Notebook({ threadId, params }: ExperimentalThreadTabProps & { params: J
   const rowProps = { entries: data.entries, stepsOf, change, pending, readOnly: data.readOnly, open, toggle, expand, changes: data.history, threadId, currentId: current?.id ?? null, doneStepsShown, toggleSteps, filter };
   const add = (event: FormEvent) => { event.preventDefault(); const value = text.trim(); if (value) void change({ action: "add", text: value }).then(ok => { if (ok) setText(""); }); };
   const clearable = done;
-  const clear = () => void change({ action: "clear" }).then(ok => { if (ok) setReceipt(`Cleared ${clearable} done`); });
+  const clear = () => void change({ action: "clear" });
   const headMenu: MenuItem[] = [
     { id: "clear", label: `Clear done · ${clearable}`, glyph: "sweep", disabled: pending || clearable === 0, run: clear },
     { id: "history", label: `History · ${data.history.length}`, glyph: "list", run: () => { if (history.current) { history.current.open = true; history.current.scrollIntoView?.({ block: "nearest" }); history.current.querySelector("summary")?.focus(); } } },
@@ -247,7 +252,7 @@ function Notebook({ threadId, params }: ExperimentalThreadTabProps & { params: J
       </header>
       <QueryState error={error} />
       {message && <p className="sr" role="status">{message}</p>}
-      {receipt && <p className="journal-receipt" role="status">{receipt} <button type="button" className="lnk" disabled={!data.canUndo || pending} onClick={() => void change({ action: "undo" })}>Undo</button></p>}
+      {receipt && <p className="journal-receipt" role="status">{receipt.text} <button type="button" className="lnk" disabled={pending} onClick={() => void change({ action: "undo", historyId: receipt.historyId })}>Undo</button></p>}
       {tops.length === 0 ? (
         <p className="journal-empty m">No journal entries yet. Add one below, or ask the agent to track its work in the journal.</p>
       ) : shown.length === 0 && filter === "all" ? (

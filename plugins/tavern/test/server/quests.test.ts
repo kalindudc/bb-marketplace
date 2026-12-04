@@ -94,7 +94,13 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     const closed = () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(quest.questId);
     expect(closed()).toBe("closed");
     await expect(call("plan", { ...setCheck, basedOn: 1, text: "Change a closed quest" })).rejects.toThrow(/new message/);
-    await expect(call("close", closure)).rejects.toThrow(/already closed/);
+    const again = await harness.behavior.callRpc("quest.close", { questId: quest.questId, ...closure });
+    expect(again).toEqual({ questId: quest.questId, state: "closed" });
+    expect(await harness.behavior.callRpc("quest.status", { questId: quest.questId })).toMatchObject([{ state: "Done", closed: true, keeperFailed: false }]);
+    setQuestHold(db, quest.questId, true);
+    expect((await harness.behavior.runCli(["status"])).stdout).toContain("Done");
+    expect(harness.inspection.sdk.callsTo("threads.get")).toHaveLength(0);
+    setQuestHold(db, quest.questId, false);
     expect(await call("ledger", { section: "plan" })).toMatch(/Tests pass/);
     const row = makeQueueEntry({ id: "stale", createdAt: 1, initiator: "user",
       content: [{ type: "text", text: "Earlier", mentions: [] }] });
@@ -137,6 +143,10 @@ it("adopts only a new user-started Pi thread when the default job is Keeper", as
     await dispatch("thr_fork", { thread: { ...keeper, id: "thr_fork", status: "pending", originKind: "fork" } });
     expect(resolveThreadIdentity(db, "thr_agent")).toBeUndefined();
     expect(resolveThreadIdentity(db, "thr_fork")).toBeUndefined();
+    harness.sdk.stub("threads.get", async () => keeper);
+    expect(await dispatch("thr_child", { thread: { ...keeper, id: "thr_child", status: "pending", parentThreadId: keeper.id } }))
+      .toEqual({ action: "proceed" });
+    expect(resolveThreadIdentity(db, "thr_child")).toBeUndefined();
     expect(primary).not.toHaveBeenCalled();
 
     await dispatch("thr_person");

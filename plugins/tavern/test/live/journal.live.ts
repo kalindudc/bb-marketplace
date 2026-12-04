@@ -70,8 +70,12 @@ try {
   await action({ action: "done", id, evidence });
   const done = await get();
   assert.equal(done.done, 1);
-  assert.equal(done.entries[0].evidence, 1);
+  assert.deepEqual(done.entries[0].evidence, evidence);
   console.log("PASS: Plain Pi sees lab_journal and the journal skill only; add, start and done with evidence give 1 of 1.");
+
+  writeFileSync(rpcInput, JSON.stringify({ threadId }), { mode: 0o600 });
+  const preview = JSON.parse(await bb("plugin", "rpc", "call", labId, "journal.preview", "--json", "--input-file", rpcInput));
+  assert.deepEqual(preview, { done: 1, total: 1, blocked: 0, readOnly: false, entries: [] });
 
   await bb("plugin", "reload", labId);
   assert.deepEqual(await get(), done);
@@ -98,12 +102,19 @@ try {
 
   const fork = JSON.parse(await bb("thread", "fork", threadId, "--title", "Journal fork", "--json"));
   assert.equal(typeof fork.id, "string", JSON.stringify(fork));
-  assert.deepEqual(await get(fork.id), await get());
+  const forked = await get(fork.id);
+  assert.deepEqual(forked.entries, (await get()).entries);
+  assert.equal(forked.canUndo, false);
+  assert.deepEqual(forked.history, []);
   await bb("thread", "archive", fork.id, "--json");
   await bb("thread", "archive", threadId, "--json");
   await bb("thread", "unarchive", threadId, "--json");
   await action({ action: "undo" }, "Nothing to undo");
-  assert.deepEqual(await get(), done);
+  const unarchived = await get();
+  assert.equal(unarchived.done, 1);
+  assert.equal(unarchived.total, 1);
+  assert.equal(unarchived.canUndo, false);
+  assert.deepEqual(unarchived.entries[0].evidence, evidence);
   assert.match(await bb("tavern-lab", "journal", "--thread", threadId), /1 of 1 complete/);
   console.log("PASS: all 13 actions, reload preserves undo, fork copies entries, archive drops undo, CLI reads 1 of 1.");
 

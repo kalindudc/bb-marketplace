@@ -11,6 +11,6 @@ Use the journal tool for multi-step work. Add checkable entries before starting,
 - `block` and `note`: give `id` and `text`. For a block say why and what will unblock it.
 - `update`: give `id` and new `text` or `owner`. Set `owner` on add, start or update to the worker's thread id, or use null to take it back. Owned entries can run in parallel.
 - `move`: give `id`, optionally `parent` (null for top level) and a sibling id to put it `before`. Omit before to append.
-- `clear`: removes completed entries, or every entry with `all: true`. `undo` reverses the last change.
+- `clear`: removes completed entries, or every entry with `all: true`. `undo` reverses the newest change only if this agent made it.
 
 Read `list` after an interruption or change of plan. Use `get` for full evidence and notes. Only a Warden verdict can verify or reject work.

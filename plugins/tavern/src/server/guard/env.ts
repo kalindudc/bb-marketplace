@@ -5,13 +5,16 @@ import { fenceGuard, grantDirectory } from "../../guard/grants-file.ts";
 import { guardLimits } from "../../guard/limits.ts";
 import { guardHost } from "../../host/guard-contract.ts";
 import type { Database } from "../../store/db.ts";
-import { followThreadAncestry, resolveThreadIdentity } from "../identity.ts";
+import { createThreadAncestry, resolveThreadIdentity } from "../identity.ts";
 
 type LabEnv = (context: ExperimentalPluginProviderEnvContext) => ExperimentalPluginProviderEnvEntry[] | undefined;
 
 export function registerGuardEnv(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, labEnv?: LabEnv, settings = () => guardLimits,
+  resolveAncestry?: ReturnType<typeof createThreadAncestry>["resolve"],
 ) {
+  const installed = new Map<string, Promise<void>>();
+  bb.events.on("experimental_host.deleted", ({ host }) => { installed.delete(host.id); });
   const primaryHost = async () => (await bb.sdk.system.config()).primaryHostId;
   bb.providers.experimental_contributeEnv("pi", async (context) => {
     const { threadId, hostId } = context;
@@ -19,8 +22,8 @@ export function registerGuardEnv(
     const extra = labEnv?.(context);
     let owner = resolveThreadIdentity(db, threadId);
     if (!owner && !extra) {
-      const thread = await bb.sdk.threads.get({ threadId });
-      owner = await followThreadAncestry(bb, db, thread);
+      const resolve = resolveAncestry ??= createThreadAncestry(bb, db).resolve;
+      owner = await resolve(threadId);
     }
     if ((!owner && !extra) || hostId !== await primaryHost()) return [];
     const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
@@ -37,9 +40,18 @@ export function registerGuardEnv(
     return entries;
   });
 
-  async function install(hostId: string) {
-    const client = bb.hosts.experimental_client({ contract: guardHost });
-    await client.call("installGuard", identity.pluginId, { hostId, timeoutMs: 3_000 });
+  function install(hostId: string): Promise<void> {
+    const previous = installed.get(hostId);
+    if (previous) return previous;
+    const pending = Promise.resolve().then(async () => {
+      const client = bb.hosts.experimental_client({ contract: guardHost });
+      await client.call("installGuard", identity.pluginId, { hostId, timeoutMs: 3_000 });
+    }).catch((error) => {
+      if (installed.get(hostId) === pending) installed.delete(hostId);
+      throw error;
+    });
+    installed.set(hostId, pending);
+    return pending;
   }
 
   return async ({ host, environmentIntent, project, requestedExecution, thread, attempt }: MessageDispatchHookContext):

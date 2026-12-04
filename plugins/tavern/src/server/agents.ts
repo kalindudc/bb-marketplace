@@ -21,6 +21,7 @@ export function registerAgentConfiguration(
   lookup: (threadId: ThreadId) => ThreadIdentity | undefined,
   keeper?: (questId: QuestId) => string,
   worker?: (job: WorkerJob) => string,
+  replacement?: (questId: QuestId) => ThreadId | undefined,
 ) {
   const { journalTool } = identity;
   const fallback = {
@@ -30,6 +31,11 @@ export function registerAgentConfiguration(
   bb.agents.configure(({ thread }) => {
     try {
       const owner = lookup(thread.id);
+      if (owner?.job === "keeper" && owner.state === "fenced") {
+        const current = replacement?.(owner.questId);
+        if (current) return { ...fallback, instructions: fallback.instructions + "\n" +
+          `You no longer hold quest ${owner.questId}. Its Keeper is now thread ${current}. Do not change files in this checkout; tell the user to write in thread ${current}.` };
+      }
       const role = roleFor(owner);
       if (!role || !owner) return fallback;
       const tools = registry.forRole(role).map(({ name, override, parameters }) => override ? { name, parameters } : name);
