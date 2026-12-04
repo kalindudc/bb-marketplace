@@ -33,13 +33,17 @@ export function latestHeldAsk(db: Database, heldActId: string): StoredAsk | unde
 
 export function lastHeldAsk(db: Database, threadId: ThreadId): StoredAsk | undefined {
   const row = db.prepare<[ThreadId], Row>(`SELECT ${fields} FROM asks WHERE held_act_id IS NOT NULL AND asker_thread_id = ?
-    ORDER BY rowid DESC LIMIT 1`).get(threadId);
+    AND (answer IS NOT NULL OR withdrawn_reason IS NOT NULL OR EXISTS (
+      SELECT 1 FROM held_acts h WHERE h.id = asks.held_act_id AND (h.card_opened_at IS NOT NULL OR h.state = 'expired')
+    )) ORDER BY rowid DESC LIMIT 1`).get(threadId);
   return row && decode(row);
 }
 
 export function readOpenAsks(db: Database, questId?: QuestId): StoredAsk[] {
   return db.prepare<[QuestId | null, QuestId | null], Row>(
-    `SELECT ${fields} FROM asks WHERE ${open} AND (? IS NULL OR quest_id = ?) ORDER BY created_at, rowid`,
+    `SELECT ${fields} FROM asks WHERE ${open} AND (? IS NULL OR quest_id = ?)
+      AND EXISTS (SELECT 1 FROM quests q WHERE q.quest_id = asks.quest_id AND q.state = 'open')
+      ORDER BY created_at, rowid`,
   ).all(questId ?? null, questId ?? null).map(decode);
 }
 

@@ -221,4 +221,5 @@ export const MIGRATIONS = [
     previous_thread_id TEXT NOT NULL REFERENCES slot_holders(thread_id),
     prepared INTEGER NOT NULL DEFAULT 0
   );`,
+  `ALTER TABLE verdicts ADD COLUMN maker_confirmed INTEGER NOT NULL DEFAULT 0;`,
 ] as const;

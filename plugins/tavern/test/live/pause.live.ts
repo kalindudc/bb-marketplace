@@ -162,7 +162,8 @@ try {
   const held = await card();
   assert(held && held.kind === "production" && held.command === "kubectl --context prod-x apply -f x.yaml");
   assert(!existsSync(join(repo, ".fake-command-ran")), "The guarded descendant ran the fake command");
-  assert(await rpc("answerHeldCard", { threadId: a, id: held.id, decision: "decline" }));
+  const ask = await rpc<{ id: string; version: number }>("ask.get", { heldThreadId: a });
+  assert.equal((await rpc<{ status: string }>("ask.answer", { id: ask.id, version: ask.version, answer: { action: "decline" } })).status, "answered");
   await until("descendant idle after decision", async () => await hostStatus(child) === "idle");
   await startLong(child, "a");
   assert.deepEqual((await rpc<State>("pause.pause", { questId: aQuest })).stopping, [child]);

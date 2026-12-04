@@ -83,7 +83,13 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
         }
         return;
       }
-      if (openCard(db, threadId)) return;
+      if (openCard(db, threadId)) {
+        const previous = latestHeldAsk(db, row.id);
+        if (previous && !previous.withdrawnReason && previous.threadId === threadId) return;
+        const ask = db.transaction(() => ensureAsk(row, threadId, at)).immediate();
+        askChanged?.(ask.id);
+        return;
+      }
       db.transaction(() => {
         db.prepare("UPDATE held_acts SET card_thread_id = ?, card_opened_at = ? WHERE id = ?").run(threadId, at, row.id);
         ensureAsk(row, threadId, at);
@@ -111,8 +117,9 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
     audit(row, state, { issuer, check, ...(message ? {
       sourceThreadId: message.threadId, rowId: message.value.rowId, quote: message.value.text,
     } : {}) }, at);
-    if (row.cardThread) {
-      const ask = ensureAsk(row, row.cardThread, row.openedAt ?? at);
+    const ask = row.cardThread
+      ? ensureAsk(row, row.cardThread, row.openedAt ?? at) : latestHeldAsk(db, row.id);
+    if (ask) {
       applyAskAnswer(db, ask, { by: "user", surface: message ? "thread" : "card", at,
         text: decision === "approve" ? RUN_ONCE : "Decline", option: decision === "approve" ? 1 : 2,
         ...((note || message) && { note: note ?? message?.value.text }) }, false);
@@ -121,6 +128,10 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
       : `Act ${row.id} was declined. Leave the original call stopped.`;
     if (wake) enqueueWake(db, { id: `held-decision:${row.id}`, questId: row.questId, threadId: row.actor, kind: "held-decision",
       event: outcome + (note ? `\nNote: ${note}` : "") }, at);
+    if (row.cardThread && row.cardThread !== row.actor && issuer === null) {
+      enqueueWake(db, { id: `held-decision:${row.id}:keeper`, questId: row.questId, kind: "held-decision",
+        event: `The user ${state} act ${row.id} for ${row.actor}.${note ? `\nNote: ${note}` : ""}` }, at);
+    }
     return readHeld(db, row.id)!;
   }
 
@@ -261,9 +272,12 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
         if (!row) continue;
         if (row.state === "approved") {
           reconcile(row, at);
-        } else if (!live(row.actor) || (row.cardThread && cardThread(row) !== row.cardThread)) {
-          const actor = live(row.actor);
-          const old = latestHeldAsk(db, row.id);
+          continue;
+        }
+        const old = latestHeldAsk(db, row.id);
+        const actor = live(row.actor);
+        const assignedThread = row.cardThread ?? old?.threadId;
+        if (!actor || (assignedThread && cardThread(row) !== assignedThread)) {
           const next = db.transaction(() => {
             db.prepare("UPDATE held_acts SET card_thread_id = NULL, card_opened_at = NULL, state = ? WHERE id = ?")
               .run(actor ? row.state : "expired", row.id);
@@ -283,7 +297,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
     }
   }
 
-  return { request, inspect, decide, card, answerCard, answerAsk, reply, sweep };
+  return { request, inspect, decide, card, answerAsk, reply, sweep };
 }
 
 export type Authority = ReturnType<typeof createAuthority>;

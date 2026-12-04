@@ -1,6 +1,8 @@
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import type { Database } from "./db.ts";
+import { voidSlotGrants } from "./grants.ts";
+import { appendHistory } from "./history.ts";
 
 type Worker = { threadId: ThreadId; questId: QuestId; job: WorkerJob; name: string; family: string; state: string };
 type NewWorker = Omit<Worker, "state"> & { brief: string };
@@ -15,6 +17,15 @@ export function insertWorker(db: Database, worker: NewWorker): void {
   db.prepare(`INSERT INTO workers (thread_id, quest_id, job, name, model_family, state)
     VALUES (?, ?, ?, ?, ?, 'active')`).run(threadId, questId, job, name, family);
   db.prepare("INSERT INTO worker_activity (thread_id, quest_id, brief) VALUES (?, ?, ?)").run(threadId, questId, brief);
+}
+
+export function releaseWorker(db: Database, questId: QuestId, target: ThreadId, at: number): void {
+  const changed = db.prepare("UPDATE workers SET state = 'released' WHERE thread_id = ? AND state <> 'released'").run(target);
+  if (!changed.changes) return;
+  voidSlotGrants(db, target);
+  stopWorkerActivity(db, target);
+  db.prepare("UPDATE outbox SET state = 'cancelled' WHERE target_thread_id = ? AND state = 'pending'").run(target);
+  appendHistory(db, { questId, at, kind: "worker-released", detail: { threadId: target } });
 }
 
 export function workerBrief(db: Database, threadId: ThreadId): string | undefined {

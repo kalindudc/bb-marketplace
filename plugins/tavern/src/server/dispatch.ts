@@ -72,7 +72,8 @@ export function createDispatchHandler(
               }
             }
           });
-          if (refusal && context.queuedMessages.length === 1) return { action: "reject", message: refusal.message };
+          // BB can show a refusal for the dispatch attempt, not for an individual queued row.
+          if (refusal) return { action: "reject", message: refusal.message };
           for (const { rowId, at, text } of fresh) onTyped?.(threadId, rowId, text, at);
         }
       }

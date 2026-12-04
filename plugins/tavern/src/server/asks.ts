@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { answerInput, AskRefusal, askDraft, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskView } from "../core/ask.ts";
+import { answerInput, AskRefusal, askDraft, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskView } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
-import { applyAskAnswer, insertAsk, lastHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
+import { applyAskAnswer, insertAsk, lastHeldAsk, latestHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
-import { readHeld, readHeldByIds, type HeldAct } from "../store/held-acts.ts";
+import { openCard, readHeld, readHeldByIds, type HeldAct } from "../store/held-acts.ts";
 import { appendHistory } from "../store/history.ts";
 import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
@@ -12,7 +12,7 @@ import { readSlot } from "../store/slots.ts";
 import { actCardDetails } from "./guard/card-reply.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
-export function createAsks(db: Database, changed: (id: string) => void, now = Date.now) {
+export function createAsks(db: Database, changed: (id: string) => void, now = Date.now, textBytes = () => DEFAULT_ASK_TEXT_BYTES) {
   function keeper(threadId: ThreadId) {
     const identity = resolveThreadIdentity(db, threadId);
     if (identity?.job !== "keeper" || identity.state !== "current") {
@@ -25,8 +25,15 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   function open(slot: ReturnType<typeof keeper>, draft: AskDraft, at: number, version: number) {
     const { defaultAt, ...fields } = askDraft.parse(draft);
     if (defaultAt !== undefined && defaultAt <= at) throw new AskRefusal("Choose a future default time.");
+    const limit = textBytes();
+    const clip = (text: string) => {
+      if (Buffer.byteLength(text) > limit) throw new AskRefusal(`Shorten each ask field to ${limit} bytes; he answers what he reads.`);
+      return text;
+    };
     return insertAsk(db, {
-      ...fields, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
+      question: clip(fields.question), why: clip(fields.why), meanwhile: clip(fields.meanwhile),
+      options: fields.options.map(({ label, detail }) => ({ label: clip(label), detail: clip(detail) })),
+      recommendation: fields.recommendation, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
       createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null,
     });
   }
@@ -81,6 +88,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       const ask = requireOpenAsk(db, id, version);
       const at = now();
       if (!ask.heldActId) {
+        if (readQuest(db, ask.questId)?.state !== "open") throw new AskRefusal("The quest closed.");
         applyAskAnswer(db, ask, plainReceipt(ask, input, "card", at), true);
         return;
       }
@@ -102,6 +110,10 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   function reply(threadId: ThreadId, text: string, at: number) {
     const parsed = threadAnswer(text);
     if (!parsed) return;
+    const identity = resolveThreadIdentity(db, threadId);
+    if (identity?.job !== "keeper" || identity.state !== "current") {
+      throw new AskRefusal("Answer this ask in its Keeper's thread.");
+    }
     const { questId } = keeper(threadId);
     const { id, version, input } = parsed;
     db.transaction(() => {
@@ -119,6 +131,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       const applied = db.transaction(() => {
         const row = readDelivery(db, id);
         if (!row || row.state !== "pending" || deliveryHeld(db, row.questId)) return;
+        if (readQuest(db, row.questId)?.state !== "open") return;
         const ask = readAsk(db, row.event);
         if (!ask || ask.heldActId || ask.answer || ask.withdrawnReason || ask.recommendation === null) {
           throw new Error("A pending timed default must refer to an open plain ask.");
@@ -134,8 +147,9 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   return {
     create, revise, withdraw, get, answer, reply, sweepDefaults,
     heldCard: (threadId: ThreadId) => {
-      const ask = lastHeldAsk(db, threadId);
-      return ask?.heldActId ? view(ask, readHeld(db, ask.heldActId)) : null;
+      const held = openCard(db, threadId);
+      const ask = held ? latestHeldAsk(db, held.id) : lastHeldAsk(db, threadId);
+      return ask?.heldActId ? view(ask, held ?? readHeld(db, ask.heldActId)) : null;
     },
     list: (questId?: QuestId) => {
       const rows = readOpenAsks(db, questId);

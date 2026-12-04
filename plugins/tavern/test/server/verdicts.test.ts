@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { expect, it } from "vitest";
 import { registerTavern } from "../../server.ts";
-import { checkCheckout } from "../../src/host/check-checkout.ts";
+import { checkCheckout, makerHistory } from "../../src/host/check-checkout.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { readLedger } from "../../src/store/ledger.ts";
@@ -20,6 +20,8 @@ it("only records a Warden verdict for another quest member at a clean, exact com
     const { cwd } = scratchRepo(root);
     unlinkSync(join(cwd, "fixture.txt"));
     const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+    const makerPath = join(root, "maker");
+    execFileSync("git", ["worktree", "add", "--detach", makerPath], { cwd, stdio: "pipe" });
     const keeper = "thr_keeper";
     const checker = "thr_warden";
     const maker = "thr_smith";
@@ -29,16 +31,17 @@ it("only records a Warden verdict for another quest member at a clean, exact com
     insertWorker(db, { threadId: checker, questId, name: "Rook", job: "warden", family: "claude", brief: "Check" });
     insertWorker(db, { threadId: maker, questId, name: "Juno", job: "smith", family: "gpt", brief: "Make" });
     harness.sdk.stub("threads.get", async ({ threadId }) => makeThreadResponse({
-      id: threadId, environmentId: "env_test", projectId: "proj_test",
+      id: threadId, environmentId: threadId === maker ? "env_maker" : "env_checker", projectId: "proj_test",
     }));
-    harness.sdk.stub("environments.get", async () => ({ path: cwd, isGitRepo: true,
+    harness.sdk.stub("environments.get", async ({ environmentId }) => ({ path: environmentId === "env_maker" ? makerPath : cwd, isGitRepo: true,
       projectId: "proj_test", hostId: "host_test" }) as never);
     let makerModel = "openai/gpt-6.1-sol";
     harness.sdk.stub("threads.defaultExecutionOptions", async ({ threadId }) => ({
       model: threadId === maker ? makerModel : "anthropic/claude-sonnet-5-5",
     }) as never);
     bb.hosts.experimental_client = (() => ({
-      call: (_method: string, input: { path: string; commit: string }) => checkCheckout(input.path, input.commit),
+      call: (method: string, { path, commit, checkerPath }: { path: string; commit: string; checkerPath?: string }) =>
+        method === "checkCheckout" ? checkCheckout(path, commit) : makerHistory(path, commit, checkerPath),
     })) as unknown as typeof bb.hosts.experimental_client;
     const call = (name: string, args: object, threadId: string) =>
       harness.behavior.callAgentTool(`tavern_${name}`, args, { threadId });

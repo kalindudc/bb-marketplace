@@ -255,14 +255,16 @@ it("opens a production card even when the actor does not call the grant tool", (
 });
 
 it("opens one exact production card and accepts only a fresh typed yes or its named button", () => {
-  const { authority, call, hold, tell, now, repo } = fixture;
+  const { authority, call, hold, tell, now, repo, db } = fixture;
+  const asks = createAsks(db, () => {});
   tell(keeper, "early", "yes");
   const held = hold(worker, production, "early");
   const second = hold(worker, "terraform apply");
   expect(authority.card(keeper)).toMatchObject({ id: held.id, target: "production-east", runLabel: "Run it once" });
   expect(authority.card(worker)).toBeNull();
   expect(() => authority.decide(keeper, held.id, "approve", "safe")).toThrow();
-  expect(authority.answerCard(keeper, second.id, "approve")).toBe(false);
+  const next = asks.list().find(({ exact }) => exact?.command === "terraform apply")!;
+  expect(() => authority.answerAsk(next.id, next.version, "approve")).toThrow(/no longer open/);
   vi.mocked(Date.now).mockReturnValue(now + 10);
   tell(keeper, "relayed", "yes", home);
   tell(keeper, "custom", "looks fine");
@@ -277,8 +279,8 @@ it("opens one exact production card and accepts only a fresh typed yes or its na
   expect(authority.card(keeper)?.id).toBe(second.id);
   tell(keeper, "current", "yes");
   expect(authority.card(keeper)?.id).toBe(second.id);
-  expect(authority.answerCard(keeper, second.id, "decline")).toBe(true);
-  expect(authority.answerCard(keeper, second.id, "approve")).toBe(false);
+  authority.answerAsk(next.id, next.version, "decline");
+  expect(() => authority.answerAsk(next.id, next.version, "approve")).toThrow(/Already answered/);
   expect(call(worker, production).output?.block).toBe(true);
   expect(readFileSync(repo.log, "utf8").trim().split("\n")).toHaveLength(1);
 });
@@ -316,19 +318,13 @@ it("exposes an escalated act as an ask without granting it from notes, options o
   expect(readFileSync(repo.log, "utf8").trim().split("\n")).toHaveLength(1);
 });
 
-it("binds the named-button RPC to the current card and rejects plugin callers", async () => {
+it("registers no unversioned card approval RPC", async () => {
   const { hold, authority, host, call } = fixture;
   host.bb.rpc.register(authorityRpc, authorityHandlers(authority));
   const { id } = hold(worker, production);
   const rpc = host.harness.behavior.callRpc;
-  const params = { threadId: keeper, id, decision: "approve" };
   expect(await rpc("heldCard", { threadId: keeper })).toMatchObject({ id, runLabel: "Run it once", command: production });
-  await expect(rpc("answerHeldCard", params, { experimental_caller: { kind: "plugin", pluginId: "example" } }))
-    .rejects.toMatchObject({ code: "forbidden" });
-  await expect(rpc("answerHeldCard", { ...params, threadId: worker })).rejects.toMatchObject({ code: "conflict" });
-  expect(await rpc("answerHeldCard", params)).toBe(true);
-  await expect(rpc("answerHeldCard", params)).rejects.toMatchObject({ code: "conflict" });
-  expect(call(worker, production).output).toBeUndefined();
+  await expect(rpc("answerHeldCard", { threadId: keeper, id, decision: "approve" })).rejects.toThrow(/answerHeldCard/);
   expect(call(worker, production).output?.block).toBe(true);
 });
 

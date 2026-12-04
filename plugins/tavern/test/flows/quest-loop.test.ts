@@ -27,17 +27,18 @@ function fixture() {
     return thread;
   });
   harness.sdk.stub("threads.queuedMessages.list", async () => []);
-  harness.sdk.stub("environments.get", async () => ({ path: "/fixture", isGitRepo: true, projectId: "proj_demo", hostId: "host_demo" }) as never);
+  harness.sdk.stub("environments.get", async ({ environmentId }) => ({ path: `/fixture/${environmentId}`, isGitRepo: true, projectId: "proj_demo", hostId: "host_demo" }) as never);
   harness.sdk.stub("threads.defaultExecutionOptions", async ({ threadId }) => ({
     model: threadId === "thr_warden" ? "fixture/claude-sonnet" : "fixture/gpt-example",
   }) as never);
-  bb.hosts.experimental_client = (() => ({ call: async () => "ok" })) as unknown as typeof bb.hosts.experimental_client;
+  bb.hosts.experimental_client = (() => ({ call: async (method: string) => method === "makerHistory" ? "ancestor" : "clean" })) as unknown as typeof bb.hosts.experimental_client;
   const db = registerTavern(bb, TAVERN);
   const dataDir = join(bb.server.experimental_dataDir, "plugins", TAVERN.pluginId);
   const dispatch = harness.inspection.registrations.hooks["message.dispatch"]!;
   let useThreadId: string;
   harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
     const thread = makeThreadResponse({ ...keeper, id: useThreadId, status: "pending", parentThreadId: input.parentThreadId ?? null,
+      environmentId: input.parentThreadId ? `env_${useThreadId}` : keeper.environmentId,
       originPluginId: TAVERN.pluginId });
     const result = await dispatch(makeMessageDispatchHookContext({ thread, requestedExecution: { providerId: "pi" },
       experimental_submission: input.pluginSubmission ?? null }));
@@ -53,7 +54,7 @@ function fixture() {
   };
   const hire = async (job: "smith" | "warden") => {
     useThreadId = `thr_${job}`;
-    await tool("hire", { job, brief: "Check the fixture", environment: "env_demo" });
+    await tool("hire", { job, brief: "Check the fixture" });
     return useThreadId;
   };
   const replace = async (questId: string) => {
@@ -121,10 +122,10 @@ it("grants one held act, declines another, and escalates a third for the named b
   expect(readHeld(f.db, approve.id)?.state).toBe("approved");
   expect(readHeld(f.db, decline.id)?.state).toBe("declined");
   expect(readHeld(f.db, escalate.id)?.state).toBe("escalated");
-  const input = { threadId: f.keeper.id, id: escalate.id, decision: "approve" };
-  expect(await f.rpc("heldCard", { threadId: f.keeper.id })).toMatchObject({ id: escalate.id, runLabel: "Run it once" });
-  await expect(f.rpc("answerHeldCard", input)).resolves.toBe(true);
-  await expect(f.rpc("answerHeldCard", input)).rejects.toThrow(/no longer open/);
+  const ask = await f.rpc("ask.get", { heldThreadId: f.keeper.id }) as { id: string; version: number };
+  const input = { id: ask.id, version: ask.version, answer: { action: "approve" } };
+  await expect(f.rpc("ask.answer", input)).resolves.toMatchObject({ status: "answered" });
+  await expect(f.rpc("ask.answer", input)).rejects.toThrow(/Already answered/);
 });
 
 it("holds a final worker failure during a pause, wakes once on resume, and sends no timer-driven turns", async () => {

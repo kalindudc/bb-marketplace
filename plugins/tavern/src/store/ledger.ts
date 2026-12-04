@@ -9,6 +9,7 @@ import { workerBrief } from "./workers.ts";
 
 const openAsks = `FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
   WHERE a.quest_id = ? AND a.answer IS NULL AND a.withdrawn_reason IS NULL
+    AND EXISTS (SELECT 1 FROM quests q WHERE q.quest_id = a.quest_id AND q.state = 'open')
     AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated'))`;
 
 const sections = {
@@ -21,7 +22,8 @@ const sections = {
   workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state
     FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
   verdicts: `SELECT id, checker_thread_id AS checkerThreadId, maker_thread_id AS makerThreadId, commit_sha AS "commit",
-    checker_model_family AS checkerFamily, maker_model_family AS makerFamily, result, evidence, journal_entry AS journalEntry, deliverable
+    checker_model_family AS checkerFamily, maker_model_family AS makerFamily, maker_confirmed AS makerConfirmed,
+    result, evidence, journal_entry AS journalEntry, deliverable
     FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
   history: "SELECT at, kind, detail FROM history WHERE quest_id = ? ORDER BY id DESC",
 } satisfies Record<Exclude<LedgerSection, "plan">, string>;
@@ -47,7 +49,10 @@ export function readLedger(
       const value = row[field];
       if (typeof value === "string") row[field] = JSON.parse(value);
     }
-    if (section === "verdicts") row.independence = independence(String(row.checkerFamily), String(row.makerFamily));
+    if (section === "verdicts") {
+      row.independence = independence(String(row.checkerFamily), String(row.makerFamily), row.makerConfirmed === 1);
+      delete row.makerConfirmed;
+    }
     return row;
   });
   return { section, ...ledgerPage(rows, offset, size) };

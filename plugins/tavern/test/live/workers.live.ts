@@ -130,13 +130,15 @@ try {
   const ranger = ids.get("ranger")!;
   const wanderer = ids.get("wanderer")!;
   await bb("thread", "tell", wanderer, "fixture-worker-error", "--json");
-  await until("failure wake with quiet worker", async () => {
-    const output = await bb("thread", "messages", keeper, "--json");
-    return output.includes("failed with no retry pending") && output.includes("Quiet (no report)") && output.includes(ranger) || undefined;
+  await until("failure wake", async () => (await bb("thread", "messages", keeper, "--json", "--all"))
+    .includes("failed with no retry pending") || undefined);
+  const failureRows = db.prepare("SELECT state FROM outbox WHERE quest_id = ? AND kind = 'failure'").all(questId);
+  assert.equal(failureRows.length, 1);
+  await until("quiet Ranger in Keeper history", async () => {
+    const output = await bb("thread", "messages", keeper, "--json", "--all");
+    return output.includes("Quiet (no report)") && output.includes(ranger) || undefined;
   });
-  const failures = db.prepare("SELECT COUNT(*) AS count FROM outbox WHERE quest_id = ? AND kind = 'failure'").get(questId);
-  assert.equal(failures?.count, 1);
-  console.log("Failure: one final failure woke the Keeper, carrying the quiet Ranger.");
+  console.log("Failure: one final failure woke the Keeper, who also received the quiet Ranger notice.");
 
   await bb("thread", "tell", ranger, "fixture-worker-long", "--json");
   await until("worker tool running", () => existsSync(`${log}.started`) || undefined);

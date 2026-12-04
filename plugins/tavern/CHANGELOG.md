@@ -12,6 +12,8 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - A typed request cannot approve a conditional merge, a merge that bypasses branch protection, or a review request with unnamed reviewers. New approval cards notify you through BB when notifications are available.
 - Pause protects held calls before their turns stop. You can resume after a timeout if BB cannot confirm a stop.
 - A typed approval can use a bare PR number when the Keeper's preceding message names that exact repository and pull request without ambiguity.
+- Closing a quest withdraws its open decisions and releases its workers. A held act that needs you stays visible in the ask list even when another card opens first, and the Keeper sees your decision and note on a worker’s act.
+- A Warden checks a separate checkout and confirms the commit is in the maker’s history before Tavern labels the verdict independent. Tavern also recovers worker turns that end during a reload.
 
 ## 0.4.0 (2026-12-04)
 

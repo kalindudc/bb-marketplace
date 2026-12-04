@@ -14,7 +14,7 @@ import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
 import { createVerdicts } from "./src/server/verdicts.ts";
-import { observeWorkerTurns, sweepLongWorkers } from "./src/server/worker-events.ts";
+import { observeWorkerTurns, recoverWorkerIdle, sweepLongWorkers } from "./src/server/worker-events.ts";
 import { workerInstructions } from "./src/server/worker-instructions.ts";
 import { createWorkers } from "./src/server/workers.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
@@ -51,10 +51,10 @@ export function registerTavern(
   const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings);
   const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
   const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
-  const quests = createQuestService(bb, db, identity, journal, settings.quests);
-  const replacement = createKeeperReplacement(bb, db, identity, journal, settings.quests);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
-  const asks = createAsks(db, askChanged);
+  const quests = createQuestService(bb, db, identity, journal, settings.quests, Date.now, askChanged);
+  const replacement = createKeeperReplacement(bb, db, identity, journal, settings.quests);
+  const asks = createAsks(db, askChanged, Date.now, () => settings().askTextBytes);
   registerTavernCli(bb, identity, pause, journal, quests, asks, replacement);
   const workers = createWorkers(bb, db, identity, quests, settings.quests, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
@@ -121,8 +121,8 @@ export function registerTavern(
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
     const handoff = replacement.wait(context);
     if (handoff) return handoff;
-    const workerRefused = workers.bindFirstTurn(context);
-    if (workerRefused) return workerRefused;
+    const workerDecision = await workers.bindFirstTurn(context);
+    if (workerDecision) return workerDecision;
     if (context.thread.parentThreadId) await followThreadAncestry(bb, db, context.thread);
     const refused = quests.bindFirstTurn(context);
     if (refused) return refused;
@@ -146,23 +146,27 @@ export function registerTavern(
   const reconcileFailures = observeFailures(bb, db);
   observeWorkerTurns(bb, db);
   bb.background.service("outbox", {
-    start: (signal) => runOutbox(async () => {
-      const steps = [
-        ["pause", () => pause.sweep(signal)],
-        ["keeper handoff", () => replacement.sweep(signal)],
-        ["authority", authority.sweep],
-        ["ask defaults", asks.sweepDefaults],
-        ["failures", () => reconcileFailures(signal)],
-        ["workers", async () => sweepLongWorkers(bb, db, (await settings.quests()).workerLongMinutes * 60_000, Date.now(), signal)],
-        ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn)],
-      ] as const;
-      for (const [name, work] of steps) {
-        if (signal.aborted) return;
-        try { await work(); } catch (error) {
-          warn(`Tavern could not sweep ${name} (${(error as Error)?.name ?? "error"})`);
+    async start(signal) {
+      try { await recoverWorkerIdle(bb, db, Date.now(), signal); }
+      catch (error) { warn(`Tavern could not recover idle workers (${(error as Error)?.name ?? "error"})`); }
+      return runOutbox(async () => {
+          const steps = [
+          ["pause", () => pause.sweep(signal)],
+          ["keeper handoff", () => replacement.sweep(signal)],
+          ["authority", authority.sweep],
+          ["ask defaults", asks.sweepDefaults],
+          ["failures", () => reconcileFailures(signal)],
+          ["workers", async () => sweepLongWorkers(bb, db, (await settings.quests()).workerLongMinutes * 60_000, Date.now(), signal)],
+          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn)],
+        ] as const;
+        for (const [name, work] of steps) {
+          if (signal.aborted) return;
+          try { await work(); } catch (error) {
+            warn(`Tavern could not sweep ${name} (${(error as Error)?.name ?? "error"})`);
+          }
         }
-      }
-    }, signal),
+      }, signal);
+    },
   });
   bb.rpc.register(rpc, {
     status: () => ({ pluginId: identity.pluginId, ready: true as const }),

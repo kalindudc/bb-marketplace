@@ -7,19 +7,20 @@ export type VerdictInput = {
 
 export type Verdict = VerdictInput & {
   id: string; questId: QuestId; checker: ThreadId; checkerFamily: string; makerFamily: string;
-  evidence: string;
+  evidence: string; makerConfirmed: boolean;
 };
 
-export function independence(checkerFamily: string, makerFamily: string) {
+export function independence(checkerFamily: string, makerFamily: string, makerConfirmed: boolean) {
+  if (!makerConfirmed) return "maker unconfirmed";
   if (checkerFamily === "unknown" || makerFamily === "unknown") return "unknown family";
   return checkerFamily === makerFamily ? "same family" : "independent";
 }
 
 export function insertVerdict(db: Database, verdict: Verdict): void {
-  const { id, questId, checker, maker, commit, checkerFamily, makerFamily, result, evidence, entry, deliverable } = verdict;
+  const { id, questId, checker, maker, commit, checkerFamily, makerFamily, result, evidence, entry, deliverable, makerConfirmed } = verdict;
   db.prepare(`INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha,
-    checker_model_family, maker_model_family, result, evidence, journal_entry, deliverable)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    checker_model_family, maker_model_family, result, evidence, journal_entry, deliverable, maker_confirmed)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(id, questId, checker, maker, commit, checkerFamily, makerFamily, result, JSON.stringify(evidence),
-      entry ?? null, deliverable ?? null);
+      entry ?? null, deliverable ?? null, makerConfirmed ? 1 : 0);
 }

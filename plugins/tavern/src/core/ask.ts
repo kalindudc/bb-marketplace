@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HELD_KINDS } from "./held-acts.ts";
 
+export const DEFAULT_ASK_TEXT_BYTES = 4_000;
 export const OWN_WORDS = "In my own words";
 export const ASK_DIRECTIVE = "tavern-ask";
 export const askId = z.uuid();

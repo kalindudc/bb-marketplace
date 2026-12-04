@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { DEFAULT_ASK_TEXT_BYTES } from "../../core/ask.ts";
 import { alwaysAskKinds, DEFAULT_ALWAYS_ASK, HELD_KINDS } from "../../core/held-acts.ts";
 import { guardLimits } from "../../guard/limits.ts";
 import { QUEST_SETTINGS } from "../quest-settings.ts";
@@ -9,6 +10,11 @@ export function readGuardSettings(bb: BbPluginApi) {
   const settings = bb.settings.define({
     ...QUEST_SETTINGS,
     ...WORKER_SETTINGS,
+    askTextBytes: {
+      type: "number", label: "Ask text limit (bytes)", default: DEFAULT_ASK_TEXT_BYTES,
+      description: "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). A longer field is refused so the Keeper shortens it.",
+      experimental_schema: z.number().int().min(100),
+    },
     alwaysAsk: {
       type: "string", label: "Always ask me", default: DEFAULT_ALWAYS_ASK,
       description: "Comma-separated kinds: send, production, merge, credential. Production and shared-state writes always need your card.",
@@ -31,7 +37,7 @@ export function readGuardSettings(bb: BbPluginApi) {
       experimental_schema: z.number().int().positive(),
     },
   });
-  let value = { ...guardLimits, alwaysAsk: HELD_KINDS.join(", "), houseRules: "" };
+  let value = { ...guardLimits, alwaysAsk: HELD_KINDS.join(", "), houseRules: "", askTextBytes: DEFAULT_ASK_TEXT_BYTES };
   // Subscribe before loading so a concurrent edit cannot be overwritten by a stale read.
   let updated = false;
   settings.onChange((next) => { updated = true; value = next; });

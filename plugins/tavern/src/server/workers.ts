@@ -1,5 +1,6 @@
 import type { BbPluginApi, MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { AGENT_BUDGET } from "../agents/budget.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { JOBS, modelFamily, type WorkerJob } from "../core/jobs.ts";
@@ -7,27 +8,32 @@ import { nextName } from "../core/names.ts";
 import { withinBytes } from "../core/text.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
-import { voidSlotGrants } from "../store/grants.ts";
 import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
 import type { VerdictInput } from "../store/verdicts.ts";
-import { insertWorker, markWorkerReported, readWorker, stopWorkerActivity } from "../store/workers.ts";
+import { insertWorker, markWorkerReported, readWorker, releaseWorker } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
+import { classifyDispatch } from "./provenance.ts";
 import type { QuestService } from "./quests.ts";
 import type { WorkerSettings } from "./worker-settings.ts";
 import type { Verdicts } from "./verdicts.ts";
 
 type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
-type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; bound?: ThreadId };
+type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; bound?: ThreadId; stopping?: boolean };
 
 export function createWorkers(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService,
   settings: () => Promise<WorkerSettings>, verdicts: Verdicts, now = Date.now,
 ) {
   const starting = new Map<string, Starting>();
+
+  async function stopOrphan(threadId: ThreadId) {
+    try { await bb.sdk.threads.stop({ threadId }); }
+    catch (error) { bb.log.warn(`Tavern could not stop unbound worker ${threadId}: ${String(error)}`); }
+  }
 
   async function hire(threadId: ThreadId, input: Hire) {
     const questId = quests.keeperQuest(threadId);
@@ -47,6 +53,27 @@ export function createWorkers(
       const env = await bb.sdk.environments.get({ environmentId: reused });
       if (env.projectId !== parent.projectId || env.hostId !== primaryHostId) {
         throw new Error("Choose an environment for this quest on the local guarded host.");
+      }
+      if (input.job === "warden") {
+        const makers = db.prepare<[QuestId, QuestId], ThreadId>(`
+          SELECT thread_id FROM slot_holders WHERE quest_id = ?
+          UNION SELECT thread_id FROM workers WHERE quest_id = ?
+        `).pluck().all(questId, questId);
+        for (const maker of makers) {
+          let source;
+          try { source = maker === parent.id ? parent : await bb.sdk.threads.get({ threadId: maker }); }
+          catch (error) {
+            if (error instanceof Error && "status" in error && (error.status === 404 || error.status === 410)) continue;
+            throw error;
+          }
+          if (!source.environmentId) continue;
+          const refuse = () => { throw new Error("Choose a Warden checkout separate from the maker's checkout."); };
+          if (source.environmentId === reused) refuse();
+          if (env.path) {
+            const other = await bb.sdk.environments.get({ environmentId: source.environmentId });
+            if (other.hostId === env.hostId && other.path && resolve(other.path) === resolve(env.path)) refuse();
+          }
+        }
       }
     } else if (preset.environment === "reuse") {
       throw new Error("The Keeper has no environment to reuse. Name a local environment.");
@@ -77,14 +104,18 @@ export function createWorkers(
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(model ? { model } : {}), ...(reasoning ? { reasoningLevel: reasoning } : {}),
       });
-      if (pending.bound !== thread.id) throw new Error("BB did not bind the worker before its first turn.");
+      if (pending.bound !== thread.id) {
+        if (!pending.stopping) await stopOrphan(thread.id);
+        throw new Error("BB did not bind the worker before its first turn.");
+      }
       return { threadId: thread.id, job: input.job, name };
     } finally {
       starting.delete(token);
     }
   }
 
-  function bindFirstTurn({ thread, experimental_submission: submission, originPluginId, queuedMessages }: MessageDispatchHookContext) {
+  async function bindFirstTurn(context: MessageDispatchHookContext) {
+    const { thread, experimental_submission: submission, originPluginId, queuedMessages } = context;
     if (thread.originPluginId !== identity.pluginId || !thread.parentThreadId) return;
     const owner = resolveThreadIdentity(db, thread.id);
     if (owner && owner.job !== "descendant") {
@@ -98,17 +129,26 @@ export function createWorkers(
       ? starting.get(submission.data) : undefined;
     if (!pending || pending.bound || pending.parent !== thread.parentThreadId ||
         pending.projectId !== thread.projectId || thread.providerId !== "pi") {
+      if (classifyDispatch(context).every(({ kind }) => kind === "typed")) return { action: "proceed" as const };
+      await stopOrphan(thread.id);
       return { action: "reject" as const, message: "Tavern could not bind this worker before its first turn. Hire it again." };
     }
-    db.transaction(() => {
-      if (quests.keeperQuest(pending.parent) !== pending.questId) throw new Error("The worker's Keeper changed.");
-      const { questId, job, name, model, brief } = pending;
-      const threadId = thread.id;
-      insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief });
-      db.prepare("DELETE FROM guard_descendants WHERE thread_id = ?").run(threadId);
-      appendHistory(db, { questId, at: now(), kind: "worker-hired", detail: { threadId, job, name } });
-    }).immediate();
-    pending.bound = thread.id;
+    try {
+      db.transaction(() => {
+        if (quests.keeperQuest(pending.parent) !== pending.questId) throw new Error("The worker's Keeper changed.");
+        const { questId, job, name, model, brief } = pending;
+        if (readQuest(db, questId)?.state !== "open") throw new Error("This quest is closed.");
+        const threadId = thread.id;
+        insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief });
+        db.prepare("DELETE FROM guard_descendants WHERE thread_id = ?").run(threadId);
+        appendHistory(db, { questId, at: now(), kind: "worker-hired", detail: { threadId, job, name } });
+      }).immediate();
+      pending.bound = thread.id;
+    } catch (error) {
+      pending.stopping = true;
+      await stopOrphan(thread.id);
+      throw error;
+    }
   }
 
   function ownedWorker(keeper: ThreadId, target: ThreadId, allowReleased = false) {
@@ -121,20 +161,16 @@ export function createWorkers(
   }
 
   const tell = db.transaction((keeper: ThreadId, target: ThreadId, message: string) => {
-    const { questId } = ownedWorker(keeper, target);
+    const questId = quests.keeperQuest(keeper);
+    if (readQuest(db, questId)?.state === "closed") throw new Error("This quest is closed.");
+    ownedWorker(keeper, target);
     enqueueWake(db, { id: randomUUID(), questId, threadId: target, kind: "tell", event: message }, now());
     return "Message queued.";
   }).immediate;
 
   async function release(keeper: ThreadId, target: ThreadId) {
-    const { questId, state } = ownedWorker(keeper, target, true);
-    if (state !== "released") db.transaction(() => {
-      voidSlotGrants(db, target);
-      db.prepare("UPDATE workers SET state = 'released' WHERE thread_id = ?").run(target);
-      stopWorkerActivity(db, target);
-      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE target_thread_id = ? AND state = 'pending'").run(target);
-      appendHistory(db, { questId, at: now(), kind: "worker-released", detail: { threadId: target } });
-    }).immediate();
+    const { questId } = ownedWorker(keeper, target, true);
+    db.transaction(() => releaseWorker(db, questId, target, now())).immediate();
     await bb.sdk.threads.stop({ threadId: target });
     const thread = await bb.sdk.threads.get({ threadId: target });
     return { threadId: target, state: "released", stopping: ["active", "starting", "stopping"].includes(thread.runtime.displayStatus) };

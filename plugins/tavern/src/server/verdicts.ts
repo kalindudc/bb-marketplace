@@ -22,17 +22,36 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
     if (!env.path || !env.isGitRepo || env.projectId !== thread.projectId) {
       throw new Error("The Warden has no Git checkout to verify.");
     }
-    const [checking, madeBy] = await Promise.all([
-      bb.sdk.threads.defaultExecutionOptions({ threadId: checker, signal }),
-      bb.sdk.threads.defaultExecutionOptions({ threadId: verdict.maker, signal }),
-    ]);
-    const check = await bb.hosts.experimental_client({ contract: guardHost }).call("checkCheckout",
+    const host = bb.hosts.experimental_client({ contract: guardHost });
+    const check = await host.call("checkCheckout",
       { path: env.path, commit: verdict.commit }, { hostId: env.hostId, signal });
     if (check === "moved") throw new Error("The Warden's HEAD is not the named commit.");
     if (check === "dirty") throw new Error("The Warden's checkout is not clean.");
+    let history: "ancestor" | "not-ancestor" | "same-checkout" | "unreadable" = "unreadable";
+    try {
+      const source = await bb.sdk.threads.get({ threadId: verdict.maker, signal });
+      if (source.environmentId === thread.environmentId) history = "same-checkout";
+      else if (source.environmentId) {
+        const checkout = await bb.sdk.environments.get({ environmentId: source.environmentId });
+        if (checkout.path && checkout.isGitRepo && checkout.projectId === source.projectId) {
+          history = await host.call("makerHistory", { path: checkout.path, commit: verdict.commit,
+            checkerPath: checkout.hostId === env.hostId ? env.path : undefined }, { hostId: checkout.hostId, signal });
+        }
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      bb.log.warn(`Could not confirm the maker's checkout for verdict: ${String(error)}`);
+    }
+    if (history === "same-checkout") throw new Error("The Warden and maker cannot use the same checkout.");
+    if (history === "not-ancestor") throw new Error("The commit is not in the maker's history. Ask the maker to keep it on their branch.");
+    const [checking, madeBy] = await Promise.all([
+      bb.sdk.threads.defaultExecutionOptions({ threadId: checker, signal }),
+      // A deleted maker thread need not have execution options anymore.
+      history === "ancestor" ? bb.sdk.threads.defaultExecutionOptions({ threadId: verdict.maker, signal }) : undefined,
+    ]);
     const checkerFamily = modelFamily(checking?.model);
     const makerFamily = modelFamily(madeBy?.model);
-    return { ...verdict, id: randomUUID(), questId, checker, checkerFamily, makerFamily };
+    return { ...verdict, id: randomUUID(), questId, checker, checkerFamily, makerFamily, makerConfirmed: history === "ancestor" };
   }
 
   function record(verdict: Awaited<ReturnType<typeof verify>>, evidence: string) {
@@ -47,7 +66,7 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
         deliverables: plan.deliverables.map((item) => item.id === deliverable ? { ...item, state: "seen" } : item) });
     }
     insertVerdict(db, { ...verdict, evidence });
-    return { ...verdict, independence: independence(checkerFamily, makerFamily) };
+    return { ...verdict, independence: independence(checkerFamily, makerFamily, verdict.makerConfirmed) };
   }
 
   return { verify, record };

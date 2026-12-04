@@ -1,7 +1,11 @@
 import {
-  createFakePluginHost, makeMessageDispatchHookContext, makeThreadResponse,
+  createFakePluginHost, makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse,
 } from "@get-bb/plugin-sdk/testing";
 import { expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { claimGrant, grantDirectory, guardFenced, issueGrant } from "../../src/guard/grants-file.ts";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { resolveThreadIdentity } from "../../src/server/identity.ts";
@@ -9,8 +13,9 @@ import { createQuest } from "../../src/store/quests.ts";
 import { setGlobalPause, setQuestHold } from "../../src/store/pause.ts";
 
 it("binds each worker before guard setup, authorizes the Keeper only, and caps and releases workers", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "tavern-hire-"));
   const { bb, harness } = createFakePluginHost({
-    pluginId: TAVERN.pluginId, settings: { workersPerQuest: 1 },
+    dataDir, pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "worker"], settings: { workersPerQuest: 1 },
   });
   const db = registerTavern(bb, TAVERN);
   const keeper = makeThreadResponse({ id: "thr_keeper", providerId: "pi", projectId: "proj_test", environmentId: "env_parent" });
@@ -21,6 +26,7 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
   const call = (tool: string, args: object, threadId = keeper.id) =>
     harness.behavior.callAgentTool(`tavern_${tool}`, args, { threadId });
   try {
+    harness.sdk.stub("threads.stop", async () => ({ ok: true }) as never);
     harness.sdk.stub("threads.get", async ({ threadId }) => threadId === keeper.id ? keeper : worker);
     harness.sdk.stub("environments.get", async () => ({ hostId: "host_test", projectId: keeper.projectId }) as never);
     harness.sdk.stub("system.config", vi.fn(async () => {
@@ -52,14 +58,28 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     await expect(call("hire", { job: "smith", brief: "Make it" })).rejects.toThrow(/paused/);
     expect(kickoff).not.toHaveBeenCalled();
     setQuestHold(db, quest.questId, false);
+    await expect(call("hire", { job: "warden", environment: keeper.environmentId, brief: "Verify on your own checkout" })).rejects.toThrow(/maker.*checkout/);
+    harness.sdk.stub("environments.get", async () => ({ hostId: "host_remote", projectId: keeper.projectId }) as never);
+    await expect(call("hire", { job: "ranger", brief: "Read from a reused checkout" })).rejects.toThrow(/local guarded host/);
+    expect(kickoff).not.toHaveBeenCalled();
     expect(await call("hire", { job: "smith", brief: "Make it" })).toContain(worker.id);
     await expect(call("hire", { job: "smith", brief: "Another" })).rejects.toThrow(/cap/);
     expect(await call("ledger", {}, worker.id)).toContain("Make it");
     await call("tell", { threadId: worker.id, message: "Follow up" });
     await expect(call("tell", { threadId: keeper.id, message: "Not a worker" })).rejects.toThrow(/worker/);
+    const dir = grantDirectory(join(bb.server.experimental_dataDir, "plugins", TAVERN.pluginId), worker.id);
+    const grant = { threadId: worker.id, digest: "a".repeat(64), expiresAt: Date.now() + 60_000 };
+    issueGrant(dir, grant);
+    expect(guardFenced(dir)).toBe(false);
     const stop = vi.fn(async () => ({ ok: true }) as never);
     harness.sdk.stub("threads.stop", stop);
     await call("release", { threadId: worker.id });
+    expect(claimGrant(dir, worker.id, grant.digest)).toBeUndefined();
+    expect(await harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+      thread: worker, originPluginId: TAVERN.pluginId,
+    }))).toMatchObject({ action: "reject", message: expect.stringContaining("released") });
+    const role = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: worker }));
+    expect(role.tools.map(({ name }) => name)).toEqual(["journal"]);
     expect(stop).toHaveBeenCalledWith({ threadId: worker.id });
     await call("release", { threadId: worker.id });
     expect(stop).toHaveBeenCalledTimes(2);
@@ -69,5 +89,6 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     await expect(call("tell", { threadId: worker.id, message: "Too late" })).rejects.toThrow(/worker/);
   } finally {
     await harness.lifecycle.dispose();
+    rmSync(dataDir, { force: true, recursive: true });
   }
 });

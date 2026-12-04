@@ -11,9 +11,9 @@ export function registerCloseTool(registry: ReturnType<typeof createToolRegistry
   registry.register("close", ["questKeeper"], {
     description: "Close your quest. Give a summary, evidence or 'not met' for each done-when id, and what was not done (or 'Nothing').",
     parameters: z.strictObject(closeFields),
-    execute(claims, { threadId }) {
+    async execute(claims, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
-      return JSON.stringify(quests.close(quests.keeperQuest(threadId), claims));
+      return JSON.stringify(await quests.close(quests.keeperQuest(threadId), claims));
     },
   });
 }

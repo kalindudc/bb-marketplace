@@ -9,6 +9,7 @@ import { changePlan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest } from "../core/quest.ts";
 import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
+import { readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
 import { countOpenAsks, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
@@ -17,6 +18,7 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
+import { releaseWorker } from "../store/workers.ts";
 import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { QuestSettings } from "./quest-settings.ts";
@@ -26,7 +28,7 @@ export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: s
 
 export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<QuestSettings>, now = Date.now,
+  settings: () => Promise<QuestSettings>, now = Date.now, askChanged?: (id: string) => void,
 ) {
   const starting = new Map<string, { goal: string; projectId: string; bound?: ReturnType<typeof bind> }>();
   function requireQuest(questId: QuestId) {
@@ -133,8 +135,8 @@ export function createQuestService(
     }).immediate();
   }
 
-  function close(questId: QuestId, claims: CloseClaims) {
-    return db.transaction(() => {
+  async function close(questId: QuestId, claims: CloseClaims) {
+    const { result, openAsks, workers } = db.transaction(() => {
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
       if (quest.state === state) throw new Error("The quest is already closed.");
@@ -145,10 +147,24 @@ export function createQuestService(
         throw new Error("Name every done-when item once and include evidence or 'not met'. Read the current plan in the ledger.");
       }
       const at = now();
+      const openAsks = readOpenAsks(db, questId);
+      for (const ask of openAsks) {
+        if (!ask.heldActId) withdrawAsk(db, ask, "The quest closed", at);
+      }
+      const workers = db.prepare<[QuestId], ThreadId>(
+        "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'",
+      ).pluck().all(questId);
+      for (const worker of workers) releaseWorker(db, questId, worker, at);
       db.prepare("UPDATE quests SET state = ? WHERE quest_id = ?").run(state, questId);
       appendHistory(db, { questId, at, kind: "quest-closed", detail: { claims, observed: observedCloseFacts(db, questId) } });
-      return { questId, state };
+      return { result: { questId, state }, openAsks, workers };
     }).immediate();
+    for (const ask of openAsks) askChanged?.(ask.id);
+    for (const threadId of workers) {
+      try { await bb.sdk.threads.stop({ threadId }); }
+      catch (error) { bb.log.warn(`Tavern closed the quest but could not stop released worker ${threadId}: ${String(error)}`); }
+    }
+    return result;
   }
 
   async function status(questId?: QuestId) {
