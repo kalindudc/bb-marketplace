@@ -36,9 +36,9 @@ export function approvedForCall(db: Database, actor: ThreadId, digest: string): 
   return row && decode(row);
 }
 
-export function holdsForSweep(db: Database): HeldAct[] {
-  return db.prepare<[], Row>(`SELECT ${fields} FROM held_acts WHERE digest IS NOT NULL
-    AND (state = 'approved' OR ${waiting} AND approver = 'user') ORDER BY rowid`).all().map(decode);
+export function holdsForSweep(db: Database): { id: string }[] {
+  return db.prepare<[], { id: string }>(`SELECT id FROM held_acts WHERE digest IS NOT NULL
+    AND (state = 'approved' OR ${waiting} AND approver = 'user') ORDER BY rowid`).all();
 }
 
 export function openCard(db: Database, threadId: ThreadId): HeldAct | undefined {

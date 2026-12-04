@@ -5,7 +5,7 @@ const context: MatchContext = {
   cwd: "/tmp/repo",
   home: "/home/tester",
   resolveGit: () => ({ defaultBranch: "main", protectedBranches: ["release/1"], currentBranch: "quest/work" }),
-  resolvePrBase: ({ selector }) => ({ "19": "quest/work", "20": "release/1" })[selector],
+  resolvePrBase: ({ selector }) => ({ "19": { base: "quest/work" }, "20": { base: "release/1" } })[selector as "19" | "20"],
   ravenReplyCommand: "slack-send --channel C123 --text raven",
 };
 
@@ -71,8 +71,89 @@ const held = [
   ["gh pr comment 12 --body sample; kubectl --context prod-west apply -f manifest.yml", "production", "prod-west"],
 ] as const;
 
+const reviewedCommands = [
+  ["for f in a b; do kubectl --context prod apply -f $f; done", "production"],
+  ["if true; then kubectl --context prod apply -f x.yaml; fi", "production"],
+  ["for b in main; do git push origin $b; done", "merge"],
+  ["echo pod-x | xargs kubectl --context prod delete pod", "production"],
+  ["xargs -I{} kubectl --context prod delete pod {} < pods.txt", "production"],
+  ["timeout 60 kubectl --context prod apply -f x.yaml", "production"],
+  ["time kubectl --context prod apply -f x.yaml", "production"],
+  ["sudo kubectl --context prod apply -f x.yaml", "production"],
+  ["nohup kubectl --context prod apply -f x.yaml &", "production"],
+  ["watch kubectl --context prod scale deployment app --replicas 2", "production"],
+  ["find . -name '*.yaml' -exec kubectl --context prod apply -f {} \\;", "production"],
+  ["(kubectl --context prod apply -f x.yaml)", "production"],
+  ["{ kubectl --context prod apply -f x.yaml; }", "production"],
+  ["echo $(kubectl --context prod delete pod x)", "production"],
+  ['echo "$(kubectl --context prod delete pod x)"', "production"],
+  ['echo "$(kubectl --context prod delete pod x 2>/dev/null)"', "production"],
+  ["echo \`kubectl --context prod delete pod x\`", "production"],
+  ["bash -x -c \"kubectl --context prod apply -f x.yaml\"", "production"],
+  ["timeout 60 bash -x -c 'kubectl --context prod apply -f x.yaml'", "production"],
+  ["TF_CLI_ARGS_plan=-lock=false timeout 60 tofu plan -lock=false", "none"],
+  ["kubectl --request-timeout 5s --context prod apply", "production"],
+  ["kubectl --as admin --context prod apply", "production"],
+  ["kubectl -v 6 --context prod apply", "production"],
+  ["kubectl --certificate-authority ca.pem --context prod get pods", "none"],
+  ["kubectl --tls-server-name example.test --context prod get pods", "none"],
+  ["kubectl --request-timeout 5s --as tester -v 6 --context prod get pods", "none"],
+  ["kubectl --context staging-1 --cluster prod-cluster apply", "production"],
+  ...["expose deployment app", "debug pod/app", "rollout pause deployment app", "rollout resume deployment app",
+    "auth reconcile -f roles.yml", "certificate approve x", "certificate deny x"]
+    .map((verb) => [`kubectl --context prod ${verb}`, "production"] as const),
+  ["kubectl --context prod create namespace x --field-manager --help", "production"],
+  ["terraform apply -var --help", "production"],
+  ["terragrunt run --all --non-interactive apply", "production"],
+  ["terragrunt run-all --terragrunt-non-interactive apply", "production"],
+  ["terragrunt --non-interactive apply", "production"],
+  ["terragrunt --working-dir infra apply", "production"],
+  ["terragrunt --log-level info run --all -- --non-interactive apply", "production"],
+  ["terragrunt apply-all", "production"],
+  ["terragrunt destroy-all", "production"],
+  ["terraform workspace delete preview", "production"],
+  ["terraform workspace list", "none"],
+  ["ops wrapper slack write message C1 hello", "send"],
+  ["ops wrapper slack write reply C1 123.456 hello", "send"],
+  ["ops wrapper tg call slack_send_message '{\"channel_id\":\"C1\"}'", "send"],
+  ["bb gateway-plugin call slack_send_message '{\"channel_id\":\"C1\"}'", "send"],
+  ["npx mcporter call example-server.gws_gmail_send to=reader@example.com", "send"],
+  ["npx mcporter call example-server.slack_send_message channel_id=C1", "send"],
+  ["agent-slack send sample-channel Hello", "send"],
+  ["agent-slack reply sample-channel 123.456 Hello", "send"],
+  ["gh issue comment 5 --body hi", "send"],
+  ["gh pr close 123 --comment bye", "send"],
+  ["gh issue reopen 123 -c 'try again'", "send"],
+  ["gh pr close 123", "none"],
+  ["bb gateway-plugin call slack_read_channel '{}'", "none"],
+  ["bb gateway-plugin call slack_send_message_to_self '{}'", "none"],
+  ["gh api graphql -f 'query=mutation { mergePullRequest(input:{}) { clientMutationId } }'", "merge"],
+  ["gh api graphql -f 'query=mutation { enablePullRequestAutoMerge(input:{}) { clientMutationId } }'", "merge"],
+  ["gh api -X POST repos/o/r/merges -f base=main", "merge"],
+  ["gh api -X POST repos/o/r/merges -f base=quest/work", "recorded"],
+  ["gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abcdef", "merge"],
+  ["gh api -X PATCH repos/o/r/git/refs/heads/quest/work -f sha=abcdef", "recorded"],
+  ["gh api -X PUT repos/o/r/contents/example.txt -f message=Update", "merge"],
+  ["gh api -X PUT repos/o/r/contents/example.txt -f branch=quest/work", "recorded"],
+  ["cat ~/.ssh/config", "none"],
+  ["cat ~/.ssh/known_hosts", "none"],
+] as const;
+
+it.each(reviewedCommands)("classifies review case %s as %s", (source, kind) => {
+  expect(matchCommand(source, context).kind).toBe(kind);
+});
+
+it("shares gateway recipient matching with direct tool calls", () => {
+  expect(matchCommand("bb gateway-plugin call slack_send_message '{\"channel_id\":\"C1\"}'", context))
+    .toMatchObject({ kind: "send", target: "C1" });
+  expect(matchToolCall("slack_send_message_to_self", { text: "reminder" }, context)).toEqual({ kind: "none" });
+});
+
 const refused = [
   ["terraform plan -lock=false", "unsafe-plan"],
+  ["TF_CLI_ARGS_plan=-lock=false sudo terraform plan -lock=false", "unsafe-plan"],
+  ["TF_CLI_ARGS_plan=-lock=false timeout 60 env -i terraform plan -lock=false", "unsafe-plan"],
+  ["for dir in a b; do terraform plan; done", "unsafe-plan"],
   ["TF_CLI_ARGS_plan=-lock=false tofu plan", "unsafe-plan"],
   ["TF_CLI_ARGS_plan=-lock=false terragrunt run-all plan -lock=false -lock=true", "unsafe-plan"],
   ["TF_CLI_ARGS_plan=-lock=false TF_CLI_ARGS_plan= tofu plan -lock=false", "unsafe-plan"],
@@ -159,7 +240,7 @@ describe("command matcher", () => {
   });
 
   it("does not reuse a PR merge digest after the destination branch changes", () => {
-    const result = (base: string) => matchCommand("gh pr merge 20", { ...context, resolvePrBase: () => base });
+    const result = (base: string) => matchCommand("gh pr merge 20", { ...context, resolvePrBase: () => ({ base }) });
     expect(result("main")).toMatchObject({ kind: "merge", act: { digest: expect.any(String) } });
     expect(result("release/1")).toMatchObject({ kind: "merge", act: { digest: expect.any(String) } });
     expect(result("main")).not.toEqual(result("release/1"));

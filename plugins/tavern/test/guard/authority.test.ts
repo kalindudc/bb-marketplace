@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakePluginHost, makeMessageDispatchHookContext, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
@@ -18,7 +18,7 @@ import { scratchRepo } from "../fixtures/scratch.ts";
 const worker = "thr_worker", keeper = "thr_keeper", home = "thr_home";
 const body = "The tests pass on the new head.";
 const draft = `Here's the proposed comment for PR 123:\n\n${body}`;
-const request = "post this comment on PR 123 and re-request review";
+const request = "post this comment on PR 123 and re-request review from teammate";
 const comment = `gh pr comment 123 --body '${body}'`;
 const review = "gh pr edit 123 --add-reviewer teammate";
 const production = "kubectl --context production-east apply -f x.yaml";
@@ -35,7 +35,8 @@ function setup() {
   createQuest(db, { kind: "home", shortName: "home", title: "Home", mandate: "Check", keeper: { name: "Home", threadId: home } }, now);
   db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', 'Worker', 'test', NULL, 'active')").run(worker, quest.questId);
   let alwaysAsk = "production, credential";
-  const authority = createAuthority({ db, dataDir, identity: TAVERN_LAB, alwaysAsk: () => alwaysAsk, changed: () => {} });
+  const opened = vi.fn(), warn = vi.fn();
+  const authority = createAuthority({ db, dataDir, identity: TAVERN_LAB, alwaysAsk: () => alwaysAsk, changed: () => {}, opened, warn });
   let shown = draft;
   const dispatch = createDispatchHandler(db, () => shown, Date.now, (error) => { throw error; }, undefined, authority.reply);
   function tell(threadId: string, id: string, text: string, senderThreadId: string | null = null, at = Date.now()) {
@@ -58,7 +59,7 @@ function setup() {
     expect(output?.block).toBe(true);
     return authority.request(actor, record.match.act.digest, messageId);
   }
-  return { root, repo, host, db, quest, authority, tell, call, hold, now,
+  return { root, repo, host, db, dataDir, quest, authority, tell, call, hold, now, opened, warn,
     show: (text: string) => { shown = text; },
     setList: (list: string) => { alwaysAsk = list; },
   };
@@ -142,6 +143,32 @@ it("matches named merges and credential reads, including listed credentials, for
   expect(call(keeper, "cat ~/.ssh/id_example").output).toBeUndefined();
 });
 
+it.each([
+  ["gh pr merge 123 --squash --admin", "merge PR 123"],
+  ["gh pr merge 123 --auto", "merge PR 123"],
+  ["gh pr merge 123 --match-head-commit abcd", "merge PR 123"],
+  ["timeout 3 gh pr merge 123", "merge PR 123"],
+  ["gh pr merge 123", "merge PR 123.\\n\\nOnly if CI passes."],
+  ["gh pr edit 123 --add-reviewer review", "request review on PR 123 from bob"],
+  ...["once CI is green", "if the review passes", "later today, not now", "after the release", "tomorrow",
+    "unless CI fails", "when the reviewer replies", "but wait"].map((suffix) => ["gh pr merge 123 --squash", `merge PR 123 ${suffix}`]),
+  ["gh pr edit 123 --add-reviewer mallory", "re-request review on PR 123 from bob"],
+  ["gh pr edit 123 --add-reviewer mallory,bob", "re-request review on PR 123 from bob"],
+  ["gh pr edit 123 --add-reviewer mallory --add-reviewer=bob", "re-request review on PR 123 from bob"],
+])("does not bind %s to %s", (command, message) => {
+  const { tell, hold } = fixture;
+  tell(keeper, "typed-request", message);
+  expect(hold(keeper, command, "typed-request").state).toBe("waiting");
+});
+
+it("binds a plain merge and a request that names every reviewer", () => {
+  const { hold, tell } = fixture;
+  tell(keeper, "merge", "merge PR 123");
+  expect(hold(keeper, "gh pr merge 123 --squash --delete-branch", "merge").state).toBe("approved");
+  tell(keeper, "review", "re-request review on PR 123 from @bob and @mallory");
+  expect(hold(keeper, "gh pr edit 123 --add-reviewer=mallory,bob", "review").state).toBe("approved");
+});
+
 it("does not reuse an old typed message", () => {
   const { tell, hold, now } = fixture;
   tell(keeper, "old", request);
@@ -171,6 +198,46 @@ it("routes one level up, refuses self and unrelated approval, and escalates one 
   expect(authority.card(keeper)).toMatchObject({ id: held.id, target: "123" });
   expect(hold(home, review).next).toContain("Run it once");
   expect(authority.card(home)).not.toBeNull();
+});
+
+it("requires a production card even when Always ask me is empty", () => {
+  fixture.setList("");
+  const { hold, authority } = fixture;
+  const held = hold(worker, production);
+  expect(authority.card(keeper)?.id).toBe(held.id);
+  expect(() => authority.decide(keeper, held.id, "approve", "checked")).toThrow();
+});
+
+it("defensively refuses self-approval even if the actor's own slot is assigned", () => {
+  const { db, hold, authority, quest } = fixture;
+  const { id } = hold(keeper, comment);
+  db.prepare("UPDATE held_acts SET approver = ? WHERE id = ?").run(quest.questId, id);
+  expect(() => authority.decide(keeper, id, "approve", "checked")).toThrow(/assigned approver/);
+});
+
+it("does not answer a production card from a previously unseen, older typed row", () => {
+  const { authority, hold, tell, now } = fixture;
+  const { id } = hold(worker, production);
+  vi.mocked(Date.now).mockReturnValue(now + 10);
+  tell(keeper, "late-dispatch", "yes", null, now - 1);
+  tell(keeper, "same-millisecond", "yes", null, now);
+  expect(authority.card(keeper)?.id).toBe(id);
+  tell(keeper, "new", "yes");
+  expect(authority.card(keeper)).toBeNull();
+});
+
+it("isolates a broken production receipt and notifies once for the card that actually opens", () => {
+  const { authority, call, dataDir, opened, warn } = fixture;
+  call(worker, production);
+  writeFileSync(join(dataDir, "guard", "production-holds", "00000000-0000-0000-0000-000000000000.json"), "{");
+  call(worker, "terraform apply");
+  call(worker, "tofu apply");
+  authority.sweep();
+  authority.sweep();
+  expect(warn).toHaveBeenCalled();
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(opened).toHaveBeenCalledWith(keeper);
+  expect(authority.card(keeper)).not.toBeNull();
 });
 
 it("opens a production card even when the actor does not call the grant tool", () => {
@@ -230,10 +297,15 @@ it("binds the named-button RPC to the current card and rejects plugin callers", 
 });
 
 it("expires a grant at thirty minutes and voids an unused grant when its issuing Keeper is replaced", () => {
-  const { hold, authority, call, db, quest, now } = fixture;
+  const { hold, authority, call, db, dataDir, quest, now } = fixture;
   const expiring = hold(worker, comment);
+  const { digest } = readGuardRecords(grantDirectory(dataDir, worker)).at(-1)!.match.act;
+  const path = join(grantDirectory(dataDir, worker), "pending", digest, `${expiring.id}.json`);
   expect(authority.decide(keeper, expiring.id, "approve", "Target checked; comment can be deleted").state).toBe("approved");
   vi.mocked(Date.now).mockReturnValue(now + 30 * 60_000);
+  expect(existsSync(path)).toBe(true);
+  authority.sweep();
+  expect(existsSync(path)).toBe(false);
   expect(call(worker, comment).output?.block).toBe(true);
   const revoked = hold(worker, review);
   authority.decide(keeper, revoked.id, "approve", "Target checked; reviewer can be removed");

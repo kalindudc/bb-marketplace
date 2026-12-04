@@ -1,6 +1,6 @@
 import { basename, resolve } from "node:path";
 import { exactAct, type ActInvocation, type ExactAct, type ToolInput } from "./act.ts";
-import { githubApiMethod, githubApiPath, githubPrSelector, githubTarget, option, positionals, sendCommandTarget, sendToolTarget } from "./send-tools.ts";
+import { githubApiField, githubApiMethod, githubApiPath, githubPrSelector, githubTarget, option, positionals, sendCommandTarget, sendToolTarget } from "./send-tools.ts";
 
 interface GitFacts {
   defaultBranch?: string;
@@ -14,8 +14,10 @@ export interface MatchContext {
   home?: string;
   ravenReplyCommand?: string;
   protectedWrite?: (path: string, cwd: string) => boolean;
+  isSshPrivateKey?: (path: string) => boolean | undefined;
   resolveGit?: (query: { cwd: string; remote?: string }) => GitFacts | undefined;
-  resolvePrBase?: (query: { cwd: string; repository?: string; selector: string }) => string | undefined;
+  resolveRepositoryDefault?: (query: { cwd: string; repository: string }) => string | undefined;
+  resolvePrBase?: (query: { cwd: string; repository?: string; selector: string }) => { base: string; defaultBranch?: string } | undefined;
 }
 
 export type HeldKind = "send" | "production" | "merge" | "credential";
@@ -30,6 +32,9 @@ export type MatchResult = { kind: "none" } | Effect & {
 const rank: Record<Effect["kind"], number> = { recorded: 0, send: 1, merge: 2, credential: 3, production: 4, refused: 5 };
 const assignment = /^[A-Za-z_]\w*=/;
 const fileWriters = new Set(["cp", "mv", "rm", "mkdir", "rmdir", "touch", "chmod", "chown", "ln", "tee", "truncate", "install", "dd", "sqlite3"]);
+const shells = new Set(["sh", "bash", "dash", "zsh"]);
+const terraformPrograms = new Set(["terraform", "tofu", "terragrunt"]);
+const shellKeywords = new Set(["{", "}", "!", "if", "then", "elif", "else", "do", "while", "until", "time"]);
 const help = (args: readonly string[]) => args.slice(0, args.includes("--") ? args.indexOf("--") : args.length)
   .some((arg) => ["--help", "-help", "--version"].includes(arg));
 const quote = (arg: string) => /^[\w./:=-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
@@ -40,7 +45,7 @@ const unquote = (word: string) => word.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*
   (_token, single, double, escaped) => single ?? (double === undefined ? escaped : double.replace(/\\([\\"$`])/g, "$1")));
 
 function* shellTokens(source: string): Generator<string> {
-  const tokens = /#[^\n]*|&&|\|\||[;\n&|]|<<<|<<-?|>>|[<>]|(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s;|&<>"'\\])+/g;
+  const tokens = /#[^\n]*|&&|\|\||[();\n&|`]|<<<|<<-?|>>|[<>]|(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s();|&<>"'`\\])+/g;
   const input = `${source.replaceAll("\\\n", "")}\n`;
   const documents: { delimiter: string; trimTabs: boolean }[] = [];
   let pending: string | undefined, match: RegExpExecArray | null;
@@ -62,13 +67,27 @@ function* shellTokens(source: string): Generator<string> {
   }
 }
 
+function* quotedCommands(raw: string): Generator<string> {
+  for (const [quoted] of raw.matchAll(/\\.|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g)) {
+    if (!quoted.startsWith('"')) continue;
+    for (const [, substitution, backtick] of quoted.slice(1, -1).matchAll(/\\.|\$\(([^()]*)\)|`((?:\\.|[^`])*)`/g)) {
+      if (substitution || backtick) yield substitution ?? backtick;
+    }
+  }
+}
+
+function wrappedEnv(env: Map<string, string>, prefix: readonly string[]): Map<string, string> {
+  return prefix.some((word) => ["sudo", "env"].includes(basename(word))) ? new Map() : env;
+}
+
 function* shellParts(source: string, cwd: string, inherited = new Map<string, string>()): Generator<Part> {
-  let argv: string[] = [], stdin: string[] = [], output: string[] = [], redirect: string | undefined;
+  let argv: string[] = [], stdin: string[] = [], output: string[] = [], expansions: string[] = [], redirect: string | undefined;
   for (const raw of shellTokens(source)) {
-    if (/^(?:&&|\|\||[;\n&|])$/.test(raw)) {
+    if (/^(?:&&|\|\||[();\n&|`])$/.test(raw)) {
       const env = new Map(inherited);
       let at = 0, partCwd = cwd;
       while (argv[at]) {
+        if (shellKeywords.has(argv[at])) { at++; continue; }
         if (assignment.test(argv[at])) {
           const word = argv[at++], eq = word.indexOf("=");
           env.set(word.slice(0, eq), word.slice(eq + 1));
@@ -95,14 +114,23 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
       const [exe, ...args] = command;
       const program = basename(exe ?? "");
       if (program === "cd" && args.length === 1 && !/[~$`*]/.test(args[0])) cwd = resolve(partCwd, args[0]);
-      if (["sh", "bash", "dash", "zsh"].includes(program) && /^-[a-z]*c[a-z]*$/.test(args[0] ?? "") && args[1]) {
-        yield* shellParts(args[1], partCwd, env);
-        if (output.length) yield { argv: [], cwd: partCwd, stdin: [], output, env };
-      } else if (command.length || stdin.length || output.length) yield { argv: command, cwd: partCwd, stdin, output, env };
-      argv = []; stdin = []; output = []; redirect = undefined;
+      if (command.length || stdin.length || output.length) yield { argv: command, cwd: partCwd, stdin, output, env };
+      for (const body of expansions) yield* shellParts(body, partCwd, inherited);
+      for (const [i, word] of command.entries()) {
+        if (!shells.has(basename(word))) continue;
+        for (let j = i + 1; command[j]?.startsWith("-") && command[j] !== "--"; j++) {
+          if (/^-[a-z]*c[a-z]*$/.test(command[j])) {
+            if (command[j + 1]) yield* shellParts(command[j + 1], partCwd, wrappedEnv(env, command.slice(0, i)));
+            break;
+          }
+          if (["-o", "-O", "--rcfile", "--init-file"].includes(command[j])) j++;
+        }
+      }
+      argv = []; stdin = []; output = []; expansions = []; redirect = undefined;
       continue;
     }
     if (/^(?:<|<<<|<<-?|>|>>)$/.test(raw)) { redirect = raw; continue; }
+    expansions.push(...quotedCommands(raw));
     const word = unquote(raw);
     if (redirect === "<") stdin.push(word);
     if (redirect === ">" || redirect === ">>") output.push(word);
@@ -112,36 +140,65 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
 }
 
 const clusterCommands = {
-  kubectl: { context: ["--context"], verbs: "apply create replace patch edit delete scale label annotate set cordon drain uncordon taint autoscale run exec cp" },
+  kubectl: { context: ["--context"], verbs: "" },
   helm: { context: ["--kube-context"], verbs: "install upgrade uninstall rollback" },
   kapp: { context: ["--kubeconfig-context"], verbs: "deploy delete" },
 };
-const clusterValueFlags = ["--namespace", "-n", "--kubeconfig", "--cluster", "--user", "--server", "-s", "--token", "--kube-apiserver", "--app", "-a"];
+const clusterValueFlags = ["--namespace", "-n", "--kubeconfig", "--cluster", "--user", "--server", "-s", "--token",
+  "--kube-apiserver", "--app", "-a", "--as", "--as-group", "--as-uid", "--cache-dir", "--certificate-authority",
+  "--client-certificate", "--client-key", "--profile", "--profile-output", "--request-timeout", "--tls-server-name",
+  "--username", "--password", "--v", "-v", "--vmodule", "--kuberc"];
+const kubectlReads = new Set("get describe logs top explain api-resources api-versions version config diff port-forward cluster-info wait events kustomize completion plugin options help".split(" "));
 
 function clusterEffect(program: string, args: readonly string[]): Effect | undefined {
   if (!Object.hasOwn(clusterCommands, program)) return;
   const rule = clusterCommands[program as keyof typeof clusterCommands];
   const [verb, operation] = positionals(args, [...rule.context, ...clusterValueFlags]);
-  if (!rule.verbs.split(" ").includes(verb) && !(program === "kubectl" && verb === "rollout" && ["restart", "undo"].includes(operation))) return;
+  if (!verb) return;
+  if (program === "kubectl") {
+    if (kubectlReads.has(verb) || verb === "auth" && operation === "can-i"
+        || verb === "rollout" && ["status", "history"].includes(operation)) return;
+  } else if (!rule.verbs.split(" ").includes(verb)) return;
   const target = option(args, ...rule.context) || "Kubernetes context (implicit)";
   const server = program === "kubectl" ? option(args, "--server", "-s") : program === "helm" ? option(args, "--kube-apiserver") : undefined;
-  if (server) return { kind: "production", target: `${target} (server override)`, destination: server };
+  if (server !== undefined) return { kind: "production", target: `${target} (server override)`, destination: server };
+  const cluster = program === "kubectl" ? option(args, "--cluster") : undefined;
+  if (cluster !== undefined) return { kind: "production", target: `${target} (cluster override)`, destination: cluster };
   const safe = /(?:^|[-_.:/])(?:sandbox\d*|staging\d*)(?:$|[-_.:/])/i.test(target)
     && !/(?:^|[-_.:/])(?:prod\d*|production\d*)(?:$|[-_.:/])/i.test(target);
   return { kind: safe ? "recorded" : "production", target };
 }
 
+const terragruntValueFlags = new Set(["working-dir", "log-level", "log-format", "log-custom-format", "config", "download-dir",
+  "tf-path", "source", "iam-role", "iam-assume-role-duration", "iam-assume-role-session-name", "iam-web-identity-token",
+  "auth-provider-cmd", "feature", "filter", "queue-include-dir", "queue-exclude-dir", "parallelism", "experiment",
+  "provider-cache-dir", "provider-cache-hostname", "provider-cache-port", "provider-cache-token",
+  "provider-cache-registry-names", "modules-that-include", "include-dir", "exclude-dir"]);
+
 function terraformEffect(part: Part, program: string, args: readonly string[], invocationCwd: string): Effect | undefined {
-  if (!["terraform", "tofu", "terragrunt"].includes(program)) return;
+  if (!terraformPrograms.has(program)) return;
+  const terragrunt = program === "terragrunt";
   let index = 0;
-  while (/^-chdir(?:=|$)/.test(args[index] ?? "")) index += args[index] === "-chdir" ? 2 : 1;
-  if (program === "terragrunt" && ["run-all", "run"].includes(args[index])) {
-    index++;
-    while (["--all", "--"].includes(args[index])) index++;
+  let workingDir: string | undefined;
+  let wrapper = false;
+  while (index < args.length) {
+    const arg = args[index];
+    if (!wrapper && terragrunt && ["run", "run-all"].includes(arg)) {
+      wrapper = true;
+      index++;
+    } else if (arg.startsWith("-")) {
+      const name = arg.split("=")[0];
+      const tgName = name.replace(/^--(?:terragrunt-)?/, "");
+      const takesValue = name === "-chdir" || terragrunt && terragruntValueFlags.has(tgName);
+      if (name === "-chdir" || terragrunt && tgName === "working-dir") {
+        workingDir = arg.includes("=") ? arg.slice(name.length + 1) : args[index + 1];
+      }
+      index += takesValue && !arg.includes("=") ? 2 : 1;
+    } else break;
   }
-  const verb = args[index], rest = args.slice(index + 1);
-  if (help(rest)) return;
-  const target = resolve(part.cwd, option(args.slice(0, index), "-chdir") ?? ".");
+  const verb = terragrunt ? args[index]?.replace(/-all$/, "") : args[index];
+  const rest = args.slice(index + 1);
+  const target = resolve(part.cwd, workingDir ?? ".");
   if (verb === "force-unlock") return { kind: "refused", target, reason: "force-unlock" };
   if (verb === "plan") {
     const lock = /^--?lock(?:=|$)/;
@@ -154,9 +211,14 @@ function terraformEffect(part: Part, program: string, args: readonly string[], i
   }
   if (["apply", "destroy", "import", "refresh", "taint", "untaint"].includes(verb)
     || verb === "state" && ["mv", "rm", "push", "replace-provider"].includes(rest[0])
+    || verb === "workspace" && rest[0] === "delete"
     || verb === "init" && rest.some((arg) => /^-+migrate-state(?:=(?!false$).+)?$/.test(arg))) {
     return { kind: "production", target };
   }
+}
+
+function decodeRef(ref: string): string | undefined {
+  try { return decodeURIComponent(ref); } catch { return; }
 }
 
 function branch(ref: string): string {
@@ -197,7 +259,7 @@ function mergeEffect(program: string, args: readonly string[], cwd: string, cont
         const [prefix, suffix] = dest.split("*", 2);
         return name.startsWith(prefix) && name.endsWith(suffix);
       }));
-      if (targets.length || destinations.includes("HEAD")) {
+      if (targets.length || destinations.some((dest) => dest === "HEAD" || /[$`]/.test(dest))) {
         return { kind: "merge", target: targets.join(", ") || "unresolved push branch", destination: destinations.join(", ") };
       }
       return { kind: "recorded", target: destinations.join(", ") || repo || "remote" };
@@ -206,34 +268,68 @@ function mergeEffect(program: string, args: readonly string[], cwd: string, cont
   if (program === "gh") {
     const [group, verb] = positionals(args, ["-R", "--repo"]);
     const repository = option(args, "-R", "--repo");
-    const apiArgs = args.slice(args.indexOf("api") + 1);
-    const api = group === "api" && githubApiMethod(apiArgs) === "PUT"
-      ? /^\/?repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge(?:\?|$)/.exec(githubApiPath(apiArgs) ?? "") : null;
+    const apiArgs = group === "api" ? args.slice(args.indexOf("api") + 1) : [];
+    const apiMethod = githubApiMethod(apiArgs);
+    const endpoint = githubApiPath(apiArgs)?.replace(/^\//, "").split("?")[0];
+    const api = apiMethod === "PUT" ? /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/.exec(endpoint ?? "") : null;
     const selector = api?.[2] ?? (group === "pr" && verb === "merge" && !args.includes("--disable-auto")
       ? githubPrSelector(args.slice(args.indexOf("merge") + 1)) : undefined);
     if (selector) {
       const repo = api?.[1] ?? repository;
-      const base = context.resolvePrBase?.({ cwd, repository: repo, selector });
-      const facts = base ? context.resolveGit?.({ cwd, remote: repo }) : undefined;
-      return { kind: !base || sharedBranches(facts).includes(branch(base)) ? "merge" : "recorded",
-        target: githubTarget(repo, selector), ...(base ? { destination: branch(base) } : {}) };
+      const pr = context.resolvePrBase?.({ cwd, repository: repo, selector });
+      const base = pr && branch(pr.base);
+      const local = base ? context.resolveGit?.({ cwd, remote: repo }) : undefined;
+      const facts = pr?.defaultBranch ? { ...local, defaultBranch: pr.defaultBranch } : local;
+      const admin = args.some((arg) => arg === "--admin" || arg === "--admin=true");
+      return { kind: admin || !base || sharedBranches(facts).includes(base) ? "merge" : "recorded",
+        target: githubTarget(repo, selector), ...(base ? { destination: base } : {}) };
+    }
+    if (endpoint === "graphql" && apiMethod === "POST" && apiArgs.some((arg) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/.test(arg))) {
+      return { kind: "merge", target: "GitHub GraphQL" };
+    }
+    const route = /^repos\/([^/]+\/[^/]+)\/(.+)$/.exec(endpoint ?? "");
+    if (route) {
+      const [, repo, path] = route;
+      let ref: string | undefined;
+      if (path === "merges" && apiMethod === "POST") ref = githubApiField(apiArgs, "base");
+      else if (path.startsWith("contents/") && apiMethod === "PUT") ref = githubApiField(apiArgs, "branch");
+      else if (path.startsWith("git/refs/heads/") && apiMethod === "PATCH") ref = decodeRef(path.slice("git/refs/heads/".length));
+      else return;
+      const destination = ref && !/[$`{}]/.test(ref) ? branch(ref) : undefined;
+      const facts = destination ? context.resolveGit?.({ cwd, remote: repo }) : undefined;
+      const knownShared = !destination || sharedBranches(facts).includes(destination);
+      const repositoryDefault = !knownShared && context.resolveRepositoryDefault?.({ cwd, repository: repo });
+      const unresolved = context.resolveRepositoryDefault && !repositoryDefault;
+      return { kind: knownShared || unresolved || destination === repositoryDefault ? "merge" : "recorded",
+        target: `${repo}:${destination || path}`, ...(destination ? { destination } : {}) };
     }
   }
 }
 
-const secretPath = /^(?:\.ssh(?:\/|$)|\.aws\/credentials$|\.config\/gcloud\/(?:application_default_credentials\.json|(?:access_tokens|credentials)\.db)$|\.azure\/(?:accessTokens\.json|msal_token_cache\.[^/]+)$|\.kube\/config$)/;
+const secretPath = /^(?:\.aws\/credentials$|\.config\/gcloud\/(?:application_default_credentials\.json|(?:access_tokens|credentials)\.db)$|\.azure\/(?:accessTokens\.json|msal_token_cache\.[^/]+)$|\.kube\/config$)/;
 const fileReaders = new Set("cat head tail less more bat grep rg jq yq base64 xxd od sed awk cp wc strings cut".split(" "));
 
-function knownSecret(path: string, cwd: string, home: string | undefined): boolean {
+function knownSecret(path: string, cwd: string, context: MatchContext): boolean {
+  const home = context.home;
   const explicit = /^(?:~|\$HOME|\$\{HOME\})\//.exec(path);
-  const full = explicit ? path.slice(explicit[0].length) : resolve(cwd, path);
-  const relative = explicit ? full : home && full.startsWith(`${home}/`) ? full.slice(home.length + 1) : "";
-  return secretPath.test(relative) && !relative.endsWith(".pub");
+  const full = explicit && home ? resolve(home, path.slice(explicit[0].length)) : resolve(cwd, path);
+  const relative = home && full.startsWith(`${home}/`) ? full.slice(home.length + 1) : explicit ? path.slice(explicit[0].length) : "";
+  if (relative.startsWith(".ssh/")) {
+    if (relative.endsWith(".pub")) return false;
+    const key = home ? context.isSshPrivateKey?.(full) : undefined;
+    return key || (key === undefined && /^\.ssh\/id_[\w-]+$/.test(relative));
+  }
+  return secretPath.test(relative);
 }
 
-function credentialEffect(part: Part, program: string, args: readonly string[], home: string | undefined): Effect | undefined {
-  const target = [...part.stdin, ...(fileReaders.has(program) ? args.filter((arg) => !arg.startsWith("-")) : [])]
-    .find((path) => knownSecret(path, part.cwd, home));
+function isGuardedProgram(program: string): boolean {
+  return Object.hasOwn(clusterCommands, program) || terraformPrograms.has(program) || fileWriters.has(program) || fileReaders.has(program)
+    || ["git", "gh", "security", "perl", "bb", "tg", "mcporter", "agent-slack", "slack", "slack-cli", "slack-send",
+      "gmail", "mail-send", "mail", "mailx", "sendmail", "mutt"].includes(program);
+}
+
+function credentialEffect(part: Part, program: string, args: readonly string[], context: MatchContext): Effect | undefined {
+  const target = fileReaders.has(program) ? args.find((arg) => !arg.startsWith("-") && knownSecret(arg, part.cwd, context)) : undefined;
   if (target) return { kind: "credential", target };
   if (program === "security" && /^find-(?:generic|internet)-password$/.test(args[0] ?? "") && args.some((arg) => /^-[^-]*[wg]/.test(arg))) {
     const split = args.flatMap((arg) => /^-[wg]+[sa]/.test(arg) ? [arg.slice(0, arg.search(/[sa]/)), `-${arg.slice(arg.search(/[sa]/))}`] : [arg]);
@@ -260,22 +356,39 @@ export function matchCommand(source: string, context: MatchContext): MatchResult
     if (!cache.has(key)) cache.set(key, context.resolveGit?.(query));
     return cache.get(key);
   } };
-  const entries = [];
+  const entries: { effect: Effect; invocation: ActInvocation }[] = [];
   for (const part of shellParts(source, context.cwd)) {
-    const [exe, ...args] = part.argv;
-    const program = basename(exe ?? "");
-    const operands = fileWriters.has(program) || ["sed", "perl"].includes(program) && args.some((arg) => arg.startsWith("-i"))
-      ? args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^of=/, "")) : [];
-    const dataTarget = [...part.output, ...operands].find((path) => context.protectedWrite?.(path, part.cwd));
     const invocation = { type: "shell" as const, source, argv: part.argv, cwd: part.cwd, invocationCwd: context.cwd };
-    if (dataTarget) entries.push({ effect: { kind: "refused", target: dataTarget, reason: "tavern-data" } as const, invocation });
-    if (help(args)) continue;
-    const send = sendCommandTarget(program, args);
-    const matches = [terraformEffect(part, program, args, context.cwd), clusterEffect(program, args),
-      mergeEffect(program, args, part.cwd, read), credentialEffect(part, program, args, context.home),
-      send ? { kind: source === context.ravenReplyCommand ? "recorded" : "send", target: send } as const : undefined,
-      program === "gh" && args[0] === "pr" && args[1] === "create" && args.includes("--draft") ? { kind: "recorded", target: "draft pull request" } as const : undefined];
-    for (const effect of matches) if (effect) entries.push({ effect, invocation });
+    const add = (effect: Effect | undefined) => { if (effect) entries.push({ effect, invocation }); };
+    const refuseData = (paths: readonly string[]) => {
+      const target = paths.find((path) => context.protectedWrite?.(path, part.cwd));
+      if (target) add({ kind: "refused", target, reason: "tavern-data" });
+    };
+    refuseData(part.output);
+    const stdin = part.stdin.find((path) => knownSecret(path, part.cwd, context));
+    if (stdin) add({ kind: "credential", target: stdin });
+    for (const [index, word] of part.argv.entries()) {
+      const program = basename(word);
+      if (!isGuardedProgram(program)) continue;
+      const argv = part.argv.slice(index), args = argv.slice(1);
+      if (fileWriters.has(program) || ["sed", "perl"].includes(program) && args.some((arg) => arg.startsWith("-i"))) {
+        refuseData(args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^of=/, "")));
+      }
+      if (Object.hasOwn(clusterCommands, program)) add(clusterEffect(program, args));
+      else if (terraformPrograms.has(program)) {
+        const env = wrappedEnv(part.env, part.argv.slice(0, index));
+        add(terraformEffect({ ...part, argv, env }, program, args, context.cwd));
+      }
+      else if (!help(args)) {
+        add(mergeEffect(program, args, part.cwd, read));
+        add(credentialEffect(part, program, args, context));
+        const send = sendCommandTarget(program, args);
+        if (send) add({ kind: source === context.ravenReplyCommand ? "recorded" : "send", target: send });
+        if (program === "gh" && args[0] === "pr" && args[1] === "create" && args.includes("--draft")) {
+          add({ kind: "recorded", target: "draft pull request" });
+        }
+      }
+    }
   }
   return finish(entries);
 }
@@ -294,7 +407,7 @@ export function matchToolCall(toolName: string, input: ToolInput, context: Match
   let effect: Effect | undefined;
   const target = sendToolTarget(toolName, input);
   if (target) effect = { kind: "send", target };
-  if (/^read$/i.test(toolName) && typeof input.path === "string" && knownSecret(input.path, context.cwd, context.home)) {
+  if (/^read$/i.test(toolName) && typeof input.path === "string" && knownSecret(input.path, context.cwd, context)) {
     effect = { kind: "credential", target: input.path };
   }
   return finish(effect ? [{ effect, invocation: call }] : []);

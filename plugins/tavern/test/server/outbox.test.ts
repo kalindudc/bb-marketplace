@@ -114,6 +114,16 @@ it("records a terminal send failure atomically and keeps delivering other rows",
   ]);
 });
 
+it("reports a delivery write failure without blocking the valid item behind it", async () => {
+  const warn = vi.fn();
+  enqueue("broken");
+  enqueue("valid");
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE ON outbox WHEN OLD.id = 'broken' BEGIN SELECT RAISE(ABORT, 'write failed'); END");
+  await sweepOutbox(db, send, TAVERN, () => now, undefined, warn);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("delivery broken"));
+  expect(readDelivery(db, "valid")?.state).toBe("sent");
+});
+
 it("keeps slot mail pending if its holder disappears, then delivers to the replacement", async () => {
   enqueue("replacement");
   send.mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }));

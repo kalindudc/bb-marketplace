@@ -8,10 +8,10 @@ import { registerPauseCli } from "./src/server/cli.ts";
 import { createDispatchHandler } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
-import { resolveThreadIdentity } from "./src/server/identity.ts";
+import { followThreadAncestry, resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
-import { readAlwaysAskSetting } from "./src/server/guard/settings.ts";
+import { readGuardSettings } from "./src/server/guard/settings.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { registerPauseRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
@@ -32,13 +32,25 @@ export function registerTavern(
     throw new Error(`Tavern expected ${identity.pluginId}, but BB loaded ${bb.pluginId}`);
   }
   const db = openDatabase(bb.storage);
-  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv);
-  const pause = createPauseControl(bb, db);
+  const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
+  const settings = readGuardSettings(bb);
+  const warn = (message: string) => bb.log.warn(message);
+  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings);
+  const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
   registerPauseCli(bb, identity, pause);
   registerPauseRpc(bb, pause);
   const authority = createAuthority({
-    db, dataDir: join(bb.server.experimental_dataDir, "plugins", identity.pluginId), identity,
-    alwaysAsk: readAlwaysAskSetting(bb), changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
+    db, dataDir, identity, warn,
+    alwaysAsk: () => settings().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
+    opened: (threadId) => {
+      void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
+        pluginId: "push-notifications", method: "notifications.send",
+        input: { title: "Tavern needs your approval", body: "Open this thread to check the held act.", threadId },
+        outputSchema: z.object({ ok: z.literal(true), channels: z.array(z.enum(["web", "desktop", "mobile"])) }),
+      })).then(({ channels }) => {
+        if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
+      }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
+    },
   });
   registerTavernTools(identity, bb.agents, authority);
   const lastAssistantText = observeAssistantText(bb, db);
@@ -46,6 +58,13 @@ export function registerTavern(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
     pause, authority.reply,
   );
+  for (const event of ["thread.created", "experimental_thread.parentChanged"] as const) {
+    bb.events.on(event, ({ thread }) => {
+      if (thread.parentThreadId) {
+        void followThreadAncestry(bb, db, thread).catch(() => warn(`Could not record Tavern ancestry for ${thread.id}.`));
+      }
+    });
+  }
   bb.experimental_hooks.on("message.dispatch", async (context) => {
     try {
       return await decide(context);
@@ -59,6 +78,7 @@ export function registerTavern(
     }
   });
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
+    if (context.thread.parentThreadId) await followThreadAncestry(bb, db, context.thread);
     const decision = dispatch(context);
     if (decision.action === "wait" && pause.wait(context)) {
       await pause.typedResume(context);
@@ -75,11 +95,18 @@ export function registerTavern(
   const reconcileFailures = observeFailures(bb, db);
   bb.background.service("outbox", {
     start: (signal) => runOutbox(async () => {
-      await pause.sweep(signal);
-      if (signal.aborted) return;
-      authority.sweep();
-      await reconcileFailures(signal);
-      await sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal);
+      const steps = [
+        ["pause", () => pause.sweep(signal)],
+        ["authority", authority.sweep],
+        ["failures", () => reconcileFailures(signal)],
+        ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn)],
+      ] as const;
+      for (const [name, work] of steps) {
+        if (signal.aborted) return;
+        try { await work(); } catch (error) {
+          warn(`Tavern could not sweep ${name} (${(error as Error)?.name ?? "error"})`);
+        }
+      }
     }, signal),
   });
   bb.rpc.register(rpc, {

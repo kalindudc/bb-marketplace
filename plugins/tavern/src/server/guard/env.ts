@@ -1,25 +1,40 @@
 import type { BbPluginApi, ExperimentalPluginProviderEnvContext, ExperimentalPluginProviderEnvEntry, MessageDispatchHookContext, MessageDispatchHookDecision } from "@get-bb/plugin-sdk";
 import { join } from "node:path";
 import type { PluginIdentity } from "../../plugin-id.ts";
-import { grantDirectory } from "../../guard/grants-file.ts";
+import { fenceGuard, grantDirectory } from "../../guard/grants-file.ts";
+import { guardLimits } from "../../guard/limits.ts";
 import { guardHost } from "../../host/guard-contract.ts";
 import type { Database } from "../../store/db.ts";
-import { resolveThreadIdentity } from "../identity.ts";
+import { followThreadAncestry, resolveThreadIdentity } from "../identity.ts";
 
 type LabEnv = (context: ExperimentalPluginProviderEnvContext) => ExperimentalPluginProviderEnvEntry[] | undefined;
 
-export function registerGuardEnv(bb: BbPluginApi, db: Database, identity: PluginIdentity, labEnv?: LabEnv) {
-  const owns = (threadId: string, extra: ExperimentalPluginProviderEnvEntry[] | undefined) =>
-    extra !== undefined || resolveThreadIdentity(db, threadId) !== undefined;
+export function registerGuardEnv(
+  bb: BbPluginApi, db: Database, identity: PluginIdentity, labEnv?: LabEnv, settings = () => guardLimits,
+) {
   const primaryHost = async () => (await bb.sdk.system.config()).primaryHostId;
   bb.providers.experimental_contributeEnv("pi", async (context) => {
     const { threadId, hostId } = context;
     if (!threadId) return [];
     const extra = labEnv?.(context);
-    if (!owns(threadId, extra) || hostId !== await primaryHost()) return [];
+    let owner = resolveThreadIdentity(db, threadId);
+    if (!owner && !extra) {
+      const thread = await bb.sdk.threads.get({ threadId });
+      owner = await followThreadAncestry(bb, db, thread);
+    }
+    if ((!owner && !extra) || hostId !== await primaryHost()) return [];
     const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
+    const dir = grantDirectory(dataDir, threadId);
+    if (owner?.state === "fenced") fenceGuard(dir);
     await install(hostId);
-    return [{ name: identity.guardVariable, value: grantDirectory(dataDir, threadId), reason: "Tavern local Pi hold" }, ...(extra ?? [])];
+    const variable = identity.guardVariable;
+    const entry = (name: string, value: string) => ({ name, value, reason: "Tavern local Pi hold" });
+    const entries = [entry(variable, dir), ...(extra ?? [])];
+    if (owner?.questId) entries.push(entry(`${variable}_QUEST`, owner.questId));
+    const limits = settings();
+    if (limits.callReceiptBytes !== guardLimits.callReceiptBytes) entries.push(entry(`${variable}_RECEIPT_BYTES`, String(limits.callReceiptBytes)));
+    if (limits.prLookupTimeoutMs !== guardLimits.prLookupTimeoutMs) entries.push(entry(`${variable}_PR_TIMEOUT_MS`, String(limits.prLookupTimeoutMs)));
+    return entries;
   });
 
   async function install(hostId: string) {
@@ -32,11 +47,12 @@ export function registerGuardEnv(bb: BbPluginApi, db: Database, identity: Plugin
     if (requestedExecution.providerId !== "pi" || attempt !== "start-turn") return;
     if (environmentIntent?.kind === "provider" && environmentIntent.machine.type === "new") return;
     // Every thread on the server passes through here; never wait on the host for one Tavern doesn't manage.
-    if (labEnv === undefined && resolveThreadIdentity(db, thread.id) === undefined) return;
+    const owner = resolveThreadIdentity(db, thread.id);
+    if (labEnv === undefined && !owner) return;
     const primary = await primaryHost();
     const hostId = host?.id ?? (environmentIntent?.kind === "provider" && environmentIntent.machine.type === "existing"
       ? environmentIntent.machine.hostId : primary);
-    if (!hostId || hostId !== primary || !owns(thread.id, labEnv?.({ hostId, projectId: project.id, threadId: thread.id }))) return;
+    if (!hostId || hostId !== primary || (!owner && !labEnv?.({ hostId, projectId: project.id, threadId: thread.id }))) return;
     try {
       await install(hostId);
     } catch (error) {

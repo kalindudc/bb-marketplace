@@ -2,7 +2,9 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { alwaysAskKinds, DEFAULT_ALWAYS_ASK, HELD_KINDS } from "../../core/held-acts.ts";
 
-export function readAlwaysAskSetting(bb: BbPluginApi) {
+import { guardLimits } from "../../guard/limits.ts";
+
+export function readGuardSettings(bb: BbPluginApi) {
   const settings = bb.settings.define({
     alwaysAsk: {
       type: "string", label: "Always ask me", default: DEFAULT_ALWAYS_ASK,
@@ -10,12 +12,27 @@ export function readAlwaysAskSetting(bb: BbPluginApi) {
       experimental_schema: z.string().refine((value) => alwaysAskKinds(value)
         .every((kind) => HELD_KINDS.some((item) => item === kind)), "Use send, production, merge or credential."),
     },
+    pauseStopTimeoutMs: {
+      type: "number", label: "Pause stop timeout (ms)", default: guardLimits.pauseStopTimeoutMs,
+      description: "How long a pause waits for BB to confirm stops before you can resume from a client.",
+      experimental_schema: z.number().int().positive(),
+    },
+    callReceiptBytes: {
+      type: "number", label: "Guard call receipt log size (bytes)", default: guardLimits.callReceiptBytes,
+      description: "Rotate a thread's local call receipts at this size. Keep the previous log and never split a receipt.",
+      experimental_schema: z.number().int().positive(),
+    },
+    prLookupTimeoutMs: {
+      type: "number", label: "Pull request lookup timeout (ms)", default: guardLimits.prLookupTimeoutMs,
+      description: "Time allowed for each read-only GitHub lookup. An unresolved merge stays held.",
+      experimental_schema: z.number().int().positive(),
+    },
   });
-  let value = HELD_KINDS.join(", ");
+  let value = { ...guardLimits, alwaysAsk: HELD_KINDS.join(", ") };
   // Subscribe before loading so a concurrent edit cannot be overwritten by a stale read.
   let updated = false;
-  settings.onChange((next) => { updated = true; value = next.alwaysAsk; });
-  void settings.get().then((initial) => { if (!updated) value = initial.alwaysAsk; })
-    .catch((error: unknown) => bb.log.error(`Tavern could not load Always ask me: ${String(error)}`));
+  settings.onChange((next) => { updated = true; value = next; });
+  void settings.get().then((initial) => { if (!updated) value = initial; })
+    .catch((error: unknown) => bb.log.error(`Tavern could not load guard settings: ${String(error)}`));
   return () => value;
 }

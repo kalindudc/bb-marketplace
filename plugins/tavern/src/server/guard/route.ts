@@ -19,21 +19,25 @@ const pending = (row: HeldAct) => row.state === "waiting" || row.state === "esca
 const exact = ({ match }: HeldAct) => match.shell?.source ?? (match.act.type === "tool"
   ? `${match.act.toolName} ${JSON.stringify(match.act.input)}` : match.act.source);
 
-export function createAuthority({ db, dataDir, identity, alwaysAsk, changed }: {
+export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, opened, warn }: {
   db: Database; dataDir: string; identity: PluginIdentity; alwaysAsk: () => string;
-  changed: (threadId: ThreadId) => void;
+  changed: (threadId: ThreadId) => void; opened: (threadId: ThreadId) => void; warn: (message: string) => void;
 }) {
   useGrantDirectory(db, dataDir);
   const home = () => db.prepare<[], { id: QuestId }>("SELECT quest_id AS id FROM quests WHERE kind = 'home'").get()?.id;
   const live = (threadId: ThreadId) => {
     const actor = resolveThreadIdentity(db, threadId);
-    return actor?.job === "keeper" && actor.state === "fenced" ? undefined : actor;
+    return actor?.state === "fenced" ? undefined : actor;
   };
   const cardThread = (row: HeldAct) => {
     const actor = live(row.actor);
     return actor?.job === "keeper" ? row.actor : actor ? readSlot(db, actor.questId)?.threadId : undefined;
   };
   const tool = `${identity.toolPrefix}grant`;
+  function announce(threadId: ThreadId) {
+    changed(threadId);
+    opened(threadId);
+  }
 
   function audit(row: HeldAct, state: string, detail: object, at: number) {
     appendHistory(db, { questId: row.questId, at, kind: `held-act-${state}`, detail: { id: row.id, ...detail } });
@@ -108,7 +112,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed }: {
       return row;
     }).immediate();
     publishGrant(dataDir, row, at);
-    if (opened) changed(opened);
+    if (opened) announce(opened);
     if (row.cardThread && row.state === "approved") changed(row.cardThread);
     return result(row);
   }
@@ -153,7 +157,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed }: {
       return updated;
     }).immediate();
     publishGrant(dataDir, output, at);
-    if (opened) changed(opened);
+    if (opened) announce(opened);
     if (output.cardThread && !pending(output)) changed(output.cardThread);
     return result(output);
   }
@@ -191,21 +195,26 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed }: {
   function sweep() {
     drainProductionHolds(dataDir, (entry) => {
       if (live(entry.threadId)) register(entry);
-    });
+    }, warn);
     const at = Date.now();
-    for (const row of holdsForSweep(db)) {
-      if (row.state === "approved") reconcileGrant(db, dataDir, row, at);
-      else if (!live(row.actor) || (row.cardThread && cardThread(row) !== row.cardThread)) {
-        db.prepare("UPDATE held_acts SET card_thread_id = NULL, card_opened_at = NULL, state = ? WHERE id = ?")
-          .run(live(row.actor) ? row.state : "expired", row.id);
-        if (row.cardThread) changed(row.cardThread);
-        if (live(row.actor)) {
-          const opened = route(readHeld(db, row.id)!, at);
-          if (opened) changed(opened);
+    for (const { id } of holdsForSweep(db)) {
+      try {
+        const row = readHeld(db, id);
+        if (!row) continue;
+        if (row.state === "approved") reconcileGrant(db, dataDir, row, at);
+        else if (!live(row.actor) || (row.cardThread && cardThread(row) !== row.cardThread)) {
+          const actor = live(row.actor);
+          db.prepare("UPDATE held_acts SET card_thread_id = NULL, card_opened_at = NULL, state = ? WHERE id = ?")
+            .run(actor ? row.state : "expired", row.id);
+          if (row.cardThread) changed(row.cardThread);
+          const next = actor && route(readHeld(db, row.id)!, at);
+          if (next) announce(next);
+        } else if (!row.cardThread) {
+          const next = route(row, at);
+          if (next) announce(next);
         }
-      } else if (!row.cardThread) {
-        const opened = route(row, at);
-        if (opened) changed(opened);
+      } catch (error) {
+        warn(`Tavern could not reconcile hold ${id} (${(error as Error)?.name ?? "error"})`);
       }
     }
   }

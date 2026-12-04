@@ -22,7 +22,7 @@ export function createDispatchHandler(
     const threadId = context.thread.id;
     try {
       const owner = resolveThreadIdentity(db, threadId);
-      if (owner && !(owner.job === "keeper" && owner.state === "fenced")) {
+      if (owner && owner.state !== "fenced") {
         if (context.queuedMessages.length === 0 && onTyped) {
           const [inline] = classifyDispatch(context);
           if (inline.kind === "typed" && inline.text.trim() && !pause?.wait(context)) {

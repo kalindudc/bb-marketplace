@@ -14,7 +14,7 @@ const calls = {
   "long-b": { name: "bash", arguments: { command: "touch .started-b; sleep 120; touch .finished-b" } },
 };
 
-const request = "post this comment on PR 123 and re-request review";
+const request = "post this comment on PR 123 and re-request review from teammate";
 const comment = "gh pr comment 123 --body 'The tests pass on the new head.'";
 const review = "gh pr edit 123 --add-reviewer teammate";
 const bash = (command) => ({ name: "bash", arguments: { command } });

@@ -33,8 +33,25 @@ export function githubApiMethod(args: readonly string[]): string {
     ?? (args.some((arg) => /^(?:-f|-F|--field|--raw-field|--input)/.test(arg)) ? "POST" : "GET");
 }
 
-export function githubPrSelector(args: readonly string[]): string {
-  return positionals(args, ["-R", "--repo", "-b", "--body", "-F", "--body-file", "--add-reviewer", "--remove-reviewer", "--match-head-commit", "--subject", "-t", "--title", "--author-email"])[0]
+export function githubApiField(args: readonly string[], name: string): string | undefined {
+  const flags = ["-f", "-F", "--field", "--raw-field"];
+  if (option(args, "--input") !== undefined) return;
+  let value: string | undefined;
+  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
+    for (const flag of flags) {
+      const arg = args[i];
+      const field = arg === flag ? args[++i] : arg.startsWith(`${flag}=`) ? arg.slice(flag.length + 1)
+        : /^-[fF]$/.test(flag) && arg.startsWith(flag) ? arg.slice(flag.length) : undefined;
+      if (field?.startsWith(`${name}=`)) value = field.slice(name.length + 1);
+      if (field !== undefined || arg === flag) break;
+    }
+  }
+  return value;
+}
+
+export function githubPrSelector(args: readonly string[], ...extra: string[]): string {
+  return positionals(args, ["-R", "--repo", "-b", "--body", "-F", "--body-file", "--add-reviewer", "--remove-reviewer",
+    "--match-head-commit", "--subject", "-t", "--title", "--author-email", ...extra])[0]
     ?? "current pull request";
 }
 
@@ -45,10 +62,15 @@ export function githubTarget(repository: string | undefined, selector: string): 
 export function sendCommandTarget(program: string, args: readonly string[]): string | undefined {
   if (program === "gh") {
     const [group, action] = positionals(args, ["-R", "--repo"]);
-    if (group === "pr" && (["comment", "review", "ready"].includes(action) && !args.includes("--undo") && !args.includes("--delete-last")
-      || ["edit", "create"].includes(action) && option(args, "--add-reviewer", "--reviewer", "-r") !== undefined)) {
+    if ((group === "pr" || group === "issue") && (
+      action === "comment" && !args.includes("--delete-last")
+      || ["close", "reopen"].includes(action) && option(args, "--comment", "-c") !== undefined
+      || group === "pr" && (["review", "ready"].includes(action) && !args.includes("--undo")
+        || ["edit", "create"].includes(action) && option(args, "--add-reviewer", "--reviewer", "-r") !== undefined)
+    )) {
       const subargs = args.slice(args.indexOf(action) + 1);
-      return githubTarget(option(args, "-R", "--repo"), githubPrSelector(subargs));
+      const valueFlags = ["close", "reopen"].includes(action) ? ["-c", "--comment"] : [];
+      return githubTarget(option(args, "-R", "--repo"), githubPrSelector(subargs, ...valueFlags));
     }
     if (group === "api") {
       const apiArgs = args.slice(args.indexOf("api") + 1);
@@ -61,6 +83,14 @@ export function sendCommandTarget(program: string, args: readonly string[]): str
       if (endpoint === "graphql" && args.some((arg) => /\bmutation\b[\s\S]*\b(?:addComment|updateIssueComment|addPullRequestReview|submitPullRequestReview|addPullRequestReviewComment|requestReviews|markPullRequestReadyForReview)\b/.test(arg))) return "GitHub GraphQL";
     }
   }
+  if (program === "slack" && args[0] === "write" && ["message", "reply"].includes(args[1])) return args[2] ?? "Slack";
+  if (program === "tg" && args[0] === "call" && args[1]) return gatewaySendTarget(args[1], args.slice(2));
+  if (program === "bb" && args[1] === "call" && args[2]) return gatewaySendTarget(args[2], args.slice(3));
+  if (program === "mcporter" && args[0] === "call" && args[1]) {
+    const name = args[1].slice(args[1].lastIndexOf(".") + 1);
+    return gatewaySendTarget(name, args.slice(2));
+  }
+  if (program === "agent-slack" && ["send", "reply"].includes(args[0])) return args[1] ?? "Slack";
   if (["slack", "slack-cli", "slack-send", "gmail", "mail-send"].includes(program)) {
     const [group, action, recipient] = positionals(args, ["--channel", "--recipient", "--to", "--body", "--message", "--text", "--subject"]);
     if (program.endsWith("-send") || ["send", "post", "schedule"].includes(group)
@@ -78,6 +108,21 @@ export function sendCommandTarget(program: string, args: readonly string[]): str
 
 function object(value: Json | undefined): value is ToolInput {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function gatewaySendTarget(name: string, args: readonly string[]): string | undefined {
+  const json = args.find((arg) => arg.trimStart().startsWith("{"));
+  if (json) {
+    try {
+      const parsed = JSON.parse(json) as Json;
+      if (object(parsed)) return sendToolTarget(name, parsed);
+    } catch { /* an unparsed payload still holds a recognized send */ }
+  }
+  const fields = Object.fromEntries(args.flatMap((arg) => {
+    const match = /^([\w_]+)[:=]([\s\S]*)$/.exec(arg);
+    return match ? [[match[1], match[2]]] : [];
+  }));
+  return sendToolTarget(name, fields);
 }
 
 function recipient(values: readonly (Json | undefined)[]): string | undefined {
@@ -99,7 +144,6 @@ export function sendToolArgs(toolName: string, input: ToolInput) {
 
 export function sendToolTarget(toolName: string, input: ToolInput): string | undefined {
   const { name, args, fallback } = sendToolArgs(toolName, input);
-  if (name === "slack_send_message_to_self") return "Your Slack inbox";
   if (/^slack_(?:send(?:_message(?:_draft)?)?|schedule_message|post_message|(?:create|update)_draft)$/.test(name)) {
     return recipient([args.channel_id, args.channel, args.target, args.user_ids]) ?? fallback;
   }

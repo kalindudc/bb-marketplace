@@ -1,4 +1,7 @@
 import { createFakePluginHost, makeMessageDispatchHookContext, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
@@ -7,20 +10,24 @@ import { createQuest } from "../../src/store/quests.ts";
 
 const text = (value: string) => ({ type: "text" as const, text: value, mentions: [] });
 const threadIds = ["keeper-a", "worker-a", "keeper-b", "other"];
+const parents = new Map<string, string>();
 const statuses = new Map<string, "active" | "idle" | "stopping">();
 const get = vi.fn(async ({ threadId }: { threadId: string }) => {
   const displayStatus = statuses.get(threadId) ?? "idle";
-  const thread = makeThreadResponse({ id: threadId, status: displayStatus === "stopping" ? "active" : displayStatus });
+  const thread = makeThreadResponse({ id: threadId, parentThreadId: parents.get(threadId) ?? null, status: displayStatus === "stopping" ? "active" : displayStatus });
   return { ...thread, runtime: { ...thread.runtime, displayStatus } };
 });
 const stop = vi.fn(async (_input: { threadId: string }) => ({ ok: true as const }));
 let harness: ReturnType<typeof createFakePluginHost>["harness"];
 let a: QuestId, b: QuestId;
+let root: string;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  parents.clear();
+  root = mkdtempSync(join(tmpdir(), "tavern-pause-"));
   for (const id of threadIds) statuses.set(id, "active");
-  const host = createFakePluginHost({ pluginId: "tavern", sdk: { threads: { get, stop } } });
+  const host = createFakePluginHost({ pluginId: "tavern", dataDir: root, sdk: { threads: { get, stop } } });
   harness = host.harness;
   const db = registerTavern(host.bb, TAVERN);
   const quest = (id: string) => createQuest(db, {
@@ -32,7 +39,11 @@ beforeEach(() => {
     .run(a);
 });
 
-afterEach(() => harness.lifecycle.dispose());
+afterEach(async () => {
+  await harness.lifecycle.dispose();
+  vi.restoreAllMocks();
+  rmSync(root, { recursive: true, force: true });
+});
 
 const user = { initiator: "user", senderThreadId: null, origin: null, originPluginId: null } as const;
 const agent = { ...user, initiator: "agent", senderThreadId: "other" } as const;
@@ -40,7 +51,7 @@ const dispatch = (
   threadId: string, value: string, sender: Partial<NonNullable<Parameters<typeof makeMessageDispatchHookContext>[0]>> = {},
   queuedMessages: ReturnType<typeof makeQueueEntry>[] = [],
 ) => harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
-  ...user, ...sender, thread: { id: threadId }, input: { text: value, blocks: [text(value)] }, queuedMessages,
+  ...user, ...sender, thread: sender.thread ?? { id: threadId }, input: { text: value, blocks: [text(value)] }, queuedMessages,
   requestedExecution: { providerId: "other-provider" },
 }));
 const rpc = (name: string, questId?: QuestId) => harness.behavior.callRpc(`pause.${name}`, questId ? { questId } : {});
@@ -62,6 +73,33 @@ it("holds only registered Tavern threads and reports stopping until BB confirms"
   expect(await rpc("status")).toMatchObject({
     label: /^Paused /, stopping: [], detail: /3 Tavern threads.*does not undo/i,
   });
+});
+
+it("holds and stops descendants of a Keeper or worker, without holding unrelated descendants", async () => {
+  const sub = "thr_child", grandchild = "thr_gc2", other = "thr_other_child";
+  parents.set(sub, "worker-a");
+  for (const id of [sub, grandchild, other]) statuses.set(id, "active");
+  expect(await dispatch(grandchild, "work", { thread: makeThreadResponse({ id: grandchild, parentThreadId: sub }) }))
+    .toEqual({ action: "proceed" });
+  expect(await rpc("pause", a)).toMatchObject({ stopping: ["keeper-a", sub, grandchild, "worker-a"].sort() });
+  expect(await dispatch(grandchild, "work again")).toMatchObject({ action: "wait", reason: /quest is paused/ });
+  expect(stop).toHaveBeenCalledWith({ threadId: sub });
+  expect(stop).toHaveBeenCalledWith({ threadId: grandchild });
+  expect(await dispatch(other, "unrelated", { thread: makeThreadResponse({ id: other, parentThreadId: "other" }) }))
+    .toEqual({ action: "proceed" });
+});
+
+it("names an unconfirmed thread and lets the client resume a stuck pause after the timeout", async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  await rpc("pause", a);
+  statuses.set("worker-a", "idle");
+  get.mockRejectedValueOnce(new Error("Unavailable"));
+  await expect(rpc("resume", a)).rejects.toThrow(/still stopping.*keeper-a/i);
+  clock.mockReturnValue(now + 600_000);
+  get.mockRejectedValueOnce(new Error("Unavailable"));
+  expect(await rpc("resume", a)).toMatchObject({ quest: null, detail: expect.stringContaining("keeper-a") });
+  expect(await dispatch("keeper-a", "released")).toMatchObject({ action: "proceed" });
 });
 
 it("holds only the selected quest and Resume all never lifts its own hold", async () => {

@@ -69,7 +69,7 @@ try {
   await bb("thread", "tell", actor, "fixture-show-draft", "--json");
   await until(actor, async () => (await bb("thread", "messages", actor, "--json")).includes("Here is the proposed comment"));
   const before = calls().length;
-  const text = "post this comment on PR 123 and re-request review";
+  const text = "post this comment on PR 123 and re-request review from teammate";
   await bb("thread", "tell", actor, text, "--json");
   await until(actor, () => calls().length >= before + 4);
   const expected = [

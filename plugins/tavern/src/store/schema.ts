@@ -177,4 +177,11 @@ export const MIGRATIONS = [
     PRIMARY KEY (source_thread_id, row_id, operation),
     FOREIGN KEY (source_thread_id, row_id) REFERENCES typed_messages(thread_id, row_id) ON DELETE CASCADE
   );`,
+  `CREATE TABLE guard_descendants (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    root_thread_id TEXT NOT NULL
+  );
+  CREATE INDEX guard_descendants_quest ON guard_descendants(quest_id);
+  CREATE INDEX guard_descendants_root ON guard_descendants(root_thread_id);`,
 ] as const;

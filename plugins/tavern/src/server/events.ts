@@ -11,7 +11,7 @@ export function observeAssistantText(bb: BbPluginApi, db: Database, now: () => n
   const replies = new Map<ThreadId, { at: number; text: string }>();
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) => {
     const owner = resolveThreadIdentity(db, thread.id);
-    if (!owner || (owner.job === "keeper" && owner.state === "fenced") || lastAssistantText === null) {
+    if (!owner || owner.state === "fenced" || lastAssistantText === null) {
       replies.delete(thread.id);
       return;
     }
@@ -52,7 +52,7 @@ export function observeFailures(bb: BbPluginApi, db: Database, now: () => number
   `);
   const record = (threadId: ThreadId, requestId: string | null, updatedAt: number | null, error: string | null) => {
     const identity = resolveThreadIdentity(db, threadId);
-    if (!identity || (identity.job === "keeper" && identity.state === "fenced")) return;
+    if (!identity || identity.state === "fenced") return;
     const previous = current.get(threadId);
     if (previous && ((requestId !== null && requestId === previous.requestId) ||
         (updatedAt !== null && updatedAt === previous.threadUpdatedAt))) return;
@@ -72,7 +72,7 @@ export function observeFailures(bb: BbPluginApi, db: Database, now: () => number
 
   const finalize = db.transaction(({ threadId, questId, requestId, error, observedAt, token }: Failure) => {
     const owner = resolveThreadIdentity(db, threadId);
-    if (!owner || (owner.job === "keeper" && owner.state === "fenced")) {
+    if (!owner || owner.state === "fenced") {
       remove.run(threadId, token);
       return;
     }

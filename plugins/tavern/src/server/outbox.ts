@@ -29,11 +29,11 @@ type Send = BbPluginApi["sdk"]["threads"]["send"];
 
 export async function sweepOutbox(
   db: Database, send: Send, identity: PluginIdentity, now: () => number = Date.now, signal?: AbortSignal,
+  warn?: (message: string) => void,
 ): Promise<void> {
-  for (const id of dueDeliveries(db, now())) {
-    if (signal?.aborted) return;
+  async function deliver(id: string) {
     const row = readDelivery(db, id);
-    if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) continue;
+    if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
     const threadId = row.threadId ?? readSlot(db, row.questId)?.threadId;
     try {
       if (!threadId) throw new Error("Keeper slot has no holder");
@@ -57,9 +57,16 @@ export async function sweepOutbox(
         const delay = SWEEP_MS * (row.attempts + 1);
         db.prepare("UPDATE outbox SET not_before = ?, attempts = attempts + 1 WHERE id = ?").run(at + delay, id);
       }
-      continue;
+      return;
     }
     // Keep this outside the send catch: a local write failure is not a host refusal.
     db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ?").run(id);
+  }
+  for (const id of dueDeliveries(db, now())) {
+    if (signal?.aborted) return;
+    try { await deliver(id); } catch (error) {
+      if (!warn) throw error;
+      warn(`Tavern could not process delivery ${id} (${(error as Error)?.name ?? "error"})`);
+    }
   }
 }

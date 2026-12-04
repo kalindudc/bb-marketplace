@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { MatchResult } from "../core/matcher.ts";
+import { guardLimits } from "./limits.ts";
 
 const digestPattern = /^[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9-]{36}\.json$/;
@@ -62,6 +63,33 @@ export function issueGrant(dir: string, grant: Grant, id: string = randomUUID())
   return id;
 }
 
+export function discardPendingGrant(dir: string, digest: string, id: string): void {
+  if (!digestPattern.test(digest) || !idPattern.test(`${id}.json`)) throw new Error("Invalid Tavern grant");
+  rmSync(join(dir, "pending", digest, `${id}.json`), { force: true });
+}
+
+type PauseMarker = { all: boolean; quests: readonly string[] };
+const pauseFile = (dataDir: string) => join(dataDir, "guard", "paused.json");
+
+export function writePauseMarker(dataDir: string, marker: PauseMarker): void {
+  const path = pauseFile(dataDir);
+  if (!marker.all && !marker.quests.length) {
+    rmSync(path, { force: true });
+    return;
+  }
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  atomicWrite(path, JSON.stringify(marker));
+}
+
+export function guardPaused(dataDir: string, questId?: string): boolean {
+  try {
+    const marker = JSON.parse(readFileSync(pauseFile(dataDir), "utf8")) as PauseMarker;
+    return marker.all || (questId !== undefined && marker.quests.includes(questId));
+  } catch (error) {
+    return !absent(error);
+  }
+}
+
 export function claimGrant(dir: string, threadId: string, digest: string): string | undefined {
   if (!digestPattern.test(digest)) throw new Error("Invalid Tavern act digest");
   if (guardFenced(dir)) return;
@@ -88,10 +116,17 @@ export function claimGrant(dir: string, threadId: string, digest: string): strin
   }
 }
 
-export function recordGuardCall(dir: string, record: GuardRecord): void {
+export function recordGuardCall(dir: string, record: GuardRecord, byteLimit = guardLimits.callReceiptBytes): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const value = JSON.stringify(record);
-  appendFileSync(join(dir, "calls.jsonl"), value + "\n", { mode: 0o600 });
+  const log = join(dir, "calls.jsonl");
+  try {
+    const size = statSync(log).size;
+    if (size && size + Buffer.byteLength(value) + 1 > byteLimit) renameSync(log, `${log}.previous`);
+  } catch (error) {
+    if (!absent(error)) throw error;
+  }
+  appendFileSync(log, value + "\n", { mode: 0o600 });
   if (record.decision === "held" && record.match.kind === "production" && record.recordId) {
     const queue = join(dirname(dir), "production-holds");
     mkdirSync(queue, { recursive: true, mode: 0o700 });
@@ -99,22 +134,43 @@ export function recordGuardCall(dir: string, record: GuardRecord): void {
   }
 }
 
-export function drainProductionHolds(dataDir: string, record: (entry: GuardRecord) => void): void {
+export function drainProductionHolds(
+  dataDir: string, record: (entry: GuardRecord) => void, warn: (message: string) => void,
+): void {
   const queue = join(dataDir, "guard", "production-holds");
   let files: string[];
   try { files = readdirSync(queue); } catch (error) { if (absent(error)) return; throw error; }
   for (const file of files.filter((name) => idPattern.test(name))) {
     const path = join(queue, file);
-    record(JSON.parse(readFileSync(path, "utf8")));
-    rmSync(path);
+    try {
+      let entry: GuardRecord;
+      try {
+        entry = JSON.parse(readFileSync(path, "utf8"));
+        if (entry?.recordId !== file.slice(0, -5) || typeof entry.threadId !== "string"
+            || entry.decision !== "held" || entry.match?.kind !== "production" || !digestPattern.test(entry.match.act?.digest)) {
+          throw new SyntaxError("Invalid production receipt");
+        }
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        renameSync(path, `${path}.invalid`);
+        warn(`Tavern quarantined an invalid production receipt: ${file}`);
+        continue;
+      }
+      record(entry);
+      rmSync(path);
+    } catch (error) {
+      if (!absent(error)) warn(`Tavern could not process production receipt ${file} (${(error as Error)?.name ?? "error"})`);
+    }
   }
 }
 
 export function readGuardRecords(dir: string): GuardRecord[] {
-  try {
-    return readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  } catch (error) {
-    if (absent(error)) return [];
-    throw error;
-  }
+  return ["calls.jsonl.previous", "calls.jsonl"].flatMap((file) => {
+    try {
+      return readFileSync(join(dir, file), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    } catch (error) {
+      if (absent(error)) return [];
+      throw error;
+    }
+  });
 }

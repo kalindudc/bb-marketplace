@@ -2,15 +2,22 @@ import {
   experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext, type MessageDispatchHookDecision,
 } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
+import { writePauseMarker } from "../../guard/grants-file.ts";
 import type { Database } from "../../store/db.ts";
 import { deliveryHeld, readGlobalPause, readQuestHold, setGlobalPause, setQuestHold } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
 import { resolveThreadIdentity } from "../identity.ts";
+import { SWEEP_MS } from "../outbox.ts";
 
-export function createPauseControl(bb: BbPluginApi, db: Database) {
+export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: string, timeoutMs: () => number) {
   const requests = new Set<ThreadId>();
   let recheck = true;
   let releasing = false;
+  const syncMarker = () => writePauseMarker(dataDir, {
+    all: Boolean(readGlobalPause(db)),
+    quests: db.prepare<[], { quest_id: QuestId }>("SELECT quest_id FROM quest_holds").all().map(({ quest_id }) => quest_id),
+  });
+  syncMarker();
 
   function flags(questId?: QuestId) {
     if (questId && !readQuest(db, questId)) {
@@ -19,11 +26,17 @@ export function createPauseControl(bb: BbPluginApi, db: Database) {
     return { global: readGlobalPause(db), quest: questId ? readQuestHold(db, questId) : null };
   }
 
-  async function inspect(questId?: QuestId, mode: "observe" | "stop" | "release" = "observe", signal?: AbortSignal) {
+  async function inspect(
+    questId?: QuestId, mode: "observe" | "stop" | "release" = "observe", signal?: AbortSignal,
+    limit?: { elapsed: () => boolean; deadline: Promise<never> },
+  ) {
     const managed = db.prepare<[QuestId | null, QuestId | null], { threadId: ThreadId; questId: QuestId }>(`
       WITH managed AS (
         SELECT thread_id, quest_id FROM slot_holders
         UNION SELECT thread_id, quest_id FROM workers
+        UNION SELECT d.thread_id, d.quest_id FROM guard_descendants d
+          WHERE NOT EXISTS (SELECT 1 FROM slot_holders h WHERE h.thread_id = d.thread_id)
+            AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.thread_id = d.thread_id)
       )
       SELECT thread_id AS threadId, quest_id AS questId FROM managed
       WHERE (? IS NULL OR quest_id = ?) AND (
@@ -38,7 +51,13 @@ export function createPauseControl(bb: BbPluginApi, db: Database) {
       if (signal?.aborted) break;
       if (mode === "release" && (questId ? readGlobalPause(db) : readQuestHold(db, ownedBy))) continue;
       try {
-        const thread = await bb.sdk.threads.get({ threadId });
+        if (limit?.elapsed()) {
+          held.push(threadId);
+          stops.add(threadId);
+          continue;
+        }
+        const lookup = bb.sdk.threads.get({ threadId });
+        const thread = await (limit ? Promise.race([lookup, limit.deadline]) : lookup);
         if (signal?.aborted) break;
         if (!deliveryHeld(db, ownedBy) || thread.archivedAt !== null || thread.deletedAt !== null) continue;
         held.push(threadId);
@@ -69,32 +88,47 @@ export function createPauseControl(bb: BbPluginApi, db: Database) {
     const { stopping, heldThreads } = progress;
     const time = hold?.since == null ? "" : ` ${new Date(hold.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
     const label = stopping.length ? `Pausing · ${stopping.length} stopping` : hold ? `Paused${time}` : "Not paused";
+    const waiting = stopping.length ? ` Waiting for BB to confirm: ${stopping.join(", ")}.` : "";
     const detail = hold
-      ? `${scope.global ? "Pause all" : "This quest’s pause"} holds ${heldThreads} Tavern ${heldThreads === 1 ? "thread" : "threads"} and their deliveries. It does not undo work already started.`
+      ? `${scope.global ? "Pause all" : "This quest’s pause"} holds ${heldThreads} Tavern ${heldThreads === 1 ? "thread" : "threads"} and their deliveries. It does not undo work already started.${waiting}`
       : questId ? "This quest is not paused." : "Tavern is not paused. Any quest you paused stays paused.";
     return { ...scope, ...progress, label, detail };
   }
 
   async function pause(questId?: QuestId) {
     flags(questId);
-    if (questId) setQuestHold(db, questId, true);
-    else setGlobalPause(db, true);
+    db.transaction(() => {
+      if (questId) setQuestHold(db, questId, true);
+      else setGlobalPause(db, true);
+      syncMarker();
+    }).immediate();
     return status(questId, "stop");
   }
 
   const selected = (questId?: QuestId) => questId ? readQuestHold(db, questId) : readGlobalPause(db);
 
-  async function release(questId: QuestId | undefined, since: number | null): Promise<boolean> {
-    if (releasing) return false;
+  async function release(questId: QuestId | undefined, since: number | null, client = false) {
+    if (releasing) return { released: false, stopping: [] };
     releasing = true;
+    let elapsed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        elapsed = true;
+        reject(new Error("Stop confirmation lookup timed out"));
+      }, Math.min(SWEEP_MS, timeoutMs()));
+    });
     try {
-      const { stopping } = await inspect(questId, "release");
-      if (stopping.length > 0 || selected(questId)?.since !== since) return false;
+      const { stopping } = await inspect(questId, "release", undefined, { elapsed: () => elapsed, deadline });
+      const canResume = client && (since === null || Date.now() - since >= timeoutMs());
+      if ((stopping.length && !canResume) || selected(questId)?.since !== since) return { released: false, stopping };
       if (questId) setQuestHold(db, questId, false);
       else setGlobalPause(db, false);
+      syncMarker();
       recheck = true;
-      return true;
+      return { released: true, stopping };
     } finally {
+      clearTimeout(timer);
       releasing = false;
     }
   }
@@ -102,10 +136,13 @@ export function createPauseControl(bb: BbPluginApi, db: Database) {
   async function resume(questId?: QuestId) {
     flags(questId);
     const hold = selected(questId);
-    if (hold && !await release(questId, hold.since)) {
-      throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Tavern is still stopping or the pause changed. Check the pause status before resuming." });
+    const result = hold && await release(questId, hold.since, true);
+    if (result && !result.released) {
+      const detail = result.stopping.length ? `Tavern is still stopping: ${result.stopping.join(", ")}.` : "The pause changed.";
+      throw new experimental_PluginRpcRefusal({ code: "conflict", message: `${detail} Check the pause status before resuming.` });
     }
-    return status(questId);
+    const current = await status(questId);
+    return result?.stopping.length ? { ...current, detail: `Resumed without stop confirmation for ${result.stopping.join(", ")}. ${current.detail}` } : current;
   }
 
   function wait(context: MessageDispatchHookContext): MessageDispatchHookDecision | undefined {
@@ -118,7 +155,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database) {
   async function typedResume(context: MessageDispatchHookContext) {
     if (!wait(context)) return;
     const owner = resolveThreadIdentity(db, context.thread.id);
-    if (!owner || (owner.job === "keeper" && owner.state === "fenced")) return;
+    if (!owner || owner.state === "fenced") return;
     const rows = context.queuedMessages.length
       ? context.queuedMessages.map((row) => ({
         ...row, text: row.content.filter((block) => block.type === "text").map((block) => block.text).join("\n"),

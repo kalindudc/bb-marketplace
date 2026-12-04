@@ -1,5 +1,5 @@
 import type { ThreadId } from "../core/ids.ts";
-import { fenceGuard, grantDirectory, grantUsed, guardFenced, issueGrant } from "../guard/grants-file.ts";
+import { discardPendingGrant, fenceGuard, grantDirectory, grantUsed, guardFenced, issueGrant } from "../guard/grants-file.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
 import type { HeldAct } from "./held-acts.ts";
@@ -13,7 +13,12 @@ export function useGrantDirectory(db: Database, dataDir: string): void {
 
 export function voidSlotGrants(db: Database, threadId: ThreadId): void {
   const dataDir = directories.get(db);
-  if (dataDir) fenceGuard(grantDirectory(dataDir, threadId));
+  if (!dataDir) return;
+  fenceGuard(grantDirectory(dataDir, threadId));
+  const descendants = db.prepare<[ThreadId], { threadId: ThreadId }>(
+    "SELECT thread_id AS threadId FROM guard_descendants WHERE root_thread_id = ?",
+  ).all(threadId);
+  for (const child of descendants) fenceGuard(grantDirectory(dataDir, child.threadId));
 }
 
 export function publishGrant(dataDir: string, row: HeldAct, now: number): void {
@@ -31,6 +36,7 @@ export function reconcileGrant(db: Database, dataDir: string, row: HeldAct, now:
     publishGrant(dataDir, row, now);
     return;
   }
+  discardPendingGrant(dir, row.digest, row.id);
   db.transaction(() => {
     const state = used ? "used" : "expired";
     db.prepare("UPDATE held_acts SET state = ? WHERE id = ?").run(state, row.id);

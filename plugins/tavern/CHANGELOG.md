@@ -6,6 +6,12 @@ Notable changes to Tavern, newest first. Releases are tagged `tavern/vX.Y.Z` in 
 
 Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern holds sends, production and shared-state writes, changes to shared branches, and credential reads. When you ask for an exact send, merge or credential read, your request can approve that act once. Otherwise approvals go one level up, except for your Always ask me list, which starts with production and credentials. Production and shared-state writes always open an exact-act card that you can answer with its button or in the thread. Quest notifications wait in a durable outbox that follows Keeper replacements and respects quest holds. Pause all and Pause quest stop Tavern turns and hold their messages until you resume them. Tavern shows which turns are still stopping. Resume all leaves each quest's own pause in place. Failures are recorded only after BB settles in error without a pending retry.
 
+### Fixed
+
+- The command guard recognizes production writes inside common shell wrappers and loops, and more ways to send through Slack, mail, and GitHub. It covers child threads too.
+- A typed request cannot approve a conditional merge, a merge that bypasses branch protection, or a review request with unnamed reviewers. New approval cards notify you through BB when notifications are available.
+- Pause protects held calls before their turns stop. You can resume after a timeout if BB cannot confirm a stop.
+
 ## 0.4.0 (2026-12-04)
 
 Ravens bring outside notes into Tavern. Send a short note from a source you configure, such as your own Slack inbox, and your home thread hands it to the right Keeper. The Keeper's reply, new asks and plan contents come back in the same thread, and if you allow it, you can answer there. Keepers can now revise a saved plan without resending it and use Pi's tools by default. Tavern holds recognized sends and cluster writes until they're approved, by you or by the Keeper, as your **Always ask** list says.

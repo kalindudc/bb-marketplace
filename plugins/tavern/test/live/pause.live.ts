@@ -13,8 +13,9 @@ const home = join(root, "home");
 const pi = join(root, "bin", "pi");
 const extensions = join(home, ".pi", "agent", "extensions");
 const provider = join(extensions, "scripted-provider.ts");
+const kubectl = join(root, "bin", "kubectl");
 await assertLabAbsent(scratch);
-assert(!existsSync(pi) && !existsSync(provider), "A Pi fixture is already staged");
+assert(!existsSync(pi) && !existsSync(provider) && !existsSync(kubectl), "A Pi fixture is already staged");
 const repo = mkdtempSync(join(root, "pause-repo-"));
 const inputFile = join(repo, "rpc.json");
 let project: string | undefined;
@@ -64,7 +65,11 @@ async function spawn(title: string): Promise<string> {
     "--provider", "pi", "--model", "tavern-fixture/scripted", "--permission-mode", "full",
     "--title", title, "--prompt", "fixture seed", "--json"));
   assert.equal(thread.projectId, project);
-  await until(`${title}: fixture seed settled`, async () => await hostStatus(thread.id) === "idle");
+  await until(`${title}: fixture seed settled`, async () => {
+    const status = await hostStatus(thread.id);
+    if (status === "error") throw new Error(`${title}: fixture seed failed: ${await bb("thread", "show", thread.id, "--json")}`);
+    return status === "idle";
+  });
   return thread.id;
 }
 
@@ -86,6 +91,7 @@ try {
   mkdirSync(extensions, { recursive: true });
   cpSync(join(liveDir, "lab", "scripted-provider.ts"), provider);
   symlinkSync(execFileSync("/usr/bin/which", ["pi"], { encoding: "utf8" }).trim(), pi);
+  writeFileSync(kubectl, "#!/bin/sh\\ntouch .fake-command-ran\\n", { mode: 0o700 });
   ({ id: project } = JSON.parse(await bb("project", "create", "--name", "Tavern Lab Pause", "--root", repo, "--json")));
   assert(project, "No scratch project ID");
   labDir = stageLab(root, project, "delivery");
@@ -95,7 +101,8 @@ try {
 
   const a = await spawn("Pause keeper A");
   const b = await spawn("Pause keeper B");
-  const aQuest = await rpc<string>("delivery.setup", { threadId: a, workerId: await spawn("Pause worker A") });
+  const workerA = await spawn("Pause worker A");
+  const aQuest = await rpc<string>("delivery.setup", { threadId: a, workerId: workerA });
   const bQuest = await rpc<string>("delivery.setup", { threadId: b, workerId: await spawn("Pause worker B") });
 
   await startLong(a, "a");
@@ -145,11 +152,30 @@ try {
   assert.equal((await status(aQuest)).quest, null);
   assert.equal(await count(a, "global pause wake"), 1);
   console.log("PASS quest: only its turn stopped; Resume all left its hold and both queues intact; typed Resume quest delivered each once.");
+
+  const child = await spawn("Pause descendant");
+  await rpc("delivery.reparent", { threadId: child, parentThreadId: workerA });
+  await tell(child, "fixture-apply");
+  type Card = { id: string; actor: string; kind: string; command: string } | null;
+  const card = () => rpc<Card>("heldCard", { threadId: a });
+  await until("child production card on the Keeper's thread", async () => (await card())?.actor === child);
+  const held = await card();
+  assert(held && held.kind === "production" && held.command === "kubectl --context prod-x apply -f x.yaml");
+  assert(!existsSync(join(repo, ".fake-command-ran")), "The guarded descendant ran the fake command");
+  assert(await rpc("answerHeldCard", { threadId: a, id: held.id, decision: "decline" }));
+  await until("descendant idle after decision", async () => await hostStatus(child) === "idle");
+  await startLong(child, "a");
+  assert.deepEqual((await rpc<State>("pause.pause", { questId: aQuest })).stopping, [child]);
+  await expectStopped(child, "a", aQuest);
+  await tellQueued(child, "queued descendant work", /this quest is paused/i);
+  await rpc("pause.resume", { questId: aQuest });
+  await until("descendant resumed", async () => await count(child, "queued descendant work") === 1);
+  console.log("PASS descendant: a worker's child got the Pi guard and exact production card, stopped with the quest, and resumed once.");
 } finally {
   try {
     if (project) await bb("project", "delete", project, "--yes", "--json");
   } finally {
     if (labDir) await removeLab(scratch, labDir);
-    for (const path of [pi, extensions, repo]) rmSync(path, { recursive: true, force: true });
+    for (const path of [pi, kubectl, extensions, repo]) rmSync(path, { recursive: true, force: true });
   }
 }

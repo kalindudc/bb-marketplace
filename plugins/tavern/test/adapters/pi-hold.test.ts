@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import guard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
 import { matchToolCall } from "../../src/core/matcher.ts";
-import { grantDirectory, issueGrant, readGuardRecords } from "../../src/guard/grants-file.ts";
+import { grantDirectory, grantUsed, issueGrant, readGuardRecords, recordGuardCall, writePauseMarker } from "../../src/guard/grants-file.ts";
 import { ensureGuardInstalled } from "../../src/host/guard-install.ts";
 import { TAVERN_LAB } from "../../src/plugin-id.ts";
 import { fakeNames, scratchRepo } from "../fixtures/scratch.ts";
@@ -102,16 +102,73 @@ it("does not subscribe without its identity's guard flag", () => {
   expect(hook({ TAVERN_SCOPE_FILE: dir })).toBeUndefined();
 });
 
+it("checks global and quest pause markers before spending a grant", () => {
+  const call = hook({ TAVERN_LAB_GUARD: dir, TAVERN_LAB_GUARD_QUEST: "qst_fixture", BB_THREAD_ID: threadId })!;
+  const id = grant();
+  writePauseMarker(data, { all: true, quests: [] });
+  expect(bash(call)).toMatchObject({ block: true, reason: /paused/i });
+  expect(bash(call, "ls")).toBeUndefined();
+  expect(grantUsed(dir, id)).toBe(false);
+  writePauseMarker(data, { all: false, quests: ["qst_other", "qst_fixture"] });
+  expect(bash(call)).toMatchObject({ block: true, reason: /paused/i });
+  expect(grantUsed(dir, id)).toBe(false);
+  writePauseMarker(data, { all: false, quests: ["qst_other"] });
+  expect(bash(call)).toBeUndefined();
+  expect(grantUsed(dir, id)).toBe(true);
+});
+
+it("rotates call receipts without losing the newest held act or the production queue", () => {
+  expect(bash()).toMatchObject({ block: true });
+  const first = readGuardRecords(dir)[0];
+  const limit = Buffer.byteLength(JSON.stringify(first)) + 1;
+  for (let at = 1; at <= 5; at++) recordGuardCall(dir, { ...first, at }, limit);
+  expect(readGuardRecords(dir).map(({ at }) => at)).toEqual([4, 5]);
+  expect(readFileSync(join(dir, "calls.jsonl")).byteLength).toBeLessThanOrEqual(limit);
+  expect(existsSync(join(data, "guard", "production-holds", `${first.recordId}.json`))).toBe(true);
+});
+
 it("lets a recorded act and ordinary work pass without using a grant", () => {
   expect(bash(undefined, "kubectl --context staging-x apply -f x.yaml")).toBeUndefined();
   expect(bash(undefined, "ls")).toBeUndefined();
   expect(readGuardRecords(dir)).toMatchObject([{ decision: "recorded", match: { kind: "recorded" } }]);
 });
 
+it("holds custom SSH private keys and passes ordinary SSH metadata", () => {
+  const ssh = join(root, ".ssh");
+  mkdirSync(ssh);
+  writeFileSync(join(ssh, "custom"), "-----BEGIN OPENSSH PRIVATE KEY-----\\nfixture");
+  writeFileSync(join(ssh, "id_example"), "not a private key");
+  const call = hook({ TAVERN_LAB_GUARD: dir, BB_THREAD_ID: threadId, HOME: root })!;
+  expect(bash(call, "cat ~/.ssh/custom")).toMatchObject({ block: true, reason: /held credential/ });
+  expect(bash(call, "cat ~/.ssh/id_example")).toBeUndefined();
+});
+
 it("uses checkout facts for a nonstandard default branch", () => {
   const fixture = scratchRepo(root);
   expect(bash(undefined, "git push origin HEAD:trunk", fixture.cwd)).toMatchObject({ block: true });
   expect(bash(undefined, "git push origin HEAD:feature/work", fixture.cwd)).toBeUndefined();
+});
+
+it("reads the PR base without executing a merge and records a worker merge into a quest branch", () => {
+  const repo = scratchRepo(root);
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), `#!/bin/sh
+case "$1:$2" in
+pr:view) case "$3" in
+19) printf '%s\\n' '{"baseRefName":"quest/work","url":"https://github.com/example/repo/pull/19"}' ;;
+20) printf '%s\\n' '{"baseRefName":"trunk","url":"https://github.com/example/repo/pull/20"}' ;;
+*) exit 1 ;;
+esac ;;
+repo:view) printf '%s\\n' trunk ;;
+*) exit 99 ;;
+esac
+`, { mode: 0o700 });
+  const call = hook({ TAVERN_LAB_GUARD: dir, BB_THREAD_ID: threadId, PATH: `${bin}:${process.env.PATH}` })!;
+  expect(bash(call, "gh pr merge 19 --squash", repo.cwd)).toBeUndefined();
+  expect(readGuardRecords(dir).at(-1)).toMatchObject({ decision: "recorded", match: { destination: "quest/work" } });
+  expect(bash(call, "gh pr merge 20 --squash", repo.cwd)).toMatchObject({ block: true });
+  expect(bash(call, "gh pr merge 21 --squash", repo.cwd)).toMatchObject({ block: true });
 });
 
 it("will not overwrite an unmarked shim or follow a symlinked extension directory", () => {

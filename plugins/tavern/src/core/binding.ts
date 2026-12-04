@@ -5,7 +5,7 @@ import { type HeldMatch } from "./held-acts.ts";
 import { option, positionals, sendToolArgs } from "./send-tools.ts";
 
 type Message = { text: string; lastAssistantText: string | null };
-type Send = { name: "comment" | "review-request" | "review" | "ready" | "message"; body?: string };
+type Send = { name: "comment" | "review-request" | "review" | "ready" | "message"; body?: string; reviewers?: readonly string[] };
 const hash = (text: string) => createHash("sha256").update(text.trim()).digest("hex");
 
 // Automatic consent cannot cover expansions, process substitutions, wrappers, or redirections.
@@ -15,7 +15,7 @@ function literalShell(source: string): boolean {
   while (word.exec(source)) end = word.lastIndex;
   return end === source.length;
 }
-const negative = /\b(?:do not|don't|never|instead of|rather than|not yet|hold off|cancel|would you be able to)\b/i;
+const negative = /\b(?:do not|don['’]t|never|instead of|rather than|not yet|not now|hold off|cancel|would you be able to|once|after|when|if|unless|until|later|tomorrow|wait|defer|provided that|as soon as|next week)\b/i;
 
 function exactBody(body: string, input: Message): boolean {
   const digest = hash(body);
@@ -58,13 +58,44 @@ function flagsMatch(args: readonly string[], allowed: readonly string[]): boolea
   return positional === 1;
 }
 
+function reviewersIn(args: readonly string[]): string[] {
+  const reviewers: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--add-reviewer") reviewers.push(...args[++i].split(","));
+    else if (arg.startsWith("--add-reviewer=")) reviewers.push(...arg.slice("--add-reviewer=".length).split(","));
+    else if (["-R", "--repo"].includes(arg)) i++;
+  }
+  return reviewers;
+}
+
+const mergeFlags = new Set(["--squash", "--merge", "--rebase", "--delete-branch"]);
+function mergeFor(match: HeldMatch, text: string): boolean {
+  if (!match.shell) return false;
+  const [binary, group, verb, ...args] = match.shell.argv;
+  if (basename(binary) === "git") return text.includes(`\`${match.shell.source.trim()}\``);
+  return basename(binary) === "gh" && group === "pr" && verb === "merge"
+    && flagsMatch(args.filter((arg) => !mergeFlags.has(arg)), ["-R", "--repo"]);
+}
+
+function namesReviewer(text: string, login: string): boolean {
+  const name = login.replace(/^@/, "").toLowerCase();
+  const quoted = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`(?<![\\w./@-])@${quoted}(?![\\w./@-])`, "i").test(text)) return true;
+  const named = /\b(?:from|with)\s+([\s\S]+)/i.exec(text)?.[1];
+  return named !== undefined && matchesTarget(name, { text: named.toLowerCase().replace(/@(?=[\w-])/g, ""), lastAssistantText: null });
+}
+
 function sendFor(match: HeldMatch): Send | undefined {
   if (match.shell) {
     const [binary, group, action, ...tail] = match.shell.argv;
     const program = basename(binary);
     if (program === "gh" && group === "pr") {
       const repoFlags = ["-R", "--repo"];
-      if (action === "edit" && flagsMatch(tail, [...repoFlags, "--add-reviewer"]) && option(tail, "--add-reviewer")) return { name: "review-request" };
+      if (action === "edit" && flagsMatch(tail, [...repoFlags, "--add-reviewer"])) {
+        const reviewers = reviewersIn(tail);
+        if (reviewers.length && reviewers.every((login) => /^@?[\w-]+(?:\/[\w-]+)?$/.test(login))) return { name: "review-request", reviewers };
+      }
       if (action === "ready" && flagsMatch(tail, repoFlags)) return { name: "ready" };
       if (action === "comment" && flagsMatch(tail, [...repoFlags, "-b", "--body"])) {
         const body = option(tail, "-b", "--body");
@@ -126,12 +157,13 @@ export function boundConsent(match: HeldMatch, input: Message): string | undefin
   }
   if (!matchesTarget(match.target, input)) return;
 
-  if (match.kind === "merge" && match.shell && basename(match.shell.argv[0]) === "git"
-    && !input.text.includes(`\`${match.shell.source.trim()}\``)) return;
+  if (match.kind === "merge" && !mergeFor(match, input.text)) return;
   const send = match.kind === "send" ? sendFor(match) : undefined;
   if (match.kind === "send" && !send) return;
   const name = send?.name ?? match.kind as "merge" | "credential";
-  if (!instructions(input.text).some((part) => intents[name].test(part))) return;
+  if (send?.body === undefined && negative.test(input.text)) return;
+  if (!instructions(input.text).some((part) => intents[name].test(part)
+    && (send?.reviewers ?? []).every((login) => namesReviewer(part, login)))) return;
   if (send?.body !== undefined && !exactBody(send.body, input)) return;
   return JSON.stringify([name, match.target.toLowerCase()]);
 }
