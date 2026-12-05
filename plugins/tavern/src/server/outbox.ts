@@ -77,7 +77,8 @@ export async function sweepOutbox(
     const wakeHeld = () => (memberWake || forge || row.kind === "probe-change" || row.kind === "outpost-quest") && readQuest(db, questId)?.state !== "open" ||
       memberWake && !!threadId && memberFailed(db, threadId);
     if (wakeHeld()) return;
-    const quiet = !memberWake && !forge && row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
+    const directNotice = row.kind === "ask-refusal" || row.kind === "decision-notice";
+    const quiet = !directNotice && !memberWake && !forge && row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
       SELECT thread_id AS threadId, quiet_at AS at FROM worker_activity
       WHERE quest_id = ? AND quiet_at IS NOT NULL ORDER BY quiet_at, thread_id
     `).all(row.questId) : [];
@@ -100,13 +101,13 @@ export async function sweepOutbox(
       if (row.kind === "tell" && row.threadId !== null && Buffer.byteLength(event) > wakeEventBytes(identity, row.questId, wakeBytes)) {
         throw Object.assign(new Error(`Worker tell no longer fits the ${wakeBytes} bytes wake limit.`), { status: 422 });
       }
-      const standing = row.threadId && row.kind !== "ask-refusal" ? await workerStanding?.(threadId, signal) : undefined;
+      const standing = row.threadId && !directNotice ? await workerStanding?.(threadId, signal) : undefined;
       const tick = memberWake ? scheduledTick(db, id) : undefined;
       const expired = () => tick?.deadline != null && now() > tick.deadline;
       if (tick && (expired() || (readyForTick && !await readyForTick(threadId, signal)) || expired())) return;
       if (signal?.aborted || retargeted() || held(row.questId) || wakeHeld()) return;
       packet = event;
-      if (row.kind !== "ask-refusal") {
+      if (!directNotice) {
         let payload = event;
         const metadata = ravenWakeMarker(db, row);
         if (home === row.questId && readSlot(db, row.questId)?.threadId === threadId) {

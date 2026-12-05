@@ -1,5 +1,4 @@
-import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experimental_useRpcMutation,
-  experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate, useRealtimeConnectionState, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
+import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate, useRealtimeConnectionState, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { z } from "zod";
 import { askId, RUN_ONCE, type AnswerInput, type AskView } from "../core/ask.ts";
@@ -9,6 +8,8 @@ import { askRpc } from "../server/rpc.ts";
 import { setupRpc } from "../core/setup-rpc.ts";
 import { PageLink, questPath } from "./page/sidebar.tsx";
 import { adjacentAskToggle, focusAskToggle } from "./ask-focus.ts";
+import { decisionsRpc, type DecisionAction, type DecisionFailure } from "../core/decisions-rpc.ts";
+import { useRpcMutation } from "./rpc-input.ts";
 import "./ask-card.css";
 
 const stamp = (at: number) => new Date(at).toLocaleString();
@@ -35,6 +36,24 @@ const reconnecting = "Reconnecting · answer when back";
 
 function useAnswerUnavailable(unavailable: boolean) {
   return useRealtimeConnectionState() !== "connected" || unavailable;
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).trim() || "Unknown error.";
+
+function failureCopy(error: unknown, summary: string): { message: string; details?: string } {
+  const detail = errorMessage(error);
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  return code === "conflict" || code === "not_found" || code === "forbidden" ? { message: detail }
+    : { message: summary, details: detail };
+}
+
+function useDecisionReport(kind: DecisionFailure["kind"], id: string | undefined) {
+  const report = useRpcMutation({ contract: decisionsRpc, method: "decisions.reportFailure" });
+  return (action: DecisionAction, error: unknown) => {
+    if (id) void report.mutate({ kind, id, action, message: errorMessage(error) }).catch(() => {
+      console.warn("Tavern could not report a decision card failure.");
+    });
+  };
 }
 
 function DecisionCard({ id, title, summary, byline, defaultExpanded, children, row, details, anchorThread, panel, focusOnOpen, shortcuts }: {
@@ -90,12 +109,14 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
 
 export function SetupHoldCard({ threadId }: { threadId: string }) {
   const query = experimental_useRpcQuery({ contract: setupRpc, method: "setup.hold", input: { threadId } });
-  const decision = experimental_useRpcMutation({ contract: setupRpc, method: "setup.answerHold" });
+  const decision = useRpcMutation({ contract: setupRpc, method: "setup.answerHold" });
   const [receipt, setReceipt] = useState<{ approved: boolean }>();
   const row = query.data;
+  const report = useDecisionReport("setup", row?.id);
   const unavailable = useAnswerUnavailable(!!query.error);
   if (!row) return receipt ? <DecisionResult>{receipt.approved ? "Approved once. Ask the agent to retry the exact act." : "You declined."}</DecisionResult> : null;
-  const answer = (approve: boolean) => void decision.mutate({ threadId, id: row.id, approve }).then(setReceipt, () => {});
+  const answer = (approve: boolean) => void decision.mutate({ threadId, id: row.id, approve }).then(setReceipt,
+    error => report(approve ? "approve" : "decline", error));
   return <DecisionCard key={row.id} id={row.id} title="Review a held setup act" summary="review a held setup act"
     defaultExpanded={false} byline="Tavern setup" anchorThread={threadId}>
     <p>The act stays stopped until you decide.</p>
@@ -109,19 +130,25 @@ export function SetupHoldCard({ threadId }: { threadId: string }) {
       <button className="btn" type="button" disabled={decision.isPending || unavailable} onClick={() => answer(false)}>Decline</button>
     </div>
     {unavailable && <p role="status">{reconnecting}</p>}
-    {decision.error && <p role="alert">{decision.error.message}</p>}
+    {decision.error && <DecisionError error={decision.error} summary="Tavern could not save your setup decision." />}
   </DecisionCard>;
 }
 
-function DecisionResult({ children, error, focus, id, context, announce = true }: {
-  children: ReactNode; error?: boolean; focus?: boolean; id?: string; context?: ReactNode; announce?: boolean;
+function DecisionResult({ children, error, focus, id, context, details, announce = true }: {
+  children: ReactNode; error?: boolean; focus?: boolean; id?: string; context?: ReactNode; details?: string; announce?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (focus) ref.current?.focus(); }, [focus]);
   return <div id={id && anchor(id)} ref={ref} className="tavern tv-ask-result" role={error ? "alert" : announce ? "status" : undefined} tabIndex={-1}>
     {context && <div className="tv-ask-result-context">{context}</div>}
     <p>{children}</p>
+    {details && <details><summary>Error details</summary><pre className="tv-ask-command">{details}</pre></details>}
   </div>;
+}
+
+function DecisionError({ error, summary }: { error: unknown; summary: string }) {
+  const copy = failureCopy(error, summary);
+  return <DecisionResult error focus details={copy.details}>{copy.message}</DecisionResult>;
 }
 
 function receipt(ask: AskView) {
@@ -154,7 +181,8 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   ask: AskView; unavailable?: boolean; defaultExpanded?: boolean; row?: ReactNode;
   onResolved?: (receipt: AskView) => void; heldStep?: number; anchorThread?: string; panel?: boolean; via?: string; focusOnOpen?: boolean;
 }) {
-  const mutation = experimental_useRpcMutation({ contract: askRpc, method: "ask.answer" });
+  const mutation = useRpcMutation({ contract: askRpc, method: "ask.answer" });
+  const report = useDecisionReport("ask", ask.id);
   const offline = useAnswerUnavailable(unavailable);
   const entry = useRef<HTMLDivElement>(null);
   const focusReceipt = useRef(false);
@@ -188,7 +216,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
           setAnswered(result);
         }
       }
-    }, () => {});
+    }, error => report(answer.action === "option" ? `option-${answer.option}` as DecisionAction : answer.action, error));
   };
   const note = draft.trim() || undefined;
   const option = selected === null ? undefined : ask.options[selected - 1];
@@ -296,7 +324,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     {mutation.isPending && <p role="status">Sending your answer…</p>}
     {sent && <DecisionResult focus>Queued for {ask.asker} · approves nothing; the act is still held.</DecisionResult>}
     {offline && <p role="status" id={`${group}-reconnect`}>{reconnecting}</p>}
-    {mutation.error && <DecisionResult error focus>{mutation.error.message}</DecisionResult>}
+    {mutation.error && <DecisionError error={mutation.error} summary="Tavern could not send your answer." />}
     </>}
     </DecisionCard>}
     <div aria-live="polite" aria-atomic="true">
@@ -315,10 +343,10 @@ export function AskWithReceipt({ ask, accepted, removed, unavailable, ...props }
 
 export type SettingsDecision = z.output<typeof pendingSettingsCard>;
 
-export function SettingsReceipt({ id, message, error, focus, context }: {
-  id: string; message: string; error?: boolean; focus?: boolean; context?: ReactNode;
+export function SettingsReceipt({ id, message, error, focus, context, details }: {
+  id?: string; message: string; error?: boolean; focus?: boolean; context?: ReactNode; details?: string;
 }) {
-  return <DecisionResult id={id} error={error} focus={focus} context={context}>{message}</DecisionResult>;
+  return <DecisionResult id={id} error={error} focus={focus} context={context} details={details}>{message}</DecisionResult>;
 }
 
 function SettingValueText({ value, homeDir }: { value: SettingValue; homeDir?: string }) {
@@ -368,17 +396,22 @@ export function SettingsChangeDetails({ changes, homeDir, files }: { changes: Se
 }
 
 export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded, row, anchorThread, panel, focusOnOpen }: {
-  ask: SettingsDecision; unavailable: boolean; settled: (message: string, error?: boolean) => void;
+  ask: SettingsDecision; unavailable: boolean; settled: (message: string, error?: boolean, details?: string) => void;
   thread?: ComponentProps<typeof Requester>["thread"]; defaultExpanded: boolean; row?: ReactNode; anchorThread?: string; panel?: boolean; focusOnOpen?: boolean;
 }) {
-  const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.answer" });
+  const mutation = useRpcMutation({ contract: settingsRpc, method: "settings.answer" });
+  const report = useDecisionReport("settings", ask.id);
   const offline = useAnswerUnavailable(unavailable);
   const blocked = mutation.isPending || offline;
   const confirm = (action: "approve" | "decline") => {
     if (blocked) return;
-    void mutation.mutate({ id: ask.id, version: ask.version, ...(ask.pinReview && { pinReview: ask.pinReview }), answer: { action } }).then(
+    void mutation.mutate({ id: ask.id, version: ask.version, pinReview: ask.pinReview, answer: { action } }).then(
       ({ applied }) => settled(applied ? "Settings changes applied." : "Settings changes declined."),
-      (error: unknown) => settled(error instanceof Error ? error.message : String(error), true));
+      (error: unknown) => {
+        report(action === "approve" ? "apply" : "decline", error);
+        const { message, details } = failureCopy(error, action === "approve" ? "Tavern could not apply those settings." : "Tavern could not decline those settings.");
+        settled(message, true, details);
+      });
   };
   const count = ask.changes.length;
   const subject = count === 1 ? "1 Tavern setting" : `${count} Tavern settings`;
@@ -399,7 +432,7 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
 
 export function SettingsAsks({ threadId, focusAsk }: { threadId?: string; focusAsk?: string }) {
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.pending", input: threadId ? { threadId } : {} });
-  const [notice, setNotice] = useState<{ id: string; message: string; error: boolean }>();
+  const [notice, setNotice] = useState<{ id: string; message: string; error: boolean; details?: string }>();
   const { threads } = experimental_useSidebarThreads();
   const decisions = query.data?.filter(ask => notice?.error || notice?.id !== ask.id) ?? [];
   if (!decisions.length && !notice && (!query.error || threadId)) return null;
@@ -407,9 +440,9 @@ export function SettingsAsks({ threadId, focusAsk }: { threadId?: string; focusA
   return <div className="tv-ask-list">
     {decisions.map(ask => <SettingsAsk key={ask.id} ask={ask} unavailable={!!query.error}
       thread={threads.find(thread => thread.id === ask.threadId)} defaultExpanded={defaultExpanded || !ask.threadId}
-      focusOnOpen={ask.id === focusAsk} settled={(message, error = false) => setNotice({ id: ask.id, message, error })} />)}
+      focusOnOpen={ask.id === focusAsk} settled={(message, error = false, details) => setNotice({ id: ask.id, message, error, details })} />)}
     {query.error && <p className="tavern tv-ask-result" role="alert">Could not load pending settings changes. <button type="button" className="btn" onClick={() => void query.refetch()}>Retry</button></p>}
-    {notice && <DecisionResult key={notice.id} id={notice.error ? undefined : notice.id} error={notice.error} focus>{notice.message}</DecisionResult>}
+    {notice && <SettingsReceipt key={notice.id} id={notice.error ? undefined : notice.id} error={notice.error} focus message={notice.message} details={notice.details} />}
   </div>;
 }
 

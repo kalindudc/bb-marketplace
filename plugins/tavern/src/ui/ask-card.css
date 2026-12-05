@@ -18,6 +18,8 @@
 }
 .tavern.tv-ask-result { display: grid; gap: 6px; padding: 8px 12px; }
 .tv-ask-result-context .tv-decision-meta time { display: none; }
+.tavern.tv-ask-result summary { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.tv-ask-result .tv-ask-command { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tavern.tv-ask-result:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .tv-ask-body > .tavern.tv-ask-result { background: var(--tavern-recessed); }
 .tavern .tv-ask-toggle {

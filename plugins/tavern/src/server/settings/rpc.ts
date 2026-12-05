@@ -5,7 +5,8 @@ import { listSettings, sameSetting } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
 import { transcriptTag } from "../../core/thread-rpc.ts";
 import { SETUP_TAG } from "../../core/setup-rpc.ts";
-import { SettingsRefusal, type SettingsStore } from "./store.ts";
+import { SettingsRefusal, staleSettingsReason, type SettingsStore } from "./store.ts";
+import type { DecisionNotices } from "../decisions.ts";
 import { exportToml, previewToml } from "./toml.ts";
 
 export const settingsChanged = (bb: BbPluginApi, threadId?: string) =>
@@ -24,7 +25,7 @@ export async function pendingSettings(store: SettingsStore, threadId?: string) {
   return (await store.pending(threadId)).map(settingsCard);
 }
 
-export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
+export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore, notices: DecisionNotices) {
   bb.rpc.register(settingsRpc, {
     "settings.list": () => listSettings(store.read()),
     "settings.export": ({ all }) => exportToml(store.read(), all),
@@ -63,7 +64,12 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     },
     "settings.answer": ({ id, version, pinReview, answer }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return asConflict(() => store.answer(id, version, answer.action === "approve", pinReview));
+      return asConflict(async () => {
+        const { applied, stale } = await store.answer(id, version, answer.action === "approve", pinReview);
+        await notices.settingsOutcome(id);
+        if (stale) throw new SettingsRefusal(staleSettingsReason);
+        return { applied };
+      });
     },
   });
 }

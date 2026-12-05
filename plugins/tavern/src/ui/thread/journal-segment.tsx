@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { experimental_ThreadContextCardRow as CardRow, experimental_useAppPanel, experimental_useRpcMutation, experimental_useRpcQuery, experimental_useThreadContextKind, type ExperimentalThreadContextCardProps, type ExperimentalThreadContextSegmentInput, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
+import { experimental_ThreadContextCardRow as CardRow, experimental_useAppPanel, experimental_useRpcQuery, experimental_useThreadContextKind, type ExperimentalThreadContextCardProps, type ExperimentalThreadContextSegmentInput, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "../rpc-input.ts";
 import { journalRpc, type JournalNotebookEntry } from "../../server/journal-rpc.ts";
 import { Glyph } from "../kit/glyphs.tsx";
 import { StatusMark } from "../kit/primitives.tsx";
@@ -91,7 +92,7 @@ export function JournalSegmentSummary({ threadId }: ExperimentalThreadContextSeg
 
 function useJournalActions(threadId: string) {
   const panel = experimental_useAppPanel();
-  const edit = experimental_useRpcMutation({ contract: journalRpc, method: "journal.edit" });
+  const edit = useRpcMutation({ contract: journalRpc, method: "journal.edit" });
   const [error, setError] = useState<unknown>(null);
   const openJournal = (focus?: string) => panel.openTab({ tab: JOURNAL_TAB, ...(focus ? { params: { focus } } : {}) });
   const tick = (entry: JournalEntry) => {

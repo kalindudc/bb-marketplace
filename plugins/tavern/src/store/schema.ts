@@ -582,4 +582,15 @@ export const MIGRATIONS = [
     sha256 TEXT NOT NULL,
     mode INTEGER NOT NULL
   );`,
+  `CREATE TABLE settings_decided (
+    id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT NOT NULL,
+    keys TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('applied', 'declined', 'stale', 'withdrawn'))
+  );
+  CREATE TABLE decision_failure_reports (
+    fingerprint TEXT PRIMARY KEY NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX decision_failure_reports_at ON decision_failure_reports(at);`,
 ] as const;

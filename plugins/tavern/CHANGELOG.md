@@ -44,13 +44,14 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
-- **Apply changes** works on a settings card that pins no executable, such as placement rules. It used to fail with an input validation error.
+- When a card action fails, Tavern shows a short explanation and tells the thread that requested it. Repeated errors are grouped. The requester also hears when a settings card was applied, declined or stale, and which keys were on it.
+- Settings cards that pin no executable, such as placement rules, no longer fail input validation when you choose **Apply changes**.
 - A Warden's verdict on a remote machine is recorded when that machine's git lacks `config --name-only`, `status --ignore-submodules` or the reflog, provided the checkout has no submodules. A re-committed maker tree is also found from HEAD before walking the history.
-- **Answer ask** above the composer always opens the full decision card there, so you don't scroll back to its message. This includes trust-setting reviews in threads outside Tavern.
+- The **Answer ask** button above the composer always opens the full decision card there, so you don't scroll back to its message. This includes trust-setting reviews in threads outside Tavern.
 - Tavern returns to the last page, quest, open sections and scroll position in that window. Links still open their target, and a remembered quest that is no longer open falls back to the Common room.
 - Keeper archived is a separate standing, counted after live work instead of as blocked. Start a new Keeper or drop the quest from its row or page, without needing the archived Keeper. Step captions separate their counts and icons.
 - Tavern queues one settings confirmation at a time, including user drafts and pin reviews. An agent can withdraw one of its cards or replace all older requests from its own thread. A request from another thread waits for the current card to be applied or declined.
-- Replace the home Keeper directly from the Common room or its own page, where Pause quest now sits beside Message. When no home Keeper is available, the room links to the project picker. You can dismiss the warning or reset it in Tavern Settings.
+- Replace the home Keeper from the Common room or beside Pause quest on the home page's Message row. When no home Keeper is available, the room links to the project picker. You can dismiss the warning or reset it in Tavern Settings.
 - The architecture and quest diagrams describe the features that ship, including setup, remote placement, forge watch, deploys, and scheduled wakes.
 
 - Own draft receipts now allow timestamps from the same second and a small, configurable forge clock skew. Prefixes that change how the shell finds or loads a program no longer qualify.

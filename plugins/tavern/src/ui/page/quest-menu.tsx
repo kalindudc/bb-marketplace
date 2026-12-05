@@ -1,4 +1,4 @@
-import { experimental_useRpcMutation } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "../rpc-input.ts";
 import { useId, useRef, useState, type FormEvent } from "react";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { questName } from "../../core/quest-name.ts";
@@ -39,11 +39,11 @@ export function QuestMenu({ view, unavailable, initialAction }: { view: QuestVie
 function QuestAction({ action, view, dismiss, unavailable }: {
   action: Action; view: QuestView; dismiss: () => void; unavailable: boolean;
 }) {
-  const rename = experimental_useRpcMutation({ contract: questRpc, method: "quest.rename" });
-  const replace = experimental_useRpcMutation({ contract: questRpc, method: "quest.replaceKeeper" });
-  const close = experimental_useRpcMutation({ contract: questRpc, method: "quest.close" });
-  const drop = experimental_useRpcMutation({ contract: questRpc, method: "quest.drop" });
-  const retire = experimental_useRpcMutation({ contract: questRpc, method: "quest.retire" });
+  const rename = useRpcMutation({ contract: questRpc, method: "quest.rename" });
+  const replace = useRpcMutation({ contract: questRpc, method: "quest.replaceKeeper" });
+  const close = useRpcMutation({ contract: questRpc, method: "quest.close" });
+  const drop = useRpcMutation({ contract: questRpc, method: "quest.drop" });
+  const retire = useRpcMutation({ contract: questRpc, method: "quest.retire" });
   const { quest, keeper } = view.standing;
   const [revision] = useState(keeper.revision);
   const [keeperName] = useState(keeper.name);

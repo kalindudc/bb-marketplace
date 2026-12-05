@@ -111,21 +111,22 @@ it("treats no home, an archived home and a final failure as distinct warning epi
   expect(homeNoticeKey(standing)).toBeNull();
 });
 
-it("puts Replace Home Keeper in the room panel and the Home Keeper space", () => {
+it("keeps home replacement available in the Common room", () => {
   const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
   const view = { count: 0, queue: [], more: [], standings: [home], blocked: [], paused: false };
   expect(nodes(Room({ view, progress: [], unavailable: false })).some(node => node.type === ReplaceHomeKeeper)).toBe(true);
-  expect(nodes(HomeSpace({ view: { standing: home, asks: [], intake: [], next: null }, unavailable: false }))
-    .some(node => node.type === ReplaceHomeKeeper)).toBe(true);
 });
 
-it("puts Message and Pause quest on the same row and keeps the Home table Standing column on one line", () => {
+it("puts Pause quest before Replace Home Keeper on the Message row and keeps the Standing column on one line", () => {
   const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
   const page = HomeSpace({ view: { standing: home, asks: [], intake: [], next: null }, unavailable: false });
   const barProps = nodes(page).find(node => node.type === KeeperBar)!.props as Parameters<typeof KeeperBar>[0];
   const row = nodes(KeeperBar(barProps)).find(node => (node.props as { className?: string }).className?.includes("tv-home-message-actions"));
   expect(nodes(row).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
-  expect(nodes(row).find(node => node.type === PauseControls)?.props).toMatchObject({ questId: home.quest.questId });
+  const actions = nodes(row).filter(node => node.type === PauseControls || node.type === ReplaceHomeKeeper);
+  expect(actions.map(node => node.type)).toEqual([PauseControls, ReplaceHomeKeeper]);
+  expect(actions[0]?.props).toMatchObject({ questId: home.quest.questId });
+  expect(nodes(page).some(node => node.type === ReplaceHomeKeeper)).toBe(false);
   const table = HomeStandings({ quests: [standing], unavailable: false });
   expect(nodes(table).find(node => node.type === "button")?.props).toMatchObject({ className: "btn tv-home-keeper" });
   expect(nodes(table).find(node => node.type === "td")?.props).toMatchObject({ className: "tv-home-standing" });

@@ -12,6 +12,7 @@ import type { historyRow } from "../../core/settings-rpc.ts";
 import { z } from "zod";
 
 export class SettingsRefusal extends Error {}
+export const staleSettingsReason = "A setting changed since this card opened. Nothing was applied; ask for a fresh change.";
 type StoredHistory = Omit<z.output<typeof historyRow>, "before" | "after" | "confirmed" | "migrated" | "additionalChanges"> &
   { before: string; after: string; confirmed: number; migrated: number; additionalChanges: string | null };
 import { recordReceipt } from "../receipts.ts";
@@ -68,6 +69,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   const threadPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE thread_id = ? ORDER BY at, rowid`);
   const allPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending ORDER BY at, rowid`);
   const removePending = db.prepare("DELETE FROM settings_pending WHERE id = ?");
+  const rememberDecision = db.prepare("INSERT INTO settings_decided (id, thread_id, keys, state) VALUES (?, ?, ?, ?)");
   const requestApproval = db.prepare("INSERT INTO settings_pending (id, thread_id, at, changes) VALUES (?, ?, ?, ?)");
   const historyFields = "id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated, additional_changes AS additionalChanges";
   const readHistory = db.prepare(`SELECT ${historyFields} FROM settings_history WHERE id < ? ORDER BY id DESC LIMIT ?`);
@@ -134,8 +136,13 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     return { id, at };
   }
 
-  function withdrawRow(pending: PendingRow, at: number, reason = "") {
+  function closeCard(pending: PendingRow, state: "applied" | "declined" | "stale" | "withdrawn") {
+    if (pending.threadId) rememberDecision.run(pending.id, pending.threadId, JSON.stringify(parseChanges(pending.changes).map(row => row.key)), state);
     removePending.run(pending.id);
+  }
+
+  function withdrawRow(pending: PendingRow, at: number, reason = "") {
+    closeCard(pending, "withdrawn");
     if (pending.threadId && pending.messageId) recordReceipt(db, { key: `settings:${pending.id}`,
       threadId: pending.threadId, messageId: pending.messageId, at, label: `Settings changes withdrawn${reason}` });
   }
@@ -230,10 +237,10 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
           throw new SettingsRefusal("An executable changed since this card was shown. Nothing was applied. Review the refreshed card.");
         }
       };
-      check(reviewed);
-      const fingerprints = reviewed && new Map(reviewed.flatMap(({ path, after }) => after ? [[path, after] as const] : []));
       let pin: (() => void) | undefined;
       if (approve && !isStale(changes)) {
+        check(reviewed);
+        const fingerprints = reviewed && new Map(reviewed.flatMap(({ path, after }) => after ? [[path, after] as const] : []));
         try { pin = await prepare(changes, fingerprints); }
         catch (error) { check(); throw error; }
       }
@@ -247,15 +254,14 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
           applied?.(changes, nextValues(changes));
           if (pending.threadId && isSetupThread(db, pending.threadId)) completeSetup(db, "confirmation", now());
         }
-        removePending.run(id);
+        closeCard(pending, stale ? "stale" : approve ? "applied" : "declined");
         if (pending.messageId && pending.threadId) recordReceipt(db, { key: `settings:${id}`, threadId: pending.threadId, messageId: pending.messageId, at: now(),
           label: stale ? "Settings changed before this confirmation · nothing applied" : approve ? "Settings changes applied" : "Settings changes declined" });
         return stale;
       }).immediate();
       if (approve && !stale) updateValues(changes);
       changed(pending.threadId ?? undefined);
-      if (stale) throw new SettingsRefusal("A setting changed since this card opened. Nothing was applied; ask for a fresh change.");
-      return { applied: approve };
+      return { applied: approve && !stale, stale };
     } finally { applying.delete(id); }
   }
 

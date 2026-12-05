@@ -79,7 +79,7 @@ Keepers wake when something is delivered to them: your message, a report, an ans
 
 ### Asks
 
-A Keeper asks when a decision is yours. Every ask has the same shape: a question, a few options, a recommendation, and room for your own words. The first answer wins, and the card shows what was accepted, where and when. `bb tavern asks` lists the open ones. See [Asks](docs/asks.md).
+A Keeper asks when a decision is yours. Every ask has the same shape: a question, a few options, a recommendation, and room for your own words. The first answer wins, and the card shows what was accepted, where and when. If a card action fails, Tavern shows the error and tells the requester without you having to relay it. `bb tavern asks` lists the open ones. See [Asks](docs/asks.md).
 
 ### The journal
 
@@ -125,7 +125,7 @@ bb tavern settings export --file /absolute/path/tavern.toml
 bb tavern settings import --file /absolute/path/tavern.toml --apply
 ```
 
-Export and import keep your settings in your dotfiles. Agents can tune settings from their threads too. A change to a trust key waits until you choose **Apply changes** on the Tavern decision card. Tavern opens one new settings card at a time. An agent can replace or withdraw its own request but cannot replace another thread's card or your draft. The card labels each trust key. See [Tavern settings](docs/settings.md).
+Export and import keep your settings in your dotfiles. Agents can tune settings from their threads too. A change to a trust key waits until you choose **Apply changes** on the Tavern decision card. Tavern opens one new settings card at a time. An agent can replace or withdraw its own request but cannot replace another thread's card or your draft. The card labels each trust key. Tavern tells the requester whether you applied or declined the change or the card went stale. See [Tavern settings](docs/settings.md).
 
 ## Ravens
 

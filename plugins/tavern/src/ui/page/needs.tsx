@@ -28,7 +28,7 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
   const root = useRef<HTMLDivElement>(null);
   const { current, shown } = useRetainedAsks(items);
   const [results, setResults] = useState<Record<string, Result>>({});
-  const [error, setError] = useState<{ id: string; message: string }>();
+  const [error, setError] = useState<{ id: string; message: string; details?: string }>();
   const [focus, setFocus] = useState<{ id: string; next?: string }>();
   const ordered = shown
     .map(row => ({ row, id: row.item.id, createdAt: row.item.createdAt, questId: row.kind === "ask" ? row.item.questId : "" }))
@@ -64,12 +64,12 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
         const row = <AskSummary who={thread?.title?.trim() || "Tavern settings"} at={item.createdAt}
           title={title} tag="Confirmation" />;
         if (settled?.kind === "settings") return <SettingsReceipt key={item.id} id={item.id} message={settled.message} context={row} />;
-        if (!current.has(item.id)) return null;
+        if (!current.has(item.id) && error?.id !== item.id) return null;
         return <div key={item.id}>
-          <SettingsAsk ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id} thread={thread}
-            settled={(message, failed) => failed ? setError({ id: item.id, message }) : settle(item.id, { kind: "settings", message })}
-            row={row} />
-          {error?.id === item.id && <SettingsReceipt id={`${item.id}-error`} message={error.message} error focus />}
+          {current.has(item.id) && <SettingsAsk ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id} thread={thread}
+            settled={(message, failed, details) => failed ? setError({ id: item.id, message, details }) : settle(item.id, { kind: "settings", message })}
+            row={row} />}
+          {error?.id === item.id && <SettingsReceipt id={`${item.id}-error`} message={error.message} details={error.details} error focus />}
         </div>;
       }
       const standing = quests.get(item.questId);

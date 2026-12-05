@@ -21,13 +21,13 @@ function SettingsDecisionCard({ decision, unavailable, threadId, panel, expanded
   decision: Extract<ThreadDecision, { kind: "settings" }>; unavailable: boolean; threadId?: string; panel?: boolean; expanded: boolean; focusOnOpen?: boolean; removed: boolean;
 }) {
   const { threads } = experimental_useSidebarThreads();
-  const [result, setResult] = useState<{ message: string; error: boolean }>();
+  const [result, setResult] = useState<{ message: string; error: boolean; details?: string }>();
   return <div className="tv-thread-setting">
     {!removed && (!result || result.error) && <SettingsAsk ask={decision.item} unavailable={unavailable} defaultExpanded={expanded}
       thread={threads.find(entry => entry.id === decision.item.threadId)} anchorThread={threadId} panel={panel} focusOnOpen={focusOnOpen}
-      settled={(message, error = false) => setResult({ message, error })} />}
+      settled={(message, error = false, details) => setResult({ message, error, details })} />}
     {result && <SettingsReceipt id={panel || result.error ? `${decision.item.id}-notice` : decision.item.id}
-      message={result.message} error={result.error} focus />}
+      message={result.message} error={result.error} details={result.details} focus />}
   </div>;
 }
 

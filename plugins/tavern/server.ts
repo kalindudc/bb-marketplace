@@ -30,6 +30,7 @@ import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
 import { createSettingsStore } from "./src/server/settings/store.ts";
 import { registerSettingsRpc, settingsChanged } from "./src/server/settings/rpc.ts";
+import { registerDecisionNotices } from "./src/server/decisions.ts";
 import { pinnedProgramPaths, programKeys, reviewPrograms } from "./src/server/settings/programs.ts";
 import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
@@ -92,7 +93,6 @@ export function registerTavern(
     warn, opened: threadId => notify(threadId, "Open the Tavern setup thread to review the held act."),
     changed: threadId => bb.rpc.experimental_invalidate([setupHoldTag(threadId)]),
   });
-  registerSetupRpc(bb, setup, setupHolds);
   const pins = ravenPins(bb, db);
   const noteCommand = notesCommand(bb, db);
   const forges = createForgeService(bb, db);
@@ -118,7 +118,9 @@ export function registerTavern(
       if (changes.some(({ key }) => key === "notesCommand")) queueMicrotask(() => bb.rpc.experimental_invalidate(["notes-settings"]));
     });
   writeGuardPolicy(dataDir, settings.read(), pinnedProgramPaths(db));
-  registerSettingsRpc(bb, settings);
+  const decisionNotices = registerDecisionNotices(bb, db, settings.read);
+  registerSettingsRpc(bb, settings, decisionNotices);
+  registerSetupRpc(bb, setup, setupHolds, decisionNotices);
   const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
   const standingAccess = createStandingAccess(bb.storage.kv);

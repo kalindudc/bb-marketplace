@@ -4,9 +4,9 @@ import type { AskView } from "../../src/core/ask.ts";
 import * as ui from "../../src/ui/ask-card.tsx";
 const { AskCard } = ui;
 
-const { mutate, query, sidebar, pending, update, connection } = vi.hoisted(() => ({
+const { mutate, report, rpcError, query, sidebar, pending, update, connection } = vi.hoisted(() => ({
   connection: vi.fn(() => "connected"),
-  update: vi.fn(),
+  update: vi.fn(), report: vi.fn().mockResolvedValue(null), rpcError: vi.fn<() => Error | undefined>(),
   mutate: vi.fn().mockResolvedValue({ exact: null, status: "answered" }), query: vi.fn(), sidebar: vi.fn(), pending: vi.fn(() => false),
 }));
 vi.mock("react", async (original) => ({
@@ -17,7 +17,8 @@ vi.mock("react", async (original) => ({
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_Icon: () => null,
   experimental_DetailRow: ({ label, children }: { label: ReactNode; children: ReactNode }) => <div><dt>{label}</dt><dd>{children}</dd></div>,
-  experimental_useRpcMutation: () => ({ mutate, isPending: pending() }),
+  experimental_useRpcMutation: ({ method }: { method: string }) => method === "decisions.reportFailure"
+    ? { mutate: report } : { mutate, isPending: pending(), error: rpcError() },
   experimental_useRpcQuery: query,
   experimental_useSidebarThreads: sidebar,
   useBbNavigate: () => ({ toThread: vi.fn() }),
@@ -144,6 +145,37 @@ it("renders a settings confirmation in the same expandable card as both kinds of
   query.mockReturnValue({ data: [{ ...confirmation, pinReview }] });
   elements(ui.SettingsAsks({})).find(el => el.type === "button" && wording(el) === "Apply changes")?.props.onClick?.();
   expect(mutate).toHaveBeenLastCalledWith({ id: confirmation.id, version: 1, pinReview, answer: { action: "approve" } });
+});
+
+it("reports a client-side validation error and puts the raw detail behind a disclosure", async () => {
+  const raw = '[{"code":"invalid_union","path":["pinReview"]}]';
+  const error = Object.assign(new Error(raw), { code: "invalid_input" });
+  const settled = vi.fn();
+  report.mockClear();
+  sidebar.mockReturnValue({ threads: [] });
+  mutate.mockRejectedValueOnce(error);
+  const nodes = elements(ui.SettingsAsk({ ask: confirmation, unavailable: false, settled, defaultExpanded: true }));
+  nodes.find(el => el.type === "button" && wording(el) === "Apply changes")!.props.onClick!();
+  await Promise.resolve();
+  expect(report).toHaveBeenCalledExactlyOnceWith({ kind: "settings", id: confirmation.id, action: "apply", message: raw });
+  const [message, failed, details] = settled.mock.lastCall!;
+  const result = elements(ui.SettingsReceipt({ id: confirmation.id, message, error: failed, details }));
+  const paragraph = result.find(el => el.props.role === "alert" && el.type === "div");
+  expect(paragraph).toBeDefined();
+  expect(result.find(el => el.type === "p" && wording(el).includes("could not"))?.props.children).not.toContain(raw);
+  expect(result.find(el => el.type === "details" && !el.props.open && wording(el).includes(raw))).toBeDefined();
+});
+
+it("reports a server refusal without hiding its reason", async () => {
+  const refusal = Object.assign(new Error("That option is no longer offered."), { code: "conflict" });
+  report.mockClear();
+  mutate.mockRejectedValueOnce(refusal);
+  const nodes = elements(AskCard({ ask: plain }));
+  nodes.find(el => el.type === "button" && wording(el) === "Answer: Beta")!.props.onClick!();
+  await Promise.resolve();
+  expect(report).toHaveBeenCalledExactlyOnceWith({ kind: "ask", id: plain.id, action: "option-2", message: refusal.message });
+  rpcError.mockReturnValueOnce(refusal);
+  expect(elements(AskCard({ ask: plain })).some(el => el.props.role === "alert" && wording(el).includes(refusal.message))).toBe(true);
 });
 
 it("shows the exact configured rule before the user confirms a trust list", () => {

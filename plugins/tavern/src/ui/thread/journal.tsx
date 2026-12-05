@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { experimental_useRpcQuery, experimental_useRpcMutation, experimental_useAppPanel, useBbNavigate, useSdk, type ExperimentalThreadTabProps, type JsonValue } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcQuery, experimental_useAppPanel, useBbNavigate, useSdk, type ExperimentalThreadTabProps, type JsonValue } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "../rpc-input.ts";
 import { journalRpc, type JournalEdit, type JournalHistory, type JournalNotebookEntry as JournalEntry } from "../../server/journal-rpc.ts";
 import { closed as isDone } from "../../core/journal.ts";
 import { ExpandsMark, Glyph, IconButton, OverflowMenu, type MenuItem } from "../kit/glyphs.tsx";
@@ -86,7 +87,7 @@ export function JournalTab(props: ExperimentalThreadTabProps & { params: JsonVal
 function Notebook({ threadId, params }: ExperimentalThreadTabProps & { params: JsonValue | null }) {
   const query = experimental_useRpcQuery({ contract: journalRpc, method: "journal.get", input: { threadId } });
   const data = query.data && "history" in query.data ? query.data : undefined;
-  const edit = experimental_useRpcMutation({ contract: journalRpc, method: "journal.edit" });
+  const edit = useRpcMutation({ contract: journalRpc, method: "journal.edit" });
   const panel = experimental_useAppPanel();
   // Filter, open entries, the folds and scroll come back when the panel reopens on this thread (per device).
   const [filter, setFilter] = useRemembered<Filter>(`journal:${threadId}:filter`, "all", isFilter);

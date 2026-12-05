@@ -229,6 +229,8 @@
 .tv-record-actions:empty, .tv-inline-actions:empty { display: none; }
 .tv-inline-actions { justify-content: flex-end; }
 .tv-home-message-actions { justify-content: space-between; }
+.tv-home-toolbar { margin-inline-start: auto; min-inline-size: 0; }
+.tv-home-toolbar > .tv-home-replace-confirm { flex-basis: 100%; }
 .tv-highlight, .tv-ledger-filters button[aria-pressed="true"] { background: var(--tavern-you-fill); }
 .tavern { --tv-keeper-chip-width: 13.5rem; }
 .tv-room-row {

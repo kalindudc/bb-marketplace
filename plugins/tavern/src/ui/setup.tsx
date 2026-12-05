@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { experimental_usePluginId, experimental_useRpcMutation, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { experimental_usePluginId, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "./rpc-input.ts";
 import { setupOffered, setupRpc, type SetupStatus } from "../core/setup-rpc.ts";
 import "./settings.css";
 
@@ -34,8 +35,8 @@ export function SetupNoticeBody({ state, settings, importHref, onImport, start, 
 
 export function SetupNotice({ onImport }: { onImport?: () => void }) {
   const query = experimental_useRpcQuery({ contract: setupRpc, method: "setup.status", input: {} });
-  const start = experimental_useRpcMutation({ contract: setupRpc, method: "setup.start" });
-  const dismiss = experimental_useRpcMutation({ contract: setupRpc, method: "setup.notNow" });
+  const start = useRpcMutation({ contract: setupRpc, method: "setup.start" });
+  const dismiss = useRpcMutation({ contract: setupRpc, method: "setup.notNow" });
   const navigate = useBbNavigate();
   const plugin = experimental_usePluginId();
   if (!query.data) return query.error && <p role="alert">Could not load setup. <button type="button" className="btn" onClick={query.refetch}>Retry</button></p>;

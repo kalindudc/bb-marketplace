@@ -1,4 +1,5 @@
-import { experimental_copyToClipboard, experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
+import { experimental_copyToClipboard, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "./rpc-input.ts";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { z } from "zod";
 import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, type SettingChange,
@@ -40,9 +41,9 @@ const changed = ({ before, after }: SettingChange) => !sameSetting(before, after
 
 function TomlControls({ controls }: { controls: Ref<HTMLDetailsElement> }) {
   const [open, setOpen] = useViewValue<boolean>("toml", false);
-  const exportRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.export" });
-  const previewRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.preview" });
-  const importRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.import" });
+  const exportRpc = useRpcMutation({ contract: settingsRpc, method: "settings.export" });
+  const previewRpc = useRpcMutation({ contract: settingsRpc, method: "settings.preview" });
+  const importRpc = useRpcMutation({ contract: settingsRpc, method: "settings.import" });
   const [all, setAll] = useState(false);
   const [toml, setToml] = useState("");
   const [preview, setPreview] = useState<SettingsPreview>();
@@ -175,7 +176,7 @@ export function TavernSettings({ section }: { section?: SettingSection } = {}) {
     if (globalThis.location?.hash === "#tavern-import") openImport(importControls.current);
   }, []);
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.list", input: {} });
-  const checkPins = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.recheckPins" });
+  const checkPins = useRpcMutation({ contract: settingsRpc, method: "settings.recheckPins" });
   const [pinStatus, setPinStatus] = useState<{ text: string; error?: boolean }>();
   const [search, setSearch] = useViewValue<string>("search", "", !!section);
   const [changedOnly, setChangedOnly] = useViewValue<boolean>("changed-only", false, !!section);
@@ -192,7 +193,7 @@ export function TavernSettings({ section }: { section?: SettingSection } = {}) {
   const [draft, setDraft] = useState(readDraft);
   const [focusAsk, setFocusAsk] = useState<string>();
   const [revision, setRevision] = useState(0);
-  const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.writeDraft" });
+  const mutation = useRpcMutation({ contract: settingsRpc, method: "settings.writeDraft" });
   const searchBox = useRef<HTMLInputElement>(null);
   const id = useId();
   const rows = groupedSettings(query.data ?? [], search, changedOnly);

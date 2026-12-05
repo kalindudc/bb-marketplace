@@ -1,4 +1,5 @@
-import { experimental_useRpcMutation, experimental_useSidebarThreads, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { experimental_useSidebarThreads, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "../rpc-input.ts";
 import { useId, useState } from "react";
 import { homeRpc } from "../../server/rpc.ts";
 import { compareStanding } from "../../core/needs.ts";
@@ -16,7 +17,7 @@ function StartHome({ unavailable }: { unavailable: boolean }) {
   const { projects, status } = experimental_useSidebarThreads();
   const [projectId, setProjectId] = useState("");
   const project = useId();
-  const mutation = experimental_useRpcMutation({ contract: homeRpc, method: "home.start" });
+  const mutation = useRpcMutation({ contract: homeRpc, method: "home.start" });
   return <section className="tv-home-card tv-surface-section">
     <h2>Start the home Keeper</h2>
     <p>Choose the project that will host the Keeper for new goals and ravens.</p>
@@ -37,10 +38,10 @@ function StartHome({ unavailable }: { unavailable: boolean }) {
 }
 
 export function ReplaceHomeKeeper({ standing, unavailable }: { standing: NonNullable<HomeView["standing"]>; unavailable: boolean }) {
-  const mutation = experimental_useRpcMutation({ contract: homeRpc, method: "home.replace" });
+  const mutation = useRpcMutation({ contract: homeRpc, method: "home.replace" });
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState("");
-  return confirm ? <div className="tv-page-stack" role="group" aria-label="Confirm replacing the home Keeper">
+  return confirm ? <div className="tv-page-stack tv-home-replace-confirm" role="group" aria-label="Confirm replacing the home Keeper">
     <p>Tavern archives {standing.keeper.name} after starting a new Keeper with a fresh name. The new Keeper reads the home notes and open work. Ravens and quests stay in place.</p>
     {problem && <p role="alert">{problem}</p>}
     <div className="tv-inline-actions">
@@ -92,11 +93,11 @@ export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, 
     <section className="tv-surface-section" aria-labelledby="tv-home-goal">
       <h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>
       <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal}
-        homeActions={!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />} />
+        homeActions={<div className="tv-inline-actions tv-home-toolbar">
+          {!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />}
+          <ReplaceHomeKeeper key={keeper.threadId} standing={standing} unavailable={unavailable} />
+        </div>} />
       {(standing.paused || standing.state === "Keeper archived") && <p><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></p>}
-      <div className="tv-inline-actions">
-        <ReplaceHomeKeeper key={keeper.threadId} standing={standing} unavailable={unavailable} />
-      </div>
     </section>
     <div className="tv-room-grid">
       <div className="tv-page-stack">

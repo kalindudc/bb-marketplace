@@ -1,4 +1,5 @@
-import { experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "../rpc-input.ts";
 import { useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { notesRpc } from "../../core/notes-rpc.ts";
@@ -21,7 +22,7 @@ function NoteBody({ note: { questId, owner, key } }: { note: NoteMetadata }) {
 export function NoteRow({ note, canResend }: { note: NoteMetadata; canResend: boolean }) {
   const [open, setOpen] = useState(false);
   const [warning, setWarning] = useState<string>();
-  const send = experimental_useRpcMutation({ contract: notesRpc, method: "notes.resend" });
+  const send = useRpcMutation({ contract: notesRpc, method: "notes.resend" });
   return <li>
     <details className="tv-detail-fold" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary tabIndex={0}><strong data-content>{note.title}</strong></summary>

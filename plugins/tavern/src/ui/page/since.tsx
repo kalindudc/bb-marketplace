@@ -1,4 +1,5 @@
-import { experimental_useAppPanel, experimental_useRpcMutation, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { useRpcMutation } from "../rpc-input.ts";
 import { useViewValue } from "../view-state.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { historyDayBreak } from "../../core/since.ts";
@@ -68,7 +69,7 @@ function EarlierFold({ questId, through, offset, count, previous }: {
 
 export function Since({ questId }: { questId?: QuestId }) {
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "since.list", input: questId ? { questId } : {} });
-  const mark = experimental_useRpcMutation({ contract: surfacesRpc, method: "since.markRead" });
+  const mark = useRpcMutation({ contract: surfacesRpc, method: "since.markRead" });
   return <section className="tv-surface-section tv-since" aria-label="Since you looked"
     id={questId ? undefined : "tv-room-since"} tabIndex={questId ? undefined : -1}>
     <header className="tv-col-head"><h2>Since you looked</h2>
