@@ -32,6 +32,25 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
   }
 });
 
+it("backfills names and slugs without changing existing quest titles", async () => {
+  const { bb, harness } = createFakePluginHost();
+  try {
+    const db = bb.storage.database();
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, 31)]);
+    const title = "Propose exactly two distinct title options for this guide";
+    db.prepare("INSERT INTO quests (quest_id, kind, title, short_name, mandate, state) VALUES (?, ?, ?, ?, ?, 'open')")
+      .run("qst_prior", "quest", title, title.toLowerCase().replaceAll(" ", "-"), title);
+    openDatabase(bb.storage);
+    const saved = db.prepare("SELECT title, name, short_name AS slug FROM quests WHERE quest_id = 'qst_prior'");
+    expect(saved.get()).toEqual({ title, name: "Propose exactly two distinct", slug: "propose-exactly-two-distinct" });
+    db.prepare("UPDATE quests SET name = 'Custom name', short_name = 'custom-name'").run();
+    openDatabase(bb.storage);
+    expect(saved.get()).toEqual({ title, name: "Custom name", slug: "custom-name" });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
 it("keeps the initial migration hashes as an append-only prefix", () => {
   expect(MIGRATIONS.slice(0, 13).map((sql) => createHash("sha256").update(sql).digest("hex")))
     .toMatchSnapshot();

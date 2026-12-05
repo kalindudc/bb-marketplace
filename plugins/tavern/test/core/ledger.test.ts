@@ -9,7 +9,7 @@ import { writePlan } from "../../src/store/plans.ts";
 import { createQuest } from "../../src/store/quests.ts";
 
 it("retains waiting ravens, home notes and all 50 open quest ids in the handoff ceiling", () => {
-  const home = { kind: "home", questId: newQuestId(), shortName: "home", title: "Home", mandate: "Lead", state: "open", outpostId: null } as const;
+  const home = { kind: "home", questId: newQuestId(), name: "Home", shortName: "home", title: "Home", mandate: "Lead", state: "open", outpostId: null } as const;
   const open = Array.from({ length: 50 }, (_, index) => ({ ...home, questId: newQuestId(), kind: index % 3 ? "quest" as const : "outpost" as const,
     title: "🌿".repeat(80) + "\nMore" }));
   const message = firstHomeMessage(home, [{ id: "remember", text: "Read before routing" }], open,

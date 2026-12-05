@@ -36,7 +36,7 @@ it("notches the current journal step and aggregates past twenty without losing c
 it("opens BB’s chat by quest and routes the fallback and direct jump to the current holder", () => {
   const standing: SurfaceStanding = {
     keeper: { name: "Wren", threadId: "thr_new", revision: 2, questId: "qst_fixture" },
-    quest: { kind: "quest", questId: "qst_fixture", title: "Fixture", shortName: "fixture", mandate: "Review",
+    quest: { kind: "quest", questId: "qst_fixture", title: "Fixture", name: "Fixture", shortName: "fixture", mandate: "Review",
       outpostId: null, state: "open" },
     keeperUpdatedAt: null, liveness: "Idle", state: "On track", closed: false, paused: false, openAsks: 0, oldestAt: null,
     keeperFailed: false, keeperActive: false, openSteps: false, blockedSteps: 0, lastActivityAt: 0, blockedMinutes: 60, quiet: false,

@@ -6,6 +6,7 @@ export type QuestState = "open" | "closed";
 export interface Quest {
   questId: QuestId;
   kind: QuestKind;
+  name: string;
   shortName: string;
   title: string;
   mandate: string;

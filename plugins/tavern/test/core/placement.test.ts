@@ -10,15 +10,15 @@ const place = (value: unknown, context: Parameters<typeof placementFor>[1] & { j
 const rule = { id: "machines", jobs: ["smith", "warden"], projects: ["proj_fixture"],
   environmentProvider: "fixture-checkout", environmentInputs: { checkout: "{branch}" },
   machineProvider: "fixture-compute", machineInputs: { size: "small" }, model: "test/model" };
-const context = { projectId: "proj_fixture", questId: "qst_fixture", name: "Rook", primaryHostId: "host_main" };
+const context = { projectId: "proj_fixture", questId: "qst_fixture", questShortName: "field-report", name: "Rook", primaryHostId: "host_main" };
 
 it("chooses the first enabled rule that matches the job and project", () => {
   const rules = [{ ...rule, id: "off", enabled: false }, { ...rule, id: "wrong-project", projects: ["proj_other"] },
     { ...rule, id: "wrong-job", jobs: ["ranger"] }, rule, { ...rule, id: "later" }];
-  expect(place(rules, { ...context, job: "smith" })).toEqual({ rule: "machines", branch: "tavern/qst_fixture-rook",
+  expect(place(rules, { ...context, job: "smith" })).toEqual({ rule: "machines", branch: "tavern/qst_fixture-field-report-rook",
     model: "test/model", remote: true, environment: { type: "provider", environmentProviderId: "fixture-checkout",
       machine: { type: "new", machineProviderId: "fixture-compute", inputs: { size: "small" } },
-      inputs: { checkout: "tavern/qst_fixture-rook" } } });
+      inputs: { checkout: "tavern/qst_fixture-field-report-rook" } } });
   expect(place(rules, { ...context, job: "wanderer" })).toBeUndefined();
 });
 
@@ -26,7 +26,7 @@ it("fills a Warden's provider input with the placed maker's branch, never its ow
   const { machineProvider, machineInputs, ...local } = rule;
   expect(place([{ ...local, environmentInputs: { branch: ["{branch}", "{base}"] } }],
     { ...context, job: "warden", makerBranch: "scratch/smith" })?.environment).toEqual({
-    type: "provider", environmentProviderId: "fixture-checkout", inputs: { branch: ["tavern/qst_fixture-rook", "scratch/smith"] },
+    type: "provider", environmentProviderId: "fixture-checkout", inputs: { branch: ["tavern/qst_fixture-field-report-rook", "scratch/smith"] },
     machine: { type: "existing", hostId: "host_main" },
   });
   expect(() => place([rule], { ...context, job: "warden", makerBranch: "scratch/smith" })).toThrow(/\{base\}/);

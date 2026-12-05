@@ -10,6 +10,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 - Tavern’s rail opens Needs you, one queue for open asks and settings confirmations. Thread rows show a class icon and the Keeper’s quest state. Each quest has its own space for its goal, journal trail, open asks and current Keeper.
 - Keepers and workers get a fresh view of their quest on each local Pi call, even after compaction. Wakes carry a snapshot for remote workers, and approved calls can be recovered by ID without spending a second approval.
+- Give each quest a short name, or let Tavern derive one from the goal. The goal still titles its Keeper thread and leads the quest page.
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.
 - Guard GitHub and GitLab through their own adapters, or configure another forge and your own send tools. Tavern records draft changes and shows whether a held merge's head matches a recorded check.
 - Send notes to the home Keeper from a message, the CLI or a trusted chat adapter. Answer current plain asks in the raven’s Slack thread. Exact-act approvals still stay in bb.
@@ -20,7 +21,8 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
-- Needs you keeps the quest title, question and answer together, and shows the target of a held production command before you expand it. Quest pages lead with the goal, show the Keeper’s last activity, and use the journal trail to distinguish work in progress from work still to go. The Home Keeper has its own sidebar entry.
+- Thread metadata stays on one line. Keeper rows show only the quest state, and worker rows show a compact name and state.
+- Needs you keeps the short quest name, question and answer together, and shows the target of a held production command before you expand it. Quest pages lead with the goal, show the Keeper’s last activity, and use the journal trail to distinguish work in progress from work still to go. The Home Keeper has its own sidebar entry.
 - Keepers keep their class shield when a quest needs you, is blocked or is paused. A replacement thread uses the quest title, and the former Keeper has an outlined shield.
 - The GitHub guard holds review-thread replies and resolves made through `gh api`.
 - Tavern posts the reason when a raven is set aside and relays Keeper responses to follow-ups and answers in the raven's own Slack thread.

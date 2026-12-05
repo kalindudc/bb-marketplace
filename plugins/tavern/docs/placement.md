@@ -19,7 +19,7 @@ Keepers normally hire workers on BB's main host. To use another checkout provide
 
 Use the IDs and inputs shown by `bb environment providers --json` and `bb machine providers --json`, not the display names. Omit `machineProvider` and `machineInputs` to run on BB's main host. Never put credentials in these inputs. Omit unused inputs rather than setting them to `null`, which TOML cannot preserve. A rule can set an optional Pi `model`. A model the Keeper specifies at hire time takes precedence.
 
-For providers that accept a branch name, `{branch}` expands to `tavern/<quest>-<worker>` in environment inputs. Without that input, the provider chooses the branch name. When hiring a Warden to check a placed maker, pass the maker thread as `maker`. Use `{base}` in the Warden rule's environment inputs to pass the maker's branch to the provider, and wait for its branch to sync first if the provider requires that. The two workers need separate checkouts.
+For providers that accept a branch name, `{branch}` expands to `tavern/<quest-id>-<short-quest-slug>-<worker>` in environment inputs. Without that input, the provider chooses the branch name. When hiring a Warden to check a placed maker, pass the maker thread as `maker`. Use `{base}` in the Warden rule's environment inputs to pass the maker's branch to the provider, and wait for its branch to sync first if the provider requires that. The two workers need separate checkouts.
 
 ```sh
 bb tavern placement check --job smith --project proj_example

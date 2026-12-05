@@ -49,14 +49,16 @@ async function fixture(rules = [rule]) {
 it("previews without spawning, then binds a new-machine worker before execution and records the remote posture", async () => {
   const f = await fixture([remote]);
   try {
-    const preview = await f.harness.behavior.runCli(["placement", "check", "--job", "smith", "--project", "proj_test"]);
+    const preview = await f.harness.behavior.runCli(["placement", "check", "--job", "smith", "--project", "proj_test",
+      "--quest", f.questId, "--name", "Fen"]);
     expect(preview.exitCode).toBe(0);
-    expect(JSON.parse(preview.stdout!)).toMatchObject({ rule: "fixture", environment: { machine: { type: "new" } } });
+    expect(JSON.parse(preview.stdout!)).toMatchObject({ rule: "fixture", branch: `tavern/${f.questId}-test-fen`,
+      environment: { machine: { type: "new" } } });
     await expect(f.call("hire", { job: "smith", brief: "Make", environment: "" })).rejects.toThrow(/environment/);
     expect(f.spawn).not.toHaveBeenCalled();
     await f.call("hire", { job: "smith", name: "Fen", brief: "Make" });
     expect(f.spawn.mock.calls[0][0].environment).toMatchObject({ type: "provider", machine: {
-      type: "new", machineProviderId: "fixture-machine" }, inputs: { branch: `tavern/${f.questId}-fen` } });
+      type: "new", machineProviderId: "fixture-machine" }, inputs: { branch: `tavern/${f.questId}-test-fen` } });
     const detail = f.db.prepare("SELECT detail FROM history WHERE kind = 'worker-hired'").pluck().get();
     expect(detail).toMatch(/placed by rule fixture.*held by the machine's own policy/);
     expect(f.hostRpc).not.toHaveBeenCalled();

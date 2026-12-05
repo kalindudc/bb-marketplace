@@ -5,6 +5,7 @@ import type { Asks } from "./asks.ts";
 import { cardTag } from "./authority-rpc.ts";
 import type { Authority } from "./guard/route.ts";
 import type { QuestId } from "../core/ids.ts";
+import { questName } from "../core/quest-name.ts";
 import { STANDINGS } from "../core/standing.ts";
 import { ASKS_TAG, SURFACES_TAG } from "../core/surfaces-rpc.ts";
 export { ASKS_TAG } from "../core/surfaces-rpc.ts";
@@ -39,7 +40,7 @@ const scope = z.strictObject({ questId: questId.optional() });
 const questState = z.enum(["open", "closed"]);
 const started = {
   quest: z.object({
-    questId, kind: z.enum(["home", "quest", "outpost"]), shortName: z.string(), title: z.string(),
+    questId, kind: z.enum(["home", "quest", "outpost"]), name: z.string(), shortName: z.string(), title: z.string(),
     mandate: z.string(), outpostId: questId.nullable(), state: questState,
   }),
   keeper: z.object({ questId, threadId: z.string(), name: z.string(), revision: z.number() }),
@@ -48,7 +49,7 @@ const started = {
 export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement) {
   const contract = defineRpcContract({
     "quest.start": {
-      input: z.strictObject({ goal: z.string().trim().min(1), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional() }),
+      input: z.strictObject({ goal: z.string().trim().min(1), name: questName.optional(), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional() }),
       output: z.object(started),
     },
     "quest.replaceKeeper": {

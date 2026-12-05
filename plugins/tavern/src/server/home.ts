@@ -93,15 +93,15 @@ export function createHome(
     ], recommendation: 1, meanwhile: "Nothing changes before you choose." }, effect);
   }
 
-  function startWork(threadId: ThreadId, input: { goal?: string; charter?: string; projectId?: string; outpostId?: QuestId; ravenId?: string }) {
+  function startWork(threadId: ThreadId, input: { goal?: string; name?: string; charter?: string; projectId?: string; outpostId?: QuestId; ravenId?: string }) {
     const home = requireHome(threadId);
     const projectId = input.projectId ?? questProject(db, home.questId);
     if (!projectId) throw new Error("Pass a bb project ID.");
     if (input.goal && !input.charter) {
-      return quests.startManaged({ kind: "quest", goal: input.goal, projectId, outpostId: input.outpostId, startedBy: threadId,
+      return quests.startManaged({ kind: "quest", goal: input.goal, name: input.name, projectId, outpostId: input.outpostId, startedBy: threadId,
         ravenId: input.ravenId });
     }
-    if (input.charter && !input.goal && !input.outpostId && !input.ravenId) {
+    if (input.charter && !input.goal && !input.name && !input.outpostId && !input.ravenId) {
       return propose(threadId, { kind: "open-outpost", projectId, charter: input.charter },
         "Open this outpost?", input.charter, "Open it");
     }

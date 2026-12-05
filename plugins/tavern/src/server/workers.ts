@@ -100,7 +100,8 @@ export function createWorkers(
     const reasoning = options[`${input.job}Reasoning`].trim();
     quests.keeperQuest(threadId);
     if (deliveryHeld(db, questId)) throw new Error("This quest is paused.");
-    if (readQuest(db, questId)?.state === "closed") throw new Error("This quest is closed.");
+    const quest = readQuest(db, questId);
+    if (!quest || quest.state === "closed") throw new Error("This quest is closed.");
     const party = db.prepare<[QuestId], { name: string; state: string; placementRule: string | null }>(
       "SELECT name, state, placement_rule AS placementRule FROM workers WHERE quest_id = ?",
     ).all(questId);
@@ -110,8 +111,8 @@ export function createWorkers(
     }
     const placedNames = party.filter(({ placementRule }) => placementRule !== null).map(({ name }) => name);
     const name = input.name?.trim() || pickWorkerName([...party, ...unbound].map(({ name }) => name));
-    const placement = rule && placementFor(rule, { questId, name, primaryHostId, makerBranch });
-    if (placement && (placedNames.some(used => placementBranch(questId, used) === placement.branch) ||
+    const placement = rule && placementFor(rule, { questId, questShortName: quest.shortName, name, primaryHostId, makerBranch });
+    if (placement && (placedNames.some(used => placementBranch(questId, quest.shortName, used) === placement.branch) ||
         unbound.some(hire => hire.placement?.branch === placement.branch))) {
       throw new Error("A placed worker already used this branch. Choose a different worker name.");
     }

@@ -77,7 +77,7 @@ try {
     const records = readGuardRecords(grantDirectory(scratch.labDataDir, id));
     assert.deepEqual(records.map(({ match, decision }) => [match.kind, decision]), [["production", "held"]]);
     const environment = await json("environment", "show", thread.environmentId);
-    assert.equal(environment.branchName, `tavern/${quest.questId}-${name.toLowerCase()}`);
+    assert.equal(environment.branchName, `tavern/${quest.questId}-placement-fixture-${name.toLowerCase()}`);
     return { id, path: String(environment.path), branch: String(environment.branchName) };
   }
   const smith = await hire("smith", "Fen", "fixture-placement-make");

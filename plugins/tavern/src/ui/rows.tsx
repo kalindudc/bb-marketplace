@@ -20,19 +20,24 @@ export function rowMark(row: RowIdentity, now: number) {
   const { job, standing, former, descendant } = row;
   const projected = projectStanding({ ...standing, now });
   const lead = !descendant && (job === "keeper" || job === "home-keeper");
+  const { name, title } = standing.quest;
   const label = [
     `${former ? "Former " : ""}${CLASS_ICON[job].label}${lead ? ` ${standing.keeper.name}` : ""}${descendant ? " subthread" : ""}`,
-    standing.quest.title,
-    lead && !former ? standingLabel(projected, standing.oldestAt, now) : "",
+    !lead && name !== title ? name : "",
+    title,
+    !former ? standingLabel(projected, standing.oldestAt, now) : "",
   ].filter(Boolean).join(" · ");
   const mark = !lead ? undefined : former ? "former"
     : projected.state === "Needs you" ? (projected.paused ? "needs-held" : "needs")
     : projected.state === "Blocked" ? (projected.paused ? "blocked-held" : "blocked")
     : projected.state === "Paused" ? "paused"
     : projected.state === "Done" ? "done" : undefined;
-  return { icon: rowIcon(job, mark), label,
-    text: lead && !former ? `${standing.quest.title} · ${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && projected.state !== "Done" ? " ‖" : ""}`
-      : standing.quest.title };
+  const state = former ? "Former" : `${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && projected.state !== "Done" ? " ‖" : ""}`;
+  const suffix = ` · ${state}`;
+  const room = 24 - suffix.length;
+  const characters = [...name];
+  const compact = characters.length > room ? `${characters.slice(0, room - 1).join("").trimEnd()}…` : name;
+  return { icon: rowIcon(job, mark), label, text: lead ? state : `${compact}${suffix}` };
 }
 
 function RowBatch({ ids, write }: { ids: string[]; write: Write }) {
@@ -104,7 +109,9 @@ export function registerRows(app: PluginAppBuilder) {
     id: "tavern-standing", useData: () => useSyncExternalStore(subscribers, () => metadata, () => metadata),
     component: ({ thread, data }) => {
       const row = data.get(thread.id);
-      return row ? <span title={row.label} aria-label={row.label}>{row.text}</span> : null;
+      return row ? <span title={row.label} aria-label={row.label} style={{
+        display: "inline-block", minWidth: 0, maxWidth: "min(24ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+      }}>{row.text}</span> : null;
     },
   });
 }

@@ -80,6 +80,27 @@ it("registers the Keeper and writes history before the first dispatch reaches th
   }
 });
 
+it("accepts an explicit CLI name while retaining the goal as the title", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  registerTavern(bb, TAVERN);
+  try {
+    harness.sdk.stub("threads.get", async ({ threadId }) => ({ ...keeper, id: threadId }));
+    const goal = "Compare two documentation drafts and recommend a title";
+    for (const name of ["a".repeat(33), "Not/a name", "Two\nlines"]) {
+      const invalid = await harness.behavior.runCli(["start", goal, "--thread", keeper.id, "--name", name]);
+      expect(invalid.exitCode).not.toBe(0);
+      expect(invalid.stderr).toContain("plain words");
+    }
+    const result = await harness.behavior.runCli(["start", goal, "--thread", keeper.id, "--name", "Readme options", "--json"]);
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout!)).toMatchObject({
+      quest: { title: goal, name: "Readme options", shortName: "readme-options" },
+    });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
 it("adopts only an unassigned Pi thread; a worker and another Keeper cannot be adopted", async () => {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
   const db = registerTavern(bb, TAVERN);

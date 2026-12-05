@@ -54,7 +54,7 @@ function useQuestList(needs: NeedsView | undefined) {
 }
 
 function navWording(row: SurfaceStanding) {
-  return `${row.quest.title} · ${row.state}${row.paused && row.state !== "Paused" && row.state !== "Done" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
+  return `${row.quest.name} · ${row.state}${row.paused && row.state !== "Paused" && row.state !== "Done" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
 }
 
 export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string }) {
@@ -63,7 +63,7 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
   const rows = (entries: SurfaceStanding[]) => <ul>{entries.map(row => <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-quest-link">
       <StateMark state={row.state} />
-      <span><strong>{row.quest.title}</strong><span className="tv-nav-detail">
+      <span><strong title={row.quest.title}>{row.quest.name}</strong><span className="tv-nav-detail">
         <StateWord state={row.state} /> <HeldTag {...row} />
       </span></span>
       {row.openAsks > 0 && <span className="tv-nav-asks">{row.openAsks} {row.openAsks === 1 ? "ask" : "asks"}</span>}

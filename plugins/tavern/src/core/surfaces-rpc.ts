@@ -16,7 +16,7 @@ const questKind = z.enum(["home", "quest", "outpost"]);
 const item = z.object({ id: z.string(), text: z.string() });
 const standing = z.object({
   quest: z.object({
-    questId, kind: questKind, shortName: z.string(), title: z.string(), mandate: z.string(),
+    questId, kind: questKind, name: z.string(), shortName: z.string(), title: z.string(), mandate: z.string(),
     outpostId: questId.nullable(), state: z.enum(["open", "closed"]),
   }),
   keeper: z.object({ questId, threadId, name: z.string(), revision: z.number() }),

@@ -1,5 +1,8 @@
 import { cliCommand, defineCli, PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId } from "../core/ids.ts";
+import { questName } from "../core/quest-name.ts";
+import type { Database } from "../store/db.ts";
+import { readQuest } from "../store/quests.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import type { Asks } from "./asks.ts";
@@ -15,7 +18,7 @@ import type { SettingsStore } from "./settings/store.ts";
 import type { ForgeService } from "./forges/state.ts";
 import type { Ravens } from "./ravens/reader.ts";
 
-export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
+export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
   quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
@@ -81,7 +84,9 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
             const rule = matchingPlacement(settings.read().placementRules, workerJob, project);
             if (!rule) return { exitCode: 0, stdout: JSON.stringify({ rule: null, message: "No placement rule matched; normal local hiring applies." }) };
             const primaryHostId = rule.machineProvider ? null : (await bb.sdk.system.config()).primaryHostId;
-            const placement = placementFor(rule, { primaryHostId, questId: quest ?? "qst_preview", name: name ?? workerJob, makerBranch: base });
+            const questShortName = quest ? readQuest(db, quest as QuestId)?.shortName : undefined;
+            const placement = placementFor(rule, { primaryHostId, questId: quest ?? "qst_preview", questShortName: questShortName ?? "quest",
+              name: name ?? workerJob, makerBranch: base });
             return { exitCode: 0, stdout: JSON.stringify(placement, null, 2) };
           } catch (error) {
             throw new PluginCliError(error instanceof Error ? error.message : String(error));
@@ -148,15 +153,18 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
         options: {
           project: { type: "string", description: "Project ID for a new Keeper thread" },
           thread: { type: "string", description: "Existing Pi thread ID to adopt, instead of spawning" },
+          name: { type: "string", description: "Short quest name: plain words, at most 32 characters" },
           json: { type: "boolean", description: "Return the quest and Keeper as JSON" },
         },
         async run({ positionals: { goal }, options }, context) {
           if (context.threadId) throw new PluginCliError("Start a quest from outside an agent thread.", { code: "forbidden" });
+          const name = questName.optional().safeParse(options.name);
+          if (!name.success) throw new PluginCliError(name.error.issues[0].message, { code: "invalid_name" });
           const { quest, keeper } = await quests.start({
-            goal, threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
+            goal, name: name.data, threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
           });
           return { exitCode: 0, stdout: options.json ? JSON.stringify({ quest, keeper })
-            : `Started ${quest.title} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.` };
+            : `Started ${quest.name} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.` };
         },
       }),
       replace: cliCommand({

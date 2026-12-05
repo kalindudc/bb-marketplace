@@ -126,7 +126,7 @@ export function registerTavern(
   const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
   registerRavenRpc(bb, ravens);
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
-  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges);
+  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);

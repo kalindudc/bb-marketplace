@@ -305,4 +305,7 @@ export const MIGRATIONS = [
   `ALTER TABLE workers ADD COLUMN placement_rule TEXT;
   ALTER TABLE verdicts ADD COLUMN tree_sha TEXT;`,
   `ALTER TABLE slot_holders ADD COLUMN deleted_at INTEGER;`,
+  `ALTER TABLE quests ADD COLUMN name TEXT NOT NULL DEFAULT '';
+  UPDATE quests SET name = tavern_derive_quest_name(title);
+  UPDATE quests SET short_name = tavern_quest_slug(name);`,
 ] as const;

@@ -8,7 +8,7 @@ export function compareAsks<T extends Timed & { questId: string }>(a: T, b: T) {
   return a.createdAt - b.createdAt || a.questId.localeCompare(b.questId) || a.id.localeCompare(b.id);
 }
 
-export function projectNeeds<A extends Timed & { questId: string }, S extends Timed, Q extends QuestStanding>(
+export function projectNeeds<A extends Timed & { questId: string }, S extends Timed, Q extends QuestStanding & { quest: { name: string } }>(
   asks: readonly A[], settings: readonly S[], standings: readonly Q[],
 ) {
   const sorted = [
@@ -16,7 +16,7 @@ export function projectNeeds<A extends Timed & { questId: string }, S extends Ti
     ...settings.map(item => ({ id: item.id, createdAt: item.createdAt, kind: "settings" as const, item, questId: "" })),
   ].sort(compareAsks);
   const counts = new Map<string, number>();
-  const quests = new Map(standings.map(row => [row.quest.questId, row.quest.title]));
+  const quests = new Map(standings.map(row => [row.quest.questId, row.quest.name]));
   const hidden = new Map<string, { questId: string; name: string; first: string; count: number }>();
   const queue = [];
   for (const { kind, item, questId } of sorted) {

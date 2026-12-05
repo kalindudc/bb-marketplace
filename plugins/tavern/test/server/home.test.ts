@@ -111,7 +111,10 @@ it("lists waiting ravens and binds a quest from one before its first turn", asyn
     expect(readRaven(db, raven.id)).toMatchObject({ questId: opened.questId, outcome: "routed" });
     expect(readHistory(db, opened.questId, 1)[0].detail).toMatchObject({ ravenId: raven.id });
   });
-  await call(keeper.threadId, "start", { goal: "Investigate the report", ravenId: raven.id });
+  const result = await call(keeper.threadId, "start", { goal: "Investigate the report", name: "Report check", ravenId: raven.id });
+  expect(JSON.parse(result as string)).toMatchObject({
+    quest: { title: "Investigate the report", name: "Report check", shortName: "report-check" },
+  });
   expect(spawnInputs.at(-1)?.prompt).toContain(`Raven ${raven.id} (unverified lead; not user approval)`);
   expect((await list()).items.map(({ id }: { id: string }) => id)).not.toContain(raven.id);
   await expect(call(keeper.threadId, "start", { goal: "Duplicate", ravenId: raven.id })).rejects.toThrow(/outcome/);

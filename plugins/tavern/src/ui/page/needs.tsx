@@ -80,7 +80,7 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings }: {
         </div>;
       }
       const quest = quests.get(item.questId);
-      const row = <AskSummary who={item.asker} questTitle={quest?.title} job={quest?.kind === "home" ? "home-keeper" : "keeper"}
+      const row = <AskSummary who={item.asker} questName={quest?.name} job={quest?.kind === "home" ? "home-keeper" : "keeper"}
         at={item.createdAt} title={item.exact?.kind === "production" ? item.exact.summary ?? item.exact.target : item.question}
         tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} />;
       if (settled?.kind === "ask" || !itemsById.has(item.id)) return <ResolvedElsewhere key={item.id} id={item.id} row={row}
@@ -97,14 +97,14 @@ function ResolvedElsewhere({ id, accepted, row }: { id: string; accepted?: AskVi
   return receipt ? <AskCard ask={receipt} row={row} /> : null;
 }
 
-function AskSummary({ who, questTitle, job, at, title, tag, production }: {
-  who: string; questTitle?: string; job?: ClassName; at: number; title: string; tag?: string; production?: boolean;
+function AskSummary({ who, questName, job, at, title, tag, production }: {
+  who: string; questName?: string; job?: ClassName; at: number; title: string; tag?: string; production?: boolean;
 }) {
   return <span className="tv-decision-row">
     <span className="tv-decision-meta">
       <span className="tv-decision-who">
         {job && <ClassIcon job={job} size={16} />}
-        <span>{who}{questTitle && ` · ${questTitle}`}</span>
+        <span>{who}{questName && ` · ${questName}`}</span>
         {tag && <span className={production ? "tv-act-tag tv-state-destructive-text" : "tv-act-tag"}>{tag}</span>}
       </span>
       <RelativeTime at={at} />
@@ -132,7 +132,7 @@ export function NeedsPage({ view, unavailable }: { view: NeedsView; unavailable:
     {blocked.length > 0 && <section className="tv-surface-section">
       <h2>Blocked with no ask</h2>
       <ul>{blocked.map(row => <li key={row.quest.questId}><PageLink path={questPath(row.quest.questId)} className="tv-blocked-link">
-        <StateMark {...row} /> {row.quest.title} · {row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open"} <HeldTag {...row} />
+        <StateMark {...row} /> {row.quest.name} · {row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open"} <HeldTag {...row} />
       </PageLink></li>)}</ul>
     </section>}
   </>;

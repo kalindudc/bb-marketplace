@@ -9,7 +9,7 @@
 
 *How a quest works*
 
-Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. In a project context the project flag can be omitted. To give a non-running Pi thread a quest, use `--thread <thread-id>` instead. Tavern will not adopt a thread that already has a role on a quest. In Settings, **Default job for a new thread** can give a new Pi thread its own quest on your first message. The default is None.
+Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. Add `--name "Short name"` for the name shown in compact lists. Use plain words, at most 32 characters. Tavern otherwise takes up to 28 characters from the start of the title, which still shows the first line of the goal. In a project context the project flag can be omitted. To give a non-running Pi thread a quest, use `--thread <thread-id>` instead. Tavern will not adopt a thread that already has a role on a quest. In Settings, **Default job for a new thread** can give a new Pi thread its own quest on your first message. The default is None.
 
 The [home Keeper](home.md) can also start quests and propose outposts.
 

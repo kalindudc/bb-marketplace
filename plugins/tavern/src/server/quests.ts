@@ -28,8 +28,8 @@ import { requireBytes } from "./limit-settings.ts";
 import { ravenLead } from "../core/raven.ts";
 import { ravenPending, readRaven, routeRaven } from "../store/ravens.ts";
 
-type Start = { goal: string; projectId?: string; threadId?: string };
-type ManagedStart = { goal: string; projectId: string; kind: QuestKind; startedBy?: ThreadId; outpostId?: QuestId; openingAskId?: string; ravenId?: string };
+type Start = { goal: string; name?: string; projectId?: string; threadId?: string };
+type ManagedStart = { goal: string; name?: string; projectId: string; kind: QuestKind; startedBy?: ThreadId; outpostId?: QuestId; openingAskId?: string; ravenId?: string };
 export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: string }[]; notDone: string };
 
 export function createQuestService(
@@ -44,30 +44,29 @@ export function createQuestService(
     return quest;
   }
 
-  function bind(threadId: ThreadId, projectId: string | null, goal: string, launch?: ManagedStart) {
+  function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: ManagedStart) {
     return db.transaction(() => {
       if (resolveThreadIdentity(db, threadId)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
       }
-      const name = pickKeeperName(keeperNameUses(db), null);
+      const keeperName = pickKeeperName(keeperNameUses(db), null);
       const at = now();
       const kind = launch?.kind ?? "quest";
       const title = kind === "home" ? "Tavern home" : withinBytes(goal.split("\n", 1)[0], 200);
-      const shortName = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "quest";
       const quest = createQuest(db, {
-        kind, title, shortName, mandate: goal, keeper: { name, threadId }, projectId,
+        kind, title, name, mandate: goal, keeper: { name: keeperName, threadId }, projectId,
         outpostId: launch?.outpostId, openingAskId: launch?.openingAskId,
       }, at);
       if (launch?.ravenId && !routeRaven(db, launch.ravenId, quest.questId))
         throw new Error("The raven already has an outcome.");
       appendHistory(db, { questId: quest.questId, at, kind: launch ? `${kind}-started` : "quest-adopted",
-        detail: { threadId, name, ...(launch?.startedBy && { startedBy: launch.startedBy }),
+        detail: { threadId, name: keeperName, ...(launch?.startedBy && { startedBy: launch.startedBy }),
           ...(launch?.openingAskId && { askId: launch.openingAskId }), ...(launch?.ravenId && { ravenId: launch.ravenId }) } });
       return { quest, keeper: readSlot(db, quest.questId)! };
     }).immediate();
   }
 
-  async function start({ goal, projectId, threadId }: Start) {
+  async function start({ goal, name, projectId, threadId }: Start) {
     const body = goal.trim();
     if (!body || (!threadId && !projectId)) {
       throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Provide a goal and a project or a thread." });
@@ -81,9 +80,9 @@ export function createQuestService(
           !["idle", "pending", "error"].includes(thread.runtime.displayStatus)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Choose a Pi thread that is not running or archived." });
       }
-      return bind(thread.id, thread.projectId, body);
+      return bind(thread.id, thread.projectId, body, name);
     }
-    return startManaged({ goal: body, projectId: projectId!, kind: "quest" });
+    return startManaged({ goal: body, name, projectId: projectId!, kind: "quest" });
   }
 
   async function startManaged(options: ManagedStart) {
@@ -133,7 +132,7 @@ export function createQuestService(
     if (pending.ravenId && !ravenPending(readRaven(db, pending.ravenId))) {
       return { action: "reject" as const, message: "The raven already has an outcome." };
     }
-    pending.bound = bind(thread.id, thread.projectId, pending.goal, pending);
+    pending.bound = bind(thread.id, thread.projectId, pending.goal, pending.name, pending);
   }
 
   async function adoptOnFirstMessage(context: MessageDispatchHookContext): Promise<void> {
@@ -143,7 +142,7 @@ export function createQuestService(
         resolveThreadIdentity(db, thread.id)) return;
     const typed = classifyDispatch(context).find(({ kind, text }) => kind === "typed" && text.trim());
     if (!typed || (await settings()).defaultJob !== "keeper" || resolveThreadIdentity(db, thread.id)) return;
-    bind(thread.id, thread.projectId, typed.text.trim());
+    bind(thread.id, thread.projectId, typed.text.trim(), undefined);
   }
 
   function keeperQuest(threadId: ThreadId): QuestId {

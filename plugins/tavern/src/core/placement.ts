@@ -32,13 +32,13 @@ export function matchingPlacement(value: unknown, job: WorkerJob, project: strin
   return parsed.data.find(rule => rule.enabled !== false && rule.jobs.includes(job) && rule.projects.includes(project));
 }
 
-export const placementBranch = (questId: string, name: string) =>
-  `tavern/${questId}-${name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "worker"}`;
+export const placementBranch = (questId: string, questShortName: string, name: string) =>
+  `tavern/${questId}-${questShortName}-${name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "worker"}`;
 
-export function placementFor(rule: Rule, { questId, name, primaryHostId, makerBranch }: {
-  questId: string; name: string; primaryHostId: string | null; makerBranch?: string;
+export function placementFor(rule: Rule, { questId, questShortName, name, primaryHostId, makerBranch }: {
+  questId: string; questShortName: string; name: string; primaryHostId: string | null; makerBranch?: string;
 }) {
-  const branch = placementBranch(questId, name);
+  const branch = placementBranch(questId, questShortName, name);
   let usesBase = false;
   function fill(value: Inputs): Inputs {
     if (typeof value === "string") return value.replace(/\{(branch|base)\}/g, (_, key) => {
