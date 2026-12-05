@@ -1,6 +1,6 @@
 # Ravens
 
-Send a short note to Tavern with **Send to Tavern** on a message, `bb tavern raven "Check the fixture" --link https://example.com/fixture`, or a trusted chat adapter. All three go to the home Keeper as unverified leads. A chat note or reaction does not approve an act. The home Keeper can route a raven to an open quest or outpost, write a reply, set it aside, or start a quest from its ID. Its ledger and replacement handoff show waiting ravens. A follow-up without an ask number goes to that questâ€™s current Keeper, or to the home if it was not routed.
+Send a short note to Tavern with **Send to Tavern** on a message, `bb tavern raven "Check the fixture" --link https://example.com/fixture`, or a trusted chat adapter. All three go to the home Keeper as unverified leads. A chat note or reaction does not approve an act. The home Keeper can route a raven to an open quest or outpost, write a reply, set it aside, or start a quest from its ID. Its ledger and replacement handoff show waiting ravens. A follow-up without an ask number goes to the routed quest's current Keeper while the quest is open. If the quest is closed, the home Keeper gets the follow-up with the closed quest's title. An unrouted raven's follow-up also goes home. If there is no available home Keeper in either case, nothing is sent.
 
 ## Configure an adapter
 
@@ -35,7 +35,7 @@ Use Unix milliseconds and HTTPS links without credentials. Report only the userâ
 
 ## Replies and acknowledgements
 
-The optional acknowledgement command receives empty stdin and `TAVERN_RAVEN_ACK=1`, `TAVERN_RAVEN_ID` and `TAVERN_RAVEN_LINK`. A private inbox adapter can react with `:eyes:` after Tavern records the note. An acknowledgement is attempted once per new raven. It is never attempted for an answer or a duplicate.
+The optional acknowledgement command receives empty stdin and `TAVERN_RAVEN_ACK=1`, `TAVERN_RAVEN_ID` and `TAVERN_RAVEN_LINK`. A private inbox adapter can react with `:eyes:` after Tavern records the note. Tavern attempts an acknowledgement once per new raven and once per follow-up that queues a Keeper wake, using the follow-up's own message link. It does not acknowledge an ask answer, a duplicate, or a follow-up that queues no wake.
 
 The reply command receives `TAVERN_RAVEN_ID`, optionally `TAVERN_RAVEN_THREAD`, and UTF-8 on stdin. It chooses the recipient; Tavern passes none. The text starts with `[raven k7m2] Keeper:`. The command can print the exact line `tavern-raven-reply: json` from its help to receive the version 1 JSON envelope: `version`, `ravenId`, `keeper`, `text`, `body`, `card`, `quest`, `asks`, `notices` and optional `push`. A Slack adapter can use `:tavern_raven:` in its header and the original plain text as fallback. Keeper replies do not repeat the automatically delivered asks.
 

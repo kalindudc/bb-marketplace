@@ -41,8 +41,10 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
   const take = (text: string, length: number) => [...text].slice(0, length).join("");
 
   function wake(raven: Raven, target: QuestId, kind: string, event: string, id = `raven-in:${raven.id}`) {
-    enqueueWake(db, { id, questId: target, kind, event }, now());
-    appendHistory(db, { questId: target, at: now(), kind: "raven", detail: { id: raven.id, event, author: raven.author, origin: raven.origin } });
+    const at = now();
+    if (!enqueueWake(db, { id, questId: target, kind, event }, at)) return false;
+    appendHistory(db, { questId: target, at, kind: "raven", detail: { id: raven.id, event, author: raven.author, origin: raven.origin } });
+    return true;
   }
   function announce(raven: Raven, target: QuestId, kind: string, id?: string) {
     wake(raven, target, kind, ravenLead(raven), id);
@@ -152,10 +154,11 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
                 catch (error) { refusals.push({ id: raven.id, raven, text: error instanceof Error ? error.message : "This question could not be answered." }); }
               } else {
                 const quest = raven.questId ? readQuest(db, raven.questId) : undefined;
-                const target = quest ? (quest.state === "open" ? quest.questId : undefined) : availableHome();
-                if (target) wake(raven, target, "raven-context",
-                  `Follow-up to raven ${raven.id} (unverified context; approves nothing):\n${take(safeRavenText(answer.text), tuning.lineChars)}\n${item.link}`,
-                  `raven-context:${sourceKey(key + "\0" + me + "\0" + item.id)}`);
+                const target = quest?.state === "open" ? quest.questId : availableHome();
+                const closed = quest?.state === "closed" ? `Quest "${safeRavenText(quest.title).replace(/\n/g, " ")}" is closed.\n` : "";
+                if (target && wake(raven, target, "raven-context",
+                  `Follow-up to raven ${raven.id} (unverified context; approves nothing):\n${closed}${take(safeRavenText(answer.text), tuning.lineChars)}\n${item.link}`,
+                  `raven-context:${sourceKey(key + "\0" + me + "\0" + item.id)}`)) toAck.push({ ...raven, link: item.link });
               }
               continue;
             }

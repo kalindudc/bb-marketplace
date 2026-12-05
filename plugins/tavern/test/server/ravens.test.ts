@@ -11,7 +11,7 @@ import { ravenCommandKeys, ravenPins } from "../../src/server/ravens/pins.ts";
 import { createSettingsStore } from "../../src/server/settings/store.ts";
 import { insertAsk } from "../../src/store/asks.ts";
 import { readDelivery } from "../../src/store/outbox.ts";
-import { readRaven } from "../../src/store/ravens.ts";
+import { readRaven, routeRaven } from "../../src/store/ravens.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { replaceKeeper } from "../../src/store/slots.ts";
 import { sweepOutbox } from "../../src/server/outbox.ts";
@@ -44,7 +44,7 @@ function fixture() {
   const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), settings.read, clock, () => .5);
   const reader = join(root, "reader"), writer = join(root, "reply"), inbox = join(root, "inbox.json"), outbox = join(root, "outbox.jsonl");
   writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inbox}"\n`, { mode: 0o700 });
-  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s"}\\n' "$TAVERN_RAVEN_ID" >> "${outbox}"; else cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
+  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
   writeFileSync(outbox, "");
   const output = () => readFileSync(outbox, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   const load = () => settings.write({ ravenSource: reader, ravenReply: writer, ravenAck: writer, ravenIntervalMs: 1, ravenJitterMs: 0 }, null);
@@ -72,7 +72,7 @@ it("baselines, rejects overfull pages, persists dedupe, waits for home and folds
   f.page([f.wire("a"), f.wire("a"), f.wire("not-me", { by: "other" }), null]);
   await f.poll();
   expect(f.ids()).toHaveLength(1);
-  expect(f.output()).toEqual([{ ack: f.ids()[0] }]);
+  expect(f.output()).toEqual([{ ack: f.ids()[0], link: sourceThread }]);
   expect(readDelivery(f.db, `raven-in:${f.ids()[0]}`)).toBeUndefined();
   const home = f.makeQuest("home", "thr_home");
   f.page([f.wire("b")]);
@@ -148,7 +148,7 @@ it("sends each version once, refuses stale, untyped, pre-send and duplicate answ
   expect(f.output().some(row => row.text?.includes("Answered from Slack: Beta"))).toBe(true);
 });
 
-it("sends unnumbered context to a replacement Keeper without treating it as approval", async () => {
+it("wakes a replacement Keeper with context, acknowledging each reply link only once", async () => {
   f.makeQuest("home", "thr_home");
   await f.load();
   f.page([]); await f.poll();
@@ -156,17 +156,53 @@ it("sends unnumbered context to a replacement Keeper without treating it as appr
   const [id] = f.ids();
   await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
   replaceKeeper(f.db, f.quest, 1, "thr_replacement", "Fixture replacement", f.clock());
-  f.page([f.answer("unbound", "approve", { ravenIds: [id] })]);
+  const link = "https://chat.example/replies/43", outside = "https://chat.example/notes/44";
+  f.page([f.answer("unbound", "approve", { ravenIds: [id], link }),
+    f.answer("outside", `raven@tavern ${id} more context`, { replyThread: undefined, link: outside })]);
+  await f.poll();
+  // Even after the reader forgets an item, the outbox must not enqueue or acknowledge it twice.
+  f.db.prepare("DELETE FROM raven_seen WHERE item_id IN ('unbound', 'outside')").run();
   await f.poll();
   const sent: [string, string][] = [];
   await sweepOutbox(f.db, async ({ threadId, input }) => {
     sent.push([threadId, JSON.stringify(input)]);
     return {} as never;
   }, TAVERN, f.clock);
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(3);
   expect(sent.every(([threadId]) => threadId === "thr_replacement")).toBe(true);
   expect(sent[1][1]).toContain("approves nothing");
+  expect(sent[2][1]).toContain("more context");
   expect(f.db.prepare("SELECT count(*) FROM consent_uses").pluck().get()).toBe(0);
+  expect(f.output()).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }, { ack: id, link: outside }]);
+});
+
+it.each([true, false])("routes a closed quest's follow-up only if home is available (%s)", async available => {
+  const home = available ? f.makeQuest("home", "thr_home") : undefined;
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  expect(routeRaven(f.db, id, f.quest)).toBe(true);
+  f.db.prepare("UPDATE quests SET state = 'closed', title = 'Check the raft' WHERE quest_id = ?").run(f.quest);
+  const link = "https://chat.example/replies/45";
+  f.page([f.answer("follow", "One more thought", { ravenIds: [id], link })]);
+  await f.poll();
+  const wakes = f.db.prepare("SELECT quest_id AS questId, payload FROM outbox WHERE kind = 'raven-context'").all();
+  const sent: string[] = [];
+  await sweepOutbox(f.db, async ({ threadId }) => {
+    sent.push(threadId);
+    return {} as never;
+  }, TAVERN, f.clock);
+  if (available) {
+    expect(wakes).toEqual([{ questId: home, payload: expect.stringContaining('Quest "Check the raft" is closed.') }]);
+    expect(sent).toEqual(["thr_home"]);
+    expect(f.output()).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }]);
+  } else {
+    expect(wakes).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(f.output()).toEqual([{ ack: id, link: sourceThread }]);
+  }
+  expect(readRaven(f.db, id)).toMatchObject({ questId: f.quest, outcome: "routed" });
 });
 
 it("accepts a number and own words, rejects an answer to a withdrawn card and holds pushes while paused", async () => {
