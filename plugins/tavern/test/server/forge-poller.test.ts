@@ -80,6 +80,17 @@ it("batches a repository, does not wake on unchanged reads in 24 hours, and slow
   expect(f.status()).toMatchObject({ callsThisHour: 6, watched: 2, lastError: null });
 });
 
+it("wakes on a submitted comment review from the authenticated user without waking again for their inline reply", async () => {
+  const f = setup();
+  f.input([opened, observation({ kind: "review", id: "my-review", state: "commented", actor: "self", text: "Please add a case." }),
+    observation({ kind: "comment", id: "my-reply", actor: "self", thread: "test-thread", text: "Fixed." })]);
+  await f.poll();
+  expect(f.rows()).toEqual([expect.objectContaining({ target: f.worker, payload: "review\n> Actor: self.\n> Please add a case." })]);
+  expect(f.db.prepare("SELECT kind, woke FROM forge_events WHERE actor = 'self' ORDER BY kind").all()).toEqual([
+    { kind: "comment", woke: 0 }, { kind: "review", woke: 1 },
+  ]);
+});
+
 it("persists its rolling budget and rate limit across restarts, then recovers", async () => {
   const f = setup();
   f.config.forgeCallsPerHour = 2;
@@ -256,7 +267,9 @@ it("attaches a later deploy to every merged item in its Git range and holds deli
   expect(f.deploys).toHaveBeenCalledTimes(1);
   expect(f.run).toHaveBeenCalledExactlyOnceWith("git", "/fixture", ["--no-replace-objects", "rev-list", "--ancestry-path", sha + ".." + later, "--"]);
   expect(f.db.prepare("SELECT item FROM work_deployments ORDER BY item").pluck().all()).toEqual(["W1", "W2"]);
-  expect(f.rows().some(row => row.target === null && /deploy-failed: W1, W2\n> preview\n> https:\/\/deploy.example/.test(row.payload))).toBe(true);
+  const failures = f.rows().filter(row => row.payload.includes("deploy-failed:"));
+  expect(failures).toHaveLength(1);
+  expect(failures[0]).toMatchObject({ target: null, payload: expect.stringMatching(/deploy-failed: W1, W2\n> preview\n> https:\/\/deploy.example/) });
   expect(f.db.prepare("SELECT state FROM work_items WHERE id = 'W3'").pluck().get()).toBe("merged");
   await f.poll(120);
   expect(f.run).toHaveBeenCalledTimes(1);

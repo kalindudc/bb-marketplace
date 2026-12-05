@@ -2,7 +2,7 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { appendFileSync, existsSync, realpathSync, unlinkSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 const calls = {
@@ -197,6 +197,57 @@ function deployAction(messages) {
   }
 }
 
+function phase6Action(messages) {
+  if (!process.env.FIXTURE_PHASE6) return;
+  const seq = messages.findLastIndex(({ role }) => role === "user");
+  const input = readText(messages[seq]);
+  const last = messages.at(-1), result = readText(last);
+  const tool = (name, args) => ({ name: `lab_${name}`, arguments: args });
+  const fixture = JSON.parse(readFileSync(process.env.FIXTURE_PHASE6, "utf8"));
+  const { merges, review, push, drafts, revert, smithB } = fixture;
+  const id = /(?:Read the exact act with lab_grant \(id |Act )([a-f0-9-]+)(?:\)| is approved)/.exec(input)?.[1];
+  const part = /Forge event on ([\w-]+)/.exec(input)?.[1];
+  const first = last.role === "user";
+  if (id) {
+    if (first) return tool("grant", { id });
+    if (last.toolName === "lab_grant") {
+      const act = JSON.parse(result);
+      if (!Object.values(merges).includes(act.exact)) return;
+      if (input.includes("Read the exact act")) return tool("grant", { id, decision: "approve",
+        check: "Read the exact merge. It targets an approved PR on the isolated fake forge; no real destination." });
+      if (act.state === "approved") return bash(act.exact);
+    }
+    return;
+  }
+  if (last.toolName === "bash" && /call lab_grant with digest ([a-f0-9]{64})/.test(result)) {
+    return tool("grant", { digest: /call lab_grant with digest ([a-f0-9]{64})/.exec(result)[1] });
+  }
+  if (first && part && input.includes("\nmerge-ready") && merges[part]) return bash(merges[part]);
+  if (part === "A1" && input.includes("\nchanges-requested")) {
+    const actions = [bash("printf 'second line\\n' >> a1.txt && git add a1.txt && git commit -qm 'Address fixture review'"),
+      bash(push.A1), ...review.map(bash)];
+    const index = messages.slice(seq + 1).filter(row => row.role === "toolResult").length;
+    if (!last.isError) return actions[index];
+  }
+  if (input.includes("B1 on track B") && input.includes("Tavern quest")) {
+    if (first) return tool("work", { action: "update", items: [{ id: "B1", owner: smithB }] });
+    if (last.toolName === "lab_work" && !last.isError) return tool("tell", { threadId: smithB, message: "fixture-phase6-draft B1" });
+  }
+  const draft = /^fixture-phase6-draft (A1|A2|B1)$/m.exec(input)?.[1];
+  if (draft) {
+    const actions = [bash(drafts[draft]), bash(push[draft]), bash("gh pr create --draft")];
+    const index = messages.slice(seq + 1).filter(row => row.role === "toolResult").length;
+    if (!last.isError) return actions[index];
+  }
+  if (input.includes("\ndeploy-failed: A2")) {
+    if (first) return bash(`git switch -c phase6-revert && git revert -m 1 --no-edit ${revert}`);
+    if (last.toolName === "bash" && !last.isError) return tool("work", { action: "plan", items: [
+      { id: "R1", title: "Revert the failed change", track: "A", reverts: "A2" },
+    ] });
+    if (last.toolName === "lab_work" && result === '{"items":["R1"]}') return tool("work", { action: "open", id: "R1", forge: "github", value: "trunk" });
+  }
+}
+
 function fixtureReply(messages) {
   const last = messages.at(-1);
   const result = readText(last);
@@ -244,7 +295,7 @@ export default function (pi) {
       const action = raven ? { name: "lab_raven", arguments: JSON.parse(raven.slice("fixture-raven ".length)) }
         : ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : setupAction(messages) ?? deployAction(messages) ?? forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
+        : fixture ? calls[fixture] : phase6Action(messages) ?? setupAction(messages) ?? deployAction(messages) ?? forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });

@@ -69,7 +69,7 @@ export function traceTurns(
   });
 }
 
-function bbTurns(db: DatabaseSync, thread: string): Turn[] {
+export function bbTurns(db: DatabaseSync, thread: string): Turn[] {
   const rows = db.prepare(`
     SELECT s.created_at AS at, s.turn_id AS turn, json_extract(a.data, '$.clientRequestId') AS request,
       json_extract(r.data, '$.originPluginId') AS origin, json_extract(r.data, '$.source') AS source,

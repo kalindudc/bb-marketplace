@@ -1,6 +1,41 @@
+import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import { traceTurns } from "../../scripts/trace-keeper-turns.ts";
+import { bbTurns, traceTurns } from "../../scripts/trace-keeper-turns.ts";
 import { firstLedgerHeading } from "../../src/core/ledger.ts";
+import { turnTable } from "../live/phase6-support.ts";
+
+it("reads the requested message when bb's acceptance carries only the request ID", () => {
+  using db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE events (id INTEGER PRIMARY KEY, sequence INTEGER, thread_id TEXT, turn_id TEXT, type TEXT, created_at INTEGER, data TEXT)");
+  const append = db.prepare("INSERT INTO events VALUES (NULL, ?, 'thr_sample', 'turn', ?, ?, ?)");
+  append.run(1, "client/turn/requested", 1, JSON.stringify({ requestId: "creq_sample", source: "tell", input: [{ type: "text", text: "Fixture input" }] }));
+  append.run(2, "turn/input/accepted", 2, JSON.stringify({ clientRequestId: "creq_sample" }));
+  append.run(3, "turn/started", 3, "{}");
+  expect(bbTurns(db, "thr_sample")).toMatchObject([{ turn: "turn", request: "creq_sample", text: "Fixture input" }]);
+});
+
+it("traces an adopted Keeper's user seed and close answer, not the internal close effect", () => {
+  using db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE events (id INTEGER PRIMARY KEY, sequence INTEGER, thread_id TEXT, turn_id TEXT, type TEXT, created_at INTEGER, data TEXT);
+    INSERT INTO events VALUES
+      (1, 1, 'thr_sample', NULL, 'client/turn/requested', 1, '{"requestId":"creq_seed","source":"spawn","input":[{"type":"text","text":"Seed"}]}'),
+      (2, 2, 'thr_sample', 'turn', 'turn/input/accepted', 2, '{"clientRequestId":"creq_seed"}'),
+      (3, 3, 'thr_sample', 'turn', 'turn/started', 3, '{}');
+    CREATE TABLE history (id INTEGER, quest_id TEXT, kind TEXT, detail TEXT);
+    INSERT INTO history VALUES (1, 'qst_sample', 'quest-adopted', '{"threadId":"thr_sample"}');
+    CREATE TABLE outbox (id TEXT, kind TEXT, payload TEXT, not_before INTEGER, quest_id TEXT, state TEXT, target_thread_id TEXT);
+    CREATE TABLE transcript_receipts (id TEXT, packet_hash TEXT, thread_id TEXT);
+    INSERT INTO outbox VALUES
+      ('ask-effect:fixture','ask-effect','fixture',4,'qst_sample','sent',NULL),
+      ('ask-answer:fixture','answer','Ask fixture v1 was answered: Close',4,'qst_sample','sent',NULL);
+    INSERT INTO events VALUES
+      (4, 4, 'thr_sample', NULL, 'client/turn/requested', 5, '{"requestId":"creq_answer","source":"tell","originPluginId":"tavern","input":[{"type":"text","text":"Tavern quest qst_sample.\\n\\nAsk fixture v1 was answered: Close"}]}'),
+      (5, 5, 'thr_sample', 'answer', 'turn/input/accepted', 6, '{"clientRequestId":"creq_answer"}'),
+      (6, 6, 'thr_sample', 'answer', 'turn/started', 7, '{}');`);
+  expect(turnTable(db, db, "qst_sample", "thr_sample", "Keeper")).toMatchObject([
+    { turn: "turn", cause: "message: creq_seed" }, { turn: "answer", cause: "outbox/answer: ask-answer:fixture" },
+  ]);
+});
 
 it("matches typed messages, a replacement dispatch and sent wakes without attributing unrelated turns", () => {
   const quest = "qst_example";

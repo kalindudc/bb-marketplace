@@ -96,7 +96,7 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
     for (const event of rows) {
       const eventAt = Date.parse(event.at);
       const actor = line(event.actor, settings.forgeEventTextBytes);
-      const own = !!actor && actor === page.viewer && (event.kind === "review" || event.kind === "comment" || event.kind === "thread");
+      const own = !!actor && actor === page.viewer && (event.kind === "review" && event.state !== "commented" || event.kind === "comment" || event.kind === "thread");
       const wakeKind = signal(event);
       const label = wakeKind ?? `${event.kind}${event.state ? `-${event.state}` : ""}`;
       const text = clean(event.text ?? event.check ?? "", settings.forgeEventTextBytes);
