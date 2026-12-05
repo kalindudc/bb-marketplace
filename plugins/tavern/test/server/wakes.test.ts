@@ -158,6 +158,8 @@ it("enforces member and quest caps and does not let a Keeper cancel a worker's w
   expect(wakes.list("thr_keeper").items).toMatchObject([{ id }]);
   expect(readLedger(db, questId, "wakes").items).toHaveLength(2);
   expect(readWorkerLedger(db, "thr_worker", questId, "wakes", 0).items).toMatchObject([{ id: worker.id }]);
+  expect(readWorkerLedger(db, "thr_worker", questId, "charter", 0)).toMatchObject({ charter: null, note: expect.stringMatching(/not an outpost/) });
+  expect(readLedger(db, questId, "charter")).toMatchObject({ section: "charter", charter: null, items: [] });
   expect(() => wakes.cancel("thr_keeper", worker.id)).toThrow(/own/);
   expect(() => wakes.cancel("thr_worker", id)).toThrow(/own/);
   expect(() => schedule("thr_outside", 1)).toThrow(/current/);

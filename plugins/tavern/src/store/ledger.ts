@@ -34,7 +34,11 @@ const sections = {
 export function readLedger(
   db: Database, questId: QuestId, section: LedgerSection | "charter", offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
 ) {
-  if (section === "charter") return { section, charter: readCharter(db, questId), changeCount: readPlan(db, questId).changeCount, items: [] };
+  if (section === "charter") {
+    const outpost = readQuest(db, questId)?.kind === "outpost";
+    return { section, charter: outpost ? readCharter(db, questId) : null, ...(outpost ? {} : { note: "This quest is not an outpost, so it has no charter." }),
+      changeCount: readPlan(db, questId).changeCount, items: [] };
+  }
   if (section === "wakes") {
     return { section, ...listWakes(db, { questId, ownerThreadId: worker }, offset, size) };
   }
@@ -70,8 +74,8 @@ export function readLedger(
 }
 
 export function readWorkerLedger(db: Database, threadId: ThreadId, questId: QuestId, section: LedgerSection | "charter", offset: number) {
-  if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes") {
-    throw new Error("Workers can read their brief, plan, open asks, held acts and their wakes.");
+  if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes" && section !== "charter") {
+    throw new Error("Workers can read their brief, plan, open asks, held acts, their wakes, their work and the charter.");
   }
   return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true, threadId) };
 }
