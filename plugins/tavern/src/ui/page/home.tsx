@@ -48,7 +48,7 @@ export function HomeStandings({ quests, progress, unavailable }: {
   return led.length ? <table className="tv-home-table">
     <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{progress && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
     <tbody>{led.map(({ quest, keeper, liveness, state, paused, openAsks }) => <tr key={quest.questId}>
-      <td><StateMark state={state} /> <StateWord state={state} />{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
+      <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
       <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
       {progress && <td className="tv-home-plan"><Trail steps={steps.get(quest.questId) ?? []} hasAsk={openAsks > 0} compact /></td>}

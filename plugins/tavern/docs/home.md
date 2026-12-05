@@ -6,7 +6,7 @@ The home Keeper checks quest standings and outpost charters. Its live standing s
 
 The home ledger lists waiting [ravens](ravens.md) and any charter matches as hints. A raven is an unverified lead. The home Keeper can route it to an existing quest or start a new quest from its ID. Starting from its ID keeps plain asks in the raven’s chat thread when a reply adapter is configured.
 
-The home Keeper can replace a Keeper whose retries have ended in failure, whose thread is archived or gone, or who asked for a fresh start. A healthy replacement needs your **Replace Keeper** choice. The choice applies to the named holder, not its successor. The quest and its history stay in place.
+The home Keeper can replace a Keeper whose retries have ended in failure, whose thread is archived or gone, or who asked for a fresh start. A healthy replacement needs your **Replace Keeper** choice. The choice applies to the named holder, not its successor. A spend hold stops home from starting a replacement. A replacement you already approved through a proposal waits for the hold to lift; you can still replace the Keeper directly from the quest menu. The quest and its history stay in place.
 
 When configured, the home Keeper checks the exact sends and shared-branch changes requested by quest Keepers. Production writes still require your approval, and credentials reach you with the default **Always ask me** setting. The home Keeper cannot approve its own held acts.
 

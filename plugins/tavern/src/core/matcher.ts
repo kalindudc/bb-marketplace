@@ -328,20 +328,26 @@ function mergeEffect(program: string, args: readonly string[], cwd: string, cont
 }
 
 // Only literal, unwrapped command lines can use the own-PR exception.
-export function literalForgeArgv(source: string): string[] | undefined {
+function literalForgeTokens(source: string): string[] | undefined {
   const tokens = [...shellTokens(source.trim())];
   if (tokens.pop() !== "\n") return;
   if (!tokens.every(token => /^(?:[\w.\/:=,%@+\-]+|'[^']*'|"[^"\\$`]*")+$/.test(token))) return;
-  return tokens.map(unquote);
+  return tokens;
 }
 
-// Only for draft receipts: the server checks the returned URL against the checkout's own origin, so an
-// environment prefix such as GH_REPO=... cannot claim another repository's change. Review sends keep the
-// literal argv, because their target is resolved from it.
+export function literalForgeArgv(source: string): string[] | undefined {
+  return literalForgeTokens(source)?.map(unquote);
+}
+
 export function literalDraftArgv(source: string): string[] | undefined {
-  const argv = literalForgeArgv(source);
-  const start = argv?.findIndex(token => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) ?? -1;
-  return argv && start >= 0 ? argv.slice(start) : undefined;
+  const tokens = literalForgeTokens(source);
+  if (!tokens) return;
+  for (const [index, token] of tokens.entries()) {
+    // A quoted name or equals sign makes this a word, not a shell assignment.
+    const prefix = assignment.exec(token)?.[0];
+    if (!prefix) return tokens.slice(index).map(unquote);
+    if (/^(?:PATH|BASH_ENV|ENV|(?:LD_|DYLD_)\w*)=$/.test(prefix)) return;
+  }
 }
 
 function forgeEffect(adapter: ForgeAdapter, args: readonly string[], cwd: string, context: MatchContext): Effect | undefined {

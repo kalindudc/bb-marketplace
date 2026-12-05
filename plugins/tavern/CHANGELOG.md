@@ -42,6 +42,11 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Own draft receipts now allow timestamps from the same second and a small, configurable forge clock skew. Prefixes that change how the shell finds or loads a program no longer qualify.
+- Drafts use the forge from the plan. A guarded draft only fills an unambiguous plan on the same forge or one with no forge set.
+- When a checkout lacks the commits for a later deploy, Tavern can use a GitHub or GitLab comparison within the hourly request budget. Rollback notes only point to a card if the guard holds the command.
+- A spend hold stops Keeper replacements initiated by agents. You can still replace the Keeper yourself from the quest menu.
+- Opening another quest directly closes the previous quest's Message tab. Approval messages start with what was approved, and the Home table keeps the Standing label on one line.
 - An agent's change to the raven acknowledgement command, **Shortest tick** or **Probe interval** now waits for your confirmation, like the other trust settings.
 - A draft opened with an environment prefix, such as `GH_REPO=owner/repo gh pr create --draft`, is now recognised as the quest's own change. Tavern still checks that the returned change belongs to the checkout's own origin.
 - A worker's ledger tool now offers only the sections a worker may read (plan, asks, held acts, wakes, charter, work and forge), so it no longer picks one that Tavern refuses.

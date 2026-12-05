@@ -188,5 +188,8 @@ it("the user's decision and note on a worker's exact act reach the worker and wa
   authority.answerAsk(ask.id, ask.version, "approve", "Roll it back if the canary fails.");
   const rows = db.prepare("SELECT kind, target_thread_id AS target, payload FROM outbox").all() as { kind: string; target: string | null; payload: string }[];
   expect(rows.map(({ kind, target }) => [kind, target])).toEqual([["held-decision", worker], ["held-decision", null]]);
-  expect(rows.map(({ payload }) => payload)).toEqual(Array(2).fill(expect.stringMatching(/approved[\s\S]*Roll it back/)));
+  expect(rows.map(({ payload }) => payload)).toEqual([
+    expect.stringMatching(/^Approved once: kubectl apply · production-east[^\n]*\nRepeat the original call exactly once\.[\s\S]*Note: Roll it back/),
+    expect.stringMatching(/^The user approved once: kubectl apply · production-east[^\n]*\nAct ID: [\s\S]*Note: Roll it back/),
+  ]);
 });

@@ -26,9 +26,13 @@ it.each([
   ["RPC with another thread's receipt", 0, false],
   ["RPC with only a pre-call receipt", 0, false],
   ["RPC with another change's receipt", 0, false],
-  ["RPC with a receipt after creation", 0, false],
+  ["RPC with a same-second receipt", 1, true],
+  ["RPC with a receipt within the configured skew", 1, true],
+  ["RPC with a receipt beyond the configured skew", 0, false],
   ["RPC with a qualifying draft receipt", 1, true],
   ["RPC with an env-prefixed draft receipt", 1, true],
+  ["RPC with a matching planned forge", 1, true],
+  ["RPC with another planned forge", 0, true],
   ["Tavern open", 1, true],
 ])("limits the exception for %s", async (scenario, own, allowed) => {
   const actor = "thr_fixture", url = "https://github.com/example/app/pull/1";
@@ -57,34 +61,52 @@ it.each([
   try {
     const call = (input: object) => harness.behavior.callAgentTool("tavern_work", input, { threadId: actor });
     if (scenario === "Tavern open") {
-      const plan = { action: "plan", items: [{ id: "W1", title: "Revert first", track: "A", reverts: "W0" }] };
+      const plan = { action: "plan", items: [{ id: "W1", title: "Revert first", track: "A", reverts: "W0", forge: "github" }] };
       await expect(call(plan)).rejects.toThrow();
       db.prepare("INSERT INTO work_items (quest_id,id,kind,title,track,state,updated_at) VALUES (?, 'W0', 'pr', 'First', 'A', 'deploy-failed', 0)").run(questId);
       await call(plan);
     } else {
-      await call({ action: "plan", items: [{ id: "W1", title: "First", track: "A" }] });
+      const forge = scenario === "RPC with a matching planned forge" ? "github"
+        : scenario === "RPC with another planned forge" ? "gitlab" : undefined;
+      await call({ action: "plan", items: [{ id: "W1", title: "First", track: "A", ...(forge && { forge }) },
+        ...(forge === "github" ? [{ id: "W2", title: "Another forge", track: "B", forge: "gitlab" }] : [])] });
     }
     const token = await createStandingAccess(bb.storage.kv).token(actor);
     const argv = ["gh", "pr", "create", "--draft"];
     if (scenario === "explicit registration") {
       await call({ action: "register", id: "W1", forge: "github", url });
     } else if (scenario === "Tavern open") {
-      expect(JSON.parse(await call({ action: "open", id: "W1", forge: "github", value: "main" }) as string))
-        .toMatchObject({ own: 1, reverts: "W0" });
+      await expect(call({ action: "open", id: "W1", forge: "gitlab", value: "main" })).rejects.toThrow(/planned.*forge/i);
+      expect(fakeExec.run).not.toHaveBeenCalled();
+      expect(JSON.parse(await call({ action: "open", id: "W1", value: "main" }) as string))
+        .toMatchObject({ own: 1, reverts: "W0", forge: "github" });
     } else {
       if (scenario !== "RPC without a receipt") {
         const threadId = scenario === "RPC with another thread's receipt" ? "thr_other" : actor;
         const command = (scenario === "RPC with an env-prefixed draft receipt" ? "GH_REPO=example/app " : "") + argv.join(" ");
         const match = matchToolCall("bash", { command }, { cwd });
         if (match.kind === "none") throw new Error("Expected a recorded draft");
+        const offsets: Record<string, number> = {
+          "RPC with a same-second receipt": 999,
+          "RPC with a receipt within the configured skew": 2_999,
+          "RPC with a receipt beyond the configured skew": 3_000,
+        };
+        if (scenario.endsWith("configured skew") || scenario.endsWith("same-second receipt")) {
+          const skew = scenario.endsWith("same-second receipt") ? 0 : 2;
+          expect((await harness.behavior.runCli(["settings", "set", `forgeClockSkewSeconds=${skew}`], { threadId: actor })).exitCode).toBe(0);
+        }
         const receipt = { threadId, match, decision: "recorded" as const,
-          at: Date.parse(createdAt) + (scenario === "RPC with a receipt after creation" ? 1 : -1),
+          at: Date.parse(createdAt) + (offsets[scenario] ?? -1),
           ...(scenario !== "RPC with only a pre-call receipt" && { draftUrl: scenario === "RPC with another change's receipt" ? url.replace(/1$/, "2") : url }) };
         recordGuardCall(grantDirectory(join(cwd, "plugins", TAVERN.pluginId), threadId), receipt);
       }
       expect(await harness.behavior.callRpc("work.guard", { threadId: actor, token, argv, draftUrl: url })).toEqual({ allowed });
     }
     expect(db.prepare("SELECT own FROM work_items WHERE quest_id = ? AND id = 'W1'").pluck().get(questId)).toBe(own);
+    if (scenario === "RPC with another planned forge") {
+      expect(db.prepare("SELECT forge, url FROM work_items WHERE id = 'W1'").get()).toEqual({ forge: "gitlab", url: null });
+      expect(db.prepare("SELECT forge, own FROM work_items WHERE url = ?").get(url)).toEqual({ forge: "github", own: 1 });
+    }
     const review = ["gh", "pr", "edit", url, "--add-reviewer", "reviewer"];
     const receiptId = "914ecb1e-834b-45c8-99ad-aa3e637a0812";
     expect(await harness.behavior.callRpc("work.guard", { threadId: actor, token, argv: review, receiptId })).toEqual({ allowed });

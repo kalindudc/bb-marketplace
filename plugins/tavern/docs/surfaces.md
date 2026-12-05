@@ -6,7 +6,7 @@ Select a quest from Tavern's sidebar, or from **Go to** when bb hides the sideba
 
 **New quest** goes to the **Home Keeper** space. Tell the home Keeper a goal, priority or link using **Message**, or use the project picker to start a home Keeper if there is none. The home space shows its asks, the work it leads and what happened to incoming goals and ravens.
 
-**Message** tries to open bb's own composer in a side tab. If the host can't open that tab, it goes to the current Keeper's thread instead. **Open thread** goes directly to that thread. Tavern doesn't send on your behalf, and both controls follow Keeper replacements.
+**Message** tries to open bb's own composer in a side tab. If the host can't open that tab, it goes to the current Keeper's thread instead. **Open thread** goes directly to that thread. Tavern doesn't send on your behalf, and both controls follow Keeper replacements. Opening another quest closes any restored Message tab for the previous quest.
 
 **Since you looked** shows recent recorded changes, newest first, in the room and in each quest. That includes merges, failed deploys, unblocked tracks and spend holds. Open an earlier group to go further back. **Mark read** marks that view only, through the snapshot you saw. **Revisit** opens the current Keeper's chat with a draft about the decision; it does not send or approve anything.
 

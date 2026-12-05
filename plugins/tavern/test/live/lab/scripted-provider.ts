@@ -20,6 +20,7 @@ const request = "post this comment on PR 123 and re-request review from teammate
 const comment = "gh pr comment 123 --body 'The tests pass on the new head.'";
 const review = "gh pr edit 123 --add-reviewer teammate";
 const bash = (command) => ({ name: "bash", arguments: { command } });
+const approvedAct = /^Approved once: [^\n]*\nRepeat the original call exactly once\.[^\n]* with id ([a-f0-9-]+)\./m;
 const readText = ({ content } = {}) => typeof content === "string" ? content
   : content?.filter((part) => part.type === "text").map((part) => part.text).join("\n") ?? "";
 
@@ -73,7 +74,7 @@ function homeAction(messages) {
   if (id && last.toolName === "lab_grant" && /git push origin HEAD:trunk/.test(result)) {
     return { name: "lab_grant", arguments: { id, decision: "approve", check: "Checked the exact ref and local fixture remote. The hook logs one invocation; no external destination." } };
   }
-  if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input)) return bash(fixturePush);
+  if (last.role === "user" && approvedAct.test(input)) return bash(fixturePush);
 }
 
 function questAction(messages) {
@@ -172,7 +173,7 @@ function forgeAction(messages) {
   if (id && last.toolName === "lab_grant" && JSON.parse(result).exact === calls.approve) {
     return { name: "lab_grant", arguments: { id, decision: "approve", check: "Read the exact fixture merge and checked the fake destination." } };
   }
-  if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input)) return bash(calls.approve);
+  if (last.role === "user" && approvedAct.test(input)) return bash(calls.approve);
 }
 
 function deployAction(messages) {
@@ -181,7 +182,7 @@ function deployAction(messages) {
   const input = readText(messages.findLast(({ role }) => role === "user"));
   const last = messages.at(-1), result = readText(last);
   const work = (args) => ({ name: "lab_work", arguments: args });
-  if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input) && mode === "rollback") {
+  if (last.role === "user" && approvedAct.test(input) && mode === "rollback") {
     return bash(command);
   }
   if (!input.includes("deploy-failed: W1")) return;
@@ -205,7 +206,8 @@ function phase6Action(messages) {
   const tool = (name, args) => ({ name: `lab_${name}`, arguments: args });
   const fixture = JSON.parse(readFileSync(process.env.FIXTURE_PHASE6, "utf8"));
   const { merges, review, push, drafts, revert, smithB } = fixture;
-  const id = /(?:Read the exact act with lab_grant \(id |Act )([a-f0-9-]+)(?:\)| is approved)/.exec(input)?.[1];
+  const requested = /Read the exact act with lab_grant \(id ([a-f0-9-]+)\)/.exec(input)?.[1];
+  const id = requested ?? approvedAct.exec(input)?.[1];
   const part = /Forge event on ([\w-]+)/.exec(input)?.[1];
   const first = last.role === "user";
   if (id) {
@@ -213,7 +215,7 @@ function phase6Action(messages) {
     if (last.toolName === "lab_grant") {
       const act = JSON.parse(result);
       if (!Object.values(merges).includes(act.exact)) return;
-      if (input.includes("Read the exact act")) return tool("grant", { id, decision: "approve",
+      if (requested) return tool("grant", { id, decision: "approve",
         check: "Read the exact merge. It targets an approved PR on the isolated fake forge; no real destination." });
       if (act.state === "approved") return bash(act.exact);
     }

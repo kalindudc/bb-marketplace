@@ -130,7 +130,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keep
             <time dateTime={new Date(holder.endedAt).toISOString()}>{decisionTime(holder.endedAt)}</time></span>
           {holder.reason && <span className="m">{holder.reason}</span>}
           <button type="button" className="btn ghost" onClick={() => {
-            if (!panel.openTab({ tab: TALK_TAB, params: { former: holder.threadId }, title: `Former Keeper ${holder.name}` }))
+            if (!panel.openTab({ tab: TALK_TAB, params: { questId, former: holder.threadId }, title: `Former Keeper ${holder.name}` }))
               navigate.toThread(holder.threadId);
           }}>Read former thread</button>
         </li>)}</ul>

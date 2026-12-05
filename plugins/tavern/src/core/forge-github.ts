@@ -1,6 +1,6 @@
 import { booleanFlag, flagsMatch, option, positionals } from "./argv.ts";
 import type { ForgeAdapter, ForgeEffect, ForgeLookup, ForgeShape, ForgeState, RunForge, RunForgeAsync } from "./forges.ts";
-import { checkState, deployState, forgeDigest, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
+import { checkState, deployState, forgeDigest, forgeOid, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
 import { byRepository, eventsFor, foundChange } from "./forge-observations.ts";
 
 export function githubApiPath(args: readonly string[]): string | undefined {
@@ -307,6 +307,27 @@ export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, {
     }
   }
   return snapshot(events);
+};
+
+export const githubCompare: NonNullable<ForgeAdapter["compare"]> = async (run, { cwd, repository, before, sha, needed }) => {
+  const { host, path } = forgeRepository(repository, githubRefs.defaultHost);
+  if (path.split("/").length !== 2) throw new Error("A GitHub repository needs an owner and name.");
+  if (!forgeOid.test(before) || !forgeOid.test(sha)) throw new Error("Use full deployment commit IDs.");
+  const found = new Set<string>();
+  for (let page = 1, seen = 0; found.size < needed.size; page++) {
+    const row = parseView(await run("gh", cwd, ["api", "--hostname", host, `repos/${path}/compare/${before}...${sha}?page=${page}`]));
+    if (row?.status === "identical" || row?.status === "behind" || row?.status === "diverged") break;
+    if (row?.status !== "ahead" || !Number.isSafeInteger(row.total_commits) || !Array.isArray(row.commits)) {
+      throw new Error("GitHub did not return a usable deployment comparison.");
+    }
+    for (const commit of row.commits) {
+      const oid = typeof commit?.sha === "string" && commit.sha.toLowerCase();
+      if (oid && needed.has(oid)) found.add(oid);
+    }
+    seen += row.commits.length;
+    if (!row.commits.length || seen >= row.total_commits) break;
+  }
+  return found;
 };
 
 export const githubFind: NonNullable<ForgeAdapter["find"]> = async (run, { cwd, repository, head }) => {

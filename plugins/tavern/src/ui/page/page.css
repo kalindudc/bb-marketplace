@@ -253,6 +253,7 @@
 .tv-home-table :is(th, td) { padding: 3px 5px; text-align: start; }
 .tv-home-table :is(td:last-child, th:last-child) { text-align: end; }
 .tv-home-table :is(a, button) { white-space: normal; }
+.tv-home-table .tv-home-standing { white-space: nowrap; }
 .tv-home-table .tv-home-keeper { inline-size: var(--tv-keeper-chip-width); }
 @container (max-width: 650px) {
   .tv-home-table .tv-home-keeper { inline-size: auto; }

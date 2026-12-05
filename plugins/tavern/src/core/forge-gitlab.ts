@@ -1,7 +1,7 @@
 import { booleanFlag, flagsMatch, option, positionals } from "./argv.ts";
 import { githubApiField, githubApiMethod, githubApiPath, graphqlEffect } from "./forge-github.ts";
 import { probe, targetOf, type ForgeAdapter, type ForgeLookup, type RunForgeAsync } from "./forges.ts";
-import { checkState, deployState, forgeDigest, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
+import { checkState, deployState, forgeDigest, forgeOid, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
 import { byRepository, eventsFor, foundChange } from "./forge-observations.ts";
 
 const repoFlags = ["-R", "--repo"];
@@ -87,7 +87,7 @@ export const gitlab: ForgeAdapter = {
     { capability: "rereview", argv: ["glab", "mr", "update", "{number}", "--repo", "{repositoryUrl}", "--reviewer", "{reviewer}"] },
     { capability: "merge", argv: ["glab", "mr", "merge", "{number}", "--repo", "{repositoryUrl}"] },
   ],
-  watch: gitlabWatch, deploys: gitlabDeploys, find: gitlabFind,
+  watch: gitlabWatch, deploys: gitlabDeploys, compare: gitlabCompare, find: gitlabFind,
   consentShape(args) {
     const [group, verb, ...rest] = args;
     const tail = ["note", "comment"].includes(verb) && rest[0] === "create" ? rest.slice(1) : rest;
@@ -230,6 +230,17 @@ async function gitlabDeploys(...[run, { cwd, commits, textBytes, byRepository }]
     }
   }
   return snapshot(events);
+}
+
+async function gitlabCompare(...[run, { cwd, repository, before, sha, needed }]: Parameters<NonNullable<ForgeAdapter["compare"]>>) {
+  const { path, host } = forgeRepository(repository, refs.defaultHost);
+  if (!forgeOid.test(before) || !forgeOid.test(sha)) throw new Error("Use full deployment commit IDs.");
+  const row = await readApi(run, cwd, host)(`projects/${encodeURIComponent(path)}/repository/compare?from=${before}&to=${sha}&straight=true`);
+  if (row?.compare_timeout !== false) throw new Error("GitLab did not return a usable deployment comparison.");
+  return requiredArray(row.commits, "a deployment comparison").flatMap(commit => {
+    const oid = typeof commit?.id === "string" && commit.id.toLowerCase();
+    return oid && needed.has(oid) ? [oid] : [];
+  });
 }
 
 async function gitlabFind(...[run, { cwd, repository, head }]: Parameters<NonNullable<ForgeAdapter["find"]>>) {

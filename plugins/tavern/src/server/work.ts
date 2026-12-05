@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { forgeChange, forgeOid, forgeRepository } from "../core/forge-events.ts";
 import { forgeAdapters, renderForgeRecipe } from "../core/forges.ts";
@@ -21,6 +22,7 @@ import { applyWorkFact, readWork, readWorkUrl, setDependencies, type Dependency 
 import { resolveThreadIdentity } from "./identity.ts";
 import type { createForgeService } from "./forges/state.ts";
 import { intake, intakeDeploys } from "./forges/intake.ts";
+import { forgeCallGate } from "./forges/poller.ts";
 import { requireBytes } from "./limit-settings.ts";
 
 export type WorkDraft = {
@@ -164,9 +166,14 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     }).immediate();
   }
 
-  async function open(questId: QuestId, threadId: ThreadId, id: string, forge: string, base: string, body: string, signal?: AbortSignal) {
+  async function open(questId: QuestId, threadId: ThreadId, id: string, requestedForge: string | undefined, base: string, body: string, signal?: AbortSignal) {
     const item = readWork(db, questId, id);
     if (!item || item.kind !== "pr" || item.url) throw new Error("Choose a planned PR without a URL.");
+    if (item.forge && requestedForge !== undefined && requestedForge !== item.forge) {
+      throw new Error("Choose the planned PR's forge.");
+    }
+    const forge = item.forge ?? requestedForge;
+    if (!forge) throw new Error("Choose an enabled forge adapter.");
     if (deliveryHeld(db, questId)) throw new Error("Resume this quest before opening a draft.");
     if (!/^[\w./-]+$/.test(base) || base.startsWith("-")) throw new Error("Choose a base branch.");
     requireBytes("Draft body", body, settings().reportEvidenceBytes);
@@ -205,8 +212,13 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
         if (watching && !watching.mergeCommit) {
           intake(db, watching, { ...changes, events: [merged] }, false, now(), settings(), () => watching.nextWatch);
         }
+        const config = settings();
+        const current = () => !signal?.aborted && !deliveryHeld(db, questId) && readQuest(db, questId)?.state === "open";
+        const gate = forgeCallGate(db, item.forge, config.forgeCallsPerHour, now, current);
+        const compare = adapter.compare?.bind(adapter, forges.runner(config, signal, gate));
         await intakeDeploys(db, item.forge, ref.url, adapter.refs.path, [questId], deploys,
-          forges.runner(settings(), signal), now(), settings(), () => !signal?.aborted);
+          forges.runner(config, signal), now(), config, current, compare && ((before, sha, needed) =>
+            compare({ cwd: homedir(), repository: ref.url, before, sha, needed })));
       }
     }
     return readWork(db, questId, id)!;
@@ -250,14 +262,16 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     if (head.repository !== repository) return false;
     const remote = await forges.ownership(adapter.id, cwd, change, head.branch, settings);
     const createdAt = typeof remote?.createdAt === "string" ? Date.parse(remote.createdAt) : NaN;
+    const earliest = (Math.floor(receipt.at / 1_000) - settings().forgeClockSkewSeconds) * 1_000;
     if (typeof remote?.head !== "string" || remote.head.toLowerCase() !== head.sha ||
-        !Number.isFinite(createdAt) || !Number.isFinite(receipt.at) || receipt.at >= createdAt) return false;
+        !Number.isFinite(createdAt) || !Number.isFinite(receipt.at) || createdAt < earliest) return false;
     const keeper = readSlot(db, questId)!.threadId;
     const owner = actor.job === "keeper" ? null : threadId;
     const prior = readWorkUrl(db, questId, adapter.id, change);
-    const planned = db.prepare<[QuestId, ThreadId | null], string>(`
-      SELECT id FROM work_items WHERE quest_id = ? AND owner_thread_id IS ? AND kind = 'pr' AND url IS NULL LIMIT 2
-    `).pluck().all(questId, owner);
+    const planned = db.prepare<[QuestId, ThreadId | null, string], string>(`
+      SELECT id FROM work_items WHERE quest_id = ? AND owner_thread_id IS ? AND kind = 'pr' AND url IS NULL
+      AND (forge IS NULL OR forge = ?) LIMIT 2
+    `).pluck().all(questId, owner, adapter.id);
     const id = prior?.id ?? (planned.length === 1 ? planned[0] : `W-${randomUUID()}`);
     const row = await register(questId, keeper, { id,
       ...(!readWork(db, questId, id) && { title: "Draft change", track: "Unassigned" }), forge: adapter.id, url: change, owner }, undefined, "guarded-draft");
@@ -286,7 +300,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     return db.transaction(() => {
       const details = prepareRollback(db, questId, item, command, undo, environment);
       audit(questId, "work-rollback-prepared", { item, environment: details.environment });
-      return { ...details, notice: "Recorded only. Run the exact command through the production approval card." };
+      return { ...details, notice: "Recorded only. If the guard holds it, use the exact production approval card." };
     }).immediate();
   }
 

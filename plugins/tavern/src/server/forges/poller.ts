@@ -18,6 +18,23 @@ class Deferred extends Error {
   constructor(readonly until: number) { super("Forge polling is deferred."); }
 }
 
+export function forgeCallGate(db: Database, id: string, callsPerHour: number, now: () => number, current: () => boolean): ForgePollControl {
+  const health = () => pollHealth(db, id);
+  return {
+    beforeCall() {
+      if (!current()) throw new Deferred(now());
+      const { limitedUntil } = health();
+      if (now() < limitedUntil) throw new Deferred(limitedUntil);
+      const resets = countPollCall(db, id, now(), callsPerHour);
+      if (resets !== null) throw new Deferred(resets);
+    },
+    rateLimited(until) {
+      const old = health();
+      savePollHealth(db, id, { ...old, limitedUntil: Math.max(old.limitedUntil, until) });
+    },
+  };
+}
+
 export function createForgePoller(db: Database, forges: Forger, settings: () => Readonly<Settings>,
   now = Date.now, random = Math.random) {
   let polling = false;
@@ -64,19 +81,7 @@ export function createForgePoller(db: Database, forges: Forger, settings: () => 
     const open = (item: WatchedItem) => !deliveryHeld(db, item.questId) && readQuest(db, item.questId)?.state === "open";
     const watched = items.filter(open);
     if (!watched.length || !current()) return;
-    const gate: ForgePollControl = {
-      beforeCall() {
-        if (!current() || !watched.some(open)) throw new Deferred(now());
-        const { limitedUntil } = health();
-        if (now() < limitedUntil) throw new Deferred(limitedUntil);
-        const resets = countPollCall(db, id, now(), config.forgeCallsPerHour);
-        if (resets !== null) throw new Deferred(resets);
-      },
-      rateLimited(until) {
-        const old = health();
-        savePollHealth(db, id, { ...old, limitedUntil: Math.max(old.limitedUntil, until) });
-      },
-    };
+    const gate = forgeCallGate(db, id, config.forgeCallsPerHour, now, () => current() && watched.some(open));
     try {
       const changes = [...new Set(watched.map(item => item.url))];
       const commits = new Map(watched.map(item => {
@@ -100,8 +105,10 @@ export function createForgePoller(db: Database, forges: Forger, settings: () => 
         const at = now();
         const quests = [...new Set(watched.filter(item => open(item) && (adapter.kind === "command" || item.deployCursor !== page.cursor))
           .map(item => item.questId))];
+        const compare = adapter.compare?.bind(adapter, forges.runner(config, signal, gate));
         const woke = quests.length ? await intakeDeploys(db, id, repository, adapter.refs.path, quests, page,
-          forges.runner(config, signal), at, config, current) : new Set();
+          forges.runner(config, signal), at, config, current, compare && ((before, sha, needed) =>
+            compare({ cwd: homedir(), repository, before, sha, needed }))) : new Set();
         if (!current()) return;
         for (const item of watched.filter(open)) {
           saveItemWatch(db, { ...item, deployCursor: page.cursor, nextDeploy: next(woke.has(item.questId) || !!item.active, at) });

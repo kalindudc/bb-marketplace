@@ -22,6 +22,8 @@ Any agent can change settings from its thread. For a batch changing **Always ask
 
 Use **Re-check pins** to find changed files for the raven reader, reply and acknowledgment commands, forge scripts, and approved probe executables. The card shows the affected settings, paths, and changes in fingerprint or permissions. **Apply changes** re-pins only the file versions shown. If a file changes again, review the refreshed card before applying.
 
+Under **Forges**, **Forge clock skew (seconds)** (`forgeClockSkewSeconds`) allows the forge clock to be behind Tavern's by up to 5 seconds when checking draft ownership. Set an integer from 0 to 60. This is an ordinary setting, not a trust setting.
+
 Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.
 
 Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.

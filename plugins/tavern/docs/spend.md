@@ -9,7 +9,7 @@ bb tavern quest cap <quest-id> 25
 bb tavern status --quest <quest-id> --json
 ```
 
-When recorded spend reaches the cap, outbox wakes, scheduled ticks and hires wait. This does not interrupt running turns, and the forge poller continues recording events. The cap is not a real-time billing limit: costs can rise between readings or while a turn finishes.
+When recorded spend reaches the cap, outbox wakes, scheduled ticks, hires and automatic Keeper replacements wait. You can still replace the Keeper directly from the quest menu in the Tavern client. This does not interrupt running turns, and the forge poller continues recording events. The cap is not a real-time billing limit: costs can rise between readings or while a turn finishes.
 
 Tavern opens one ask for the hold. Choose **Raise to $…** to set the new cap and release the waiting deliveries, or **Keep it stopped** to keep the hold without another ask. An informal reply like “raise it” does not change the cap. An exact option label or number in a structured user reply can answer the card. Agent tools cannot answer the ask or set the cap. Like other Tavern cards, the button trusts bb's local client; bb does not distinguish the app from a program directly calling its local API.
 

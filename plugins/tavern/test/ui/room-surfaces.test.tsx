@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
@@ -8,17 +9,23 @@ import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { StateWord, PageSidebar, blockedReason, pageRoute } from "../../src/ui/page/sidebar.tsx";
 import { KeeperBar } from "../../src/ui/page/keeper-bar.tsx";
 import { closeTalkTabs, TALK_TAB } from "../../src/ui/page/talk-tab.tsx";
+import { registerPages } from "../../src/ui/page/page.tsx";
 import { heldStepNumber, trailParts } from "../../src/ui/page/trail.tsx";
 import { NeedsPage } from "../../src/ui/page/needs.tsx";
 import { historyDayBreak } from "../../src/core/since.ts";
 
-const { toThread, query } = vi.hoisted(() => ({ toThread: vi.fn(), query: vi.fn((): unknown => undefined) }));
+const { toThread, query, closeTab, getTabs } = vi.hoisted(() => ({
+  toThread: vi.fn(), query: vi.fn((): unknown => undefined), closeTab: vi.fn(),
+  getTabs: vi.fn((): unknown => ({ tabs: [] })),
+}));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, vi.fn()],
   useRef: (current: unknown) => ({ current }), useId: () => "fixture", useEffect: () => {},
+  useLayoutEffect: (effect: () => void) => effect(),
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
-  experimental_useAppPanel: () => ({ openTab: vi.fn() }), experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread }),
+  experimental_useAppPanel: () => ({ openTab: vi.fn(), getTabs, closeTab }), experimental_usePanelTabs: getTabs,
+  experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread }),
   experimental_usePluginId: () => "tavern",
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 10 }));
@@ -78,12 +85,29 @@ it("closes Tavern Message tabs without disturbing another plugin or the other ta
   expect(closeTab.mock.calls).toEqual([["tavern"]]);
 });
 
-it("puts the Home Keeper message first and gives the table's Keeper buttons a shared width", () => {
+it("closes a restored Message tab for another quest on first mount, retaining a matching tab", () => {
+  const navPanel = vi.fn();
+  registerPages({ slots: { navPanel, experimental_tab: vi.fn() } } as unknown as Parameters<typeof registerPages>[0]);
+  query.mockReturnValue({ data: undefined, error: null });
+  getTabs.mockReturnValue({ tabs: [
+    { key: "stale", detail: { kind: "plugin", pluginId: "tavern", tab: TALK_TAB, params: { questId: "qst_other" } } },
+    { key: "matching", detail: { kind: "plugin", pluginId: "tavern", tab: TALK_TAB, params: { questId: "qst_report" } } },
+  ] });
+  try {
+    navPanel.mock.calls[0][0].component({ subPath: "quest/qst_report" });
+    expect(closeTab.mock.calls).toEqual([["stale"]]);
+  } finally { getTabs.mockReturnValue({ tabs: [] }); }
+});
+
+it("puts the Home Keeper message first and keeps the Home table Standing column on one line", () => {
   const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
   const bar = KeeperBar({ standing: home, unavailable: false, now: 0 });
   expect(nodes(bar).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
   const table = HomeStandings({ quests: [standing], unavailable: false });
   expect(nodes(table).find(node => node.type === "button")?.props).toMatchObject({ className: "btn tv-home-keeper" });
+  expect(nodes(table).find(node => node.type === "td")?.props).toMatchObject({ className: "tv-home-standing" });
+  const pageCss = readFileSync(new URL("../../src/ui/page/page.css", import.meta.url), "utf8");
+  expect(pageCss).toMatch(/\.tv-home-table \.tv-home-standing\s*\{[^}]*white-space:\s*nowrap/);
 });
 
 it("retains a blocked trail marker and uses it for a held step", () => {

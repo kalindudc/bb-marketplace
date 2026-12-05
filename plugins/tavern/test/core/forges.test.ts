@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { boundConsent } from "../../src/core/binding.ts";
 import { forgeAdapters } from "../../src/core/forges.ts";
 import { isHeld } from "../../src/core/held-acts.ts";
@@ -15,6 +15,33 @@ const context = {
   cwd: "/tmp", home: "/home/example",
   policy: { profiles: [profile], sendCommands: [], sendTools: [] },
 };
+
+describe("deployment comparisons", () => {
+  const before = "a".repeat(40), sha = "b".repeat(40), merged = "c".repeat(40);
+  const adapter = (id: string) => forgeAdapters([]).find(forge => forge.id === id)!;
+
+  it("reads GitHub compare pages until it finds the needed merge commit", async () => {
+    const run = vi.fn().mockResolvedValueOnce(JSON.stringify({ status: "ahead", total_commits: 2, commits: [{ sha }] }))
+      .mockResolvedValueOnce(JSON.stringify({ status: "ahead", total_commits: 2, commits: [{ sha: merged.toUpperCase() }] }));
+    const query = { cwd: "/fixture", repository: "https://github.com/team/app", before, sha, needed: new Set([merged]) };
+    expect([...(await adapter("github").compare!(run, query))]).toEqual([merged]);
+    expect(run).toHaveBeenNthCalledWith(2, "gh", "/fixture", ["api", "--hostname", "github.com",
+      `repos/team/app/compare/${before}...${sha}?page=2`]);
+    run.mockResolvedValueOnce(JSON.stringify({ status: "diverged", total_commits: 1, commits: [{ sha: merged }] }));
+    expect([...(await adapter("github").compare!(run, query))]).toEqual([]);
+  });
+
+  it("reads a direct GitLab commit range and rejects a timed-out result", async () => {
+    const run = vi.fn().mockResolvedValueOnce(JSON.stringify({
+      compare_timeout: false, commits: [{ id: merged }, { id: "invalid" }, { id: sha }],
+    })).mockResolvedValueOnce(JSON.stringify({ compare_timeout: true, commits: [{ id: merged }] }));
+    const query = { cwd: "/fixture", repository: "https://gitlab.com/group/team/app", before, sha, needed: new Set([merged]) };
+    expect([...(await adapter("gitlab").compare!(run, query))]).toEqual([merged]);
+    expect(run).toHaveBeenCalledWith("glab", "/fixture", ["api", "--hostname", "gitlab.com",
+      `projects/group%2Fteam%2Fapp/repository/compare?from=${before}&to=${sha}&straight=true`]);
+    await expect(adapter("gitlab").compare!(run, query)).rejects.toThrow(/usable deployment comparison/);
+  });
+});
 
 describe("forge guard adapters", () => {
   it.each([

@@ -144,7 +144,7 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
     },
     "quest.replaceKeeper": ({ questId, reason, revision }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return replacement.replace(questId, reason, revision);
+      return replacement.replace(questId, reason, { expectedRevision: revision, fromClient: true });
     },
     "quest.close": ({ questId, ...claims }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);

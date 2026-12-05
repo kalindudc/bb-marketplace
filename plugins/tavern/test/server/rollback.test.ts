@@ -29,7 +29,8 @@ it("leaves approval on the exact production card and notifies once for the match
     db.prepare("INSERT INTO work_deployments (quest_id,item,deployment) VALUES (?,'W1',?)").run(questId, row);
     await expect(call({ ...input, command: "echo unrelated" })).rejects.toThrow(/production approval/);
     const commandNote = command + "\u202e\u0001";
-    await call({ ...input, command: commandNote, undo: undo + "\u2066\u0000" });
+    expect(JSON.parse(String(await call({ ...input, command: commandNote, undo: undo + "\u2066\u0000" }))))
+      .toMatchObject({ notice: expect.stringMatching(/if the guard holds it/i) });
     expect(db.prepare("SELECT command, undo FROM rollback_notes").get()).toEqual({ command, undo });
     expect(notify).not.toHaveBeenCalled();
     const attempt = async (command: string) => {

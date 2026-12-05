@@ -1,7 +1,7 @@
 import { escapeRegex, profilesSchema, recipePrefixes, recipeSlot, writeCapabilities, type CommandForge, type WriteCapability } from "./forge-profile.ts";
 export type { WriteCapability } from "./forge-profile.ts";
 import { flagsMatch, option, positionals } from "./argv.ts";
-import { githubBase, githubDefault, githubDraft, githubDeploys, githubFind, githubMerge, githubRefs, githubSend, githubShape, githubState, githubWatch } from "./forge-github.ts";
+import { githubBase, githubCompare, githubDefault, githubDraft, githubDeploys, githubFind, githubMerge, githubRefs, githubSend, githubShape, githubState, githubWatch } from "./forge-github.ts";
 import { gitlab } from "./forge-gitlab.ts";
 import { forgeChange, type FindChange, type ForgeDeploy, type ForgeEvent, type ForgePage, type WatchedChange, type WatchedCommit } from "./forge-events.ts";
 
@@ -31,6 +31,7 @@ export interface ForgeAdapter {
   deploys?(run: RunForgeAsync, query: ReadBatch<"commits", WatchedCommit> & {
     byRepository?: boolean; githubWindow?: { since: number; known(repository: string, ids: number[]): Map<number, ForgeDeploy[]> };
   }): Promise<ForgePage<ForgeDeploy>>;
+  compare?(run: RunForgeAsync, query: { cwd: string; repository: string; before: string; sha: string; needed: ReadonlySet<string> }): Promise<Iterable<string>>;
   find?(run: RunForgeAsync, query: FindChange): Promise<string | undefined>;
   credentialFiles?: readonly string[];
   profile?: CommandForge;
@@ -57,7 +58,7 @@ const builtinGithub: ForgeAdapter = {
     { capability: "merge", argv: ["gh", "pr", "merge", "{change}"] },
     { capability: "queue", argv: ["gh", "pr", "merge", "{change}", "--auto"] },
   ],
-  watch: githubWatch, deploys: githubDeploys, find: githubFind,
+  watch: githubWatch, deploys: githubDeploys, compare: githubCompare, find: githubFind,
   classify(args) {
     const merge = githubMerge(args);
     if (merge) return merge;

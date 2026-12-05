@@ -29,7 +29,7 @@ const params = z.strictObject({
 export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService,
   home?: Home, work?: Work, db?: Database) {
   registry.register("work", ["questKeeper", "homeKeeper"], {
-    description: "Plan/update (dependsOn: ID or ID:deployed; reverts: PR ID); register id/forge/url; open id/forge/value (base); refresh id; back id/value; auto-close value; rollback id/command/undo (value: environment).",
+    description: "Plan/update (dependsOn: ID or ID:deployed; reverts: PR ID); register id/forge/url; open id/value (base), forge if unplanned; refresh id; back id/value; auto-close value; rollback id/command/undo (value: environment).",
     parameters: params,
     async execute({ action, questId: target, id, forge, url, value, items, command, undo }, { threadId, signal }) {
       if (!quests || !work || !db) throw new Error("Tavern work is not loaded.");
@@ -51,7 +51,7 @@ export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>
         const keeper = readSlot(db, questId)!.threadId;
         return JSON.stringify(await work.register(questId, keeper, { ...drafts[0], id: entry, forge, url }, signal));
       }
-      if (action === "open" && forge && value && questId === local) return JSON.stringify(await work.open(questId, threadId, entry, forge, value, "", signal));
+      if (action === "open" && value && questId === local) return JSON.stringify(await work.open(questId, threadId, entry, forge, value, "", signal));
       if (action === "refresh") return JSON.stringify(await work.refresh(questId, entry, signal));
       if (action === "rollback" && questId === local && command && undo) return JSON.stringify(work.rollback(questId, entry, command, undo, value ?? undefined));
       if (action === "back" && value) {

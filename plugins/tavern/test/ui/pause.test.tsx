@@ -15,7 +15,7 @@ vi.mock("react", async original => ({
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: query,
-  experimental_useAppPanel: () => ({}), experimental_usePluginId: () => "tavern",
+  experimental_useAppPanel: () => ({}), experimental_usePanelTabs: () => ({ tabs: [] }), experimental_usePluginId: () => "tavern",
   useRpc: () => ({ call }), useBbNavigate: () => ({ toPluginPanel: navigate }),
 }));
 

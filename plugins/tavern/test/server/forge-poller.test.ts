@@ -57,7 +57,11 @@ function setup(random = () => .5) {
   type PollerForge = Parameters<typeof createForgePoller>[1];
   const now = () => at;
   const run = vi.fn<ReturnType<PollerForge["runner"]>>(async () => undefined);
-  const forges = { watch, deploys, runner: () => run };
+  const forges = { watch, deploys, runner: (_config: unknown, _signal?: AbortSignal,
+    gate?: { beforeCall(): void }) => (program: string, cwd: string, args: readonly string[]) => {
+      gate?.beforeCall();
+      return run(program, cwd, args);
+    } };
   let poller = createForgePoller(db, forges, () => config, now, random);
   const poll = (seconds = 0) => { at += seconds * 1000; return poller.poll(); };
   const restart = () => { poller = createForgePoller(db, forges, () => config, now, random); };
@@ -253,7 +257,8 @@ it("attaches a later deploy to every merged item in its Git range and holds deli
     observation({ id: "m2", change: url2, kind: "state", state: "merged", mergeCommit: merged2 }),
     observation({ id: "m3", change: url3, kind: "state", state: "merged", mergeCommit: outside }),
   ]);
-  f.run.mockResolvedValue([later, merged2, merged1].join("\n"));
+  f.run.mockImplementation(async program => program === "git" ? [later, merged2, merged1].join("\n")
+    : JSON.stringify({ status: "ahead", total_commits: 3, commits: [later, merged2, merged1].map(sha => ({ sha })) }));
   f.deploys.mockImplementation(async () => ({ cursor: "range", events: [
     { v: 1, id: "base", sha, state: "success", environment: "preview", at: new Date(start - 1).toISOString() },
     { v: 1, id: "failed", sha: later, state: "failure", environment: "preview\x00", at: new Date(start + 500).toISOString(),
@@ -265,14 +270,43 @@ it("attaches a later deploy to every merged item in its Git range and holds deli
   setQuestHold(f.db, f.questId, false);
   await f.poll();
   expect(f.deploys).toHaveBeenCalledTimes(1);
-  expect(f.run).toHaveBeenCalledExactlyOnceWith("git", "/fixture", ["--no-replace-objects", "rev-list", "--ancestry-path", sha + ".." + later, "--"]);
+  expect(f.run).toHaveBeenNthCalledWith(1, "git", "/fixture", ["--no-replace-objects", "rev-list", "--ancestry-path", sha + ".." + later, "--"]);
   expect(f.db.prepare("SELECT item FROM work_deployments ORDER BY item").pluck().all()).toEqual(["W1", "W2"]);
   const failures = f.rows().filter(row => row.payload.includes("deploy-failed:"));
   expect(failures).toHaveLength(1);
   expect(failures[0]).toMatchObject({ target: null, payload: expect.stringMatching(/deploy-failed: W1, W2\n> preview\n> https:\/\/deploy.example/) });
   expect(f.db.prepare("SELECT state FROM work_items WHERE id = 'W3'").pluck().get()).toBe("merged");
   await f.poll(120);
-  expect(f.run).toHaveBeenCalledTimes(1);
+  expect(f.run).toHaveBeenCalledTimes(2);
+});
+
+it.each(["missing range", "partial range", "missing checkout"])("compares a later deploy within the call budget (%s)", async missing => {
+  const f = setup();
+  const merged = "b".repeat(40), later = "d".repeat(40);
+  if (missing !== "missing checkout") f.db.prepare("UPDATE work_items SET checkout = '/fixture'").run();
+  f.config.forgeCallsPerHour = 2;
+  f.input([observation({ id: "m1", kind: "state", state: "merged", mergeCommit: merged })]);
+  f.run.mockImplementation(async (program, _cwd, args) => {
+    if (program === "git") return missing === "partial range" ? later : undefined;
+    expect([program, ...args]).toEqual(["gh", "api", "--hostname", "github.com",
+      `repos/team/app/compare/${sha}...${later}?page=1`]);
+    return JSON.stringify({ status: "ahead", total_commits: 2, commits: [{ sha: merged }, { sha: later }] });
+  });
+  f.deploys.mockImplementation(async (...args) => {
+    args[6]?.beforeCall();
+    return { cursor: "range", events: [
+      { v: 1, id: "base", sha, state: "success", environment: "preview", at: new Date(start - 1).toISOString() },
+      { v: 1, id: "failed", sha: later, state: "failure", environment: "preview", at: new Date(start + 1).toISOString() },
+    ] };
+  });
+  await f.poll(1);
+  expect(f.run.mock.calls.filter(([program]) => program !== "git")).toEqual([]);
+  expect(f.status()).toMatchObject({ callsThisHour: 2, lastError: null });
+  expect(readWork(f.db, f.questId, "W1")?.state).toBe("merged");
+  await f.poll(3_600);
+  expect(f.run.mock.calls.filter(([program]) => program === "gh")).toHaveLength(1);
+  expect(f.status()).toMatchObject({ callsThisHour: 2, lastError: null });
+  expect(readWork(f.db, f.questId, "W1")?.state).toBe("deploy-failed");
 });
 
 it("records the revert on merge and never unblocks a dependency on the reverted deploy", async () => {

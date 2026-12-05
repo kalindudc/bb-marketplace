@@ -78,6 +78,8 @@ export const SETTINGS_CATALOG = {
     [], sendToolsSchema, { multiline: true }),
   forgeProfiles: field("forges", "Forge profiles", "JSON list of command adapters and built-in overrides. GitHub and GitLab lookups are on by default.",
     [], forgeProfiles, { multiline: true }),
+  forgeClockSkewSeconds: number("forges", "Forge clock skew (seconds)",
+    "How far behind Tavern a forge clock may be when verifying a draft receipt. Use 0 to 60 seconds.", 5, z.number().int().min(0).max(60)),
   watchForges: field("events", "Watch forges", "Read registered forge work and wake the responsible member when something changes.", true, z.boolean()),
   forgePollSeconds: number("events", "Poll interval (seconds)", "Time between reads while the quest is active.", 120),
   forgeIdlePollSeconds: number("events", "Idle poll interval (seconds)", "Time between reads when no worker is active and nothing changed.", 600),

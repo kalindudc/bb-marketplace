@@ -295,6 +295,25 @@ it.each(["failed", "gone", "requested", "healthy"])("handles %s Keeper replaceme
   expect(after.name).not.toBe(readSlot(db, home.questId)!.name);
 });
 
+it.each(["healthy", "requested"])("refuses a home-initiated replacement during a spend hold (%s), but allows the direct client action", async mode => {
+  const { db, start, call, rpc, spawnInputs } = setup();
+  const { keeper } = await start();
+  await call(keeper.threadId, "start", { goal: "Inspect" });
+  const [quest] = listQuests(db);
+  const old = readSlot(db, quest.questId)!;
+  if (mode === "requested") await call(old.threadId, "tell", { to: "home", message: "Fresh context please", replaceMe: true });
+  const hold = insertAsk(db, { questId: quest.questId, threadId: old.threadId, asker: "Tavern", createdAt: 0,
+    version: 1, defaultAt: null, heldActId: null, question: "Quest reached its spend cap", why: "Cap reached",
+    meanwhile: "Work waits.", recommendation: 1, options: [{ label: "Keep it stopped", detail: "Leave the hold." }] });
+  db.prepare("INSERT INTO spend_holds VALUES (?, 1, ?)").run(quest.questId, hold.id);
+  const input = { questId: quest.questId, reason: "Fresh context" };
+  await expect(call(keeper.threadId, "replace", input)).rejects.toThrow(/spend hold/i);
+  expect(readSlot(db, quest.questId)).toEqual(old);
+  expect(spawnInputs).toHaveLength(2);
+  await expect(rpc("quest.replaceKeeper", input)).resolves.toMatchObject({ revision: 2 });
+  expect(spawnInputs).toHaveLength(3);
+});
+
 it("gives the replacement home Keeper its own name and identifies its predecessor in the prompt", async () => {
   const { db, start, harness, spawnInputs } = setup();
   const { quest } = await start();

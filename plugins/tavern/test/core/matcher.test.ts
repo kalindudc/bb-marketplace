@@ -322,5 +322,11 @@ it("strips only leading environment assignments from a literal draft command", (
   expect(literalDraftArgv("gh pr create --draft\n")).toEqual(["gh", "pr", "create", "--draft"]);
   expect(literalDraftArgv("GH_REPO=o/r\n")).toBeUndefined();
   expect(literalDraftArgv("GH_REPO=$X gh pr create --draft\n")).toBeUndefined();
+  expect(literalDraftArgv("'GH_REPO=o/r' gh pr create --draft")).toEqual(["GH_REPO=o/r", "gh", "pr", "create", "--draft"]);
+  expect(literalDraftArgv("GH_REPO='o/r' OTHER=1 gh pr create --draft")).toEqual(["gh", "pr", "create", "--draft"]);
   expect(literalForgeArgv("GH_REPO=o/r gh pr comment 5 --body x\n")?.[0]).toBe("GH_REPO=o/r");
+});
+
+it.each(["PATH", "BASH_ENV", "ENV", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES"])("refuses a draft receipt when %s changes the command environment", name => {
+  expect(literalDraftArgv(`GH_REPO=o/r ${name}=/fixture gh pr create --draft`)).toBeUndefined();
 });

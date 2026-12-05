@@ -1,5 +1,5 @@
 import { shippedCommits } from "../../core/deploys.ts";
-import { forgeDigest, normalizeDeploy, type ForgeDeploy, type ForgeEvent, type ForgePage } from "../../core/forge-events.ts";
+import { forgeDigest, forgeOid, normalizeDeploy, type ForgeDeploy, type ForgeEvent, type ForgePage } from "../../core/forge-events.ts";
 import type { RunForgeAsync } from "../../core/forges.ts";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { cleanRavenText, httpsLink } from "../../core/raven.ts";
@@ -156,7 +156,7 @@ type MergedItem = Pick<WatchedItem, "id" | "questId" | "owner"> & {
 
 export async function intakeDeploys(db: Database, forge: string, repository: string, changePath: string,
   quests: QuestId[], page: ForgePage<ForgeDeploy>, run: RunForgeAsync, at: number, settings: Readonly<Settings>,
-  current: () => boolean = () => true) {
+  current: () => boolean, compare?: (before: string, sha: string, needed: ReadonlySet<string>) => Promise<Iterable<string>>) {
   const prefix = repository + changePath;
   const open = (questId: QuestId) => !deliveryHeld(db, questId) && readQuest(db, questId)?.state === "open";
   const merged = db.prepare<[string, string, string, string], MergedItem>(`
@@ -184,6 +184,15 @@ export async function intakeDeploys(db: Database, forge: string, repository: str
     const checkout = candidates.find(item => item.checkout)?.checkout ?? null;
     const before = candidates.some(item => item.sha !== event.sha) ? previousDeploy(db, deployment) : undefined;
     const commits = await shippedCommits(run, checkout, before, event.sha);
+    if (!current()) break;
+    let comparisonError: { cause: unknown } | undefined;
+    if (compare && before && before !== event.sha && forgeOid.test(before)) {
+      const missing = new Set(candidates.map(item => item.sha).filter(sha => sha !== before && !commits.has(sha)));
+      if (missing.size) {
+        try { for (const sha of await compare(before, event.sha, missing)) commits.add(sha); }
+        catch (cause) { comparisonError = { cause }; }
+      }
+    }
     if (!current()) break;
     const terminal = event.state === "success" || isDeployFailure(event.state);
     const label = event.state === "success" ? "deploy-succeeded" : terminal ? "deploy-failed" : `deploy-${event.state}`;
@@ -221,6 +230,8 @@ export async function intakeDeploys(db: Database, forge: string, repository: str
         woke.add(questId);
       }
     }).immediate();
+    // Keep exact and local matches even when a deferred comparison must be retried.
+    if (comparisonError) throw comparisonError.cause;
   }
   return woke;
 }

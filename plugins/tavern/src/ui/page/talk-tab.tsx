@@ -8,9 +8,15 @@ export const TALK_TAB = {
   id: "keeper-chat", context: { kind: "nav-panel", panelId: PANEL_PATH }, availability: "action",
 } as const;
 
-export function closeTalkTabs(panel: ReturnType<typeof experimental_useAppPanel>, pluginId: string) {
-  for (const { key, detail } of panel.getTabs().tabs) {
-    if (detail.kind === "plugin" && detail.pluginId === pluginId && detail.tab.id === TALK_TAB.id) panel.closeTab(key);
+function tabParams(params: JsonValue | null) {
+  return params && typeof params === "object" && !Array.isArray(params) ? params : null;
+}
+
+export function closeTalkTabs(panel: ReturnType<typeof experimental_useAppPanel>, pluginId: string, keepQuest?: QuestId,
+  tabs = panel.getTabs().tabs) {
+  for (const { key, detail } of tabs) {
+    if (detail.kind === "plugin" && detail.pluginId === pluginId && detail.tab.id === TALK_TAB.id &&
+        (!keepQuest || tabParams(detail.params)?.questId !== keepQuest)) panel.closeTab(key);
   }
 }
 
@@ -38,7 +44,7 @@ function Talk({ questId, draft }: { questId: QuestId; draft?: string }) {
 }
 
 function TalkTab({ params }: { params: JsonValue | null }) {
-  const record = params && typeof params === "object" && !Array.isArray(params) ? params : null;
+  const record = tabParams(params);
   const quest = record?.questId;
   const draft = typeof record?.draft === "string" ? record.draft : undefined;
   const former = record?.former;

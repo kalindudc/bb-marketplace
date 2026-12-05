@@ -9,6 +9,7 @@ import type { JournalStore } from "../store/journal.ts";
 import { questProject, readQuest } from "../store/quests.ts";
 import { readFirstLedgerMessage } from "../store/ledger.ts";
 import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper, reserveReplacementName } from "../store/slots.ts";
+import { readSpendHold } from "../store/spend.ts";
 import { SWEEP_MS } from "./outbox.ts";
 import type { Settings } from "../core/settings.ts";
 import { resolveThreadIdentity } from "./identity.ts";
@@ -23,7 +24,14 @@ export function createKeeperReplacement(
   const finish = db.prepare("DELETE FROM keeper_handoffs WHERE thread_id = ? AND prepared = 1");
   bb.events.on("thread.active", ({ thread }) => { finish.run(thread.id); });
 
-  async function replace(questId: QuestId, rawReason: string, expectedRevision?: number, requestedBy?: ThreadId) {
+  function requireSpendAvailable(questId: QuestId) {
+    if (readSpendHold(db, questId)) throw new experimental_PluginRpcRefusal({
+      code: "conflict", message: "This quest is on a spend hold. Wait for the user to lift it or replace the Keeper directly from the Tavern client.",
+    });
+  }
+
+  async function replace(questId: QuestId, rawReason: string,
+    { expectedRevision, requestedBy, fromClient }: { expectedRevision?: number; requestedBy?: ThreadId; fromClient?: boolean } = {}) {
     const reason = rawReason.trim();
     if (!reason) throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Give a reason for replacing the Keeper." });
     const slot = readSlot(db, questId);
@@ -40,6 +48,7 @@ export function createKeeperReplacement(
       return quest;
     };
     requireOpen();
+    if (!fromClient) requireSpendAvailable(questId);
     if (starting.has(questId) || readKeeperHandoff(db, slot.threadId)) {
       throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This quest already has a Keeper handoff in progress." });
     }
@@ -58,6 +67,7 @@ export function createKeeperReplacement(
       const options = await settings();
       const { keeperModel, keeperReasoning } = options;
       const quest = requireOpen();
+      if (!fromClient) requireSpendAvailable(questId);
       const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
       reserved = reserveReplacementName(db, slot);
@@ -133,7 +143,7 @@ export function createKeeperReplacement(
     }
   }
 
-  return { replace, wait, sweep };
+  return { replace, requireSpendAvailable, wait, sweep };
 }
 
 export type KeeperReplacement = ReturnType<typeof createKeeperReplacement>;

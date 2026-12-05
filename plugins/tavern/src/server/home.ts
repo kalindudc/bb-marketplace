@@ -18,6 +18,7 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readPlan } from "../store/plans.ts";
 import { questProject, readHome, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
+import { readSpendHold } from "../store/spend.ts";
 import { pendingRavens } from "../store/ravens.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
@@ -125,8 +126,9 @@ export function createHome(
     if (readSlot(db, questId)?.revision !== slot.revision || readQuest(db, questId)?.state !== "open") {
       throw new Error("The quest or its Keeper changed. Read the current standing.");
     }
+    replacement.requireSpendAvailable(questId);
     const requested = db.prepare<[QuestId], number>("SELECT replace_requested FROM slots WHERE quest_id = ?").pluck().get(questId);
-    if (unavailable || requested) return replacement.replace(questId, reason, slot.revision, threadId);
+    if (unavailable || requested) return replacement.replace(questId, reason, { expectedRevision: slot.revision, requestedBy: threadId });
     return propose(threadId, { kind: "replace-keeper", questId, reason, revision: slot.revision },
       `Replace ${slot.name}, Keeper of ${questId}?`, reason, "Replace Keeper");
   }
@@ -216,9 +218,9 @@ export function createHome(
         } else if (effect.kind === "replace-keeper") {
           const questId = effect.questId as QuestId;
           target = questId;
-          if (deliveryHeld(db, questId)) continue;
+          if (deliveryHeld(db, questId) || readSpendHold(db, questId)) continue;
           applied = readSlot(db, questId)?.revision === effect.revision && readQuest(db, questId)?.state === "open";
-          if (applied) await replacement.replace(questId, effect.reason, effect.revision);
+          if (applied) await replacement.replace(questId, effect.reason, { expectedRevision: effect.revision });
         } else {
           throw new Error("Spend cap effects are applied with the answer, not queued.");
         }
