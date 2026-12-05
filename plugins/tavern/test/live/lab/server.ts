@@ -7,7 +7,8 @@ import { registerAuthorityProbe } from "./authority.ts";
 import { authorityProjectId } from "./authority-config.ts";
 import { registerDeliveryProbe } from "./delivery.ts";
 import { holdEnvironment, holdProjectId } from "./hold-config.ts";
-import { deliveryProjectId, probeProjectId } from "./probe-config.ts";
+import { deliveryProjectId, probeProjectId, placementProjectId } from "./probe-config.ts";
+import { registerPlacementProbe } from "./placement.ts";
 
 const rpc = defineRpcContract({
   "lab.whoami": { input: z.null(), output: z.json() },
@@ -29,6 +30,7 @@ export default function tavernLab(bb: BbPluginApi): void {
     ? Object.entries(holdEnvironment).map(([name, value]) => ({ name, value, reason: "Isolated hold fixture" })) : undefined);
   if (authorityProjectId !== null) registerAuthorityProbe(bb, db, authorityProjectId);
   if (deliveryProjectId !== null) registerDeliveryProbe(bb, db, deliveryProjectId);
+  if (placementProjectId !== null) registerPlacementProbe(bb, placementProjectId);
   bb.rpc.register(rpc, {
     "lab.whoami": (_input, { experimental_caller, experimental_signal }) => ({
       experimental_caller,

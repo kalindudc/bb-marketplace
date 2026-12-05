@@ -6,6 +6,7 @@ import { wakeEventBytes } from "../agents/wake.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { JOBS, modelFamily, type WorkerJob } from "../core/jobs.ts";
 import { nextName } from "../core/names.ts";
+import { matchingPlacement, placementBranch, placementFor, type Placement } from "../core/placement.ts";
 import { withinBytes } from "../core/text.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
@@ -21,10 +22,11 @@ import type { QuestService } from "./quests.ts";
 import type { Settings } from "../core/settings.ts";
 import type { Verdicts } from "./verdicts.ts";
 import { requireBytes } from "./limit-settings.ts";
+import { checkPlacedRelease } from "./placed-release.ts";
 
-type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string };
+type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string; maker?: ThreadId };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
-type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; bound?: ThreadId; stopping?: boolean };
+type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; placement?: Placement; bound?: ThreadId; stopping?: boolean };
 
 export function createWorkers(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService,
@@ -49,8 +51,23 @@ export function createWorkers(
     const options = await settings();
     const parent = await bb.sdk.threads.get({ threadId });
     const { primaryHostId } = await bb.sdk.system.config();
-    if (!primaryHostId) throw new Error("No local host is available for a guarded worker.");
-    const reused = input.environment ?? (preset.environment === "reuse" ? parent.environmentId : null);
+    const rule = input.environment === undefined ? matchingPlacement(options.placementRules, input.job, parent.projectId) : undefined;
+    let makerBranch: string | undefined;
+    if (input.maker && input.job !== "warden") throw new Error("Only a Warden hire can name a maker.");
+    if (rule && input.maker) {
+      const maker = ownedWorker(threadId, input.maker);
+      if (maker.placementRule !== null) {
+        const source = await bb.sdk.threads.get({ threadId: maker.threadId });
+        const checkout = source.environmentId && await bb.sdk.environments.get({ environmentId: source.environmentId });
+        if (!checkout || checkout.projectId !== parent.projectId || !checkout.branchName) {
+          throw new Error("The placed maker has no branch yet. Wait for its checkout before hiring the Warden.");
+        }
+        makerBranch = checkout.branchName;
+      }
+    }
+    if (!rule && !primaryHostId) throw new Error("No local host is available for a guarded worker.");
+    const reused = rule || input.environment === "local" ? null
+      : input.environment ?? (preset.environment === "reuse" ? parent.environmentId : null);
     if (reused) {
       const env = await bb.sdk.environments.get({ environmentId: reused });
       if (env.projectId !== parent.projectId || env.hostId !== primaryHostId) {
@@ -77,10 +94,9 @@ export function createWorkers(
           }
         }
       }
-    } else if (preset.environment === "reuse") {
+    } else if (!rule && preset.environment === "reuse" && input.environment !== "local") {
       throw new Error("The Keeper has no environment to reuse. Name a local environment.");
     }
-    const model = input.model?.trim() || options[`${input.job}Model`].trim();
     const reasoning = options[`${input.job}Reasoning`].trim();
     quests.keeperQuest(threadId);
     if (deliveryHeld(db, questId)) throw new Error("This quest is paused.");
@@ -92,16 +108,25 @@ export function createWorkers(
     if (live.length + unbound.length >= options.workersPerQuest) {
       throw new Error(`This quest is at its worker cap (${options.workersPerQuest}). Release a worker first.`);
     }
-    const name = input.name?.trim() || nextName(input.job, [...live, ...unbound.map(({ name }) => name)]);
-    const pending: Starting = { ...input, questId, parent: threadId, projectId: parent.projectId, brief, name, model };
+    const placedNames = rule ? db.prepare<[QuestId], string>(
+      "SELECT name FROM workers WHERE quest_id = ? AND placement_rule IS NOT NULL",
+    ).pluck().all(questId) : [];
+    const name = input.name?.trim() || nextName(input.job, [...live, ...placedNames, ...unbound.map(({ name }) => name)]);
+    const placement = rule && placementFor(rule, { questId, name, primaryHostId, makerBranch });
+    if (placement && (placedNames.some(used => placementBranch(questId, used) === placement.branch) ||
+        unbound.some(hire => hire.placement?.branch === placement.branch))) {
+      throw new Error("A placed worker already used this branch. Choose a different worker name.");
+    }
+    const model = input.model?.trim() || placement?.model || options[`${input.job}Model`].trim();
+    const pending: Starting = { ...input, questId, parent: threadId, projectId: parent.projectId, brief, name, model, placement };
     const token = randomUUID();
     starting.set(token, pending);
     try {
       const thread = await bb.sdk.threads.spawn({
         projectId: parent.projectId, providerId: "pi", parentThreadId: threadId, parentNotifications: "off",
-        environment: reused ? { type: "reuse", environmentId: reused } : {
-          type: "host", hostId: primaryHostId, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } },
-        },
+        environment: placement?.environment ?? (reused ? { type: "reuse", environmentId: reused } : {
+          type: "host", hostId: primaryHostId!, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } },
+        }),
         title: name, prompt: brief, pluginMetadata: {},
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(model ? { model } : {}), ...(reasoning ? { reasoningLevel: reasoning } : {}),
@@ -138,12 +163,14 @@ export function createWorkers(
     try {
       db.transaction(() => {
         if (quests.keeperQuest(pending.parent) !== pending.questId) throw new Error("The worker's Keeper changed.");
-        const { questId, job, name, model, brief } = pending;
+        const { questId, job, name, model, brief, placement } = pending;
         if (readQuest(db, questId)?.state !== "open") throw new Error("This quest is closed.");
         const threadId = thread.id;
-        insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief });
+        insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief, placementRule: placement?.rule });
         db.prepare("DELETE FROM guard_descendants WHERE thread_id = ?").run(threadId);
-        appendHistory(db, { questId, at: now(), kind: "worker-hired", detail: { threadId, job, name } });
+        appendHistory(db, { questId, at: now(), kind: "worker-hired", detail: { threadId, job, name, ...(placement && {
+          placement: `placed by rule ${placement.rule}`, ...(placement.remote && { guard: "held by the machine's own policy" }),
+        }) } });
       }).immediate();
       pending.bound = thread.id;
     } catch (error) {
@@ -179,8 +206,16 @@ export function createWorkers(
   }
 
   async function release(keeper: ThreadId, target: ThreadId) {
-    const { questId } = ownedWorker(keeper, target, true);
-    db.transaction(() => releaseWorker(db, questId, target, now())).immediate();
+    const { questId, placementRule } = ownedWorker(keeper, target, true);
+    const archive = placementRule !== null && await checkPlacedRelease(bb, target);
+    db.transaction(() => {
+      ownedWorker(keeper, target, true);
+      releaseWorker(db, questId, target, now());
+    }).immediate();
+    if (placementRule !== null) {
+      if (archive) await bb.sdk.threads.archive({ threadId: target });
+      return { threadId: target, state: "released", stopping: false };
+    }
     await bb.sdk.threads.stop({ threadId: target });
     const thread = await bb.sdk.threads.get({ threadId: target });
     return { threadId: target, state: "released", stopping: ["active", "starting", "stopping"].includes(thread.runtime.displayStatus) };

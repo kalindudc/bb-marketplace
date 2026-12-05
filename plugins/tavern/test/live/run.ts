@@ -29,6 +29,9 @@ if (scenario === "lab-load") {
 } else if (scenario === "workers") {
   assert(args.length === 0, "Usage: npm run test:live -- workers");
   await import("./workers.live.ts");
+} else if (scenario === "placement") {
+  assert(args.length === 0, "Usage: npm run test:live -- placement");
+  await import("./placement.live.ts");
 } else if (scenario === "home") {
   assert(args.length === 0, "Usage: npm run test:live -- home");
   await import("./home.live.ts");
@@ -41,5 +44,5 @@ if (scenario === "lab-load") {
   assert(args.length === 0, "Usage: npm run test:live -- ravens");
   await import("./ravens.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, home, forges, replace or ravens");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, placement, home, forges, replace or ravens");
 }

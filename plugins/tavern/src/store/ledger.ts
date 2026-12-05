@@ -22,7 +22,7 @@ const sections = {
     FROM held_acts WHERE quest_id = ? ORDER BY state NOT IN ('waiting', 'escalated'), rowid DESC`,
   workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state
     FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
-  verdicts: `SELECT id, checker_thread_id AS checkerThreadId, maker_thread_id AS makerThreadId, commit_sha AS "commit",
+  verdicts: `SELECT id, checker_thread_id AS checkerThreadId, maker_thread_id AS makerThreadId, commit_sha AS "commit", tree_sha AS tree,
     checker_model_family AS checkerFamily, maker_model_family AS makerFamily, maker_confirmed AS makerConfirmed,
     result, evidence, journal_entry AS journalEntry, deliverable
     FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
@@ -99,7 +99,7 @@ export function standingDetail(db: Database, questId: QuestId, now: number) {
 
 export function observedCloseFacts(db: Database, questId: QuestId) {
   return {
-    verdicts: db.prepare(`SELECT id, commit_sha AS "commit", result FROM verdicts WHERE quest_id = ? ORDER BY rowid`).all(questId),
+    verdicts: db.prepare(`SELECT id, commit_sha AS "commit", tree_sha AS tree, result FROM verdicts WHERE quest_id = ? ORDER BY rowid`).all(questId),
     usedGrants: db.prepare(`SELECT id, kind, target FROM held_acts WHERE quest_id = ? AND state = 'used' ORDER BY rowid`).all(questId),
   };
 }

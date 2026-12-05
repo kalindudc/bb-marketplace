@@ -18,7 +18,7 @@ Export prints stable TOML to stdout unless you pass `--file`. It includes only o
 
 Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown and invalid entries. Unknown or invalid entries stop the entire import; remove or correct them, preview again, then pass `--apply`. Missing keys are not reset. **TOML export and import** in the Settings tab gives the same workflow with download, copy, paste or file upload.
 
-Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read or reply command, or [forge profiles or send rules](forges.md), nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. Saving your own draft with a trust setting opens the same review card before the draft is applied.
+Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read or reply command, [forge profiles or send rules](forges.md), or [placement rules](placement.md), nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. Saving your own draft with a trust setting opens the same review card before the draft is applied.
 
 ## Adding a setting
 

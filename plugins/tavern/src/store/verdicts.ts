@@ -7,7 +7,7 @@ export type VerdictInput = {
 
 export type Verdict = VerdictInput & {
   id: string; questId: QuestId; checker: ThreadId; checkerFamily: string; makerFamily: string;
-  evidence: string; makerConfirmed: boolean;
+  evidence: string; makerConfirmed: boolean; tree: string;
 };
 
 export function independence(checkerFamily: string, makerFamily: string, makerConfirmed: boolean) {
@@ -17,10 +17,10 @@ export function independence(checkerFamily: string, makerFamily: string, makerCo
 }
 
 export function insertVerdict(db: Database, verdict: Verdict): void {
-  const { id, questId, checker, maker, commit, checkerFamily, makerFamily, result, evidence, entry, deliverable, makerConfirmed } = verdict;
+  const { id, questId, checker, maker, commit, checkerFamily, makerFamily, result, evidence, entry, deliverable, makerConfirmed, tree } = verdict;
   db.prepare(`INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha,
-    checker_model_family, maker_model_family, result, evidence, journal_entry, deliverable, maker_confirmed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    checker_model_family, maker_model_family, result, evidence, journal_entry, deliverable, maker_confirmed, tree_sha)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(id, questId, checker, maker, commit, checkerFamily, makerFamily, result, JSON.stringify(evidence),
-      entry ?? null, deliverable ?? null, makerConfirmed ? 1 : 0);
+      entry ?? null, deliverable ?? null, makerConfirmed ? 1 : 0, tree);
 }

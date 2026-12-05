@@ -32,8 +32,8 @@ async function fixture() {
     model: threadId === maker ? "openai/gpt-6.1-sol" : "anthropic/claude-sonnet-5-5",
   }) as never);
   bb.hosts.experimental_client = (() => ({
-    call: (method: string, { path, commit, checkerPath }: { path: string; commit: string; checkerPath?: string }) =>
-      method === "checkCheckout" ? checkCheckout(path, commit) : makerHistory(path, commit, checkerPath),
+    call: (method: string, { path, commit, checkerPath, tree }: { path: string; commit: string; checkerPath?: string; tree?: string }) =>
+      method === "checkCheckout" ? checkCheckout(path, commit) : makerHistory(path, commit, checkerPath, tree),
   })) as unknown as typeof bb.hosts.experimental_client;
   const call = (name: string, args: object, threadId: string) => harness.behavior.callAgentTool(`tavern_${name}`, args, { threadId });
   return { bb, harness, db, root, cwd, keeper, checker, maker, makerPath, questId, call,
@@ -71,6 +71,36 @@ it("accepts a commit in the maker worktree's HEAD reflog after the maker switche
     git(f.cwd, "switch", "--detach", commit);
     expect(await f.call("report", { status: "done", summary: "Checked", evidence: "Tests pass",
       verdict: { result: "verified", maker: f.maker, commit } }, f.checker)).toContain('"makerConfirmed":true');
+  } finally { await f.dispose(); }
+});
+
+it("binds replayed commits in separate clones to their common maker tree", async () => {
+  const f = await fixture();
+  try {
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, {
+      cwd, encoding: "utf8", env: { PATH: process.env.PATH, HOME: f.root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    }).trim();
+    const clone = join(f.root, "clone");
+    git(f.cwd, "clone", "--quiet", "--local", f.cwd, clone);
+    const commitIn = (cwd: string, name: string) => {
+      writeFileSync(join(cwd, "feature.txt"), "one change\n");
+      git(cwd, "add", "feature.txt");
+      git(cwd, "-c", `user.name=${name}`, "-c", "user.email=fixture@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "Placed change");
+      return git(cwd, "rev-parse", "HEAD");
+    };
+    const makerCommit = commitIn(clone, "Maker");
+    const commit = commitIn(f.cwd, "Replayer");
+    const tree = git(f.cwd, "rev-parse", "HEAD^{tree}");
+    expect(makerCommit).not.toBe(commit);
+    expect(git(clone, "rev-parse", "HEAD^{tree}")).toBe(tree);
+    f.harness.sdk.stub("environments.get", async ({ environmentId }) => ({
+      path: environmentId === "env_checker" ? f.cwd : clone, hostId: environmentId,
+      isGitRepo: true, projectId: "proj_test",
+    }) as never);
+    const result = await f.call("report", { status: "done", summary: "Checked", evidence: "Tests pass",
+      verdict: { result: "verified", maker: f.maker, commit } }, f.checker);
+    expect(JSON.parse(result as string).verdict).toMatchObject({ commit, tree, makerConfirmed: true });
+    expect(readLedger(f.db, f.questId, "verdicts").items).toMatchObject([{ commit, tree }]);
   } finally { await f.dispose(); }
 });
 
@@ -114,7 +144,7 @@ it("does not run the checkout's configured filesystem monitor when reading statu
     writeFileSync(monitor, `#!/bin/sh\ntouch '${called}'\n`, { mode: 0o700 });
     execFileSync("git", ["config", "core.fsmonitor", monitor], { cwd: f.cwd });
     const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: f.cwd, encoding: "utf8" }).trim();
-    expect(await checkCheckout(f.cwd, commit)).toBe("clean");
+    expect((await checkCheckout(f.cwd, commit)).status).toBe("clean");
     expect(existsSync(called)).toBe(false);
   } finally { await f.dispose(); }
 });
@@ -132,7 +162,7 @@ it("does not execute repository clean or process filters even when tracked files
     git("config", "filter.example.clean", `touch '${called}'; cat`);
     git("config", "filter.example.process", `touch '${called}'; exit 1`);
     git("config", "filter.example.required", "true");
-    expect(await checkCheckout(f.cwd, git("rev-parse", "HEAD"))).toBe("dirty");
+    expect((await checkCheckout(f.cwd, git("rev-parse", "HEAD"))).status).toBe("dirty");
     expect(existsSync(called)).toBe(false);
   } finally { await f.dispose(); }
 });

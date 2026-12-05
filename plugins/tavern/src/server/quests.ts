@@ -20,6 +20,7 @@ import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readHome, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
 import { releaseWorker } from "../store/workers.ts";
+import { checkPlacedRelease } from "./placed-release.ts";
 import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { Settings } from "../core/settings.ts";
@@ -174,9 +175,20 @@ export function createQuestService(
 
   async function close(questId: QuestId, claims: CloseClaims) {
     const current = requireQuest(questId);
-    if (current.kind === "quest" && current.state === "closed") return { questId, state: current.state };
+    const placedWorkers = db.prepare<[QuestId], ThreadId>(
+      "SELECT thread_id FROM workers WHERE quest_id = ? AND placement_rule IS NOT NULL",
+    ).pluck();
+    const placed = new Map(await Promise.all(placedWorkers.all(questId).map(async threadId =>
+      [threadId, await checkPlacedRelease(bb, threadId)] as const)));
+    if (current.kind === "quest" && current.state === "closed") {
+      for (const [threadId, archive] of placed) if (archive) await bb.sdk.threads.archive({ threadId });
+      return { questId, state: current.state };
+    }
     const { closeSummaryBytes, reportEvidenceBytes } = await settings();
     const { result, openAsks, workers } = db.transaction(() => {
+      if (placedWorkers.all(questId).some(threadId => !placed.has(threadId))) {
+        throw new Error("Another placed worker joined while closing. Close the quest again to check its checkout.");
+      }
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
       if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [] };
@@ -207,8 +219,16 @@ export function createQuestService(
     }).immediate();
     for (const ask of openAsks) askChanged?.(ask.id);
     for (const threadId of workers) {
+      if (placed.has(threadId)) continue;
       try { await bb.sdk.threads.stop({ threadId }); }
       catch (error) { bb.log.warn(`Tavern closed the quest but could not stop released worker ${threadId}: ${String(error)}`); }
+    }
+    for (const [threadId, archive] of placed) {
+      if (!archive) continue;
+      try { await bb.sdk.threads.archive({ threadId }); }
+      catch (error) {
+        throw new Error(`The quest is closed, but placed worker ${threadId} was not archived; retry close. ${String(error)}`);
+      }
     }
     return result;
   }

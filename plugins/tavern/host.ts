@@ -11,7 +11,7 @@ export default experimental_defineHostEntry({
   contract: guardHost,
   handlers: {
     checkCheckout: ({ path, commit }) => checkCheckout(path, commit),
-    makerHistory: ({ path, commit, checkerPath }) => makerHistory(path, commit, checkerPath),
+    makerHistory: ({ path, commit, checkerPath, tree }, { signal }) => makerHistory(path, commit, checkerPath, tree, signal),
     installGuard: (id) => {
       ensureGuardInstalled(id === TAVERN_LAB.pluginId ? TAVERN_LAB : TAVERN, fileURLToPath(import.meta.url));
       return null;

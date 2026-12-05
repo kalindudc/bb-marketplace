@@ -302,4 +302,6 @@ export const MIGRATIONS = [
     PRIMARY KEY (profile_id, command)
   );`,
   `ALTER TABLE settings_history ADD COLUMN additional_changes TEXT;`,
+  `ALTER TABLE workers ADD COLUMN placement_rule TEXT;
+  ALTER TABLE verdicts ADD COLUMN tree_sha TEXT;`,
 ] as const;

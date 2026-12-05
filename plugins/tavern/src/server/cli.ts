@@ -6,6 +6,8 @@ import type { Asks } from "./asks.ts";
 import type { QuestService } from "./quests.ts";
 import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
+import { WORKER_JOBS } from "../core/jobs.ts";
+import { matchingPlacement, placementFor } from "../core/placement.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { settingsCommands } from "./settings/cli.ts";
@@ -61,6 +63,31 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
     commands: {
       ...settingsCommands(bb, settings),
       ...forges.commandsFor(settings.read),
+      "placement check": cliCommand({
+        summary: "Preview a worker's placement without spawning",
+        options: {
+          job: { type: "string", description: "Worker job", required: true },
+          project: { type: "string", description: "Project ID", required: true },
+          quest: { type: "string", description: "Quest ID for the branch template" },
+          name: { type: "string", description: "Worker name for the branch template" },
+          base: { type: "string", description: "Placed maker's branch for a Warden" },
+        },
+        async run({ options: { job, project, quest, name, base } }) {
+          const workerJob = WORKER_JOBS.find(candidate => candidate === job);
+          if (!workerJob) throw new PluginCliError(`Choose a worker job: ${WORKER_JOBS.join(", ")}.`);
+          if (quest && !/^qst_[A-Za-z0-9_-]+$/.test(quest)) throw new PluginCliError("Pass a Tavern quest ID.");
+          if (base && workerJob !== "warden") throw new PluginCliError("Only a Warden can start from a placed maker's branch.");
+          try {
+            const rule = matchingPlacement(settings.read().placementRules, workerJob, project);
+            if (!rule) return { exitCode: 0, stdout: JSON.stringify({ rule: null, message: "No placement rule matched; normal local hiring applies." }) };
+            const primaryHostId = rule.machineProvider ? null : (await bb.sdk.system.config()).primaryHostId;
+            const placement = placementFor(rule, { primaryHostId, questId: quest ?? "qst_preview", name: name ?? workerJob, makerBranch: base });
+            return { exitCode: 0, stdout: JSON.stringify(placement, null, 2) };
+          } catch (error) {
+            throw new PluginCliError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      }),
       home: cliCommand({
         summary: "Show the home Keeper",
         options: { json: { type: "boolean", description: "Return the home status as JSON" } },

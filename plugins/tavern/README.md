@@ -60,7 +60,7 @@ A Keeper hires workers in four jobs, and a worker's job never changes:
 | Warden | Checks another maker's commit from a clean, separate checkout |
 | Wanderer | Watches for changes and does side work |
 
-Workers report done, blocked or a question, and Tavern folds their reports into one wake for the Keeper. A Warden's verdict is bound to the full commit it checked. See [Workers and verdicts](docs/workers.md).
+Workers report done, blocked or a question, and Tavern folds their reports into one wake for the Keeper. A Warden's verdict records the commit and tree it checked. [Placement rules](docs/placement.md) let you choose where each job runs in a project. See [Workers and verdicts](docs/workers.md).
 
 ### Events, not timers
 
@@ -129,7 +129,7 @@ These are in progress, not shipped:
 
 - Outposts with standing workers and rounds on events. Today the home Keeper can propose an outpost, and it opens when you choose **Open it**.
 - Forge adapters for GitHub, GitLab and any other git server through a command adapter.
-- Placing workers on other machines through bb's environment providers.
+- Remote placement rollout. Leave a remote rule off until you have checked that its providers can start, verify and retire the workers.
 - A first-run setup interview that previews your settings as TOML.
 
 ## Docs

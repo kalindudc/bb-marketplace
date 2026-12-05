@@ -39,7 +39,7 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
       db.prepare("INSERT INTO asks (id, quest_id, question, options, recommendation, meanwhile, held_act_id, version, answer) VALUES (?, ?, ?, '[]', NULL, NULL, NULL, 1, NULL)").run(id, quest.questId, id);
       db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
         VALUES (?, ?, ?, 'production', '{}', ?, 'user', 'waiting')`).run(id, quest.questId, id, id);
-      db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', ?, 'test', NULL, 'active')").run(id, quest.questId, id);
+      db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES (?, ?, 'smith', ?, 'test', 'active')").run(id, quest.questId, id);
       db.prepare("INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha, checker_model_family, maker_model_family, result, evidence) VALUES (?, ?, ?, ?, 'sha', 'one', 'two', 'verified', '[]')")
         .run(id, quest.questId, id, id);
       db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 0, ?, '{}')").run(quest.questId, id);

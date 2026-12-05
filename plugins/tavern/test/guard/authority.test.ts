@@ -39,7 +39,7 @@ function setup() {
   vi.spyOn(Date, "now").mockReturnValue(now);
   const quest = createQuest(db, { kind: "quest", shortName: "work", title: "Work", mandate: "Check", keeper: { name: "Keeper", threadId: keeper } }, now);
   createQuest(db, { kind: "home", shortName: "home", title: "Home", mandate: "Check", keeper: { name: "Home", threadId: home } }, now);
-  db.prepare("INSERT INTO workers VALUES (?, ?, 'smith', 'Worker', 'test', NULL, 'active')").run(worker, quest.questId);
+  db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES (?, ?, 'smith', 'Worker', 'test', 'active')").run(worker, quest.questId);
   let alwaysAsk = "production, credential";
   const opened = vi.fn(), warn = vi.fn();
   const authority = createAuthority({ db, dataDir, identity: TAVERN_LAB, alwaysAsk: () => alwaysAsk, changed: () => {}, opened, warn });

@@ -40,8 +40,8 @@ it("only records a Warden verdict for another quest member at a clean, exact com
       model: threadId === maker ? makerModel : "anthropic/claude-sonnet-5-5",
     }) as never);
     bb.hosts.experimental_client = (() => ({
-      call: (method: string, { path, commit, checkerPath }: { path: string; commit: string; checkerPath?: string }) =>
-        method === "checkCheckout" ? checkCheckout(path, commit) : makerHistory(path, commit, checkerPath),
+      call: (method: string, { path, commit, checkerPath, tree }: { path: string; commit: string; checkerPath?: string; tree?: string }) =>
+        method === "checkCheckout" ? checkCheckout(path, commit) : makerHistory(path, commit, checkerPath, tree),
     })) as unknown as typeof bb.hosts.experimental_client;
     const call = (name: string, args: object, threadId: string) =>
       harness.behavior.callAgentTool(`tavern_${name}`, args, { threadId });

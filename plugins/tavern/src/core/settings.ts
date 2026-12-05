@@ -7,6 +7,7 @@ import { DEFAULT_ASK_TEXT_BYTES } from "./ask.ts";
 import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
 import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
 import { FIRST_LEDGER_LIMITS } from "./ledger.ts";
+import { placementRulesSchema } from "./placement.ts";
 import { DEFAULT_BLOCKED_MINUTES } from "./standing.ts";
 
 export const SETTINGS_SECTIONS = {
@@ -66,6 +67,8 @@ export const SETTINGS_CATALOG = {
     [], sendToolsSchema, { multiline: true }),
   forgeProfiles: field("forges", "Forge profiles", "JSON list of command adapters and built-in overrides. GitHub and GitLab lookups are on by default.",
     [], forgeProfiles, { multiline: true }),
+  placementRules: field("forges", "Placement rules", "Ordered list matching worker jobs and project IDs to BB providers. Do not put credentials in inputs.",
+    [], placementRulesSchema, { multiline: true }),
   keeperModel: text("quests", "Keeper model", "Pi model ID, or blank for the Pi default.", ""),
   keeperReasoning: text("quests", "Keeper reasoning", "Pi reasoning level, or blank for the Pi default.", ""),
   houseRules: text("quests", "House rules", "Extra guidance for Keepers. Up to 1,000 UTF-8 bytes.", "",
@@ -109,7 +112,7 @@ export const SETTINGS_CATALOG = {
   prLookupTimeoutMs: number("advanced", "Forge lookup timeout (ms)", "Time allowed for each read-only forge lookup. An unresolved merge stays held.", guardLimits.prLookupTimeoutMs),
 };
 
-export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "forgeProfiles", "sendCommands", "sendTools"];
+export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "forgeProfiles", "sendCommands", "sendTools", "placementRules"];
 
 export type SettingKey = keyof typeof SETTINGS_CATALOG;
 export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };

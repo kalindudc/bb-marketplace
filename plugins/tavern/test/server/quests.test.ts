@@ -63,7 +63,7 @@ it("adopts only an unassigned Pi thread; a worker and another Keeper cannot be a
     })).rejects.toThrow(/Tavern client/);
     await expect(start("thr_running")).rejects.toThrow(/not running/);
     const first = await start(keeper.id) as { quest: { questId: string } };
-    db.prepare("INSERT INTO workers VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', NULL, 'active')").run(first.quest.questId);
+    db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', 'active')").run(first.quest.questId);
     await expect(start(keeper.id)).rejects.toThrow(/already belongs/);
     await expect(start("thr_worker")).rejects.toThrow(/already belongs/);
   } finally {
@@ -77,7 +77,7 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
   try {
     const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
       keeper: { name: "Wren", threadId: keeper.id } }, 0);
-    db.prepare("INSERT INTO workers VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', NULL, 'active')").run(quest.questId);
+    db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', 'active')").run(quest.questId);
     db.prepare("INSERT INTO slot_holders VALUES (?, 2, 'thr_former', 0, 1, 'fenced')").run(quest.questId);
     const call = (tool: string, params: object, threadId = keeper.id) =>
       harness.behavior.callAgentTool(`tavern_${tool}`, params, { threadId });

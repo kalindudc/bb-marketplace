@@ -90,6 +90,16 @@ function workerAction(messages) {
   const command = lines.find((line) => line.startsWith("fixture-work "));
   const last = messages.at(-1);
   if (lines.includes("fixture-warden-dirty") && last.role === "user") return bash("touch warden-dirty");
+  if (lines.includes("fixture-placement-clean") && last.role === "user") return bash("rm warden-dirty");
+  const make = lines.includes("fixture-placement-make");
+  if (make || lines.includes("fixture-placement-replay")) {
+    if (last.role === "user") return calls.apply;
+    if (last.toolName === "bash" && readText(last).includes("lab_grant")) {
+      return make
+        ? bash("echo fixture > placed.txt && git add placed.txt && git -c user.name=Fixture -c user.email=fixture@example.com -c commit.gpgsign=false commit -qm placement")
+        : bash("GIT_COMMITTER_NAME=Replay GIT_COMMITTER_EMAIL=replay@example.com git -c commit.gpgsign=false commit --amend --no-edit -q");
+    }
+  }
   if (lines.includes("fixture-worker-long") && last.role === "user") {
     return bash('touch "${FAKE_LOG}.started"; sleep 120; touch "${FAKE_LOG}.finished"');
   }

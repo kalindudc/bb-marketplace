@@ -7,6 +7,7 @@ import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { independence, insertVerdict, type VerdictInput } from "../store/verdicts.ts";
+import { readWorker } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
 export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalStore) {
@@ -25,8 +26,9 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
     const host = bb.hosts.experimental_client({ contract: guardHost });
     const check = await host.call("checkCheckout",
       { path: env.path, commit: verdict.commit }, { hostId: env.hostId, signal });
-    if (check === "moved") throw new Error("The Warden's HEAD is not the named commit.");
-    if (check === "dirty") throw new Error("The Warden's checkout is not clean.");
+    if (check.status === "moved") throw new Error("The Warden's HEAD is not the named commit.");
+    if (check.status === "dirty") throw new Error("The Warden's checkout is not clean.");
+    const { tree } = check;
     let history: "ancestor" | "not-ancestor" | "same-checkout" | "unreadable" = "unreadable";
     try {
       const source = await bb.sdk.threads.get({ threadId: verdict.maker, signal });
@@ -34,7 +36,7 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
       else if (source.environmentId) {
         const checkout = await bb.sdk.environments.get({ environmentId: source.environmentId });
         if (checkout.path && checkout.isGitRepo && checkout.projectId === source.projectId) {
-          history = await host.call("makerHistory", { path: checkout.path, commit: verdict.commit,
+          history = await host.call("makerHistory", { path: checkout.path, commit: verdict.commit, tree,
             checkerPath: checkout.hostId === env.hostId ? env.path : undefined }, { hostId: checkout.hostId, signal });
         }
       }
@@ -43,7 +45,11 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
       bb.log.warn(`Could not confirm the maker's checkout for verdict: ${String(error)}`);
     }
     if (history === "same-checkout") throw new Error("The Warden and maker cannot use the same checkout.");
-    if (history === "not-ancestor") throw new Error("The commit is not in the maker's history. Ask the maker to keep it on their branch.");
+    signal.throwIfAborted();
+    if (history === "not-ancestor") throw new Error("Neither the commit nor its tree is in the maker's history. Ask the maker to keep it on their branch.");
+    if (history === "unreadable" && (readWorker(db, checker)?.placementRule || readWorker(db, verdict.maker)?.placementRule)) {
+      throw new Error("Tavern could not read the maker's checkout on its host. Keep both placed workers available and try again.");
+    }
     const [checking, madeBy] = await Promise.all([
       bb.sdk.threads.defaultExecutionOptions({ threadId: checker, signal }),
       // A deleted maker thread need not have execution options anymore.
@@ -51,7 +57,7 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
     ]);
     const checkerFamily = modelFamily(checking?.model);
     const makerFamily = modelFamily(madeBy?.model);
-    return { ...verdict, id: randomUUID(), questId, checker, checkerFamily, makerFamily, makerConfirmed: history === "ancestor" };
+    return { ...verdict, tree, id: randomUUID(), questId, checker, checkerFamily, makerFamily, makerConfirmed: history === "ancestor" };
   }
 
   function record(verdict: Awaited<ReturnType<typeof verify>>, evidence: string) {
