@@ -93,6 +93,10 @@ Keepers and workers save findings, decisions, how-tos and working notes with `ta
 
 Use **Pause all** in Tavern’s header, or **Pause quest** on the quest page or the thread’s Quest tab. Tavern stops its turns and holds their messages. **Resume all** picks up again without lifting any individual quest’s hold. See [Pause Tavern work](docs/pause.md).
 
+### Insights
+
+Open [Insights](docs/insights.md) to see quest completions, what waits on you, spend against caps, and what Tavern did by itself. Ideas link to the relevant quest or Settings section without changing anything.
+
 ## Safety
 
 On local Pi threads, the guard holds four kinds of act before they run. Ordinary work is not held.

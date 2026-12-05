@@ -9,6 +9,7 @@ import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings
 import { spendView } from "./spend.ts";
 import { QUEST_KINDS } from "./quest.ts";
 import { STANDINGS } from "./standing.ts";
+import { insightInput, insightView } from "./insights.ts";
 import { workStates } from "./work.ts";
 
 export const SURFACES_TAG = "surfaces";
@@ -139,6 +140,7 @@ export type WorkerDetails = QuestDetails["workers"][number];
 
 const tags = () => [ASKS_TAG, SURFACES_TAG, settingsTag];
 export const surfacesRpc = defineRpcContract({
+  insights: { input: insightInput, output: insightView, tags },
   "rows.identity": {
     input: z.strictObject({ threadIds: z.array(threadId).max(ROW_BATCH_SIZE) }),
     output: z.array(rowIdentity), tags,

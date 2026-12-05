@@ -220,6 +220,18 @@ export function HomeIntake({ view, intakeId, live = false }: { view: HomeView; i
   </section>;
 }
 
+function WeekInReview({ now }: { now: number }) {
+  const week = new Date(now);
+  week.setHours(0, 0, 0, 0);
+  week.setDate(week.getDate() - (week.getDay() + 6) % 7);
+  const start = week.valueOf();
+  const end = week.setDate(week.getDate() + 7);
+  const tally = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.tally", input: { start, end } });
+  return tally.data && !tally.error ? <p className="m tv-home-insights"><PageLink path="insights">
+    This week: {tally.data.closed} completed, {tally.data.answered} {tally.data.answered === 1 ? "ask" : "asks"} answered
+  </PageLink></p> : null;
+}
+
 export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intakeId, start, motionReady = false, standingsReady = false }: {
   view: HomeView; needs?: NeedsView; progress?: readonly RoomRow[]; unavailable: boolean; ask?: string; goal?: boolean; intakeId?: string; start?: boolean;
   motionReady?: boolean; standingsReady?: boolean;
@@ -250,5 +262,6 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
       </div>
       <HomeIntake view={view} intakeId={intakeId} live={motionReady} />
     </div>
+    <WeekInReview now={now} />
   </>;
 }

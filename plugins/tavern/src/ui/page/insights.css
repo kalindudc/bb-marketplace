@@ -1,0 +1,55 @@
+.tv-insights { display: grid; gap: 16px; min-inline-size: 0; }
+.tv-insights .tv-title-actions { gap: 8px 12px; }
+.tv-insight-segment { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius); }
+.tavern .tv-insight-segment .btn { min-inline-size: var(--tavern-control-standard); border-color: transparent; background: transparent; }
+.tavern .tv-insight-segment .btn[aria-pressed=true] { background: var(--tavern-you-fill); color: var(--foreground); border-color: var(--border); }
+.tavern .tv-insight-segment .btn:hover { border-color: var(--muted-foreground); }
+.tv-insight-grid, .tv-insight-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.tv-insight-grid:empty { display: none; }
+.tv-insight-panel, .tv-insight-kpi { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; }
+.tv-insight-panel { align-content: start; }
+.tv-insight-panel header { display: grid; gap: 3px; }
+.tv-insight-kpi dt { font-weight: 600; }
+.tv-insight-kpi dd { margin: 3px 0; font-size: clamp(1.15rem, 2.4cqi, 1.65rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tv-insight-ideas, .tv-insight-activity, .tv-insight-legend { margin: 0; padding: 0; list-style: none; }
+.tv-insight-ideas li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.tv-insight-ideas li > svg { color: var(--warning-text, var(--foreground)); margin-block-start: 3px; }
+.tv-insight-ideas li + li, .tv-insight-activity li + li { border-block-start: 1px solid var(--border); margin-block-start: 8px; padding-block-start: 8px; }
+.tv-insight-activity li { display: grid; gap: 2px; }
+.tv-insight-event-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.tv-insight-chart { display: block; inline-size: 100%; block-size: auto; color: var(--foreground); }
+.tv-insight-chart line { stroke: currentColor; opacity: .22; }
+.tv-insight-chart text { fill: currentColor; font-size: 12px; }
+.tv-insight-share { display: block; inline-size: 100%; block-size: 14px; border-radius: var(--radius); }
+.tv-insight-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.tv-insight-legend li { display: inline-flex; gap: 5px; align-items: center; }
+.tv-insight-legend i { inline-size: 10px; block-size: 10px; border: 1px solid currentColor; border-radius: var(--radius); }
+.tv-insight-table { inline-size: 100%; border-collapse: collapse; }
+.tv-insight-table :is(th, td) { text-align: start; vertical-align: top; padding: 6px 8px 6px 0; overflow-wrap: anywhere; }
+.tv-insight-table tbody tr { border-block-start: 1px solid var(--border); }
+.tv-insight-table .tv-crest-label { display: inline-flex; gap: 6px; align-items: center; }
+.tv-insight-table .tv-crest-label svg { flex: none; }
+.tv-insight-cell-label { display: none; }
+.tv-insight-facts { display: grid; gap: 6px; margin: 0; }
+.tv-insight-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.tv-insight-facts dd { margin: 0; font-weight: 650; }
+.tv-home-insights { justify-self: start; }
+
+@container (min-width: 780px) {
+  .tv-insight-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 659px) {
+  .tv-insight-grid { grid-template-columns: minmax(0, 1fr); }
+  .tv-insight-table :is(thead, tbody), .tv-insight-table { display: block; }
+  .tv-insight-table thead { position: absolute; inline-size: 1px; block-size: 1px; clip-path: inset(50%); overflow: hidden; }
+  .tv-insight-table tr { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 6px; }
+  .tv-insight-table tbody :is(th, td) { padding: 2px 0; }
+  .tv-insight-table td { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .tv-insight-cell-label { display: inline; color: var(--tavern-muted); }
+}
+@container (max-width: 480px) {
+  .tv-insights .tv-title-actions { justify-content: start; gap: 6px; margin-inline-start: 0; }
+  .tavern .tv-insight-segment .btn { padding-inline: 6px; }
+  .tv-insight-ideas .btn { grid-column: 2; justify-self: start; }
+  .tv-insight-panel, .tv-insight-kpi { padding-inline: 10px; }
+}

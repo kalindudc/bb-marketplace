@@ -18,6 +18,8 @@ import { createSettingsStore } from "../../src/server/settings/store.ts";
 import { createVerdicts } from "../../src/server/verdicts.ts";
 import { createWork } from "../../src/server/work.ts";
 import { createWorkers } from "../../src/server/workers.ts";
+import { createInsights } from "../../src/server/insights.ts";
+import { createSpend } from "../../src/server/spend.ts";
 import { applyAskAnswer, insertAsk } from "../../src/store/asks.ts";
 import { openDatabase, type Database } from "../../src/store/db.ts";
 import { watchedItem } from "../../src/store/forge-events.ts";
@@ -285,6 +287,19 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
       settings: count("settings_history"), notes: count("member_notes"), threadFailures: count("thread_failures WHERE final = 1"),
       cardFailures: count("decision_failure_reports"), decided: count("settings_decided"), undoDepth,
     };
+    harness.sdk.stub("plugins.callRpc", async ({ method, input }) => method === "costs"
+      ? { threads: (input as { threadIds: string[] }).threadIds.map(threadId => ({ threadId, cost: 1 })) }
+      : { report: { turns: [{ at, cost: 1, models: ["Fixture model"] }] } });
+    const spend = createSpend(bb, db, settings.read, () => {}, () => {}, now);
+    const insights = createInsights(db, spend.insights, settings.read);
+    const insightMs: Record<string, number> = {};
+    for (const tab of ["overview", "spend", "activity"] as const) {
+      const began = performance.now();
+      const view = await insights({ tab, range: "90d", offset: 0 }, at + 1);
+      insightMs[tab] = Math.round((performance.now() - began) * 100) / 100;
+      assert(view[tab], `The ${tab} tab must load on the peak database`);
+    }
+    if (log) console.log(JSON.stringify({ insightRange: "90d", insightMs }));
     // PASSIVE reflects ordinary WAL checkpointing: it copies pages back but doesn't truncate the WAL.
     const checkpoint = db.pragma("wal_checkpoint(PASSIVE)");
     const normal = fileSizes(file);

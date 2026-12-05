@@ -75,5 +75,5 @@ item.run(report.quest.questId, "preview", "Publish the report preview", "deploye
 db.prepare("INSERT INTO done_when_evidence (quest_id, criterion, text, evidence) VALUES (?, 'publish', ?, 'preview')").run(report.quest.questId, publish);
 const app = `${url}/plugins/tavern/tavern`;
 console.log(JSON.stringify({ outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
-  settings: `${app}/settings`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
+  settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
   home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}` }));

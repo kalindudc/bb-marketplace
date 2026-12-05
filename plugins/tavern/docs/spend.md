@@ -1,6 +1,6 @@
 # Quest spend and caps
 
-Tavern shows spend in US dollars on the quest page, the Quest tab and in `bb tavern status`. It adds the own costs of the quest's current and former Keepers, workers and recorded descendants. It does not add family totals, which would count the descendants again. Tavern caches each reading for 60 seconds.
+Tavern shows spend in US dollars on the quest page, the Quest tab and in `bb tavern status`. It adds the own costs of the quest's current and former Keepers, workers and recorded descendants. It does not add family totals, which would count the descendants again. Tavern caches each quest reading for 60 seconds. The [Insights Spend tab](insights.md#spend) shows lifetime totals against current caps, and dated turn costs when the cost source reports them.
 
 There is **no cap by default**. Set **Spend cap per quest (USD)** in Tavern Settings to apply a default to quests without their own cap. A quest's own cap overrides that default, including `0`, which means no cap. Set an override outside an agent thread:
 

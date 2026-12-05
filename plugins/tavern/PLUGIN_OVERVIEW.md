@@ -2,7 +2,7 @@ Give a goal to a Keeper. It plans the quest, hires workers and asks you only for
 
 ## Quests, Keepers and workers
 
-Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history, which together are the quest's ledger. A quest has exactly one Keeper. One home Keeper takes your goals, starts quests, replaces a Keeper that failed, and asks you before opening an outpost or replacing a healthy Keeper. Replace the home Keeper directly in Tavern. If no home Keeper is available, the Common room links to the project picker. A replacement gets a fresh name and takes over the whole quest, workers included. The ledger shows who took over and why.
+Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history, which together are the quest's ledger. A quest has exactly one Keeper. One home Keeper takes your goals, starts quests, replaces a Keeper that failed, and asks you before opening an outpost or replacing a healthy Keeper. Replace the home Keeper from the Common room. A replacement gets a fresh name and takes over the whole quest, workers included. The ledger shows who took over and why.
 
 Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, a Warden checks another maker's commit from a clean checkout, and a Wanderer does side work. Due updates go to the agent in one silent message. Keepers can schedule wakes and ticks. A durable outbox holds deliveries while work is paused or a recipient is unavailable. A replacement Keeper picks up held deliveries.
 
@@ -11,6 +11,8 @@ Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, 
 ## Asks and the journal
 
 Answer related questions on one card and submit once. The first answer wins. Tavern tells the requester what happened, including if a card action failed. It remembers your page, folds and scroll. Every thread gets a journal for steps, blockers and evidence.
+
+[Insights](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/docs/insights.md) shows quest time, asks, spend and automatic activity.
 
 ## Safety
 

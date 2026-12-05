@@ -4,6 +4,7 @@ import { WorkingThreads } from "../kit/live-motion.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
 import { HomeSpace } from "./home.tsx";
+import { InsightsPage } from "./insights.tsx";
 import { HomeNotice } from "./home-notice.tsx";
 import { Room } from "./room.tsx";
 import { TavernSettings } from "../settings.tsx";
@@ -112,6 +113,7 @@ function TavernPage({ subPath }: PluginNavPanelProps) {
       {!ready ? <Unavailable problem={query.error} retry={query.refetch} />
         : route?.kind === "quest" ? <Quest key={route.questId} needs={query.data} {...route} />
         : route?.kind === "home" ? <Home key={path} needs={query.data} {...route} />
+        : route?.kind === "insights" ? <InsightsPage />
         : route?.kind === "settings" ? <TavernSettings key={route.section} section={route.section} />
         : route?.kind === "room" || route?.kind === "done" ? <>
           {route.kind === "room" && !route.ask && <>
@@ -147,7 +149,7 @@ function useTitle({ subPath }: PluginNavPanelProps) {
   const row = route?.kind === "quest" ? data?.standings.find(row => row.quest.questId === route.questId) : undefined;
   return { title: route?.kind === "home" || row?.quest.kind === "home" ? "Home Keeper"
     : route?.kind === "quest" ? row?.label ?? row?.quest.name ?? "Quest" : route?.kind === "done" ? "Ended quests"
-      : route?.kind === "settings" ? "Tavern settings" : "Common room" };
+      : route?.kind === "insights" ? "Insights" : route?.kind === "settings" ? "Tavern settings" : "Common room" };
 }
 
 function PageActions() {

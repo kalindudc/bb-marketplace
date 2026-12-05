@@ -30,9 +30,11 @@ it("hides unavailable commands and dispatches only the actions the user picked",
     () => needs, run, () => true);
   const context = {} as Parameters<NonNullable<ReturnType<typeof commands.get>>["run"]>[0];
   const available = () => [...commands.values()].filter(command => command.isAvailable?.(context)).map(({ id }) => id);
-  expect(available()).toEqual(["open-room"]);
+  expect(available()).toEqual(["open-room", "open-insights"]);
   needs = view([standing("home"), standing("quest")], [{ item: { id: "first" } } as NeedsView["queue"][number]]);
-  expect(available()).toEqual(["next-ask", "go-to-quest", "message-keeper", "open-room", "open-home"]);
+  expect(available()).toEqual(["next-ask", "go-to-quest", "message-keeper", "open-room", "open-home", "open-insights"]);
   await commands.get("next-ask")?.run(context);
   expect(run).toHaveBeenCalledWith("next-ask");
+  await commands.get("open-insights")?.run(context);
+  expect(run).toHaveBeenCalledWith("open-insights");
 });

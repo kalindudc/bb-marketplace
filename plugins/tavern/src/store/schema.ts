@@ -636,4 +636,5 @@ export const MIGRATIONS = [
   UPDATE quests SET display_number = rowid;
   CREATE UNIQUE INDEX quests_display_number ON quests(display_number);
   CREATE INDEX quests_by_name ON quests(name COLLATE NOCASE);`,
+  `CREATE INDEX history_at ON history(at);`,
 ] as const;

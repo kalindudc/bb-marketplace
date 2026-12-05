@@ -35,6 +35,7 @@ export function pageRoute(path: string) {
   const [area, section, ask, ...rest] = path.split("/");
   if (area === "needs" && section === "ask" && !rest.length && askId.safeParse(ask).success) return { kind: "room" as const, ask };
   if (path === "done") return { kind: "done" as const };
+  if (path === "insights") return { kind: "insights" as const };
   if (path === "settings" || (area === "settings" && ask === undefined && Object.hasOwn(SETTINGS_SECTIONS, section)))
     return { kind: "settings" as const, section: section as SettingSection | undefined };
   if (path === "home") return { kind: "home" as const };
@@ -178,6 +179,9 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
       <PageLink path="done" current={route === "done"} className="tv-nav-row">Open ended quests</PageLink>
       {rows(done)}
     </details>}
+    <PageLink path="insights" current={route === "insights"} className="tv-nav-row tv-nav-insights">
+      <Glyph name="tick" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Insights</span>
+    </PageLink>
     <PageLink path="settings" current={pageRoute(route)?.kind === "settings"} className="tv-nav-row tv-nav-settings">
       <Glyph name="sliders" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Settings</span>
     </PageLink>
@@ -204,6 +208,7 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
       <optgroup label="Quests">{quests.filter(row => !row.closed).map(option)}</optgroup>
       {outposts.length > 0 && <optgroup label="Outposts">{outposts.map(option)}</optgroup>}
       {done.length > 0 && <optgroup label={`Ended (${endingCounts(done)})`}><option value="done">Open ended quests</option>{done.map(option)}</optgroup>}
+      <option value="insights">Insights</option>
       <option value="settings">Settings</option>
     </select>
   </label>;

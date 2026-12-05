@@ -177,7 +177,10 @@ export async function sweepOutbox(
       }).immediate();
     } else {
       const delay = Math.min(retryCeiling, SWEEP_MS * (row.attempts + 1));
-      db.prepare("UPDATE outbox SET not_before = ?, attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(at + delay, row.id);
+      db.transaction(() => {
+        const retry = db.prepare("UPDATE outbox SET not_before = ?, attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(at + delay, row.id);
+        if (retry.changes) appendHistory(db, { questId: row.questId, at, kind: "delivery-retry", detail: { id: row.id, threadId } });
+      }).immediate();
     }
   }
 

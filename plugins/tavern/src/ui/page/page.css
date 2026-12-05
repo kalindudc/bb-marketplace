@@ -119,8 +119,8 @@
 .tv-surface-nav details.tv-nav-done > summary.tv-nav-row { display: grid; }
 .tv-surface-nav details.tv-nav-done > summary::before, .tv-surface-nav details.tv-nav-done[open] > summary::before { content: none; }
 .tv-surface-nav details.tv-nav-done[open] > summary { margin-block-end: 2px; }
-.tv-surface-nav .tv-nav-settings { margin-block-start: auto; }
-.tv-surface-nav > :nth-last-child(2) { margin-block-end: 16px; }
+.tv-surface-nav .tv-nav-insights { margin-block-start: auto; }
+.tv-surface-nav > :has(+ .tv-nav-insights) { margin-block-end: 16px; }
 .tv-mobile-navigation { display: none; }
 .tv-go-to { display: none; gap: 4px; }
 .tv-go-to select { width: 100%; }

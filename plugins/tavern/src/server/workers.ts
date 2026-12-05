@@ -189,7 +189,7 @@ export function createWorkers(
         rememberMemberTitle(db, threadId, memberTitle(name, brief));
         if (roundMinutes !== undefined) scheduleRound(db, questId, threadId, pending.parent, roundMinutes, limits, at);
         db.prepare("DELETE FROM guard_descendants WHERE thread_id = ?").run(threadId);
-        appendHistory(db, { questId, at, kind: "worker-hired", detail: { threadId, job, name, ...(placement && {
+        appendHistory(db, { questId, at, kind: "worker-hired", detail: { threadId, job, name, ...(model && { model }), ...(placement && {
           placement: `placed by rule ${placement.rule}`, ...(placement.remote && { guard: "held by the machine's own policy" }),
         }) } });
       }).immediate();

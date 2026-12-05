@@ -10,8 +10,14 @@ import { readSlot } from "../store/slots.ts";
 import { clearSpendHold, readSpendHold, writeSpendCap } from "../store/spend.ts";
 
 const batchSize = 200;
+const usageConcurrency = 8;
 const cacheMs = 60_000;
 const costs = z.object({ threads: z.array(z.object({ threadId: z.string(), cost: usd.nullable() })) });
+const usage = z.object({ report: z.object({ turns: z.array(z.object({ at: z.number().nonnegative(), cost: usd, models: z.array(z.string()) })) }).nullable() });
+type SpendTurn = { at: number; usd: number; job: string; model: string };
+export type InsightCostReader = (questIds: QuestId[], detailed: boolean, from: number, to: number) => Promise<{
+  costs: Map<string, number | null>; turns: SpendTurn[]; partial: boolean;
+}>;
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const capLabel = (cap: number) => `$${cap}`;
 type Reading = { amount: number | null; repeatedUnknown: boolean };
@@ -19,14 +25,16 @@ type Sample = { key: string; expiresAt: number; result: Promise<Reading> };
 
 export function createSpend(bb: BbPluginApi, db: Database, settings: () => Readonly<Settings>, askChanged: (id: string) => void,
   changed: () => void, now = Date.now) {
-  const members = db.prepare<[QuestId, QuestId, QuestId], string>(`
-    SELECT thread_id FROM slot_holders WHERE quest_id = ?
-    UNION SELECT thread_id FROM workers WHERE quest_id = ?
-    UNION SELECT d.thread_id FROM guard_descendants d WHERE d.quest_id = ?
-      AND NOT EXISTS (SELECT 1 FROM slot_holders h WHERE h.thread_id = d.thread_id)
-      AND NOT EXISTS (SELECT 1 FROM workers w WHERE w.thread_id = d.thread_id)
-    ORDER BY thread_id
-  `).pluck();
+  const members = db.prepare<[string], { threadId: string; questId: QuestId; job: string }>(`
+    WITH picked AS (SELECT value AS quest_id FROM json_each(?))
+    SELECT thread_id AS threadId, quest_id AS questId, 'keeper' AS job FROM slot_holders JOIN picked USING (quest_id)
+    UNION ALL SELECT thread_id, quest_id, job FROM workers JOIN picked USING (quest_id)
+    UNION ALL SELECT d.thread_id, d.quest_id, COALESCE(w.job, 'keeper') FROM guard_descendants d JOIN picked USING (quest_id)
+      LEFT JOIN workers w ON w.thread_id = d.root_thread_id
+      WHERE NOT EXISTS (SELECT 1 FROM slot_holders h WHERE h.thread_id = d.thread_id)
+        AND NOT EXISTS (SELECT 1 FROM workers root WHERE root.thread_id = d.thread_id)
+    ORDER BY threadId
+  `);
   const quest = db.prepare<[QuestId], { cap: number | null; name: string; state: string }>(
     "SELECT spend_cap_usd AS cap, name, CASE WHEN retired_at IS NULL THEN state ELSE 'closed' END AS state FROM quests WHERE quest_id = ?");
   const capped = db.prepare<[number], QuestId>(`
@@ -35,10 +43,10 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
   `).pluck();
   const cache = new Map<QuestId, Sample>();
 
-  async function total(pluginId: string, ids: string[]) {
+  async function byThread(pluginId: string, ids: string[]) {
     if (!pluginId || !ids.length) return null;
     try {
-      let sum = 0, correction = 0;
+      const values = new Map<string, number | null>();
       for (let i = 0; i < ids.length; i += batchSize) {
         const threadIds = ids.slice(i, i + batchSize);
         const { threads } = await bb.sdk.plugins.callRpc({ pluginId, method: "costs", input: { threadIds }, outputSchema: costs });
@@ -47,22 +55,65 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
         for (const id of threadIds) {
           const cost = own.get(id);
           if (cost === undefined || (cost !== null && !Number.isFinite(cost))) return null;
-          // Keep fractional-cent costs when adding them to a large total.
-          const adjusted = (cost ?? 0) - correction;
-          const next = sum + adjusted;
-          correction = (next - sum) - adjusted;
-          sum = next;
+          values.set(id, cost);
         }
       }
-      return Number.isFinite(sum) ? sum : null;
+      return values;
     } catch {
       return null;
     }
   }
 
+  async function total(pluginId: string, ids: string[]) {
+    const values = await byThread(pluginId, ids);
+    if (!values) return null;
+    let sum = 0, correction = 0;
+    for (const cost of values.values()) {
+      // Keep fractional-cent costs when adding them to a large total.
+      const adjusted = (cost ?? 0) - correction;
+      const next = sum + adjusted;
+      correction = (next - sum) - adjusted;
+      sum = next;
+    }
+    return Number.isFinite(sum) ? sum : null;
+  }
+
+  async function insights(questIds: QuestId[], detailed: boolean, from: number, to: number) {
+    const owners = members.all(JSON.stringify(questIds));
+    const pluginId = settings().costSourcePlugin.trim();
+    const values = await byThread(pluginId, [...new Set(owners.map(({ threadId }) => threadId))]);
+    const result: Awaited<ReturnType<InsightCostReader>> = { costs: new Map(), turns: [], partial: false };
+    if (!values) return result;
+    for (const { threadId, questId } of owners) {
+      const cost = values.get(threadId);
+      if (cost != null) result.costs.set(questId, (result.costs.get(questId) ?? 0) + cost);
+    }
+    if (!detailed) return result;
+    const queue = [...new Map(owners.filter(({ threadId }) => (values.get(threadId) ?? 0) > 0).map(row => [row.threadId, row])).values()];
+    // Burn exposes turn dates on individual usage reports; keep that round trip off the Overview and throttle concurrent reads.
+    const workers = Array.from({ length: Math.min(usageConcurrency, queue.length) }, async () => {
+      for (let row = queue.shift(); row; row = queue.shift()) {
+        const { threadId, job } = row;
+        try {
+          const { report } = await bb.sdk.plugins.callRpc({ pluginId, method: "usage", input: { threadId }, outputSchema: usage });
+          if (!report) { result.partial = true; continue; }
+          const recorded = report.turns.reduce((sum, turn) => sum + turn.cost, 0);
+          if (recorded + 0.000_001 < values.get(threadId)!) result.partial = true;
+          for (const { at, models, cost } of report.turns) {
+            if (at < from || at >= to) continue;
+            const model = models.length === 1 ? models[0] : models.length ? "Multiple models" : "Model not recorded";
+            result.turns.push({ at, usd: cost, model, job });
+          }
+        } catch { result.partial = true; }
+      }
+    });
+    await Promise.all(workers);
+    return result;
+  }
+
   function sample(questId: QuestId): Sample {
     const source = settings().costSourcePlugin.trim();
-    const ids = members.all(questId, questId, questId);
+    const ids = [...new Set(members.all(JSON.stringify([questId])).map(row => row.threadId))];
     const key = JSON.stringify([source, ...ids]);
     const previous = cache.get(questId);
     if (previous?.key === key && now() < previous.expiresAt) return previous;
@@ -146,6 +197,7 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
   }
 
   return {
+    insights,
     checkCap,
     async sweep(signal?: AbortSignal) {
       if (signal?.aborted) return;

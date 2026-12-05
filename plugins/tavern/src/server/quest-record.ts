@@ -210,7 +210,16 @@ export function createQuestRecord(db: Database) {
       }
       case "keeper-tell": return shown(actor ? `Keeper message · ${actor}` : "Keeper message", get("message"));
       case "thread-failed": case "delivery-failed": return shown("Failed", get("error") ?? "Tavern could not deliver an update.");
-      case "delivery-sent": return shown("Tavern sent an update to a thread");
+      case "delivery-sent": {
+        const count = Array.isArray(data.ids) ? data.ids.length : 0;
+        return shown(count > 1 ? "Tavern combined and sent updates" : "Tavern sent an update", count > 1 ? `${count} updates were delivered together.` : null);
+      }
+      case "delivery-held": return shown("Thread update held", "Tavern could not send the update to its thread.");
+      case "delivery-retry": return shown("Thread update will retry", "Tavern could not send the update and will try again.");
+      case "delivery-steer-fallback": return shown("Update queued for the next turn", "The thread could not take the update during this turn.");
+      case "held-act-waiting": return shown("Command awaiting approval");
+      case "held-act-used": return shown("One-time approval used");
+      case "held-act-expired": return shown("One-time approval expired");
       case "raven": case "raven-outcome": {
         const text = get("text") ?? (row.kind === "raven-outcome" ? null : raven?.line ?? null);
         return shown(row.kind === "raven" ? "Raven received" : data.action === "aside" ? "Raven set aside" : "Raven routed",

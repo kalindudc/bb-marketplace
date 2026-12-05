@@ -109,7 +109,7 @@ it("repairs a generated outpost name and its managed title once without changing
     const db = bb.storage.database();
     db.function("tavern_derive_quest_name", legacyQuestName);
     db.function("tavern_quest_slug", questSlug);
-    bb.storage.migrate(db, [...MIGRATIONS.slice(0, -1)]);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, 57)]);
     const goal = "Watch Rowan's open changes for the morning";
     const legacy = legacyQuestName(goal);
     const put = db.prepare("INSERT INTO quests (quest_id, state, title, name, short_name, kind, mandate) VALUES (?, 'open', ?, ?, ?, ?, ?)");

@@ -4,7 +4,7 @@ import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { PANEL_PATH, questPath } from "./sidebar.tsx";
 
 type Picker = "quest" | "keeper";
-export type PaletteAction = "next-ask" | "open-room" | "open-home" | Picker;
+export type PaletteAction = "next-ask" | "open-room" | "open-home" | "open-insights" | Picker;
 const canOpenQuest = ({ closed, quest }: SurfaceStanding) => !closed && quest.kind !== "home";
 const canMessage = ({ closed, liveness }: SurfaceStanding) => !closed && !["Archived", "Failed", "Closed"].includes(liveness);
 
@@ -28,6 +28,7 @@ export function registerPalette(app: PluginAppBuilder, view: () => NeedsView | u
     ["message-keeper", "Message a Keeper…", "keeper", () => !!view()?.standings.some(canMessage)],
     ["open-room", "Open the Common room", "open-room", () => true],
     ["open-home", "Open the Home Keeper page", "open-home", () => !!view()?.standings.some(({ quest }) => quest.kind === "home")],
+    ["open-insights", "Open Insights", "open-insights", () => true],
   ] as const) {
     app.commands.register({ id, title: `Tavern: ${title}`, isAvailable: () => ready() && available(),
       run: async () => { if (ready() && available()) await run(action); } });

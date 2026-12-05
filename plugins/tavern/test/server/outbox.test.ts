@@ -176,6 +176,7 @@ it("accepts a BB queue receipt as delivery and backs off on a transient error", 
   now += 5_000;
   await sweep();
   expect(readDelivery(db, "retry")).toMatchObject({ attempts: 2, state: "pending", notBefore: now + 10_000 });
+  expect(readHistory(db, quest.questId, 10).filter(({ kind }) => kind === "delivery-retry")).toHaveLength(2);
   now += 10_000;
   await sweep();
   await sweep();

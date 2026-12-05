@@ -65,8 +65,8 @@ export default definePluginApp((app) => {
             else setStatus("No asks need you.");
           } else if (command === "quest" || command === "keeper") {
             setPicker(command);
-          } else if (command === "open-room" || command === "open-home") {
-            navigate.toPluginPanel(PANEL_PATH, { subPath: command === "open-room" ? "room" : "home" });
+          } else if (command === "open-room" || command === "open-home" || command === "open-insights") {
+            navigate.toPluginPanel(PANEL_PATH, { subPath: command.slice("open-".length) });
           } else {
             const result = await pause.call(command, {});
             if (command === "pause.resume") setStatus(result.detail);

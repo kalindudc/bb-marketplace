@@ -7,6 +7,43 @@ export async function settleHost(locator) {
   });
 }
 
+export async function checkInsights(page, path, palette, save, note) {
+  for (const width of [390, 1000, 1400]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    await page.goto(path);
+    const root = page.locator('.tv-insights');
+    const tabs = root.getByRole('group', { name: 'Insights tabs' });
+    for (const name of ['Overview', 'Spend', 'Activity']) {
+      await tabs.getByRole('button', { name, exact: true }).click();
+      const loaded = name === 'Overview' ? root.getByRole('term').first() : root.getByRole('heading', {
+        name: name === 'Spend' ? 'Spend by day' : 'Automatic activity', exact: true,
+      });
+      await loaded.waitFor({ state: 'visible' });
+      await settleHost(root);
+      const measured = await root.evaluate(el => {
+        const surface = el.closest('.tv-surface');
+        const title = el.querySelector('h1').getBoundingClientRect();
+        const wide = el.getBoundingClientRect();
+        const buttons = [...el.querySelectorAll('.tv-title-actions button')].map(button => button.getBoundingClientRect());
+        return { overflow: surface.scrollWidth - surface.clientWidth, bodyOverflow: el.scrollWidth - el.clientWidth,
+          clipped: buttons.some(box => box.left < wide.left - 1 || box.right > wide.right + 1),
+          sameRow: buttons.every(box => box.top < title.bottom && box.bottom > title.top) };
+      });
+      const base = { kind: 'insights', width, palette, tab: name, ...measured };
+      note(measured.overflow <= 1 && measured.bodyOverflow <= 1 && !measured.clipped, 'Insights overflows or clips its controls', base);
+      note(width === 390 || measured.sameRow, 'Insights actions do not align with the title', base);
+      console.log(JSON.stringify(base));
+      if (width !== 1000 && palette.startsWith('gruve-')) await save(page, `insights-${name.toLowerCase()}-${palette}-${width}`);
+    }
+    const range = root.getByRole('group', { name: 'Range' });
+    await range.getByRole('button', { name: '90d', exact: true }).click();
+    await page.reload();
+    await range.getByRole('button', { name: '90d', exact: true, pressed: true }).waitFor({ state: 'visible' });
+    await tabs.getByRole('button', { name: 'Activity', exact: true, pressed: true }).waitFor({ state: 'visible' });
+    await range.getByRole('button', { name: '30d', exact: true }).click();
+  }
+}
+
 export async function checkHeaders(page, fixture, save, note, baseline = false) {
   const cases = [
     ['quest-tab', fixture.homeThread, '.tv-thread-ledger', 'h1', /^(Pause quest|Open quest(?: page)?|Open home)$/],

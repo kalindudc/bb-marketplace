@@ -17,6 +17,7 @@ import { markLooked, sinceHistory } from "../store/looked.ts";
 import { exactLedgerRecord, ledgerCounts, searchLedger } from "../store/surface-ledger.ts";
 import type { Home } from "./home.ts";
 import type { Spend } from "./spend.ts";
+import { createInsights } from "./insights.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
@@ -61,8 +62,13 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
   `);
   const orderedSteps = (threadId: string) => journalOrder(journal.read(threadId));
   const record = createQuestRecord(db);
+  const insights = createInsights(db, spend.insights, settings.read);
 
   bb.rpc.register(surfacesRpc, {
+    insights(input, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      return insights(input);
+    },
     async "rows.identity"({ threadIds }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const ids = [...new Set(threadIds)];

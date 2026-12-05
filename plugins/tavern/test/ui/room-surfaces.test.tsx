@@ -341,7 +341,9 @@ it("routes the command centre, home, focused ask and ledger, but no removed surf
   expect(pageRoute("home")).toEqual({ kind: "home" });
   expect(pageRoute(`quest/qst_report/ask/${ask}`)).toEqual({ kind: "quest", questId: "qst_report", ask });
   expect(pageRoute("quest/qst_report/ledger")).toEqual({ kind: "quest", questId: "qst_report", ledger: true });
-  for (const path of ["map", "closing-time", "characters", "insights", "machines"]) expect(pageRoute(path)).toBeNull();
+  expect(pageRoute("insights")).toEqual({ kind: "insights" });
+  expect(resolveTavernPath("", "insights")).toBe("insights");
+  for (const path of ["map", "closing-time", "characters", "machines"]) expect(pageRoute(path)).toBeNull();
 });
 
 it("resumes a selected quest, ledger, Home, Done or Settings when entering from the Tavern nav", () => {
