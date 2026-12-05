@@ -150,7 +150,10 @@ export async function sweepOutbox(
     if (retargeted()) return;
     // Keep this outside the send catch: a local write failure is not a host refusal.
     db.transaction(() => {
-      db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);
+      // The ledger and the recipient's transcript keep these reports and observations.
+      db.prepare(`UPDATE outbox SET state = 'sent', attempts = attempts + 1,
+        payload = CASE WHEN kind IN ('report', 'forge') THEN '' ELSE payload END
+        WHERE id = ? AND state = 'pending'`).run(id);
       if (label) recordReceipt(db, { key: `delivery:${id}`, threadId, label, at: sentAt, packet,
         seq: sent.delivery === "sent" ? sent.messageSequence : null });
       if (memberWake) finishScheduledWake(db, id, true, now());

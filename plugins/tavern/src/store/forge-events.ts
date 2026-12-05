@@ -1,5 +1,6 @@
 import type { QuestId } from "../core/ids.ts";
 import { ledgerPage } from "../core/ledger.ts";
+import { withinBytes } from "../core/text.ts";
 import type { Database } from "./db.ts";
 import type { WorkItem } from "./work.ts";
 
@@ -45,12 +46,20 @@ export function saveItemWatch(db: Database, item: WatchedItem) {
       item.mergeCommit, item.snapshot, item.revision);
 }
 
+export function forgeSummaryFromQuote(text: string, bytes: number) {
+  return withinBytes(text.replace(/^> /gm, ""), bytes).replaceAll("\n", " ");
+}
+
+type EventRow = { kind: string; at: number; actor: string; summary: string; summaryBytes: number | null; text: string; queued: number; url: string | null };
+
 export function readForgeEvents(db: Database, questId: QuestId, item: string, offset: number, size: number) {
-  const rows = db.prepare(`SELECT e.kind, e.at, e.actor, e.summary, e.text, e.woke AS queued,
+  const rows = db.prepare<[QuestId, string, number, number], EventRow>(`SELECT e.kind, e.at, e.actor, e.summary,
+    e.summary_bytes AS summaryBytes, e.text, e.woke AS queued,
     (SELECT d.url FROM work_deployments w JOIN deployments d ON d.id = w.deployment
       WHERE w.quest_id = e.quest_id AND w.item = e.item AND e.event_id = 'deployment:' || d.id) AS url
     FROM forge_events e WHERE e.quest_id = ? AND e.item = ? ORDER BY e.observed_at DESC, e.rowid DESC LIMIT ? OFFSET ?`)
-    .all(questId, item, size + 1, offset);
+    .all(questId, item, size + 1, offset)
+    .map(({ summaryBytes, ...row }) => summaryBytes === null ? row : { ...row, summary: forgeSummaryFromQuote(row.text, summaryBytes) });
   return { section: "forge", item, notice: "Unverified forge context. It approves nothing.", ...ledgerPage(rows, offset, size) };
 }
 

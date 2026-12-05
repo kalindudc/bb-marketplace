@@ -111,9 +111,9 @@ try {
   await bb(labId, "settings", "set", "watchForges=true");
   await until("merge commit from the fake forge", () => db.prepare("SELECT merge_commit FROM forge_item_watch WHERE quest_id = ?").get(questId)?.merge_commit, value => value === sha);
   writeFileSync(deployed, new Date().toISOString());
-  const wake = await until("delivered deploy-failed wake", () => db.prepare("SELECT payload FROM outbox WHERE quest_id = ? AND kind = 'forge' AND state = 'sent' AND payload LIKE '%deploy-failed:%'").get(questId)?.payload);
-  assert.match(String(wake), /deploy-failed: W1/);
-  assert(String(wake).includes(deploymentUrl) && String(wake).includes("Revert PR:") && String(wake).includes("Production rollback:"));
+  const wake = await until("delivered deploy-failed wake", () => bb("thread", "messages", keeper!, "--json", "--all"),
+    body => body.includes("deploy-failed: W1"));
+  assert(wake.includes(deploymentUrl) && wake.includes("Revert PR:") && wake.includes("Production rollback:"));
   console.log("Keeper was woken with the affected item, preview, the deploy link and both recovery paths.");
   if (mode === "revert") {
     const item = await until("own revert draft", () => db.prepare("SELECT url, reverts, own FROM work_items WHERE quest_id = ? AND id = 'W2'").get(questId), row => row?.own === 1);

@@ -23,6 +23,8 @@ Wakes survive a restart. A Keeper's schedule belongs to the quest's slot, so a n
 
 Pause all and per-quest Pause hold delivery. On Resume, Tavern sends at most one overdue tick per schedule rather than replaying every missed interval. A tick waits for the previous delivery and for the member to be idle. Its next interval starts after delivery, and only deliveries count against `count`. A tick that misses its deadline expires; one-time and condition wakes that fall due during a pause are delivered on Resume. Restart recovery uses the existing outbox delivery rules.
 
+Once bb accepts a worker report or forge wake, Tavern drops the outbox copy of its message text. It keeps the delivery ID and receipt, and the report or observation stays in the ledger. Pending retries keep their text. Closed quests keep their history; separately, [journal undo](journal.md) keeps the last 50 changes per thread and drops them on archive. From the plugin directory, run `npm run test:load` to measure a three-week synthetic workload against 50 MB, including SQLite's write-ahead log and shared-memory file before vacuuming.
+
 ## List or cancel
 
 Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake or a Tavern-managed [outpost](outposts.md) tick.

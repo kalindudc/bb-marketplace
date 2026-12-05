@@ -232,7 +232,8 @@ export default function (bb) {
       assert.match(String(held.checked_by), /isolated fake forge/);
       await waitItem(id, "merged");
       assert.equal(writes().filter(args => args[0] === "pr" && args[1] === "merge" && args[2] === url(n)).length, 1);
-      assert(deliveries("forge").some(row => row.fold_key === id && row.target_thread_id === null && row.state === "sent" && String(row.payload).includes("merge-ready")));
+      assert(deliveries("forge").some(row => row.fold_key === id && row.target_thread_id === null && row.state === "sent"));
+      assert(get("SELECT 1 FROM forge_events WHERE quest_id = ? AND item = ? AND kind = 'merge-ready' AND woke = 1", id));
     };
     await mergeThroughHome(1, "A1", changed);
     assert.equal(deliveries("work-unblocked").length, 0);
@@ -253,9 +254,8 @@ export default function (bb) {
     saveFixture();
     deploy(2, "failure");
     await waitItem("A2", "deploy-failed");
-    const failed = await until("deploy-failed delivery", () => deliveries("forge").find(row => row.fold_key === "A2" &&
-      String(row.payload).includes("deploy-failed: A2") && row.state === "sent"));
-    assert.equal(failed.target_thread_id, null, "The failed deployment must wake the Keeper, even with an active Smith owner");
+    await until("Keeper received the deployment failure", () => bb("thread", "messages", keeper, "--json", "--all"),
+      body => body.includes("deploy-failed: A2"));
     await own("R1", null, 4);
     assert.equal(item("R1")?.reverts, "A2");
     assert.match(git("show", "-s", "--format=%B", readForge().prs[4].headRefOid), new RegExp(fixture.revert));

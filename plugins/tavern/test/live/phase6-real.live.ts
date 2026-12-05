@@ -198,8 +198,8 @@ try {
   if (!dry) {
     assert(!ledger("SELECT id FROM held_acts WHERE quest_id = ? AND actor_thread_id = ? AND kind = 'send'", questId, smithA).length,
       "The Smith's own-PR review work unexpectedly opened a send hold");
-    assert.equal(ledger(`SELECT 1 FROM outbox WHERE quest_id = ? AND kind = 'forge' AND target_thread_id = ?
-      AND state = 'sent' AND payload LIKE '%Phase six scratch review%'`, questId, smithA).length, 1);
+    const transcript = await bb(["thread", "messages", smithA, "--all", "--json"]);
+    assert.equal(transcript.split("Phase six scratch review").length - 1, 1);
   }
   reports.set("2", `Review ${review.id}; line comment ${comment.id}; pushed, replied, resolved`);
 
@@ -267,7 +267,8 @@ try {
   const undo = await own("R1", revert);
   assert.equal(undo.reverts, "A2");
   if (!dry) {
-    assert.equal(ledger("SELECT 1 FROM outbox WHERE quest_id = ? AND kind = 'forge' AND target_thread_id IS NULL AND state = 'sent' AND payload LIKE '%deploy-failed: A2%'", questId).length, 1);
+    const transcript = await bb(["thread", "messages", keeper, "--all", "--json"]);
+    assert.equal(transcript.split("deploy-failed: A2").length - 1, 1);
     for (const id of [keeper, ...workers, home.threadId]) await idle(id);
     readDb("bb.db", host => readDb("plugins/tavern/data.db", db => {
       const rows = [

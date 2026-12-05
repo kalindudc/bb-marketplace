@@ -107,6 +107,20 @@ it.each(["report", "raven"] as const)("folds %s within a fixed window and keeps 
   expect(packets().map((packet) => packet.split("\n\n")[0])).toEqual(["one\ntwo", "elsewhere", "next"]);
 });
 
+it.each(["report", "forge"] as const)("retains %s text for retry, then clears the delivered copy but keeps the receipt and dedupe ID", async (kind) => {
+  send.mockRejectedValueOnce(new Error("temporary"));
+  enqueue("notice", { kind, event: "Check the reported result." });
+  now += 120_000;
+  await sweep();
+  expect(readDelivery(db, "notice")).toMatchObject({ state: "pending", event: "Check the reported result." });
+  now += 5_000;
+  await sweep();
+  expect(packets()).toEqual([expect.stringContaining("Check the reported result."), expect.stringContaining("Check the reported result.")]);
+  expect(readDelivery(db, "notice")).toMatchObject({ state: "sent", event: "", attempts: 2 });
+  expect(db.prepare("SELECT id FROM transcript_receipts WHERE id = 'delivery:notice'").get()).toBeDefined();
+  expect(enqueue("notice", { kind })).toBe(false);
+});
+
 it("accepts a BB queue receipt as delivery and backs off on a transient error", async () => {
   send.mockRejectedValueOnce(new Error("temporary")).mockRejectedValueOnce(new Error("still temporary"))
     .mockResolvedValueOnce({ ok: true, delivery: "queued", queuedMessage: makeQueueEntry() });

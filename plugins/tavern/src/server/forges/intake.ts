@@ -8,7 +8,7 @@ import { withinBytes } from "../../core/text.ts";
 import type { WorkState } from "../../core/work.ts";
 import type { Database } from "../../store/db.ts";
 import { isDeployFailure, latestDeploy, previousDeploy, recordDeployment } from "../../store/deploys.ts";
-import { saveItemWatch, type WatchedItem } from "../../store/forge-events.ts";
+import { forgeSummaryFromQuote, saveItemWatch, type WatchedItem } from "../../store/forge-events.ts";
 import { appendHistory } from "../../store/history.ts";
 import { enqueueWake } from "../../store/outbox.ts";
 import { deliveryHeld } from "../../store/pause.ts";
@@ -81,7 +81,9 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
     item = { ...item, owner: current.owner, revision: item.revision + 1 };
     const rows = observations(item, page.events.filter(event =>
       event.change === item.url && (current.kind === "pr" || event.kind === "state")), snapshot);
-    const insert = db.prepare(`INSERT INTO forge_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+    const insert = db.prepare(`INSERT INTO forge_events
+      (quest_id, item, event_id, kind, observed_at, at, actor, summary, text, woke, summary_bytes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
     let state: WorkState = current.state;
     if (snapshot && item.cursor === page.cursor) {
       saveItemWatch(db, { ...item, nextWatch: next(!!item.active) });
@@ -102,7 +104,10 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
       const text = clean(event.text ?? event.check ?? "", settings.forgeEventTextBytes);
       const shouldWake = !!wakeKind && !own && current.kind === "pr";
       const summary = line(text, settings.forgeWakeTextBytes);
-      if (!insert.run(questId, id, event.id, label, at, eventAt, actor, summary, text && withinBytes(quote(text), settings.forgeEventTextBytes), Number(shouldWake)).changes) continue;
+      const quoted = text && withinBytes(quote(text), settings.forgeEventTextBytes);
+      const summaryBytes = summary && forgeSummaryFromQuote(quoted, settings.forgeWakeTextBytes) === summary ? settings.forgeWakeTextBytes : null;
+      if (!insert.run(questId, id, event.id, label, at, eventAt, actor, summaryBytes === null ? summary : "", quoted,
+        Number(shouldWake), summaryBytes).changes) continue;
       appendHistory(db, { questId, at, kind: "forge-event", detail: { id, event: label, woke: shouldWake } });
       if (!own) {
         recordWakeFact(db, questId, { kind: "forge", item: id, is: label }, at);
@@ -168,7 +173,8 @@ export async function intakeDeploys(db: Database, forge: string, repository: str
   const linked = db.prepare<[number], { questId: QuestId; item: string }>(
     "SELECT quest_id AS questId, item FROM work_deployments WHERE deployment = ?");
   const link = db.prepare("INSERT INTO work_deployments (quest_id, item, deployment) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
-  const insert = db.prepare("INSERT INTO forge_events VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)");
+  const insert = db.prepare(`INSERT INTO forge_events (quest_id, item, event_id, kind, observed_at, at, actor, summary, text, woke)
+    VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)`);
   const woke = new Set<QuestId>();
   for (const raw of chronological(page.events)) {
     if (!current() || !quests.some(open)) break;

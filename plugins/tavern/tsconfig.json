@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["app.tsx", "server.ts", "host.ts", "adapters", "scripts", "src", "test", "vitest.config.ts"]
+  "include": ["app.tsx", "server.ts", "host.ts", "adapters", "scripts", "src", "test", "vitest.config.ts", "vitest.load.config.ts"]
 }

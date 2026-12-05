@@ -593,4 +593,5 @@ export const MIGRATIONS = [
     at INTEGER NOT NULL
   );
   CREATE INDEX decision_failure_reports_at ON decision_failure_reports(at);`,
+  `ALTER TABLE forge_events ADD COLUMN summary_bytes INTEGER;`,
 ] as const;

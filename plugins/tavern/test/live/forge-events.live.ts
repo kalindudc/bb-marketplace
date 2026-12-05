@@ -117,7 +117,7 @@ try {
   const waiting = () => db.prepare("SELECT state FROM held_acts WHERE kind = 'merge'").get()?.state;
   await until("merge approval requested", waiting, value => value === "waiting");
 
-  const outbox = () => db.prepare("SELECT state, target_thread_id AS target, payload FROM outbox WHERE kind = 'forge' ORDER BY rowid").all();
+  const outbox = () => db.prepare("SELECT state, target_thread_id AS target FROM outbox WHERE kind = 'forge' ORDER BY rowid").all();
   const seen = (kind: string) => db.prepare("SELECT 1 FROM forge_events WHERE kind = ?").get(kind);
   await bb(labId, "settings", "set", "watchForges=true");
   await until("initial watch", () => db.prepare("SELECT cursor FROM forge_item_watch WHERE item = 'W1'").get()?.cursor);
@@ -162,7 +162,6 @@ try {
   console.log("The quest's own reply and resolution did not cause a wake. Failed and passing checks were then recorded.");
   snapshot.reviews.nodes.push(review("APPROVED", "r2", "Looks good."));
   save({ commits: check("SUCCESS"), mergeable: "MERGEABLE", reviewDecision: "APPROVED" });
-  await until("Keeper merge-readiness wake", outbox, rows => rows.some(row => row.target === null && row.state === "sent" && String(row.payload).includes("merge-ready")));
   await until("Keeper received merge-ready", () => messages(keeper), body => body.includes("merge-ready"));
   assert.equal(waiting(), "waiting");
   save({ state: "MERGED", mergeCommit: { oid: sha }, mergedAt: at(), mergeable: "MERGEABLE", reviewDecision: "APPROVED" });

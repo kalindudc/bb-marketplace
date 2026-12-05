@@ -8,6 +8,7 @@ import { isHeld } from "../../src/core/held-acts.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { createForgePoller } from "../../src/server/forges/poller.ts";
 import { recordDeployment } from "../../src/store/deploys.ts";
+import { readForgeEvents } from "../../src/store/forge-events.ts";
 import { readWork, readWorkPage } from "../../src/store/work.ts";
 import { forgeResponse } from "../../src/server/forges/state.ts";
 import { openCard, getOrInsertHeld } from "../../src/store/held-acts.ts";
@@ -93,6 +94,24 @@ it("wakes on a submitted comment review from the authenticated user without waki
   expect(f.db.prepare("SELECT kind, woke FROM forge_events WHERE actor = 'self' ORDER BY kind").all()).toEqual([
     { kind: "comment", woke: 0 }, { kind: "review", woke: 1 },
   ]);
+});
+
+it("stores a forge summary only when it cannot be reconstructed at the original byte budget", async () => {
+  const f = setup();
+  const storedSummary = (id: string) => f.db.prepare("SELECT summary FROM forge_events WHERE event_id = ?").pluck().get(id);
+  const comments = () => readForgeEvents(f.db, f.questId, "W1", 0, 10).items.filter(row => row.kind === "comment");
+  f.config.forgeWakeTextBytes = 8;
+  f.input([opened, observation({ kind: "comment", id: "shared", text: "éé\nhello" })]);
+  await f.poll();
+  expect(storedSummary("shared")).toBe("");
+  f.config.forgeWakeTextBytes = 64;
+  expect(comments()).toMatchObject([{ summary: "éé …", text: "> éé\n> hello" }]);
+
+  f.config.forgeEventTextBytes = 10;
+  f.input([opened, observation({ kind: "comment", id: "separate", text: "abcdefghijk" })], "next-page");
+  await f.poll(120);
+  expect(storedSummary("separate")).toBe("abcdefg…");
+  expect(comments()).toMatchObject([{ summary: "abcdefg…", text: "> abcde…" }, { summary: "éé …" }]);
 });
 
 it("persists its rolling budget and rate limit across restarts, then recovers", async () => {

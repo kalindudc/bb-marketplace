@@ -45,6 +45,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Tavern no longer stores a second copy of accepted report and forge wake messages in the outbox. It stores forge summaries separately only when it cannot rebuild them from the recorded text. The ledger, transcript, and delivery receipts remain available.
 - When a card action fails, Tavern shows a short explanation and tells the thread that requested it. Repeated errors are grouped. The requester also hears when a settings card was applied, declined or stale, and which keys were on it.
 - Settings cards that pin no executable, such as placement rules, no longer fail input validation when you choose **Apply changes**.
 - A Warden's verdict on a remote machine is recorded when that machine's git lacks `config --name-only`, `status --ignore-submodules` or the reflog, provided the checkout has no submodules. A re-committed maker tree is also found from HEAD before walking the history.
