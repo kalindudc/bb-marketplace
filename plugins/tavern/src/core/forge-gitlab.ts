@@ -213,16 +213,18 @@ async function gitlabWatch(...[run, { cwd, changes, textBytes, readViewer }]: Pa
   return { ...snapshot(events), ...(viewer && { viewer }) };
 }
 
-async function gitlabDeploys(...[run, { cwd, commits, textBytes }]: Parameters<NonNullable<ForgeAdapter["deploys"]>>) {
+async function gitlabDeploys(...[run, { cwd, commits, textBytes, byRepository }]: Parameters<NonNullable<ForgeAdapter["deploys"]>>) {
   const events: ForgeDeploy[] = [];
-  for (const commit of commits) {
+  const requests = byRepository ? [...new Map(commits.map(commit => [commit.repository, commit])).values()] : commits;
+  for (const commit of requests) {
     const repo = forgeRepository(commit.repository, refs.defaultHost);
     const api = readApi(run, cwd, repo.host);
-    const rows = requiredArray(await api(`projects/${encodeURIComponent(repo.path)}/deployments?sha=${encodeURIComponent(commit.sha)}&per_page=100`), "deployments");
+    const filter = byRepository ? "" : `sha=${encodeURIComponent(commit.sha)}&`;
+    const rows = requiredArray(await api(`projects/${encodeURIComponent(repo.path)}/deployments?${filter}per_page=100`), "deployments");
     for (const row of rows) {
-      if (!row?.id || row.sha !== commit.sha) continue;
+      if (!row?.id || (!byRepository && row.sha !== commit.sha)) continue;
       const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", repo.url, row.id, row.status), sha: row.sha,
-        environment: row.environment?.name, state: deployState(row.status), change: commit.change,
+        environment: row.environment?.name, state: deployState(row.status), change: byRepository ? undefined : commit.change,
         url: row.deployable?.web_url ?? undefined, at: forgeTime(row.updated_at, row.created_at) }, textBytes);
       if (event) events.push(event);
     }

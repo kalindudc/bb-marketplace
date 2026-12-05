@@ -1,9 +1,13 @@
-import { forgeDigest, type ForgeDeploy, type ForgeEvent, type ForgePage } from "../../core/forge-events.ts";
-import { cleanRavenText } from "../../core/raven.ts";
+import { shippedCommits } from "../../core/deploys.ts";
+import { forgeDigest, normalizeDeploy, type ForgeDeploy, type ForgeEvent, type ForgePage } from "../../core/forge-events.ts";
+import type { RunForgeAsync } from "../../core/forges.ts";
+import type { QuestId, ThreadId } from "../../core/ids.ts";
+import { cleanRavenText, httpsLink } from "../../core/raven.ts";
 import type { Settings } from "../../core/settings.ts";
 import { withinBytes } from "../../core/text.ts";
 import type { WorkState } from "../../core/work.ts";
 import type { Database } from "../../store/db.ts";
+import { isDeployFailure, latestDeploy, previousDeploy, recordDeployment } from "../../store/deploys.ts";
 import { saveItemWatch, type WatchedItem } from "../../store/forge-events.ts";
 import { appendHistory } from "../../store/history.ts";
 import { enqueueWake } from "../../store/outbox.ts";
@@ -14,18 +18,11 @@ import { applyWorkFact, readWork } from "../../store/work.ts";
 import { readWorker } from "../../store/workers.ts";
 import { memberFailed } from "../wakes.ts";
 
-type Observation = ForgeEvent | ForgeDeploy;
-const deployment = (event: Observation): event is ForgeDeploy => "environment" in event;
 const clean = (text: string, bytes: number) => withinBytes(cleanRavenText(text), bytes);
 const line = (text: string, bytes: number) => clean(text, bytes).replace(/\n/g, " ");
 const quote = (text: string) => text.split("\n").map(value => `> ${value}`).join("\n");
 
-function signal(event: Observation): string | undefined {
-  if (deployment(event)) {
-    if (event.state === "success") return "deploy-succeeded";
-    if (event.state === "failure" || event.state === "error") return "deploy-failed";
-    return;
-  }
+function signal(event: ForgeEvent): string | undefined {
   switch (event.kind) {
     case "review": return event.state === "commented" ? "review" : event.state;
     case "comment": return "comment";
@@ -38,7 +35,7 @@ function signal(event: Observation): string | undefined {
   }
 }
 
-function slotOwner(db: Database, item: WatchedItem) {
+function slotOwner(db: Database, item: Pick<WatchedItem, "owner" | "questId">) {
   const worker = item.owner && readWorker(db, item.owner);
   if (worker && worker.questId === item.questId && worker.state === "active" && !memberFailed(db, worker.threadId)) return worker.threadId;
 }
@@ -72,9 +69,9 @@ function observations(item: WatchedItem, rows: readonly ForgeEvent[], snapshot: 
   return result;
 }
 
-const chronological = <T extends Observation>(rows: readonly T[]) => [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+const chronological = <T extends ForgeEvent | ForgeDeploy>(rows: readonly T[]) => [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
-export function intake(db: Database, item: WatchedItem, page: ForgePage<Observation>, kind: "watch" | "deploys",
+export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEvent>,
   snapshot: boolean, at: number, settings: Readonly<Settings>, next: (active: boolean) => number) {
   const { questId, id } = item;
   db.transaction(() => {
@@ -82,38 +79,34 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<Observat
     if (deliveryHeld(db, questId) || readQuest(db, questId)?.state !== "open" ||
         current?.forge !== item.forge || current.url !== item.url || current.state === "reverted") return;
     item = { ...item, owner: current.owner, revision: item.revision + 1 };
-    const watch = kind === "watch";
-    const rows = watch ? observations(item, page.events.filter((event): event is ForgeEvent => !deployment(event) &&
-      event.change === item.url && (current.kind === "pr" || event.kind === "state")), snapshot)
-      : chronological(page.events.filter((event): event is ForgeDeploy => deployment(event) && event.sha === item.mergeCommit && (!event.change || event.change === item.url)));
+    const rows = observations(item, page.events.filter(event =>
+      event.change === item.url && (current.kind === "pr" || event.kind === "state")), snapshot);
     const insert = db.prepare(`INSERT INTO forge_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
     let state: WorkState = current.state;
-    if (snapshot && (watch ? item.cursor : item.deployCursor) === page.cursor) {
-      saveItemWatch(db, { ...item, [watch ? "nextWatch" : "nextDeploy"]: next(!!item.active) });
+    if (snapshot && item.cursor === page.cursor) {
+      saveItemWatch(db, { ...item, nextWatch: next(!!item.active) });
       return;
     }
     let woke = false;
     const last = (kind: ForgeEvent["kind"]) => page.events.filter((event): event is ForgeEvent =>
-      !deployment(event) && event.kind === kind && event.change === item.url).at(-1);
-    const merge = snapshot && watch ? last("merge-state") : undefined;
+      event.kind === kind && event.change === item.url).at(-1);
+    const merge = snapshot ? last("merge-state") : undefined;
     let decision: WorkState | undefined;
     let queue: WorkState | undefined;
     for (const event of rows) {
-      const isDeploy = deployment(event);
       const eventAt = Date.parse(event.at);
-      const actor = !isDeploy ? line(event.actor, settings.forgeEventTextBytes) : "";
-      const own = !!actor && actor === page.viewer && !isDeploy &&
-        (event.kind === "review" || event.kind === "comment" || event.kind === "thread");
+      const actor = line(event.actor, settings.forgeEventTextBytes);
+      const own = !!actor && actor === page.viewer && (event.kind === "review" || event.kind === "comment" || event.kind === "thread");
       const wakeKind = signal(event);
-      const label = wakeKind ?? (isDeploy ? `deploy-${event.state}` : `${event.kind}${event.state ? `-${event.state}` : ""}`);
-      const text = clean(isDeploy ? event.environment : event.text ?? event.check ?? "", settings.forgeEventTextBytes);
-      const shouldWake = !!wakeKind && !own && (!watch || current.kind === "pr");
+      const label = wakeKind ?? `${event.kind}${event.state ? `-${event.state}` : ""}`;
+      const text = clean(event.text ?? event.check ?? "", settings.forgeEventTextBytes);
+      const shouldWake = !!wakeKind && !own && current.kind === "pr";
       const summary = line(text, settings.forgeWakeTextBytes);
       if (!insert.run(questId, id, event.id, label, at, eventAt, actor, summary, text && withinBytes(quote(text), settings.forgeEventTextBytes), Number(shouldWake)).changes) continue;
       appendHistory(db, { questId, at, kind: "forge-event", detail: { id, event: label, woke: shouldWake } });
       if (!own) {
         recordWakeFact(db, questId, { kind: "forge", item: id, is: label }, at);
-        if (!isDeploy && event.kind === "review" && label !== "review") recordWakeFact(db, questId, { kind: "forge", item: id, is: "review" }, at);
+        if (event.kind === "review" && label !== "review") recordWakeFact(db, questId, { kind: "forge", item: id, is: "review" }, at);
       }
       if (shouldWake) {
         const information = [
@@ -125,7 +118,6 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<Observat
           event: `${label}${information ? "\n" + quote(information) : ""}` }, at);
         woke = true;
       }
-      if (isDeploy) continue;
       if (event.kind === "state") {
         if (event.state === "closed" || event.state === "merged") {
           item.terminalAt = eventAt > 0 ? Math.min(eventAt, at) : at;
@@ -141,7 +133,7 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<Observat
       if (event.kind === "merge-state" && event.decision) decision = event.decision === "review-required" ? "in-review" : event.decision;
       if (event.kind === "queue") queue = ["queued", "merging"].includes(event.state) ? "queued" : decision ?? "in-review";
     }
-    if (watch && current.kind === "pr" && state !== "draft" && item.terminalAt === null) {
+    if (current.kind === "pr" && state !== "draft" && item.terminalAt === null) {
       if (snapshot) {
         const train = last("queue");
         if (train && ["queued", "merging"].includes(train.state!)) queue = "queued";
@@ -152,21 +144,82 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<Observat
       }
       state = queue === "queued" ? queue : decision ?? queue ?? state;
     }
-    if (!watch && rows.length) {
-      const latest = rows.at(-1) as ForgeDeploy;
-      if (latest.state === "success" || latest.state === "failure" || latest.state === "error") {
-        state = latest.state === "success" ? "deployed" : "deploy-failed";
-        item.deploySettled = 1;
-      }
-    }
     applyWorkFact(db, questId, id, state, at, settings.trackUnblockWakes);
-    if (watch) {
-      item.cursor = page.cursor;
-      item.nextWatch = next(woke || !!item.active);
-    } else {
-      item.deployCursor = page.cursor;
-      item.nextDeploy = next(woke || !!item.active);
-    }
-    saveItemWatch(db, item);
+    saveItemWatch(db, { ...item, cursor: page.cursor, nextWatch: next(woke || !!item.active) });
   }).immediate();
+}
+
+type MergedItem = Pick<WatchedItem, "id" | "questId" | "owner"> & {
+  sha: string; mergedAt: number; checkout: string | null;
+};
+
+export async function intakeDeploys(db: Database, forge: string, repository: string, changePath: string,
+  quests: QuestId[], page: ForgePage<ForgeDeploy>, run: RunForgeAsync, at: number, settings: Readonly<Settings>,
+  current: () => boolean = () => true) {
+  const prefix = repository + changePath;
+  const open = (questId: QuestId) => !deliveryHeld(db, questId) && readQuest(db, questId)?.state === "open";
+  const merged = db.prepare<[string, string, string, string], MergedItem>(`
+    SELECT w.quest_id AS questId, w.id, w.owner_thread_id AS owner, w.checkout, f.merge_commit AS sha, f.terminal_at AS mergedAt
+    FROM work_items w JOIN forge_item_watch f ON f.quest_id = w.quest_id AND f.item = w.id
+    WHERE w.quest_id IN (SELECT value FROM json_each(?)) AND w.forge = ? AND substr(w.url, 1, length(?)) = ?
+      AND w.state <> 'reverted' AND f.merge_commit IS NOT NULL
+    ORDER BY f.terminal_at DESC, w.id`).all(JSON.stringify(quests.filter(open)), forge, prefix, prefix);
+  const linked = db.prepare<[number], { questId: QuestId; item: string }>(
+    "SELECT quest_id AS questId, item FROM work_deployments WHERE deployment = ?");
+  const link = db.prepare("INSERT INTO work_deployments (quest_id, item, deployment) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
+  const insert = db.prepare("INSERT INTO forge_events VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)");
+  const woke = new Set<QuestId>();
+  for (const raw of chronological(page.events)) {
+    if (!current() || !quests.some(open)) break;
+    const event = normalizeDeploy(raw, settings.forgeEventTextBytes);
+    if (!event?.environment) continue;
+    if (event.url && (Buffer.byteLength(event.url) > settings.forgeEventTextBytes || !httpsLink(event.url))) delete event.url;
+    const eventAt = Date.parse(event.at);
+    const deployment = recordDeployment(db, forge, repository, event);
+    if (deployment === undefined) continue;
+    const existing = new Set(linked.all(deployment).map(row => row.questId + "/" + row.item));
+    const candidates = merged.filter(item => item.mergedAt <= eventAt && !existing.has(item.questId + "/" + item.id));
+    if (!candidates.length) continue;
+    const checkout = candidates.find(item => item.checkout)?.checkout ?? null;
+    const before = candidates.some(item => item.sha !== event.sha) ? previousDeploy(db, deployment) : undefined;
+    const commits = await shippedCommits(run, checkout, before, event.sha);
+    if (!current()) break;
+    const terminal = event.state === "success" || isDeployFailure(event.state);
+    const label = event.state === "success" ? "deploy-succeeded" : terminal ? "deploy-failed" : `deploy-${event.state}`;
+    db.transaction(() => {
+      const recipients = new Map<string, { questId: QuestId; threadId?: ThreadId; ids: string[] }>();
+      for (const item of candidates) {
+        if (!commits.has(item.sha) || !open(item.questId)) continue;
+        const work = readWork(db, item.questId, item.id);
+        if (!work || work.state === "reverted" || work.forge !== forge || !work.url?.startsWith(prefix)) continue;
+        if (!link.run(item.questId, item.id, deployment).changes) continue;
+        const wake = terminal && latestDeploy(db, item.questId, item.id, event.environment)?.id === deployment;
+        const summary = line(event.environment, settings.forgeWakeTextBytes);
+        insert.run(item.questId, item.id, "deployment:" + deployment, label, at, eventAt, summary,
+          withinBytes(quote(event.environment), settings.forgeEventTextBytes), Number(wake));
+        appendHistory(db, { questId: item.questId, at, kind: "forge-event", detail: { id: item.id, event: label, woke: wake } });
+        if (!wake) continue;
+        recordWakeFact(db, item.questId, { kind: "forge", item: item.id, is: label }, at);
+        if (latestDeploy(db, item.questId, item.id)?.id === deployment) {
+          applyWorkFact(db, item.questId, item.id, event.state === "success" ? "deployed" : "deploy-failed", at, settings.trackUnblockWakes);
+        }
+        const threadId = slotOwner(db, { ...item, owner: work.owner });
+        const key = JSON.stringify([item.questId, threadId]);
+        const recipient = recipients.get(key) ?? { questId: item.questId, threadId, ids: [] };
+        recipient.ids.push(item.id);
+        recipients.set(key, recipient);
+      }
+      for (const [key, { questId, threadId, ids }] of recipients) {
+        const link = event.url && (Buffer.byteLength(event.url) <= settings.forgeWakeTextBytes ? event.url : "Deploy link in the forge ledger.");
+        const information = [line(event.environment, settings.forgeWakeTextBytes), link].filter(Boolean).join("\n");
+        const recovery = label === "deploy-failed" ?
+          "\nRevert PR: use git revert on a branch, plan a draft with reverts set to the original work item, then review and request a held merge.\nProduction rollback: record the exact command and its undo with the work tool's rollback action. Wait for the user's exact-act card." : "";
+        enqueueWake(db, { id: `forge-deploy:${forgeDigest(deployment, key, ids)}`, questId, kind: "forge",
+          foldKey: ids[0], foldMs: settings.forgeFoldSeconds * 1_000, threadId,
+          event: `${label}: ${ids.join(", ")}\n${quote(information)}${recovery}` }, at);
+        woke.add(questId);
+      }
+    }).immediate();
+  }
+  return woke;
 }

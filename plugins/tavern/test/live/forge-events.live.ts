@@ -62,7 +62,7 @@ writeFileSync(join(bin, "gh"), "#!/usr/bin/env node\n" + [
   'if (command.includes("query=query($thread:ID!)")) result = { data: { node: { pullRequest: { url: row.url } } } };',
   'if (include && command.startsWith("api graphql") && command.includes("p1: pullRequest")) result = { data: { viewer: { login }, repository: { p1: row } } };',
   'if (command.includes("comments/123/replies") || command.includes("query=mutation") && command.includes("resolveReviewThread")) result = { fixture: "recorded" };',
-  'if (include && command.includes("/deployments?sha=")) result = [{ id: 1, sha: row.headRefOid, environment: "preview", created_at: row.updatedAt }];',
+  'if (include && command.includes("/deployments?per_page=")) result = [{ id: 1, sha: row.headRefOid, environment: "preview", created_at: row.updatedAt }];',
   'if (include && command.includes("/deployments/1/statuses")) result = [{ id: 2, state: "success", created_at: row.updatedAt }];',
   'if (result === undefined) throw new Error("Unexpected fake forge read");',
   'if (include) process.stdout.write("HTTP/2.0 200 OK\\r\\nX-RateLimit-Remaining: 400\\r\\n\\r\\n");',

@@ -77,7 +77,7 @@ export const SETTINGS_CATALOG = {
   forgeRetrySeconds: number("events", "First retry (seconds)", "Starting delay after a forge read fails.", 30),
   forgeRetryMaxSeconds: number("events", "Maximum retry (seconds)", "Cap on retry delay unless the forge asks for longer.", 900),
   forgeCallsPerHour: number("events", "Forge calls per hour per adapter", "Maximum number of background requests in any rolling hour, including failed requests.", 600),
-  forgeTerminalHours: number("events", "Watch finished changes for (hours)", "Stop reading a closed or merged change after this long, or when its deployment settles.", 24),
+  forgeTerminalHours: number("events", "Watch finished changes for (hours)", "Stop watching a closed or merged change after this long. A later deploy can still include it when another change is being watched.", 24),
   forgeFoldSeconds: number("events", "Forge wake fold window (seconds)", "Combine events for the same work item and recipient during this window.", 120),
   forgeWakeTextBytes: number("events", "Event text in a wake (bytes)", "Maximum UTF-8 bytes of quoted text per forge observation in a wake.", 400),
   forgeEventTextBytes: number("forges", "Forge event text bytes", "Maximum UTF-8 bytes per text field read from forge events.", 8192),

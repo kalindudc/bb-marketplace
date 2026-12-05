@@ -113,7 +113,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       const include = poll && args[0] === "api";
       const child = execFile(program, include ? [...args, "--include"] : args,
         { cwd, signal, timeout: settings.prLookupTimeoutMs, maxBuffer: settings.ravenOutputBytes,
-          encoding: "utf8", env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } },
+          encoding: "utf8", env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" } },
         (error, stdout, stderr) => {
           if (!include) { resolve(error ? undefined : stdout.trim()); return; }
           try {
@@ -219,10 +219,16 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       const output = await runPinned(adapter, "deploys", settings, cwd, { CONTRACT: "1", CURSOR: cursor }, jsonLines(watched), signal);
       return parseForgePage(output, row => {
         const event = normalizeDeploy(row, textBytes);
-        return event && watched.some(item => item.sha === event.sha && (!event.change || item.change === event.change)) ? event : undefined;
+        if (!event) return;
+        if (!poll) return watched.some(item => item.sha === event.sha && (!event.change || item.change === event.change)) ? event : undefined;
+        if (!event.change) return event;
+        try {
+          const repository = forgeChange(event.change, adapter.refs.path).url;
+          if (watched.some(item => item.repository === repository)) return event;
+        } catch { return; }
       });
     }
-    if (adapter.deploys) return adapter.deploys(runner(current, signal, poll), { cwd, commits: watched, cursor, textBytes });
+    if (adapter.deploys) return adapter.deploys(runner(current, signal, poll), { cwd, commits: watched, cursor, textBytes, byRepository: !!poll });
     throw new Error("This forge does not advertise deploys.");
   }
 

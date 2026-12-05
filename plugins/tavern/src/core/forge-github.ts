@@ -268,9 +268,10 @@ export const githubWatch: NonNullable<ForgeAdapter["watch"]> = async (run, { cwd
   return { ...snapshot(events), ...(viewer && { viewer }) };
 };
 
-export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, { cwd, commits, textBytes }) => {
+export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, { cwd, commits, textBytes, byRepository }) => {
   const events: ForgeDeploy[] = [];
-  for (const commit of commits) {
+  const requests = byRepository ? [...new Map(commits.map(commit => [commit.repository, commit])).values()] : commits;
+  for (const commit of requests) {
     const { host, path } = forgeRepository(commit.repository, githubRefs.defaultHost);
     if (path.split("/").length !== 2) throw new Error("A GitHub repository needs an owner and name.");
     const api = async (path: string) => {
@@ -278,19 +279,20 @@ export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, {
       if (!Array.isArray(result)) throw new Error("GitHub did not return deployment data.");
       return result;
     };
-    for (const row of (await api(`repos/${path}/deployments?sha=${encodeURIComponent(commit.sha)}&per_page=100`)).reverse()) {
-      if (!Number.isSafeInteger(row?.id) || row.sha !== commit.sha) continue;
+    const filter = byRepository ? "" : `sha=${encodeURIComponent(commit.sha)}&`;
+    for (const row of (await api(`repos/${path}/deployments?${filter}per_page=100`)).reverse()) {
+      if (!Number.isSafeInteger(row?.id) || (!byRepository && row.sha !== commit.sha)) continue;
       const statuses = await api(`repos/${path}/deployments/${row.id}/statuses?per_page=100`);
       for (const status of statuses.reverse()) {
         const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", host, path, row.id, status?.id),
           sha: row.sha, environment: status?.environment || row.environment, state: deployState(status?.state),
-          change: commit.change, url: status?.environment_url || status?.log_url || undefined,
+          change: byRepository ? undefined : commit.change, url: status?.environment_url || status?.log_url || undefined,
           at: forgeTime(status?.created_at, row.created_at) }, textBytes);
         if (event) events.push(event);
       }
       if (!statuses.length) {
         const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", host, path, row.id), sha: row.sha,
-          environment: row.environment, state: "pending", change: commit.change, at: forgeTime(row.created_at) }, textBytes);
+          environment: row.environment, state: "pending", change: byRepository ? undefined : commit.change, at: forgeTime(row.created_at) }, textBytes);
         if (event) events.push(event);
       }
     }

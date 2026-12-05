@@ -154,6 +154,28 @@ function forgeAction(messages) {
   if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input)) return bash(calls.approve);
 }
 
+function deployAction(messages) {
+  if (!process.env.FIXTURE_DEPLOY) return;
+  const { mode, sha, command, undo } = JSON.parse(process.env.FIXTURE_DEPLOY);
+  const input = readText(messages.findLast(({ role }) => role === "user"));
+  const last = messages.at(-1), result = readText(last);
+  const work = (args) => ({ name: "lab_work", arguments: args });
+  if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input) && mode === "rollback") {
+    return bash(command);
+  }
+  if (!input.includes("deploy-failed: W1")) return;
+  if (mode === "rollback") {
+    if (last.role === "user") return work({ action: "rollback", id: "W1", command, undo });
+    if (last.toolName === "lab_work" && result.includes("Recorded only")) return bash(command);
+  } else {
+    if (last.role === "user") return bash("git switch -c revert-fixture && git revert --no-edit " + sha);
+    if (last.toolName === "bash" && result.includes("Revert")) {
+      return work({ action: "plan", items: [{ id: "W2", title: "Revert failed change", track: "release", reverts: "W1" }] });
+    }
+    if (last.toolName === "lab_work" && result === '{"items":["W2"]}') return work({ action: "open", id: "W2", forge: "github", value: "trunk" });
+  }
+}
+
 function fixtureReply(messages) {
   const last = messages.at(-1);
   const result = readText(last);
@@ -201,7 +223,7 @@ export default function (pi) {
       const action = raven ? { name: "lab_raven", arguments: JSON.parse(raven.slice("fixture-raven ".length)) }
         : ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
+        : fixture ? calls[fixture] : deployAction(messages) ?? forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });

@@ -5,10 +5,13 @@ import { forgeAdapters, renderForgeRecipe } from "../core/forges.ts";
 import { alwaysAskKinds } from "../core/held-acts.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { ownReview } from "../core/own-review.ts";
-import { literalForgeArgv } from "../core/matcher.ts";
+import { literalForgeArgv, matchCommand } from "../core/matcher.ts";
 import { grantDirectory, readGuardRecords } from "../guard/grants-file.ts";
 import type { Settings } from "../core/settings.ts";
+import { isMerged } from "../core/work.ts";
 import type { Database } from "../store/db.ts";
+import { prepareRollback } from "../store/deploys.ts";
+import { watchedItem } from "../store/forge-events.ts";
 import { appendHistory } from "../store/history.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { deliveryHeld } from "../store/pause.ts";
@@ -17,13 +20,14 @@ import { readSlot } from "../store/slots.ts";
 import { applyWorkFact, readWork, readWorkUrl, setDependencies, type Dependency } from "../store/work.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import type { createForgeService } from "./forges/state.ts";
+import { intake, intakeDeploys } from "./forges/intake.ts";
 import { requireBytes } from "./limit-settings.ts";
 
 export type WorkDraft = {
   id: string; kind?: "pr" | "deploy" | "rollback"; title?: string; track?: string;
   step?: string | null; owner?: string | null; dependsOn?: Dependency[];
   forge?: string; url?: string; // A deployment may point to its change, but is not that change.
-  command?: string; undo?: string;
+  command?: string; undo?: string; reverts?: string;
 };
 
 export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
@@ -63,12 +67,18 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
         if (!item.title || !item.track) throw new Error("Planning needs an id, title and track for each item.");
         if (item.kind !== "deploy" && (item.url || item.forge)) throw new Error("Register a PR through its forge, not the plan.");
         if (item.kind === "deploy" && !!item.url !== !!item.forge) throw new Error("Give both the forge and its change URL for a deploy.");
+        if (item.reverts) {
+          const reverted = readWork(db, questId, item.reverts);
+          if ((item.kind && item.kind !== "pr") || !reverted || reverted.kind !== "pr" || !isMerged(reverted)) {
+            throw new Error("A revert draft must name a merged PR on this quest.");
+          }
+        }
         const adapter = item.forge && forges.adapterFor(item.forge, settings());
         const change = adapter && item.url ? forgeChange(item.url, adapter.refs.path).change : null;
         db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, step, owner_thread_id, forge, url,
-          rollback_command, rollback_undo, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          rollback_command, rollback_undo, reverts, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(questId, item.id, item.kind ?? "pr", item.title, item.track, item.step ?? null, item.owner ?? null,
-            item.forge ?? null, change, item.command ?? null, item.undo ?? null, now());
+            item.forge ?? null, change, item.command ?? null, item.undo ?? null, item.reverts ?? null, now());
       }
       for (const item of items) if (item.dependsOn) setDependencies(db, questId, item.id, item.dependsOn);
       audit(questId, "work-planned", { items: items.map(({ id }) => id) });
@@ -78,7 +88,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
 
   function update(questId: QuestId, draft: WorkDraft) {
     const item = metadata(questId, draft);
-    if (item.kind || item.url || item.forge || item.command || item.undo) throw new Error("Update only a work item's title, track, owner, step or dependencies.");
+    if (item.kind || item.url || item.forge || item.command || item.undo || item.reverts) throw new Error("Update only a work item's title, track, owner, step or dependencies.");
     return db.transaction(() => {
       const old = readWork(db, questId, item.id);
       if (!old) throw new Error("Work item not found.");
@@ -115,6 +125,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
   async function register(questId: QuestId, threadId: ThreadId, draft: WorkDraft, signal?: AbortSignal,
     proof?: "tavern-open" | "guarded-draft") {
     const item = metadata(questId, draft);
+    if (item.reverts) throw new Error("Set reverts when planning the draft, before registering it.");
     const old = readWork(db, questId, item.id);
     if (old?.kind && old.kind !== "pr") throw new Error("A PR cannot replace a deploy or rollback item.");
     const { forge, url } = item;
@@ -179,7 +190,9 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     const adapter = forges.adapterFor(item.forge, settings());
     if (item.kind === "pr") {
       const { state } = await forges.state(item.forge, { cwd, selector: item.url }, settings, signal);
-      applyWorkFact(db, questId, id, state === "open" ? "in-review" : state, now(), settings().trackUnblockWakes);
+      if (state !== "merged" || item.state !== "deployed" && item.state !== "deploy-failed") {
+        applyWorkFact(db, questId, id, state === "open" ? "in-review" : state, now(), settings().trackUnblockWakes);
+      }
     } else if (item.kind === "deploy") {
       const url = item.url;
       const ref = forgeChange(url, adapter.refs.path);
@@ -187,9 +200,13 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
       const merged = changes.events.find(event => event.kind === "state" && event.state === "merged" && event.mergeCommit);
       if (merged?.kind !== "state" || !merged.mergeCommit) throw new Error("The forge has not reported a merge commit for that deploy.");
       const deploys = await forges.deploys(item.forge, cwd, [{ repository: ref.url, sha: merged.mergeCommit, change: url }], undefined, settings, signal);
-      const latest = [...deploys.events].sort((a, b) => b.at.localeCompare(a.at))[0];
-      if (latest?.state === "success" || latest?.state === "failure" || latest?.state === "error") {
-        applyWorkFact(db, questId, id, latest.state === "success" ? "deployed" : "deploy-failed", now(), settings().trackUnblockWakes);
+      if (!deliveryHeld(db, questId)) {
+        const watching = watchedItem(db, questId, id);
+        if (watching && !watching.mergeCommit) {
+          intake(db, watching, { ...changes, events: [merged] }, false, now(), settings(), () => watching.nextWatch);
+        }
+        await intakeDeploys(db, item.forge, ref.url, adapter.refs.path, [questId], deploys,
+          forges.runner(settings(), signal), now(), settings(), () => !signal?.aborted);
       }
     }
     return readWork(db, questId, id)!;
@@ -258,7 +275,22 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     });
   }
 
-  return { plan, update, register, open, refresh, reviewAllowed, registerDraftReceipt, recipes, checkout };
+  function rollback(questId: QuestId, item: string, command: string, undo: string, environment?: string) {
+    const { reportEvidenceBytes, forgeEventTextBytes } = settings();
+    requireBytes("Rollback command", command, reportEvidenceBytes);
+    requireBytes("Rollback undo", undo, reportEvidenceBytes);
+    requireBytes("Environment", environment, forgeEventTextBytes);
+    if (matchCommand(command, { cwd: process.cwd() }).kind !== "production") {
+      throw new Error("A rollback must be a command the guard holds for production approval.");
+    }
+    return db.transaction(() => {
+      const details = prepareRollback(db, questId, item, command, undo, environment);
+      audit(questId, "work-rollback-prepared", { item, environment: details.environment });
+      return { ...details, command, notice: "Recorded only. Run the exact command through the production approval card." };
+    }).immediate();
+  }
+
+  return { plan, update, register, open, refresh, rollback, reviewAllowed, registerDraftReceipt, recipes, checkout };
 }
 
 export type Work = ReturnType<typeof createWork>;

@@ -459,4 +459,24 @@ export const MIGRATIONS = [
     cap_usd REAL NOT NULL CHECK (cap_usd > 0),
     ask_id TEXT NOT NULL REFERENCES asks(id)
   );`,
+  `ALTER TABLE work_items ADD COLUMN reverts TEXT;
+  ALTER TABLE held_acts ADD COLUMN rollback_context TEXT;
+  CREATE TABLE deployments (
+    id INTEGER PRIMARY KEY, forge TEXT NOT NULL, repository TEXT NOT NULL, event_id TEXT NOT NULL,
+    environment TEXT NOT NULL, state TEXT NOT NULL, sha TEXT NOT NULL, at INTEGER NOT NULL, url TEXT,
+    UNIQUE (forge, repository, event_id)
+  );
+  CREATE INDEX deployment_baseline ON deployments(forge, repository, environment, at DESC) WHERE state = 'success';
+  CREATE TABLE work_deployments (
+    quest_id TEXT NOT NULL, item TEXT NOT NULL, deployment INTEGER NOT NULL REFERENCES deployments(id),
+    PRIMARY KEY (quest_id, item, deployment),
+    FOREIGN KEY (quest_id, item) REFERENCES work_items(quest_id, id)
+  );
+  CREATE INDEX work_deployments_by_deploy ON work_deployments(deployment);
+  CREATE TABLE rollback_notes (
+    quest_id TEXT NOT NULL, item TEXT NOT NULL, deployment INTEGER NOT NULL,
+    command TEXT NOT NULL, undo TEXT NOT NULL,
+    PRIMARY KEY (quest_id, command),
+    FOREIGN KEY (quest_id, item, deployment) REFERENCES work_deployments(quest_id, item, deployment)
+  );`,
 ] as const;

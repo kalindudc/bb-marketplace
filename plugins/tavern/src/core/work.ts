@@ -4,6 +4,10 @@ export const workStates = ["planned", "draft", "in-review", "changes-requested",
   "merged", "deployed", "deploy-failed", "closed", "reverted"] as const;
 export type WorkState = typeof workStates[number];
 export const workId = z.string().regex(/^[\w.-]+$/);
+export const rollbackDetails = z.object({
+  item: workId, environment: z.string(), undo: z.string(), url: z.url({ protocol: /^https$/ }).nullable(),
+});
+export type RollbackDetails = z.output<typeof rollbackDetails>;
 export const autoClose = z.literal("all-done-when");
 export type AutoClose = z.output<typeof autoClose>;
 export const closeFields = {

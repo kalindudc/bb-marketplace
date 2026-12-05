@@ -55,13 +55,21 @@ it.each([
   });
   try {
     const call = (input: object) => harness.behavior.callAgentTool("tavern_work", input, { threadId: actor });
-    await call({ action: "plan", items: [{ id: "W1", title: "First", track: "A" }] });
+    if (scenario === "Tavern open") {
+      const plan = { action: "plan", items: [{ id: "W1", title: "Revert first", track: "A", reverts: "W0" }] };
+      await expect(call(plan)).rejects.toThrow();
+      db.prepare("INSERT INTO work_items (quest_id,id,kind,title,track,state,updated_at) VALUES (?, 'W0', 'pr', 'First', 'A', 'deploy-failed', 0)").run(questId);
+      await call(plan);
+    } else {
+      await call({ action: "plan", items: [{ id: "W1", title: "First", track: "A" }] });
+    }
     const token = await createStandingAccess(bb.storage.kv).token(actor);
     const argv = ["gh", "pr", "create", "--draft"];
     if (scenario === "explicit registration") {
       await call({ action: "register", id: "W1", forge: "github", url });
     } else if (scenario === "Tavern open") {
-      await call({ action: "open", id: "W1", forge: "github", value: "main" });
+      expect(JSON.parse(await call({ action: "open", id: "W1", forge: "github", value: "main" }) as string))
+        .toMatchObject({ own: 1, reverts: "W0" });
     } else {
       if (scenario !== "RPC without a receipt") {
         const threadId = scenario === "RPC with another thread's receipt" ? "thr_other" : actor;

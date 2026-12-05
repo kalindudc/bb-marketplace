@@ -80,6 +80,16 @@ it("offers a named button without preselecting an exact act", () => {
   expect(nodes.some(el => el.type === "button" && wording(el).includes("approves nothing"))).toBe(true);
 });
 
+it("shows the failed deploy, its link and undo on the same exact-act card", () => {
+  const url = "https://deploy.example/runs/8";
+  const ask: AskView = { ...exact, exact: { ...exact.exact!, rollback: { item: "W1", environment: "preview", undo: "fixture undo", url } } };
+  const nodes = elements(AskCard({ ask }));
+  expect(nodes.some(el => el.type === "p" && wording(el).includes("Prepared for the failed deploy of W1 to preview"))).toBe(true);
+  expect(nodes.filter(el => el.type === "pre").map(wording)).toEqual(["fixture command", "fixture undo"]);
+  expect(nodes.find(el => el.type === "a" && wording(el) === "View deploy")?.props.href).toBe(url);
+  expect(nodes.some(el => el.type === "button" && wording(el) === "Run it once")).toBe(true);
+});
+
 const confirmation = {
   ...plain, threadId: "thr_settings", asker: "thr_settings", homeDir: "/home/fixture/",
   changes: [

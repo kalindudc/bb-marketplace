@@ -145,6 +145,13 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
         <DetailRow label="Working directory" align="start"><code>{ask.exact.cwd}</code></DetailRow>
       </dl>
       <pre className="tv-ask-command">{ask.exact.command}</pre>
+      {ask.exact.rollback && <>
+        <p>Prepared for the failed deploy of {ask.exact.rollback.item} to {ask.exact.rollback.environment}.
+          {ask.exact.rollback.url && <> <a href={ask.exact.rollback.url} target="_blank" rel="noreferrer">View deploy</a></>}
+        </p>
+        <p>Undo</p>
+        <pre className="tv-ask-command">{ask.exact.rollback.undo}</pre>
+      </>}
       {ask.exact.check && <p>Keeper’s check: {ask.exact.check}</p>}
       {ask.exact.canReply && <p>Or reply “yes” or “no” {row || (!anchorThread && panel) || (anchorThread && anchorThread !== ask.threadId) ? <>in <Requester threadId={ask.threadId} label="the Keeper’s thread" /></> : "in this thread"}. Notes and relays never approve.</p>}
     </> : <fieldset className="tv-ask-options">

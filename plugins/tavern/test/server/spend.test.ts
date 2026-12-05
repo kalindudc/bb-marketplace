@@ -123,6 +123,7 @@ it("holds automatic wakes, ticks and hires, records reports, keeps one ask, laye
     watch: async () => ({ cursor: "from-source", viewer: "self", events: [{ kind: "review", id: "review-1",
       v: 1, actor: "reviewer", change: url, at: new Date().toISOString(), state: "changes-requested", body: "Please check." }] }),
     deploys: async () => ({ events: [], cursor: "", viewer: "self" }),
+    runner: () => async () => undefined,
   }, defaultSettings).poll();
   expect(f.db.prepare("SELECT kind FROM forge_events").pluck().get()).toBe("changes-requested");
   expect(f.db.prepare("SELECT state FROM outbox WHERE kind = 'forge'").pluck().get()).toBe("pending");

@@ -54,12 +54,14 @@ function setup(random = () => .5) {
   });
   type PollerForge = Parameters<typeof createForgePoller>[1];
   const now = () => at;
-  let poller = createForgePoller(db, { watch, deploys }, () => config, now, random);
+  const run = vi.fn<ReturnType<PollerForge["runner"]>>(async () => undefined);
+  const forges = { watch, deploys, runner: () => run };
+  let poller = createForgePoller(db, forges, () => config, now, random);
   const poll = (seconds = 0) => { at += seconds * 1000; return poller.poll(); };
-  const restart = () => { poller = createForgePoller(db, { watch, deploys }, () => config, now, random); };
+  const restart = () => { poller = createForgePoller(db, forges, () => config, now, random); };
   const rows = () => db.prepare("SELECT kind, target_thread_id AS target, payload, state FROM outbox ORDER BY rowid")
     .all() as { kind: string; target: string | null; payload: string; state: string }[];
-  return { db, harness, questId, worker, config, add, quest, now, poll, restart, watch, deploys, rows,
+  return { db, harness, questId, worker, config, add, quest, now, poll, restart, watch, deploys, run, rows,
     input: (next: ForgeEvent[], nextCursor = "next") => { events = next; cursor = nextCursor; },
     status: () => poller.status().find(row => row.forge === "github")! };
 }
@@ -210,9 +212,49 @@ it("wakes for failing and passing checks, conflicts, queue changes, merges and d
   expect(f.rows().filter(row => row.kind === "work-unblocked")).toHaveLength(1);
   expect(f.rows().some(row => row.payload.includes("deploy-failed"))).toBe(true);
   expect(f.db.prepare("SELECT state FROM work_items WHERE id = 'W1'").pluck().get()).toBe("deploy-failed");
+  const link = "https://deploy.example/runs/1";
+  f.deploys.mockImplementationOnce(async () => ({ cursor: "recovered", events: [{
+    v: 1, sha, at: new Date(f.now()).toISOString(), id: "deploy-success", environment: "preview", state: "success", url: link,
+  }] }));
+  await f.poll(120);
+  expect(f.db.prepare("SELECT state FROM work_items WHERE id = 'W1'").pluck().get()).toBe("deployed");
+  expect(f.db.prepare("SELECT environment, state, url FROM deployments WHERE event_id = 'deploy-success'").get())
+    .toEqual({ environment: "preview", state: "success", url: link });
   const watched = f.watch.mock.calls.length;
   await f.poll(86_401);
   expect(f.watch).toHaveBeenCalledTimes(watched);
+});
+
+it("attaches a later deploy to every merged item in its Git range and holds delivery on pause", async () => {
+  const f = setup();
+  const url2 = url.replace(/1$/, "2"), url3 = url.replace(/1$/, "3");
+  const merged1 = "b".repeat(40), merged2 = "c".repeat(40), later = "d".repeat(40), outside = "e".repeat(40);
+  f.add(f.questId, "W2", url2);
+  f.add(f.questId, "W3", url3);
+  f.db.prepare("UPDATE work_items SET checkout = '/fixture'").run();
+  f.input([
+    observation({ id: "m1", kind: "state", state: "merged", mergeCommit: merged1 }),
+    observation({ id: "m2", change: url2, kind: "state", state: "merged", mergeCommit: merged2 }),
+    observation({ id: "m3", change: url3, kind: "state", state: "merged", mergeCommit: outside }),
+  ]);
+  f.run.mockResolvedValue([later, merged2, merged1].join("\n"));
+  f.deploys.mockImplementation(async () => ({ cursor: "range", events: [
+    { v: 1, id: "base", sha, state: "success", environment: "preview", at: new Date(start - 1).toISOString() },
+    { v: 1, id: "failed", sha: later, state: "failure", environment: "preview\x00", at: new Date(start + 500).toISOString(),
+      url: "https://deploy.example/run/1" },
+  ] }));
+  setQuestHold(f.db, f.questId, true);
+  await f.poll(1);
+  expect(f.deploys).not.toHaveBeenCalled();
+  setQuestHold(f.db, f.questId, false);
+  await f.poll();
+  expect(f.deploys).toHaveBeenCalledTimes(1);
+  expect(f.run).toHaveBeenCalledExactlyOnceWith("git", "/fixture", ["--no-replace-objects", "rev-list", "--ancestry-path", sha + ".." + later, "--"]);
+  expect(f.db.prepare("SELECT item FROM work_deployments ORDER BY item").pluck().all()).toEqual(["W1", "W2"]);
+  expect(f.rows().some(row => row.target === f.worker && /deploy-failed: W1, W2\n> preview\n> https:\/\/deploy.example/.test(row.payload))).toBe(true);
+  expect(f.db.prepare("SELECT state FROM work_items WHERE id = 'W3'").pluck().get()).toBe("merged");
+  await f.poll(120);
+  expect(f.run).toHaveBeenCalledTimes(1);
 });
 
 it("keeps command cursors per item when a hold starts during a batched read", async () => {

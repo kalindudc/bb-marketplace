@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RollbackDetails } from "../core/work.ts";
 import type { Approver, HeldMatch, HeldState } from "../core/held-acts.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
@@ -17,13 +18,15 @@ type Row = {
   expiresAt: number | null;
   issuer: ThreadId | null;
   callAt: number | null;
+  rollbackContext: string | null;
 };
-export type HeldAct = Omit<Row, "exact"> & { match: HeldMatch };
-const decode = ({ exact, ...row }: Row): HeldAct => ({ ...row, match: JSON.parse(exact) });
+export type HeldAct = Omit<Row, "exact" | "rollbackContext"> & { match: HeldMatch; rollback?: RollbackDetails };
+const decode = ({ exact, rollbackContext, ...row }: Row): HeldAct => ({ ...row, match: JSON.parse(exact),
+  ...(rollbackContext && { rollback: JSON.parse(rollbackContext) }) });
 
 const fields = `id, quest_id AS questId, actor_thread_id AS actor, digest, exact_act AS exact, approver,
   checked_by AS "check", state, card_thread_id AS cardThread, card_opened_at AS openedAt,
-  grant_expiry AS expiresAt, issued_by_thread_id AS issuer, call_at AS callAt`;
+  grant_expiry AS expiresAt, issued_by_thread_id AS issuer, call_at AS callAt, rollback_context AS rollbackContext`;
 const waiting = "state IN ('waiting', 'escalated')";
 
 export function readHeld(db: Database, id: string): HeldAct | undefined {
@@ -55,7 +58,7 @@ export function openCard(db: Database, threadId: ThreadId): HeldAct | undefined 
 }
 
 export function getOrInsertHeld(
-  db: Database, questId: QuestId, actor: ThreadId, receiptId: string, match: HeldMatch, approver: Approver, callAt?: number,
+  db: Database, questId: QuestId, actor: ThreadId, receiptId: string, match: HeldMatch, approver: Approver, callAt?: number, rollback?: RollbackDetails,
 ): { row: HeldAct; inserted: boolean } {
   const found = db.prepare<[string, ThreadId, string], Row>(`SELECT ${fields} FROM held_acts
     WHERE receipt_id = ? OR (actor_thread_id = ? AND digest = ? AND (${waiting} OR state = 'approved'))
@@ -63,9 +66,9 @@ export function getOrInsertHeld(
   if (found) return { row: decode(found), inserted: false };
   const id = randomUUID();
   db.prepare(`INSERT INTO held_acts
-    (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state, digest, receipt_id, call_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?)`)
-    .run(id, questId, actor, match.kind, JSON.stringify(match), match.target, approver, match.act.digest, receiptId, callAt ?? null);
+    (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state, digest, receipt_id, call_at, rollback_context)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?)`)
+    .run(id, questId, actor, match.kind, JSON.stringify(match), match.target, approver, match.act.digest, receiptId, callAt ?? null, rollback ? JSON.stringify(rollback) : null);
   return { row: readHeld(db, id)!, inserted: true };
 }
 

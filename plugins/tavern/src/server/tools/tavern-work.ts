@@ -16,21 +16,22 @@ const text = z.string().trim().min(1);
 const workDraft = z.strictObject({
   id: workId, kind: z.enum(["pr", "deploy", "rollback"]).optional(), title: text.optional(), track: text.optional(),
   step: workId.nullable().optional(), owner: text.nullable().optional(), forge: text.optional(), url: text.optional(),
-  command: text.optional(), undo: text.optional(),
+  command: text.optional(), undo: text.optional(), reverts: workId.optional(),
   dependsOn: z.array(z.string().regex(/^[\w.-]+(?::deployed)?$/)).optional(),
 });
 const params = z.strictObject({
-  action: z.enum(["plan", "update", "register", "open", "refresh", "back", "auto-close"]),
+  action: z.enum(["plan", "update", "register", "open", "refresh", "back", "auto-close", "rollback"]),
   questId: z.string().optional(), id: z.string().optional(), forge: z.string().optional(), url: z.string().optional(),
   value: z.string().nullable().optional(), items: z.array(workDraft).optional(),
+  command: z.string().min(1).refine(s => !!s.trim() && !s.includes("\0")).optional(), undo: text.optional(),
 });
 
 export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService,
   home?: Home, work?: Work, db?: Database) {
   registry.register("work", ["questKeeper", "homeKeeper"], {
-    description: "Plan/update items (dependsOn: ID or ID:deployed). Register id/forge/url; open id/forge/value (base); refresh id. Back criterion id with evidence ID in value. Propose auto-close with value all-done-when or null.",
+    description: "Plan/update (dependsOn: ID or ID:deployed; reverts: PR ID); register id/forge/url; open id/forge/value (base); refresh id; back id/value; auto-close value; rollback id/command/undo (value: environment).",
     parameters: params,
-    async execute({ action, questId: target, id, forge, url, value, items }, { threadId, signal }) {
+    async execute({ action, questId: target, id, forge, url, value, items, command, undo }, { threadId, signal }) {
       if (!quests || !work || !db) throw new Error("Tavern work is not loaded.");
       const local = quests.keeperQuest(threadId);
       const questId = target && home?.isCurrent(threadId) ? target as QuestId : local;
@@ -52,6 +53,7 @@ export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>
       }
       if (action === "open" && forge && value && questId === local) return JSON.stringify(await work.open(questId, threadId, entry, forge, value, "", signal));
       if (action === "refresh") return JSON.stringify(await work.refresh(questId, entry, signal));
+      if (action === "rollback" && questId === local && command && undo) return JSON.stringify(work.rollback(questId, entry, command, undo, value ?? undefined));
       if (action === "back" && value) {
         if (setDoneWhenEvidence(db, questId, entry, value)) {
           appendHistory(db, { questId, at: Date.now(), kind: "done-when-evidence", detail: { id: entry, evidence: value } });

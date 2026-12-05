@@ -10,10 +10,10 @@ import { recordWakeFact } from "./wakes.ts";
 export type WorkItem = {
   id: string; kind: "pr" | "deploy" | "rollback"; title: string; track: string; step: string | null;
   owner: ThreadId | null; state: WorkState; forge: string | null; url: string | null; checkout: string | null;
-  own: number; updatedAt: number; command: string | null; undo: string | null;
+  own: number; updatedAt: number; command: string | null; undo: string | null; reverts: string | null;
 };
 export type Dependency = string | { item: string; needs: "merged" | "deployed" };
-const fields = `id, kind, title, track, step, owner_thread_id AS owner, state, forge, url, checkout, own,
+const fields = `id, kind, title, track, step, owner_thread_id AS owner, state, forge, url, checkout, own, reverts,
   updated_at AS updatedAt, rollback_command AS command, rollback_undo AS undo`;
 const unsatisfied = `(needed.state <> d.needs AND NOT (d.needs = 'merged' AND
   (needed.state = 'deployed' OR (needed.kind = 'pr' AND needed.state = 'deploy-failed'))))`;
@@ -83,8 +83,9 @@ export function readWorkPage(db: Database, questId: QuestId, offset: number, fil
     SELECT w.state, count(*) AS count FROM work_items w WHERE ${where} GROUP BY w.state
   `).all(...params);
   const rows = db.prepare<(string | number)[], Omit<WorkItem, "checkout"> & { waiting: number }>(`
-    SELECT id, kind, title, track, step, owner_thread_id AS owner, state, forge, url, own, updated_at AS updatedAt,
+    SELECT id, kind, title, track, step, owner_thread_id AS owner, state, forge, url, own, updated_at AS updatedAt, reverts,
       rollback_command AS command, rollback_undo AS undo,
+      (SELECT merge_commit FROM forge_item_watch f WHERE f.quest_id = w.quest_id AND f.item = w.id) AS mergeCommit,
       (SELECT count(*) ${depsJoin} WHERE d.quest_id = w.quest_id AND d.item = w.id AND ${unsatisfied}) AS waiting
     FROM work_items w WHERE ${where}
     ORDER BY state IN ('changes-requested', 'approved', 'deploy-failed') DESC, updated_at DESC, rowid DESC LIMIT ? OFFSET ?

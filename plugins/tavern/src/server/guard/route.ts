@@ -7,6 +7,7 @@ import { drainProductionHolds, grantDirectory, readGuardRecords, type GuardRecor
 import type { PluginIdentity } from "../../plugin-id.ts";
 import { applyAskAnswer, insertAsk, latestHeldAsk, requireOpenAsk, withdrawAsk } from "../../store/asks.ts";
 import type { Database } from "../../store/db.ts";
+import { recordedRollback } from "../../store/deploys.ts";
 import { GRANT_MS, publishGrant, reconcileGrant, useGrantDirectory } from "../../store/grants.ts";
 import { approvedForCall, getOrInsertHeld, holdsForSweep, openCard, readHeld, rememberConsent, type HeldAct } from "../../store/held-acts.ts";
 import { appendHistory } from "../../store/history.ts";
@@ -24,7 +25,7 @@ const pending = (row: HeldAct) => row.state === "waiting" || row.state === "esca
 export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, changed, askChanged, opened, warn, receiptChanged }: {
   db: Database; dataDir: string; identity: PluginIdentity; alwaysAsk: () => string; policy?: () => GuardPolicy;
   changed: (threadId: ThreadId) => void; askChanged?: (id: string) => void;
-  opened: (threadId: ThreadId) => void; warn: (message: string) => void; receiptChanged?: (threadId: ThreadId) => void;
+  opened: (threadId: ThreadId, rollback?: boolean) => void; warn: (message: string) => void; receiptChanged?: (threadId: ThreadId) => void;
 }) {
   useGrantDirectory(db, dataDir);
   const home = () => readHome(db)?.questId;
@@ -66,7 +67,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
   function announce(threadId: ThreadId) {
     const row = openCard(db, threadId);
     if (row) refresh(row);
-    opened(threadId);
+    if (!row?.rollback) opened(threadId);
   }
 
   function audit(row: HeldAct, state: string, detail: object, at: number) {
@@ -177,20 +178,29 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
     const at = Date.now();
     const previous = approvedForCall(db, actor, match.act.digest);
     if (previous) reconcile(previous, at);
-    let opened: ThreadId | undefined;
+    let openedThread: ThreadId | undefined;
+    let rollbackThread: ThreadId | undefined;
     const row = db.transaction(() => {
       const nextKeeper = member.job !== "keeper" ? member.questId : member.questKind === "home" ? undefined : home();
       const approver = approverFor(match, alwaysAsk(), nextKeeper);
-      const { row, inserted } = getOrInsertHeld(db, member.questId, actor, recordId, match, approver, receipt.at);
+      const command = replayInvocation(match);
+      const rollback = match.effects.some(effect => effect.kind === "production") &&
+        command.toolName === "bash" && typeof command.input.command === "string"
+        ? recordedRollback(db, member.questId, command.input.command) : undefined;
+      const { row, inserted } = getOrInsertHeld(db, member.questId, actor, recordId, match, approver, receipt.at, rollback);
       if (!inserted && !pending(row)) return row;
       if (inserted) audit(row, "waiting", { actor, approver, kind: match.kind, target: match.target }, at);
       const proof = cite(row, actor, messageId, at);
       if (proof) return decideRow(row, "approve", at, null, null, { threadId: actor, value: proof, consent: "words" }, false);
-      if (inserted) opened = route(row, at);
+      if (inserted) {
+        openedThread = route(row, at);
+        if (row.rollback) rollbackThread = cardThread(row);
+      }
       return row;
     }).immediate();
     publishGrant(dataDir, row, at);
-    if (opened) announce(opened);
+    if (openedThread) announce(openedThread);
+    if (rollbackThread) opened(rollbackThread, true);
     if (row.cardThread && row.state === "approved") refresh(row);
     return result(row);
   }

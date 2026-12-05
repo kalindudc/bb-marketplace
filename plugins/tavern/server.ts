@@ -159,7 +159,7 @@ export function registerTavern(
     db, dataDir, identity, warn, askChanged, policy: () => guardPolicy(settings.read()),
     alwaysAsk: () => settings.read().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
     receiptChanged: threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]),
-    opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
+    opened: (threadId, rollback) => notify(threadId, rollback ? "Open this thread to review the production rollback and its undo." : "Open this thread to check the held act."),
   });
   registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
   registerSurfacesRpc(bb, db, quests, asks, settings, journal, home, spend);

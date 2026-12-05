@@ -9,7 +9,7 @@ export function actCardDetails(row: HeldAct) {
   return {
     kind: row.match.kind, target: row.match.target, command: exact(row), cwd: row.match.act.cwd,
     check: row.check, actor: row.actor, canReply: row.match.effects.some(({ kind }) => kind === "production"),
-    state: row.state, expiresAt: row.expiresAt,
+    state: row.state, expiresAt: row.expiresAt, ...(row.rollback && { rollback: row.rollback }),
   };
 }
 

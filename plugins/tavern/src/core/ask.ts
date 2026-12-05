@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rollbackDetails } from "./work.ts";
 import { HELD_KINDS } from "./held-acts.ts";
 import { type PlanChange } from "./plan.ts";
 import { usd } from "./spend.ts";
@@ -47,7 +48,7 @@ export const exactCard = z.object({
   kind: z.enum(HELD_KINDS), target: z.string(), command: z.string(), cwd: z.string(), summary: z.string().optional(),
   actor: z.string(), check: z.string().nullable(), canReply: z.boolean(),
   state: z.enum(["waiting", "approved", "declined", "escalated", "used", "expired"]),
-  expiresAt: z.number().nullable(),
+  expiresAt: z.number().nullable(), rollback: rollbackDetails.optional(),
 });
 export const askView = z.object({
   id: askId, questId: z.string(), threadId: z.string(), asker: z.string(), createdAt: z.number(),

@@ -28,7 +28,7 @@ export interface ForgeAdapter {
   capabilities: readonly ForgeCapability[];
   recipes: readonly ForgeRecipe[];
   watch?(run: RunForgeAsync, query: ReadBatch<"changes", WatchedChange>): Promise<ForgePage<ForgeEvent>>;
-  deploys?(run: RunForgeAsync, query: ReadBatch<"commits", WatchedCommit>): Promise<ForgePage<ForgeDeploy>>;
+  deploys?(run: RunForgeAsync, query: ReadBatch<"commits", WatchedCommit> & { byRepository?: boolean }): Promise<ForgePage<ForgeDeploy>>;
   find?(run: RunForgeAsync, query: FindChange): Promise<string | undefined>;
   credentialFiles?: readonly string[];
   profile?: CommandForge;

@@ -6,12 +6,12 @@ import type { Database } from "../../store/db.ts";
 import { callsInHour, countPollCall, pollHealth, savePollHealth, saveItemWatch, watchedItems, type WatchedItem } from "../../store/forge-events.ts";
 import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
-import { intake } from "./intake.ts";
+import { intake, intakeDeploys } from "./intake.ts";
 import type { ForgePollControl, ForgeService } from "./state.ts";
 
 const SECOND_MS = 1_000;
 const HOUR_MS = 3_600_000;
-type Forger = Pick<ForgeService, "watch" | "deploys">;
+type Forger = Pick<ForgeService, "watch" | "deploys" | "runner">;
 type Phase = "watch" | "deploys";
 type Batch = { adapter: ForgeAdapter; repository: string; cursor: string | undefined; items: WatchedItem[] };
 class Deferred extends Error {
@@ -42,9 +42,8 @@ export function createForgePoller(db: Database, forges: Forger, settings: () => 
       groups.set(key, group);
     }
     return [...groups.values()].flatMap(batch => {
-      if (batch.adapter.kind === "command") return [batch];
-      // GitLab reads each change individually; GitHub deploy reads also fan out per commit.
-      const size = phase === "watch" && batch.adapter.kind === "github" ? 50 : 1;
+      if (phase === "deploys" || batch.adapter.kind === "command") return [batch];
+      const size = batch.adapter.kind === "github" ? 50 : 1;
       const urls = [...new Set(batch.items.map(item => item.url))];
       const chunks: Batch[] = [];
       for (let i = 0; i < urls.length; i += size) {
@@ -84,19 +83,30 @@ export function createForgePoller(db: Database, forges: Forger, settings: () => 
         const sha = item.mergeCommit!;
         return [JSON.stringify([item.url, sha]), { repository, change: item.url, sha }];
       }));
-      const page = phase === "watch"
-        ? await forges.watch(id, homedir(), changes.map(url => ({ url })), cursor, settings, signal, gate)
-        : await forges.deploys(id, homedir(), [...commits.values()],
-          cursor, settings, signal, gate);
-      if (!current()) return;
-      const at = now();
-      for (const item of watched) {
-        const perItem = adapter.kind === "command" ? page : { ...page, cursor: forgeDigest(page.events.filter(event =>
-          ("environment" in event && event.sha === item.mergeCommit && !event.change) || event.change === item.url)) };
-        intake(db, item, perItem, phase, adapter.kind !== "command", at, config, active =>
-          at + delay(active ? config.forgePollSeconds : Math.max(config.forgePollSeconds, config.forgeIdlePollSeconds), config.forgePollJitterSeconds));
+      const next = (active: boolean, at: number) =>
+        at + delay(active ? config.forgePollSeconds : Math.max(config.forgePollSeconds, config.forgeIdlePollSeconds), config.forgePollJitterSeconds);
+      if (phase === "watch") {
+        const page = await forges.watch(id, homedir(), changes.map(url => ({ url })), cursor, settings, signal, gate);
+        if (!current()) return;
+        const at = now();
+        for (const item of watched) {
+          const perItem = adapter.kind === "command" ? page : { ...page, cursor: forgeDigest(page.events.filter(event => event.change === item.url)) };
+          intake(db, item, perItem, adapter.kind !== "command", at, config, active => next(active, at));
+        }
+      } else {
+        const page = await forges.deploys(id, homedir(), [...commits.values()], cursor, settings, signal, gate);
+        if (!current()) return;
+        const at = now();
+        const quests = [...new Set(watched.filter(item => open(item) && (adapter.kind === "command" || item.deployCursor !== page.cursor))
+          .map(item => item.questId))];
+        const woke = quests.length ? await intakeDeploys(db, id, repository, adapter.refs.path, quests, page,
+          forges.runner(config, signal), at, config, current) : new Set();
+        if (!current()) return;
+        for (const item of watched.filter(open)) {
+          saveItemWatch(db, { ...item, deployCursor: page.cursor, nextDeploy: next(woke.has(item.questId) || !!item.active, at) });
+        }
       }
-      savePollHealth(db, id, { ...health(), lastGood: at, lastError: null, failures: 0, retryAt: 0 });
+      savePollHealth(db, id, { ...health(), lastGood: now(), lastError: null, failures: 0, retryAt: 0 });
     } catch (error) {
       if (!current()) return;
       const old = health();
