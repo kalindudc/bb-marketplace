@@ -114,7 +114,7 @@ try {
     const ask = saved.find(row => row.question === question)!;
     await answer(ask, { action: "option", option: 1 });
     return until("a wake for " + question, async () => {
-      const row = calls().slice(count).find(row => row.lastText.startsWith("Tavern quest"));
+      const row = calls().slice(count).find(row => row.lastText.includes("\n\nTavern quest "));
       return row && await idle() ? row : undefined;
     });
   }

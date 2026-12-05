@@ -1,4 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { wakeHeader } from "../../agents/wake.ts";
+import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Settings } from "../../core/settings.ts";
 import { readAsk } from "../../store/asks.ts";
 import type { Database } from "../../store/db.ts";
@@ -25,13 +27,12 @@ function wakeRaven(db: Database, row: Delivery) {
 }
 
 const marker = "Raven conversation wake: ";
-export function ravenWakeMessage(db: Database, row: Delivery, event: string) {
-  if (!wakeRaven(db, row)?.thread) return event;
-  return `${marker}${row.id}\n${event}`;
+export function ravenWakeMarker(db: Database, row: Delivery) {
+  if (wakeRaven(db, row)?.thread) return `${marker}${row.id}`;
 }
 
 export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenReplies, settings: () => Readonly<Settings>,
-  source: () => string, now: () => number, warn: (message: string) => void) {
+  source: () => string, now: () => number, warn: (message: string) => void, identity: PluginIdentity) {
   const recent = db.prepare(`SELECT 1 FROM outbox WHERE quest_id = ? AND not_before > ?
     AND kind IN ('raven-context', 'answer') AND state IN ('pending', 'sent') LIMIT 1`);
   bb.events.on("thread.idle", async ({ thread, lastAssistantText }) => {
@@ -54,9 +55,13 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
 
       const byRaven = new Map<string, { raven: NonNullable<ReturnType<typeof wakeRaven>>; id: string }>();
       let mixed = false;
+      const header = wakeHeader(identity, owner.questId) + "\n\n";
       for (const block of request.data.input) {
-        // The marker is the first line after the bounded wake header, not part of reader-supplied context.
-        const line = block.type === "text" && block.text.split("\n\n", 2)[1]?.split("\n", 1)[0];
+        // The marker follows Tavern's ledger pointer in both old and new packets.
+        const packet = block.type === "text" ? block.text : "";
+        const embedded = packet.lastIndexOf("\n\n" + header);
+        const start = embedded >= 0 ? embedded + 2 : packet.startsWith(header) ? 0 : -1;
+        const line = start < 0 ? "" : packet.slice(start + header.length).split("\n", 1)[0];
         const id = line && line.startsWith(marker) ? line.slice(marker.length) : "";
         const row = id ? readDelivery(db, id) : undefined;
         const raven = row && row.questId === owner.questId && row.notBefore > cutoff &&

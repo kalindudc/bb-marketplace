@@ -25,7 +25,7 @@ export default function (pi) {
       const compacted = history.includes("Continue the task.");
       const blocks = context.messages.filter(row => row.role === "system" && readText(row).startsWith("TAVERN STANDING")).map(readText);
       const standing = blocks.at(-1);
-      const wake = lastText.startsWith("Tavern quest ");
+      const wake = lastText.includes("\n\nTavern quest ");
       const approvalWake = wake && /Act [a-f0-9-]+ is approved/.test(lastText);
       let action, reply = "Fixture turn complete.";
       if (summary) reply = LOSSY_SUMMARY;

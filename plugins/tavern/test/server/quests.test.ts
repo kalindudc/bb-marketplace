@@ -68,11 +68,11 @@ it("registers the Keeper and writes history before the first dispatch reaches th
     harness.sdk.stub("system.config", atGuard);
     harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       expect(input).toMatchObject({ projectId: keeper.projectId, providerId: "pi", model: "fixture/model",
-        reasoningLevel: "low", prompt: "Test the loop" });
+        reasoningLevel: "low", title: "Loop check", prompt: "Test the loop" });
       expect(await dispatch(input.pluginSubmission!.data as string)).toEqual({ action: "proceed" });
       return keeper;
     });
-    expect(await harness.behavior.callRpc("quest.start", { goal: "Test the loop", projectId: keeper.projectId }))
+    expect(await harness.behavior.callRpc("quest.start", { goal: "Test the loop", name: "Loop check", projectId: keeper.projectId }))
       .toMatchObject({ quest: { title: "Test the loop" }, keeper: { threadId: keeper.id } });
     expect(atGuard).toHaveBeenCalledTimes(1);
   } finally {

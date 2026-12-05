@@ -27,5 +27,4 @@ export function registerAskTool(registry: ReturnType<typeof createToolRegistry>,
   });
 }
 
-export const directive = ({ id, version }: { id: string; version: number }) =>
-  `::${ASK_DIRECTIVE}{id="${id}"}\nAsk ${id} v${version}. To answer in chat: answer ${id} v${version}: <your words>`;
+export const directive = ({ id }: { id: string }) => `::${ASK_DIRECTIVE}{id="${id}"}`;

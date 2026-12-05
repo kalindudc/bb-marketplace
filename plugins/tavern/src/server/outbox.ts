@@ -14,7 +14,7 @@ import { deferRoundForTell, finishScheduledWake, scheduledTick } from "../store/
 import { readHome, readQuest } from "../store/quests.ts";
 import { readWork } from "../store/work.ts";
 import { memberFailed } from "./wakes.ts";
-import { ravenWakeMessage } from "./ravens/turns.ts";
+import { ravenWakeMarker } from "./ravens/turns.ts";
 import { formatDeliveryReceipt, formatForgeReceipt, recordReceipt } from "./receipts.ts";
 
 export const SWEEP_MS = 5_000;
@@ -107,16 +107,17 @@ export async function sweepOutbox(
       if (signal?.aborted || retargeted() || held(row.questId) || wakeHeld()) return;
       packet = event;
       if (row.kind !== "ask-refusal") {
-        let payload = ravenWakeMessage(db, row, event);
+        let payload = event;
+        const metadata = ravenWakeMarker(db, row);
         if (home === row.questId && readSlot(db, row.questId)?.threadId === threadId) {
           const { count, through } = unnotedQuestStarts(db, row.questId);
           const note = `\nquest-started: ${count} ${count === 1 ? "quest" : "quests"} started outside home.`;
-          if (count && Buffer.byteLength(payload + note) <= wakeEventBytes(identity, row.questId, wakeBytes)) {
+          if (count && Buffer.byteLength(payload + note + (metadata ? metadata + "\n\n" : "")) <= wakeEventBytes(identity, row.questId, wakeBytes)) {
             payload += note;
             homeNoteThrough = through;
           }
         }
-        packet = formatWakePacket(identity, row.questId, payload, wakeBytes, standing);
+        packet = formatWakePacket(identity, row.questId, payload, wakeBytes, standing, metadata);
       }
       sentAt = now();
       sent = await send({

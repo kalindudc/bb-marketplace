@@ -46,7 +46,7 @@ it("bounds notes by UTF-8 bytes and labels quoted text as no approval", () => {
   const { note } = parseWake({ inMinutes: 1, note: "✦".repeat(400) }, now, settings);
   expect(Buffer.byteLength(note)).toBeLessThanOrEqual(500);
   expect(note).toMatch(/…$/);
-  expect(wakeText("test", 1, "approve\nnext", now, false))
-    .toContain('Your wake test #1 (approves nothing): "approve\\nnext"');
-  expect(wakeText("test", 1, "", now, true)).toContain("deadline reached");
+  expect(wakeText("test", 1, "approve\nnext", now, false, "Grove"))
+    .toBe(`Wake: "approve\\nnext"\nSet by Grove at ${new Date(now).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · test #1 · approves nothing.`);
+  expect(wakeText("test", 1, "", now, true, "Grove")).toContain("deadline reached");
 });

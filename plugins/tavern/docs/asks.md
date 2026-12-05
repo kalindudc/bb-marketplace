@@ -4,7 +4,7 @@ A current plain ask from a [raven quest](ravens.md) can also be answered in its 
 
 A Keeper asks when you need to make a decision. Each ask shows the quest and Keeper it belongs to, why it needs you, the options and recommendation, and what keeps going while it waits.
 
-- Pick an option and add a note if it helps, or answer in your own words. A tagged reply in the Keeper's thread also works for a plain ask: `answer <id> v<version>: <your words>`. To pick an option there, use `answer <id> v<version> option <number>: <optional note>`.
+- Pick an option and add a note if it helps, or answer in your own words. Open **Answer in the Keeper’s thread instead** on a plain card for the tagged reply format: `answer <id> v<version>: <your words>`. To pick an option there, use `answer <id> v<version> option <number>: <optional note>`.
 - While focus is inside an ask, press **J** or **K** to move to the next or previous ask. For an expanded plain decision, press **1–4** to pick a choice (the last number is your own words). **Command-Enter** sends a plain answer, but not one that applies a change such as closing a quest or raising a cap. Use the answer button for those decisions. Exact acts have no answer shortcut. Answer buttons are disabled when Tavern is reconnecting or cannot refresh the ask; you can still edit your draft.
 - The first answer wins. A second answer shows what was accepted, where, and when. A revised ask leaves a receipt with its reason and a link to the replacement. Not now collapses the card without answering.
 - Only a plain reversible choice can have a timed recommendation. The card shows the deadline and choice. An answer, revision or withdrawal cancels the timer. A paused quest does not apply a timed default until it resumes.
@@ -15,8 +15,10 @@ A Keeper asks when you need to make a decision. Each ask shows the quest and Kee
 
 A held act that needs you is an ask too. Check its exact command or tool input, target, working directory, and the thread that will run it. Use **Run it once** to approve only that act, or **Decline** to leave it stopped. For a production or shared-state card, you can also reply `yes`, `approve` or `run it` (or `no` or `decline`) in that thread after it opens. There is only one active exact-act card per thread. Other held acts that need you are listed while they wait for their cards to open.
 
+Production cards show the context and namespace named in the command, or the Terraform workspace and directory. An implicit context, namespace or workspace is marked **Not specified**. A Keeper can add what changes, why and the full undo. Those are the Keeper’s check, not Tavern’s verification. While the check is missing, you can still decide from the exact act. The approval lasts 30 minutes from when you give it.
+
 You can refer to a PR by number in your typed approval if the Keeper's preceding draft names that exact repository and PR. If the draft names the same number in another repository too, the number alone does not approve it.
 
-The text field on an exact-act ask sends a message to the Keeper without approving anything. A note, relay, timer, or numbered option cannot grant an act. The grant still expires and can be used only once by the thread it names. If you decide on a worker’s act, its Keeper gets the decision and your note too.
+The text field on an exact-act ask sends a message to the Keeper without approving anything. A note, relay, timer, or numbered option cannot grant an act. The grant expires and can be used only once by the thread it names. If the guard identifies a refused attempt against a pending grant, the receipt says **Refused at use** and gives the reason. A different command is a new hold, not evidence that the original was tried. If you decide on a worker’s act, its Keeper gets the decision and your note too.
 
 Any program that can reach bb's local API, including an agent's `bb plugin rpc call`, can press a card's button. Agents must not pose as you.

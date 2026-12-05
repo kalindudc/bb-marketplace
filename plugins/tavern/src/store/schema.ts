@@ -555,4 +555,6 @@ export const MIGRATIONS = [
   `ALTER TABLE outbox ADD COLUMN forge_reviewer TEXT;`,
   `ALTER TABLE deployments ADD COLUMN source_id INTEGER;
   CREATE INDEX deployments_by_source ON deployments (forge, repository, source_id) WHERE source_id IS NOT NULL;`,
+  `ALTER TABLE held_acts ADD COLUMN keeper_review TEXT;
+  ALTER TABLE held_acts ADD COLUMN refused_reason TEXT;`,
 ] as const;

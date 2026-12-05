@@ -41,7 +41,10 @@ export function ThreadProvenance({ message }: ExperimentalMessageMetadataProps) 
   const { id, threadId } = message;
   const receipts = experimental_useRpcQuery({ contract: threadRpc, method: "thread.receipts", input: { threadId } });
   const decisions = useThreadDecisions(threadId);
-  const rows = decisionsAt(decisions.data ?? [], id);
+  const rows = decisionsAt(decisions.data ?? [], id).filter(row => {
+    const key = row.kind === "ask" && row.item.exact?.refusal?.receiptKey;
+    return !key || !receipts.data?.some(receipt => receipt.key === key);
+  });
   const lines = receipts.data?.filter(row => row.messageId === id) ?? [];
   if (!rows.length && !lines.length) return null;
   return <div className="tavern tv-thread-metadata">

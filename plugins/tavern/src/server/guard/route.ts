@@ -1,4 +1,4 @@
-import { AskRefusal } from "../../core/ask.ts";
+import { AskRefusal, keeperReview, RUN_ONCE, type KeeperReview } from "../../core/ask.ts";
 import { boundConsent } from "../../core/binding.ts";
 import { approverFor, isHeld, replayInvocation, type HeldState } from "../../core/held-acts.ts";
 import type { GuardPolicy } from "../../core/matcher.ts";
@@ -16,7 +16,7 @@ import { readHome } from "../../store/quests.ts";
 import { readSlot } from "../../store/slots.ts";
 import { newestTypedMessage, readTypedMessage, type TypedMessage } from "../../store/typed-messages.ts";
 import { resolveThreadIdentity } from "../identity.ts";
-import { actCardDetails, cardAnswer, exact, RUN_ONCE, type CardAnswer } from "./card-reply.ts";
+import { actCardDetails, cardAnswer, exact, type CardAnswer } from "./card-reply.ts";
 import { formatActReceipt, recordReceipt } from "../receipts.ts";
 
 type Decision = CardAnswer | "escalate";
@@ -46,8 +46,12 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
 
   function reconcile(row: HeldAct, at: number) {
     reconcileGrant(db, dataDir, row, at);
-    const state = readHeld(db, row.id)?.state;
-    if (state !== row.state) refresh(row);
+    const settled = readHeld(db, row.id);
+    const state = settled?.state;
+    if (state !== row.state) {
+      refresh(row);
+      if (settled?.refusal) receiptChanged?.(row.actor);
+    }
     if (state !== "used" || row.state === "used" || !receiptChanged) return;
     try {
       const used = readGuardRecords(grantDirectory(dataDir, row.actor)).reverse().find(record => record.decision === "granted" && record.grantId === row.id);
@@ -127,7 +131,8 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
       : pending(row) && approver === "user" ? `Wait for the user to choose ${RUN_ONCE} in ${cardThread(row) ?? "the Keeper thread"}.`
       : pending(row) ? `Wait for ${readSlot(db, approver as QuestId)?.threadId ?? "the Keeper"} to decide ${id}.`
       : `Leave the original call stopped (${state}).`;
-    return { id, state, next };
+    const needsReview = pending(row) && row.match.kind === "production" && !row.review && live(row.actor)?.job === "keeper";
+    return { id, state, next: needsReview ? `Supply ${tool} with id and review {change, why, undo}. ${next}` : next };
   }
 
   function decideRow(row: HeldAct, decision: CardAnswer, at: number, issuer: ThreadId | null,
@@ -162,13 +167,32 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
     if (message && operation && rememberConsent(db, row.questId, threadId, message.rowId, operation)) return message;
   }
 
-  function request(actor: ThreadId, digest: string, messageId?: string): Result {
+  function request(actor: ThreadId, digest: string, messageId?: string, details?: KeeperReview): Result {
     if (!live(actor)) throw new Error("Only an active Tavern thread can request a grant.");
     const receipt = readGuardRecords(grantDirectory(dataDir, actor)).reverse().find((entry) => entry.match.act.digest === digest);
     if (!receipt || receipt.threadId !== actor || receipt.decision !== "held" || !receipt.recordId || !isHeld(receipt.match)) {
       throw new Error("No matching Pi hold for this thread. Leave the call stopped.");
     }
-    return register(receipt, messageId);
+    if (details && (live(actor)?.job !== "keeper" || receipt.match.kind !== "production" || messageId)) {
+      throw new Error("Only the acting Keeper can add a review to its own production or shared-state hold.");
+    }
+    const requested = register(receipt, messageId);
+    return details ? review(actor, requested.id, details) : requested;
+  }
+
+  function review(actor: ThreadId, id: string, details: KeeperReview): Result {
+    const value = keeperReview.parse(details);
+    const updated = db.transaction(() => {
+      const row = readHeld(db, id);
+      if (!row || row.actor !== actor || live(actor)?.job !== "keeper" || !pending(row) || row.match.kind !== "production") {
+        throw new Error("Only the acting Keeper can add a review to its own open production or shared-state hold.");
+      }
+      db.prepare("UPDATE held_acts SET keeper_review = ? WHERE id = ?").run(JSON.stringify(value), id);
+      audit(row, "reviewed", { actor, review: value }, Date.now());
+      return readHeld(db, id)!;
+    }).immediate();
+    refresh(updated);
+    return result(updated);
   }
 
   function register(receipt: GuardRecord, messageId?: string): Result {
@@ -216,7 +240,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
     const row = readHeld(db, id);
     if (!row || (row.actor !== threadId && !canCheck(row, threadId, true))) throw new Error("That hold is not assigned to this thread.");
     return JSON.stringify({ ...result(row), tool: row.match.act.type === "tool" ? row.match.act.toolName : "bash",
-      exact: exact(row), cwd: row.match.act.cwd, target: row.match.target, check: row.check,
+      exact: exact(row), cwd: row.match.act.cwd, target: row.match.target, check: row.check, review: row.review,
       invocation: replayInvocation(row.match) });
   }
 
@@ -331,7 +355,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
     }
   }
 
-  return { request, inspect, decide, card, answerAsk, reply, sweep };
+  return { request, review, inspect, decide, card, answerAsk, reply, sweep };
 }
 
 export type Authority = ReturnType<typeof createAuthority>;

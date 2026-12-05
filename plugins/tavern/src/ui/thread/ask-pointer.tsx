@@ -45,7 +45,7 @@ export function DecisionBanner({ threadId }: { threadId: string }) {
     else navigate.toPluginPanel(PANEL_PATH, { subPath: "needs" });
   };
   return <div className="tavern tv-composer-decisions">
-    <div className="tv-ask-pointer" aria-label="Oldest open Tavern ask">
+    {!docked.includes(oldest) && <div className="tv-ask-pointer" aria-label="Oldest open Tavern ask">
       <span className="tv-pointer-title" title={question}><span aria-hidden="true">◆</span> {question}</span>
       <span className="tv-pointer-actions">
         <time dateTime={new Date(item.createdAt).toISOString()}>{age(item.createdAt, now, true)}</time>
@@ -53,7 +53,7 @@ export function DecisionBanner({ threadId }: { threadId: string }) {
         {open.length > 1 && <span>+{open.length - 1} more</span>}
       </span>
       {canReply && <span className="tv-pointer-hint">Or reply “yes” or “no” here.</span>}
-    </div>
+    </div>}
     {!!docked.length && <div className="tv-ask-list tv-composer-docked" aria-label="Decisions without a message">
       {docked.map(decision => <Decision key={decision.item.id} decision={decision} unavailable={!!decisions.error} threadId={threadId} expanded={false} />)}
     </div>}

@@ -19,6 +19,10 @@ function canonical(value: Json): string {
   return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`).join(",")}}`;
 }
 
+export function invocationDigest({ digest: _digest, target: _target, ...invocation }: ExactAct): string {
+  return createHash("sha256").update(canonical(invocation)).digest("hex");
+}
+
 export function exactAct(invocation: ActInvocation, target: string, effects: Json): ExactAct {
   // Bind the whole call as well as the resolved effects: a pipeline can supply the payload.
   const digest = createHash("sha256").update(canonical([invocation, target, effects])).digest("hex");

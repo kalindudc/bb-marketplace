@@ -18,6 +18,7 @@ interface Grant {
   digest: string;
   expiresAt: number;
   issuerThreadId?: string;
+  invocation?: string;
 }
 
 export type GuardRecord = {
@@ -26,7 +27,7 @@ export type GuardRecord = {
   recordId?: string;
   draftUrl?: string;
   match: Exclude<MatchResult, { kind: "none" }>;
-} & ({ decision: "held" | "recorded" | "refused"; grantId?: never } | { decision: "granted"; grantId: string });
+} & ({ decision: "held" | "recorded" | "refused"; grantId?: never } | { decision: "granted"; grantId: string } | { decision: "refused-at-use"; grantId: string; reason: string });
 
 export function atomicWrite(file: string, value: string) {
   const temp = `${file}.${randomUUID()}.tmp`;
@@ -40,6 +41,12 @@ export function atomicWrite(file: string, value: string) {
 
 export function grantUsed(dir: string, id: string): boolean {
   return existsSync(join(dir, "used", `${id}.json`));
+}
+
+export function grantRefusal(dir: string, id: string): { at: number; reason: string } | undefined {
+  if (!idPattern.test(`${id}.json`)) throw new Error("Invalid Tavern grant");
+  try { return JSON.parse(readFileSync(join(dir, "refused", `${id}.json`), "utf8")); }
+  catch (error) { if (!absent(error)) throw error; }
 }
 
 export function guardFenced(dir: string): boolean {
@@ -91,34 +98,64 @@ export function guardPaused(dataDir: string, questId?: string): boolean {
   }
 }
 
-export function claimGrant(dir: string, threadId: string, digest: string): string | undefined {
+function entries(path: string): string[] {
+  try { return readdirSync(path); } catch (error) { if (absent(error)) return []; throw error; }
+}
+
+export function claimGrant(dir: string, threadId: string, digest: string,
+  invocation?: string, refuse?: (id: string, reason: string) => void): string | undefined {
   if (!digestPattern.test(digest)) throw new Error("Invalid Tavern act digest");
-  if (guardFenced(dir)) return;
-  const pending = join(dir, "pending", digest);
-  let files: string[];
-  try { files = readdirSync(pending); } catch (error) { if (absent(error)) return; throw error; }
-  for (const file of files.filter((name) => idPattern.test(name))) {
-    const path = join(pending, file);
-    try {
-      if (!lstatSync(path).isFile()) continue;
-      const grant: Grant | null = JSON.parse(readFileSync(path, "utf8"));
-      if (grant?.threadId !== threadId || grant.digest !== digest
-        || !Number.isSafeInteger(grant.expiresAt) || grant.expiresAt <= Date.now()) continue;
-      const issuer = grant.issuerThreadId ? join(dir, "..", grant.issuerThreadId) : undefined;
-      if (issuer && guardFenced(issuer)) continue;
-      const used = join(dir, "used");
-      mkdirSync(used, { recursive: true, mode: 0o700 });
-      // Pending files are immutable and never reused; only one caller can move this file.
-      renameSync(path, join(used, file));
-      if (!(issuer && guardFenced(issuer)) && !guardFenced(dir) && grant.expiresAt > Date.now()) return file.slice(0, -5);
-    } catch (error) {
-      if (!absent(error)) throw error;
+  const root = join(dir, "pending");
+  function* digests() {
+    yield digest;
+    if (invocation) yield* entries(root).filter(name => name !== digest && digestPattern.test(name));
+  }
+  for (const candidate of digests()) {
+    const pending = join(root, candidate);
+    for (const file of entries(pending)) {
+      if (!idPattern.test(file)) continue;
+      const path = join(pending, file);
+      try {
+        if (!lstatSync(path).isFile()) continue;
+        const grant: Grant | null = JSON.parse(readFileSync(path, "utf8"));
+        if (grant?.threadId !== threadId || grant.digest !== candidate || !Number.isSafeInteger(grant.expiresAt)
+          || (candidate !== digest && grant.invocation !== invocation)) continue;
+        const id = file.slice(0, -5);
+        const issuer = grant.issuerThreadId ? join(dir, "..", grant.issuerThreadId) : undefined;
+        const denied = () => grantRefusal(dir, id)?.reason
+          ?? (guardFenced(dir) || (issuer && guardFenced(issuer)) ? "The acting or approving thread was fenced."
+            : grant.expiresAt <= Date.now() ? "The one-time approval expired."
+            : candidate !== digest ? "The resolved act changed since approval." : undefined);
+        const reason = denied();
+        if (reason) {
+          refuse?.(id, reason);
+          return;
+        }
+        const used = join(dir, "used");
+        mkdirSync(used, { recursive: true, mode: 0o700 });
+        // Pending files are immutable and never reused; only one caller can move this file.
+        renameSync(path, join(used, file));
+        const afterClaim = denied();
+        if (!afterClaim) return id;
+        refuse?.(id, afterClaim);
+        return;
+      } catch (error) {
+        if (!absent(error)) throw error;
+      }
     }
   }
 }
 
 export function recordGuardCall(dir: string, record: GuardRecord, byteLimit = guardLimits.callReceiptBytes, setup = false): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (record.decision === "refused-at-use") {
+    const file = `${record.grantId}.json`;
+    if (!idPattern.test(file)) throw new Error("Invalid Tavern grant");
+    const refused = join(dir, "refused");
+    mkdirSync(refused, { recursive: true, mode: 0o700 });
+    if (existsSync(join(refused, file))) return;
+    atomicWrite(join(refused, file), JSON.stringify({ at: record.at, reason: record.reason }));
+  }
   const value = JSON.stringify(record);
   const log = join(dir, "calls.jsonl");
   try {

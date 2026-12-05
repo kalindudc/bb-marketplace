@@ -60,6 +60,7 @@ it("preselects the recommendation, keeps own words available and names the outco
   expect(nodes.filter(el => el.type === "input").map(el => el.props.checked)).toEqual([false, true, false]);
   expect(nodes.filter(el => el.props.className === "tv-option-number").map(wording)).toEqual(["1", "2", "✎"]);
   expect(nodes.filter(el => el.props.className === "tv-option-effect").map(wording)).toEqual(["Same fixture", "New fixture"]);
+  expect(wording(AskCard({ ask: plain }))).toContain(`answer ${plain.id} v1:`);
   expect(nodes.find(el => el.type === "textarea")?.props).toMatchObject({ rows: 1 });
   nodes.find(el => el.type === "button" && wording(el) === "Answer: Beta")?.props.onClick?.();
   expect(mutate).toHaveBeenLastCalledWith({ id: plain.id, version: 1, answer: { action: "option", option: 2 } });
@@ -82,6 +83,18 @@ it("offers a named button without preselecting an exact act", () => {
   nodes.find(el => el.type === "button" && wording(el) === "Run it once")?.props.onClick?.();
   expect(mutate).toHaveBeenLastCalledWith({ id: plain.id, version: 1, answer: { action: "approve" } });
   expect(nodes.some(el => el.type === "button" && wording(el).includes("approves nothing"))).toBe(true);
+});
+
+it("shows production details and a Keeper's check without making it a condition of approval", () => {
+  const waiting: AskView = { ...exact, exact: { ...exact.exact!,
+    production: { scope: { context: "prod-example", namespace: "reports" }, minutes: 30 } } };
+  expect(wording(AskCard({ ask: waiting }))).toContain("Waiting for the Keeper’s check");
+  const reviewed: AskView = { ...waiting, exact: { ...waiting.exact!,
+    review: { change: "Changes the report", why: "Refresh the data", undo: "undo-report" } } };
+  const rendered = wording(AskCard({ ask: reviewed }));
+  for (const value of ["Contextprod-example", "Namespacereports", "Once · expires 30 min after approval",
+    "Keeper’s check (not checked by Tavern)", "Changes the report", "Refresh the data", "undo-report"]) expect(rendered).toContain(value);
+  expect(rendered).not.toContain("Waiting for");
 });
 
 it("shows the failed deploy, its link and undo on the same exact-act card", () => {
@@ -172,6 +185,11 @@ it("replaces an answered or withdrawn card with a receipt", () => {
 });
 
 const userAnswer = { by: "user", surface: "card", text: "Run it once", at: 123 } as const;
+it("distinguishes a refused retry from an unused expiry", () => {
+  expect(wording(AskCard({ ask: { ...exact, status: "expired", answer: userAnswer,
+    exact: { ...exact.exact!, state: "expired", refusal: { reason: "The one-time approval expired.", receiptKey: "act:fixture" } } } })))
+    .toContain("Refused at use: The one-time approval expired.");
+});
 it.each([
   ["words", { ...plain, status: "answered", answer: { ...userAnswer, text: "Try Gamma" } }, "You answered in your words: Try Gamma"],
   ["Slack", { ...plain, status: "answered", answer: { ...userAnswer, surface: "slack", text: "Alpha", option: 1 } }, "answered from Slack"],

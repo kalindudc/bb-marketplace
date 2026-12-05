@@ -36,7 +36,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
   };
   const replies = createRavenReplies(bb, db, pins, settings, () => signal, now, dataDir);
   const questions = createRavenAsks(db, asks, replies, settings, source, now, warn);
-  observeRavenTurns(bb, db, replies, settings, source, now, warn);
+  observeRavenTurns(bb, db, replies, settings, source, now, warn, identity);
   const home = () => db.prepare<[], { id: QuestId }>("SELECT quest_id AS id FROM quests WHERE kind = 'home'").get()?.id;
   const availableHome = () => {
     const id = home(), slot = id && readSlot(db, id);

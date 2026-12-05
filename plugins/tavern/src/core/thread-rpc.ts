@@ -23,7 +23,7 @@ const decision = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("ask"), item: askView, messageId: z.string().nullable(), via: z.string().optional() }),
   z.object({ kind: z.literal("settings"), item: pendingSettingsCard, messageId: z.string().nullable() }),
 ]);
-const receipt = z.object({ messageId: z.string(), label: z.string(), at: z.number() });
+const receipt = z.object({ key: z.string().optional(), messageId: z.string(), label: z.string(), at: z.number() });
 export type ThreadContext = z.output<typeof context>;
 export type ThreadDecision = z.output<typeof decision>;
 export type TranscriptReceipt = z.output<typeof receipt>;

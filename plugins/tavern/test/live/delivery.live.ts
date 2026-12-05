@@ -70,7 +70,7 @@ async function expectDelivery(threadId: string, id: string) {
     assert(packets.length <= 1, `Duplicate delivery: ${id}`);
     return packets[0];
   });
-  assert(packet.startsWith("Tavern quest ") && packet.split("\n")[0]!.includes("lab_ledger"));
+  assert(packet.includes("\n\nTavern quest ") && packet.includes("lab_ledger"));
   assert(Buffer.byteLength(packet) <= 2_000);
   return packet;
 }

@@ -119,7 +119,7 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
       <span className="tv-nav-name" title={row.quest.name}>{row.quest.name}</span>
       <span className="tv-nav-state"><StateMark state={row.state} /> <StateWord state={row.state} />
-        {held(row) && <span className="tv-held"><span aria-hidden="true">‖ </span>paused</span>}
+        {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
       </span>
       <NavCount count={row.openAsks} />
     </PageLink>

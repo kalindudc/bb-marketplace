@@ -18,7 +18,7 @@ import { pickKeeperName } from "../core/names.ts";
 import { doneWhenFromGoal } from "../core/done-when.ts";
 import { changePlan, type Plan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
-import { questSlug } from "../core/quest-name.ts";
+import { deriveQuestName, questSlug } from "../core/quest-name.ts";
 import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
 import { failAskEffect, readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
@@ -152,9 +152,10 @@ export function createQuestService(
       }
       const outpost = outpostId ? requireQuest(outpostId) : undefined;
       if (outpost && (outpost.kind !== "outpost" || outpost.state !== "open" || kind !== "quest")) throw new Error("Choose an open outpost for this quest.");
+      const name = options.name ?? deriveQuestName(body.split("\n", 1)[0]);
       const thread = await bb.sdk.threads.spawn({
         projectId: pending.projectId, providerId: "pi", environment: { type: "project-default" },
-        title: kind === "home" ? "Tavern home Keeper" : withinBytes(body.split("\n", 1)[0], 200),
+        title: kind === "home" ? "Tavern home Keeper" : name,
         prompt: [body, outpost ? `Outpost instructions:\n${readCharter(db, outpost.questId).instructions}` : "",
           raven ? withinBytes(ravenLead(raven), wakeBytes) : ""].filter(Boolean).join("\n\n"),
         pluginMetadata: {}, pluginSubmission: { pluginId: identity.pluginId, data: token },

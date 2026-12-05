@@ -27,7 +27,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Open the quest segment in a Keeper’s thread to answer every open decision. The composer points to the oldest one, and held acts and settings confirmations stay with their messages instead of floating in the header. The transcript marks Tavern deliveries, and the composer points you to the right Keeper after a failure or replacement.
 - Keepers and workers can schedule their own wakes and recurring ticks. Pause holds them, missed ticks combine into one, and a replacement Keeper picks up the slot’s schedule.
 - Keepers and workers get a fresh view of their quest on each local Pi call, even after compaction. Wakes carry a snapshot for remote workers, and approved calls can be recovered by ID without spending a second approval.
-- Give each quest a short name, or let Tavern derive one from the goal. The short name titles the quest page and the goal sits under it, folded to two lines. The goal still titles the Keeper thread.
+- Give each quest a short name, or let Tavern derive one from the goal. The short name titles the quest page and the goal sits under it, folded to two lines. New Keeper threads start with the short name; the goal stays in the first message.
 - A goal with a Done when section starts its quest with those done-when items. A Keeper whose thread was archived reads Archived instead of Failed.
 - The Tavern page follows its design more closely. Buttons share one size, with filled, bordered and text styles by role. The sidebar has more room, muted group headings, and Settings at the bottom. The quest columns line up. The Common room's ask count is larger, and Keeper chips show a class tile and a liveness square.
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.
@@ -46,6 +46,9 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - When a revert PR merges, the original item stays reverted and cannot unblock work that needed it deployed. Production cards distinguish the Keeper's unchecked rollback note and undo from the exact command that needs your approval.
 - Background GitHub deploy checks skip old and settled deployments when fetching statuses. GitLab reads its newest deployments first. Review receipts show a bounded reviewer name.
 - Command-Enter no longer submits a decision that applies a change, such as closing a quest or raising its spend cap.
+- Production and Terraform cards show the command’s scope, the one-time approval window, and the Keeper’s change, reason and undo when supplied. If a grant is refused at use, the receipt explains why.
+- Keep sidebar counts readable on hover and paused names easy to scan. Close the Message composer when you switch quests. Wake and answer messages put the event first, and a docked ask no longer repeats the composer pointer.
+- Align the Home Keeper chips and put Message directly under the heading. Recent activity links share a style, and blocked trail steps have a distinct outline.
 - Make the ask note boundary visible in both light and dark themes. In the sidebar, show the status with its glyph and keep the full quest name on hover. Use that same name in the thread and label former Keepers in quest details. The two Tavern header buttons have full-size touch targets.
 - Move between asks and answer plain decisions from the keyboard. Keep ask drafts editable while disconnected, disable answers until Tavern is back, and announce accepted replies.
 - Thread metadata stays on one line. Keeper rows show only the quest state, and worker rows show a compact name and state.

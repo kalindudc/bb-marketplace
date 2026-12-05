@@ -1,12 +1,18 @@
+import { productionDetails } from "../../core/matcher.ts";
+import { GRANT_MS } from "../../store/grants.ts";
 import type { HeldAct } from "../../store/held-acts.ts";
-
-export const RUN_ONCE = "Run it once";
 
 export const exact = ({ match }: Pick<HeldAct, "match">) => match.shell?.source ?? (match.act.type === "tool"
   ? `${match.act.toolName} ${JSON.stringify(match.act.input)}` : match.act.source);
 
 export function actCardDetails(row: HeldAct) {
+  const production = row.match.kind === "production";
+  const details = production && productionDetails(row.match);
   return {
+    ...(production && { production: { ...(details && { scope: details.scope }), minutes: GRANT_MS / 60_000 } }),
+    ...(details && { summary: details.summary }),
+    ...(row.review && { review: row.review }),
+    ...(row.refusal && { refusal: { reason: row.refusal, receiptKey: `act:${row.id}` } }),
     kind: row.match.kind, target: row.match.target, command: exact(row), cwd: row.match.act.cwd,
     check: row.check, actor: row.actor, canReply: row.match.effects.some(({ kind }) => kind === "production"),
     state: row.state, expiresAt: row.expiresAt, ...(row.rollback && { rollback: row.rollback }),

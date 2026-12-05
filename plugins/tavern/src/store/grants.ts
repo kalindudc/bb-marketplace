@@ -1,6 +1,8 @@
+import { invocationDigest } from "../core/act.ts";
 import type { ThreadId } from "../core/ids.ts";
-import { discardPendingGrant, fenceGuard, grantDirectory, grantUsed, guardFenced, issueGrant } from "../guard/grants-file.ts";
+import { discardPendingGrant, fenceGuard, grantDirectory, grantRefusal, grantUsed, guardFenced, issueGrant } from "../guard/grants-file.ts";
 import type { Database } from "./db.ts";
+import { recordReceipt } from "../server/receipts.ts";
 import { appendHistory } from "./history.ts";
 import { readHeld, type HeldAct } from "./held-acts.ts";
 
@@ -36,21 +38,26 @@ export function publishGrant(dataDir: string, row: HeldAct, now: number): void {
   if (row.state !== "approved" || row.expiresAt === null || row.expiresAt <= now) return;
   issueGrant(grantDirectory(dataDir, row.actor), {
     threadId: row.actor, digest: row.digest, expiresAt: row.expiresAt, issuerThreadId: row.issuer ?? undefined,
+    invocation: invocationDigest(row.match.act),
   }, row.id);
 }
 
 export function reconcileGrant(db: Database, dataDir: string, row: HeldAct, now: number): void {
   const dir = grantDirectory(dataDir, row.actor);
-  const used = grantUsed(dir, row.id);
+  const refusal = grantRefusal(dir, row.id);
+  const used = !refusal && grantUsed(dir, row.id);
   const fenced = guardFenced(dir) || (row.issuer !== null && guardFenced(grantDirectory(dataDir, row.issuer)));
-  if (!used && !fenced && row.expiresAt !== null && row.expiresAt > now) {
+  if (!refusal && !used && !fenced && row.expiresAt !== null && row.expiresAt > now) {
     publishGrant(dataDir, row, now);
     return;
   }
   discardPendingGrant(dir, row.digest, row.id);
   db.transaction(() => {
     const state = used ? "used" : "expired";
-    db.prepare("UPDATE held_acts SET state = ? WHERE id = ?").run(state, row.id);
-    appendHistory(db, { questId: row.questId, at: now, kind: `held-act-${state}`, detail: { id: row.id } });
+    const reason = refusal?.reason ?? null;
+    db.prepare("UPDATE held_acts SET state = ?, refused_reason = ? WHERE id = ?").run(state, reason, row.id);
+    appendHistory(db, { questId: row.questId, at: now, kind: `held-act-${reason ? "refused-at-use" : state}`,
+      detail: { id: row.id, ...(reason && { reason }) } });
+    if (reason && refusal) recordReceipt(db, { key: `act:${row.id}`, threadId: row.actor, label: `Refused at use: ${reason}`, at: refusal.at });
   })();
 }

@@ -122,7 +122,7 @@ it("shows outside starts on home's next turn and folds them only into a pending 
   enqueueWake(db, { id: "second", questId: homeQuest.questId, kind: "tell", event: "Second update" }, 1);
   const packets = await outbox();
   expect(packets).toHaveLength(3);
-  expect(packets[0].endsWith(fullEvent)).toBe(true);
+  expect(packets[0].startsWith(fullEvent + "\n\n")).toBe(true);
   expect(packets[1]).toContain("Existing update\nquest-started: 3 quests");
   expect(packets[2]).not.toContain("quest-started");
   expect(await outbox()).toEqual([]);

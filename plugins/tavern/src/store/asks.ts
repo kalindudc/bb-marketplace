@@ -124,7 +124,7 @@ export function applyAskAnswer(db: Database, ask: StoredAsk, answer: Receipt, wa
     }
     if (wake && !enqueueWake(db, {
       id: `ask-answer:${ask.id}`, questId: ask.questId, kind: "answer",
-      event: `Ask ${ask.id} v${ask.version} was answered: ${answer.text}${answer.note ? `\nNote: ${answer.note}` : ""}`,
+      event: `Answer to “${ask.question}”: ${answer.text}\nAsk ${ask.id} v${ask.version}.${answer.note ? `\nNote: ${answer.note}` : ""}`,
     }, answer.at)) throw new Error("Answer already has a delivery");
   }).immediate();
 }

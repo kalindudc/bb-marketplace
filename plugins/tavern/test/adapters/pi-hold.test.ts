@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import guard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
 import { writeGuardPolicy } from "../../src/guard/policy-file.ts";
 import { defaultSettings } from "../../src/core/settings.ts";
+import { invocationDigest } from "../../src/core/act.ts";
 import { matchToolCall } from "../../src/core/matcher.ts";
 import { grantDirectory, grantUsed, issueGrant, readGuardRecords, recordGuardCall, writePauseMarker } from "../../src/guard/grants-file.ts";
 import { ensureGuardInstalled } from "../../src/host/guard-install.ts";
@@ -92,7 +93,7 @@ it("stops rather than running under missing or corrupted forge rules", () => {
 });
 
 it("holds with one actionable line, and records the exact call", () => {
-  expect(bash()).toEqual({ block: true, reason: expect.stringMatching(/^Tavern held .*: call lab_grant .*\.$/) });
+  expect(bash()).toEqual({ block: true, reason: expect.stringMatching(/^Tavern held .*: call lab_grant .*review \{change, why, undo\}/) });
   expect(readGuardRecords(dir)).toMatchObject([{ threadId, decision: "held", match: {
     kind: "production", target: "prod-x", act: { input: { command: apply }, cwd: root },
   } }]);
@@ -128,6 +129,26 @@ it.each([
 ] as const)("will not accept %s", (_description, actor, expiry) => {
   grant(apply, actor, root, expiry());
   expect(bash()).toMatchObject({ block: true });
+});
+
+it("records why an expired grant was refused at use", () => {
+  const id = grant(apply, threadId, root, Date.now() - 1);
+  expect(bash()).toMatchObject({ block: true });
+  expect(readGuardRecords(dir)).toMatchObject([
+    { decision: "refused-at-use", grantId: id, reason: "The one-time approval expired." },
+  ]);
+  expect(grantUsed(dir, id)).toBe(false);
+});
+
+it("refuses a changed resolution of the same invocation without using the approval", () => {
+  const match = matchToolCall("bash", { command: apply }, { cwd: root });
+  if (match.kind === "none") throw new Error("Expected a production match");
+  const id = issueGrant(dir, { threadId, digest: "1".repeat(64), invocation: invocationDigest(match.act), expiresAt: Date.now() + 60000 });
+  expect(bash()).toMatchObject({ block: true });
+  expect(readGuardRecords(dir)).toMatchObject([
+    { decision: "refused-at-use", grantId: id, reason: "The resolved act changed since approval." },
+  ]);
+  expect(grantUsed(dir, id)).toBe(false);
 });
 
 it.each(["tofu force-unlock x", "terraform plan"])("refuses %s even with a grant", (command) => {

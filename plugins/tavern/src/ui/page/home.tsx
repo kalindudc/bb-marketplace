@@ -52,7 +52,7 @@ export function HomeStandings({ quests, progress, unavailable }: {
       <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
       {progress && <td className="tv-home-plan"><Trail steps={steps.get(quest.questId) ?? []} hasAsk={openAsks > 0} compact /></td>}
-      <td><button type="button" className="btn" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
+      <td><button type="button" className="btn tv-home-keeper" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
         aria-label={`Open ${keeper.name}’s thread for ${quest.name}`}>{keeper.name} · {liveness}</button></td>
     </tr>)}</tbody>
   </table> : <p className="m">No led work yet.</p>;
@@ -71,9 +71,9 @@ export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, 
     <h1 className="sr">Home Keeper</h1>
     <section className="tv-surface-section" aria-labelledby="tv-home-goal">
       <h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>
+      <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal} />
       {standing.paused && <p><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></p>}
       {!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />}
-      <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal} />
     </section>
     <div className="tv-room-grid">
       <div className="tv-page-stack">

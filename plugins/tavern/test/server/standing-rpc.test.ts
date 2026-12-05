@@ -125,8 +125,8 @@ it("puts the same live block in a remote worker's wake without duplicating it on
     return { ok: true, delivery: "sent", messageSequence: 1 };
   }, TAVERN, () => 10, undefined, undefined, 512, undefined, standingForWorkerWake(host.bb, db, read));
   expect(packets.get(worker)).toContain(read(worker));
-  expect(packets.get(worker)?.endsWith(event)).toBe(true);
+  expect(packets.get(worker)?.startsWith(event + "\n\n")).toBe(true);
   expect(Buffer.byteLength(packets.get(worker)!)).toBeGreaterThan(512);
   expect(packets.get(local)).not.toContain("TAVERN STANDING");
-  expect(packets.get(local)?.endsWith(event)).toBe(true);
+  expect(packets.get(local)?.startsWith(event + "\n\n")).toBe(true);
 });

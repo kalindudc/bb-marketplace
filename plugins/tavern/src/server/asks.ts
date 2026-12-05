@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { answerInput, AskRefusal, askDraft, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskView } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
-import { productionSummary } from "../core/matcher.ts";
 import { applyAskAnswer, insertAsk, lastHeldAsk, latestHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { openCard, readHeld, readHeldByIds, type HeldAct } from "../store/held-acts.ts";
@@ -47,9 +46,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   }
 
   function view({ heldActId, effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
-    const summary = held && productionSummary(held.match);
-    const exact = held ? { ...actCardDetails(held), ...(held.cardThread !== ask.threadId && { canReply: false }),
-      ...(summary && { summary }) } : null;
+    const exact = held ? { ...actCardDetails(held), ...(held.cardThread !== ask.threadId && { canReply: false }) } : null;
     return { ...ask, exact, ...(effect && { hasEffect: true }), status: ask.withdrawnReason ? "withdrawn"
       : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
   }

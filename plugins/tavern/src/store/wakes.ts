@@ -108,8 +108,11 @@ export function enqueueScheduledWake(db: Database, id: string, at: number): void
     }
     const number = row.fireCount + 1;
     const deliveryId = `wake:${id}:${number}${id.startsWith("round:") ? `:${row.nextAt}` : ""}`;
+    const member = db.prepare<[ThreadId, ThreadId], string>(`
+      SELECT name FROM slot_holders WHERE thread_id = ? UNION ALL SELECT name FROM workers WHERE thread_id = ?
+    `).pluck().get(row.createdBy, row.createdBy) ?? "a Tavern member";
     enqueueWake(db, { id: deliveryId, questId: row.questId, threadId: row.ownerThreadId ?? undefined, kind: "wake",
-      event: wakeText(id, number, row.note, row.createdAt, row.kind === "condition" && row.matchedAt === null) }, at);
+      event: wakeText(id, number, row.note, row.createdAt, row.kind === "condition" && row.matchedAt === null, member) }, at);
     db.prepare("UPDATE wakes SET state = 'fired', delivery_id = ? WHERE id = ?").run(deliveryId, id);
   }).immediate();
 }

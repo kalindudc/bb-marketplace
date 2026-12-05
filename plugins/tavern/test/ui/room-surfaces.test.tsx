@@ -2,11 +2,13 @@ import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 import { Room, QuestRows } from "../../src/ui/page/room.tsx";
-import { HomeSpace } from "../../src/ui/page/home.tsx";
+import { HomeSpace, HomeStandings } from "../../src/ui/page/home.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { StateWord, PageSidebar, blockedReason, pageRoute } from "../../src/ui/page/sidebar.tsx";
-import { heldStepNumber } from "../../src/ui/page/trail.tsx";
+import { KeeperBar } from "../../src/ui/page/keeper-bar.tsx";
+import { closeTalkTabs, TALK_TAB } from "../../src/ui/page/talk-tab.tsx";
+import { heldStepNumber, trailParts } from "../../src/ui/page/trail.tsx";
 import { NeedsPage } from "../../src/ui/page/needs.tsx";
 import { historyDayBreak } from "../../src/core/since.ts";
 
@@ -46,7 +48,7 @@ it("keeps the full display name, visible state, pause and ask count in the deskt
   const tree = nodes(PageSidebar({ needs: view, route: "" }));
   expect(tree.find(node => node.props.children === quest.name)?.props).toMatchObject({ title: quest.name });
   expect(tree.find(node => node.type === StateWord)?.props).toMatchObject({ state: "Needs you" });
-  expect(tree.find(node => (node.props as { className?: string }).className === "tv-held")?.props.children).toContain("paused");
+  expect(tree.find(node => (node.props as { className?: string }).className === "tv-held")?.props.children).toEqual([expect.objectContaining({ props: { "aria-hidden": "true", children: "‖" } }), expect.objectContaining({ props: { className: "sr", children: "paused" } })]);
   expect(tree.some(node => (node.props as { count?: number }).count === 3)).toBe(true);
 });
 
@@ -63,6 +65,30 @@ it("shows the start card rather than a goal composer when there is no home", () 
   const tree = HomeSpace({ view: { standing: null, asks: [], intake: [], next: null }, unavailable: false });
   expect(nodes(tree).some(node => typeof node.type === "function" && node.type.name === "StartHome")).toBe(true);
   expect(nodes(tree).some(node => typeof node.type === "function" && node.type.name === "KeeperBar")).toBe(false);
+});
+
+it("closes Tavern Message tabs without disturbing another plugin or the other tabs", () => {
+  const closeTab = vi.fn();
+  const getTabs = () => ({ tabs: [
+    { key: "tavern", detail: { kind: "plugin", pluginId: "tavern", tab: TALK_TAB } },
+    { key: "other", detail: { kind: "plugin", pluginId: "other", tab: TALK_TAB } },
+    { key: "ledger", detail: { kind: "plugin", pluginId: "tavern", tab: { ...TALK_TAB, id: "ledger" } } },
+  ] });
+  closeTalkTabs({ getTabs, closeTab } as unknown as Parameters<typeof closeTalkTabs>[0], "tavern");
+  expect(closeTab.mock.calls).toEqual([["tavern"]]);
+});
+
+it("puts the Home Keeper message first and gives the table's Keeper buttons a shared width", () => {
+  const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
+  const bar = KeeperBar({ standing: home, unavailable: false, now: 0 });
+  expect(nodes(bar).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
+  const table = HomeStandings({ quests: [standing], unavailable: false });
+  expect(nodes(table).find(node => node.type === "button")?.props).toMatchObject({ className: "btn tv-home-keeper" });
+});
+
+it("retains a blocked trail marker and uses it for a held step", () => {
+  const steps = [{ id: "1", status: "blocked" }, { id: "2", status: "todo" }] as const;
+  expect(trailParts(steps, true)).toMatchObject({ counts: { blocked: 1, open: 1 }, parts: [{ mark: "blocked" }, { mark: "open" }], notch: 0 });
 });
 
 it("does not mount search until the ledger is open, and fills the source query on a deep link", () => {

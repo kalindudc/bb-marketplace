@@ -94,6 +94,9 @@
 .tv-surface-nav .tv-nav-list { display: grid; gap: 2px; }
 .tv-surface-nav :is(a, summary):hover { background: var(--tavern-hover); }
 .tv-surface-nav a[aria-current="page"] { background: var(--surface-selected, var(--tavern-hover)); box-shadow: inset 2px 0 0 var(--primary); }
+.tv-surface-nav :is(.tv-nav-row:hover, .tv-nav-row[aria-current="page"]) :is(.tv-nav-count:not(.tv-nav-needs-count), .tv-nav-keeper, .tv-held) {
+  color: color-mix(in oklab, var(--tavern-muted) 55%, var(--foreground));
+}
 .tv-surface-nav details.tv-nav-done { margin-block-start: 14px; }
 .tv-surface-nav details.tv-nav-done > summary.tv-nav-row { display: grid; }
 .tv-surface-nav details.tv-nav-done > summary::before, .tv-surface-nav details.tv-nav-done[open] > summary::before { content: none; }
@@ -146,6 +149,7 @@
   background: color-mix(in oklab, var(--primary) 28%, var(--background));
   border-color: color-mix(in oklab, var(--primary) 55%, var(--foreground));
 }
+.tv-trail-blocked { border: 2px dashed var(--destructive-text, var(--destructive)); }
 .tv-trail-notch { position: relative; }
 .tv-trail-notch::before {
   content: "";
@@ -214,19 +218,21 @@
   align-items: center;
   gap: 4px 6px;
 }
-.tv-record-actions a, .tv-room-item a, .tv-home-table a {
+.tv-record-actions :is(a, .tv-record-link), .tv-room-item a, .tv-home-table a {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--tavern-control-standard);
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
+.tv-record-link { padding: 0; }
 .tv-record-actions:empty, .tv-inline-actions:empty { display: none; }
 .tv-inline-actions { justify-content: flex-end; }
 .tv-highlight, .tv-ledger-filters button[aria-pressed="true"] { background: var(--tavern-you-fill); }
+.tavern { --tv-keeper-chip-width: 13.5rem; }
 .tv-room-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) minmax(96px, 0.8fr) 13.5rem;
+  grid-template-columns: 16px minmax(0, 1fr) minmax(96px, 0.8fr) var(--tv-keeper-chip-width);
   align-items: center;
   gap: 4px 12px;
   padding: 6px 0;
@@ -247,6 +253,10 @@
 .tv-home-table :is(th, td) { padding: 3px 5px; text-align: start; }
 .tv-home-table :is(td:last-child, th:last-child) { text-align: end; }
 .tv-home-table :is(a, button) { white-space: normal; }
+.tv-home-table .tv-home-keeper { inline-size: var(--tv-keeper-chip-width); }
+@container (max-width: 650px) {
+  .tv-home-table .tv-home-keeper { inline-size: auto; }
+}
 .tv-home-plan { width: 20%; }
 .tavern.tv-surface-nav > h2 {
   margin: 16px 0 4px; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;

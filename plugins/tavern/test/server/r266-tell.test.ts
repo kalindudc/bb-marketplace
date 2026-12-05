@@ -15,7 +15,7 @@ it("T1: refuses a tell that does not fit the configured wake, and sends the larg
     insertWorker(db, { questId, threadId: "thr_w" as never, name: "Juno", job: "smith", family: "gpt", brief: "Build" });
     const bytes = 400;
     await harness.behavior.runCli(["settings", "set", `wakeBytes=${bytes}`]);
-    const overhead = Buffer.byteLength(formatWakePacket(TAVERN, questId, ""));
+    const overhead = Buffer.byteLength(formatWakePacket(TAVERN, questId, "") + "\n\n");
     const tail = "LAST LINE: do not push.";
     const message = "a".repeat(bytes - overhead - Buffer.byteLength(tail)) + tail;
     const tell = (message: string) => harness.behavior.callAgentTool("tavern_tell", { threadId: "thr_w", message }, { threadId: "thr_k" });

@@ -2,11 +2,10 @@ import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experim
   experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate, useRealtimeConnectionState, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { z } from "zod";
-import { askId, type AnswerInput, type AskView } from "../core/ask.ts";
+import { askId, RUN_ONCE, type AnswerInput, type AskView } from "../core/ask.ts";
 import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, isSettingKey, sameSetting, type SettingChange, type SettingValue } from "../core/settings.ts";
 import { settingsRpc, type pendingSettingsCard } from "../core/settings-rpc.ts";
 import { askRpc } from "../server/rpc.ts";
-import { RUN_ONCE } from "../server/guard/card-reply.ts";
 import { setupRpc } from "../core/setup-rpc.ts";
 import { PageLink, questPath } from "./page/sidebar.tsx";
 import { adjacentAskToggle, focusAskToggle } from "./ask-focus.ts";
@@ -128,11 +127,15 @@ function DecisionResult({ children, error, focus, id, context, announce = true }
 function receipt(ask: AskView) {
   if (ask.status === "withdrawn") return <>Withdrawn: {ask.withdrawnReason}
     {ask.replacedBy && <> · Replaced by <PageLink path={questPath(ask.questId, ask.replacedBy)}>a new ask</PageLink></>}</>;
+  if (ask.exact?.refusal) return `Refused at use: ${ask.exact.refusal.reason}`;
   if (ask.status === "expired") return ask.answer ? "Approval expired unused · nothing ran." : "Exact act expired · nothing ran.";
   const answer = ask.answer!;
   const prefix = answer.by === "default" ? "Default applied" : "You answered";
   const label = ask.exact?.state === "used" ? "Used once"
-    : ask.exact?.state === "approved" ? `You approved once · until ${decisionTime(ask.exact.expiresAt!)}`
+    : ask.exact?.state === "approved" ? `You approved once · expires ${new Date(ask.exact.expiresAt!).toLocaleString(undefined, {
+      ...(new Date(ask.exact.expiresAt!).toDateString() !== new Date().toDateString() && { dateStyle: "medium" }),
+      timeStyle: "short",
+    })}`
     : ask.exact?.state === "declined" ? "You declined"
     : `${prefix}${answer.by === "user" && answer.option === undefined ? " in your words" : ""}: ${answer.text}`;
   return <>{label}{answer.note && <> · {answer.note}</>} · {decisionTime(answer.at)}{answer.surface === "slack" && " · answered from Slack"}
@@ -198,6 +201,8 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
 
   const revision = ask.version > 1 ? `v${ask.version}` : null;
   const title = ask.exact?.summary ?? ask.question;
+  const production = ask.exact?.production;
+  const scope = production?.scope;
   return <div ref={entry}>
     {!closed && <DecisionCard id={ask.id} title={title} summary={panel ? title : ask.exact ? "review a held act" : "answer an ask"}
     byline={row ? revision : <>{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
@@ -206,14 +211,24 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index),
       submit: ask.hasEffect ? undefined : submitPlain,
     }}
-    details={<><p>{ask.why}</p>{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
+    details={<>{!production && <p>{ask.why}</p>}{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
     {collapse => <>
     {heldStep !== undefined && !row && <p className="tv-ask-byline">holds step {heldStep}</p>}
     {ask.exact ? <>
       <dl className="tv-ask-details">
-        <DetailRow label="Target" align="start">{ask.exact.target}</DetailRow>
+        {!scope && <DetailRow label="Target" align="start">{ask.exact.target}</DetailRow>}
+        {scope && ("context" in scope ? <>
+          <DetailRow label="Context" align="start">{scope.context ?? "Not specified"}</DetailRow>
+          <DetailRow label="Namespace" align="start">{scope.namespace ?? "Not specified"}</DetailRow>
+          {scope.override && <DetailRow label="Cluster or server override" align="start">{scope.override}</DetailRow>}
+        </> : <>
+          <DetailRow label="Workspace" align="start">{scope.workspace ?? "Not specified"}</DetailRow>
+          <DetailRow label="Directory" align="start"><code>{scope.directory}</code></DetailRow>
+        </>)}
         <DetailRow label="Runs in" align="start"><Requester threadId={ask.exact.actor} label="Open acting thread" /></DetailRow>
-        <DetailRow label="Working directory" align="start"><code>{ask.exact.cwd}</code></DetailRow>
+        {(!scope || "context" in scope || scope.directory !== ask.exact.cwd) &&
+          <DetailRow label="Working directory" align="start"><code>{ask.exact.cwd}</code></DetailRow>}
+        {production && <DetailRow label="Permission" align="start">Once · expires {production.minutes} min after approval</DetailRow>}
       </dl>
       <pre className="tv-ask-command">{ask.exact.command}</pre>
       {ask.exact.rollback && <>
@@ -223,7 +238,16 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
         <p>Keeper's undo (not checked, not run)</p>
         <pre className="tv-ask-command">{ask.exact.rollback.undo}</pre>
       </>}
-      {ask.exact.check && <p>Keeper’s check: {ask.exact.check}</p>}
+      {ask.exact.review ? <>
+        <p>Keeper’s check (not checked by Tavern)</p>
+        <dl className="tv-ask-details">
+          <DetailRow label="What it changes" align="start">{ask.exact.review.change}</DetailRow>
+          <DetailRow label="Why" align="start">{ask.exact.review.why}</DetailRow>
+        </dl>
+        <p>Undo</p>
+        <pre className="tv-ask-command">{ask.exact.review.undo}</pre>
+      </> : ask.exact.check ? <p>Keeper’s check (not checked by Tavern): {ask.exact.check}</p>
+        : production && <p>Waiting for the Keeper’s check</p>}
       {ask.exact.canReply && <p>Or reply “yes” or “no” {row || (!anchorThread && panel) || (anchorThread && anchorThread !== ask.threadId) ? <>in <Requester threadId={ask.threadId} label="the Keeper’s thread" /></> : "in this thread"}. Notes and relays never approve.</p>}
     </> : <fieldset className="tv-ask-options">
       <legend>Choose your answer</legend>
@@ -243,6 +267,10 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
         <span className="tv-option-number" aria-hidden="true">✎</span><strong>{ask.custom}</strong>
       </label>
     </fieldset>}
+    {!ask.exact && <details><summary>Answer in the Keeper’s thread instead</summary>
+      <p>Start your reply with <code>answer {ask.id} v{ask.version}:</code> followed by your answer. To pick an option,
+        add <code>option</code> and its number before the colon.</p>
+    </details>}
     <p>Meanwhile: {ask.meanwhile}</p>
     {ask.defaultAt !== null && <p>{ask.asker} goes with {ask.options[ask.recommendation! - 1].label} at {decisionTime(ask.defaultAt)} unless you answer.</p>}
     <label className="tv-ask-note">

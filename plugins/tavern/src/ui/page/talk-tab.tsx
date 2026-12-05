@@ -1,4 +1,4 @@
-import { ThreadChat, experimental_useRpcQuery, useComposers, type ExperimentalTabRegistration, type JsonValue } from "@get-bb/plugin-sdk/app";
+import { ThreadChat, experimental_useRpcQuery, useComposers, type ExperimentalTabRegistration, type experimental_useAppPanel, type JsonValue } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { surfacesRpc } from "../../core/surfaces-rpc.ts";
@@ -7,6 +7,12 @@ import { PANEL_PATH } from "./sidebar.tsx";
 export const TALK_TAB = {
   id: "keeper-chat", context: { kind: "nav-panel", panelId: PANEL_PATH }, availability: "action",
 } as const;
+
+export function closeTalkTabs(panel: ReturnType<typeof experimental_useAppPanel>, pluginId: string) {
+  for (const { key, detail } of panel.getTabs().tabs) {
+    if (detail.kind === "plugin" && detail.pluginId === pluginId && detail.tab.id === TALK_TAB.id) panel.closeTab(key);
+  }
+}
 
 function SeedDraft({ threadId, draft }: { threadId: string; draft: string }) {
   const composer = useComposers().find(({ scope }) => scope.kind === "thread" && scope.threadId === threadId);

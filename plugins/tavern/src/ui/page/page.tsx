@@ -1,5 +1,5 @@
-import { experimental_useRpcQuery, type PluginAppBuilder, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
-import { useEffect, useRef, useState } from "react";
+import { experimental_useAppPanel, experimental_usePluginId, experimental_useRpcQuery, type PluginAppBuilder, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
@@ -9,7 +9,7 @@ import { SetupNotice } from "../setup.tsx";
 import { GlobalPauseDetail, PauseControls } from "./pause.tsx";
 import { QuestSpace } from "./quest.tsx";
 import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute } from "./sidebar.tsx";
-import { talkTab } from "./talk-tab.tsx";
+import { closeTalkTabs, talkTab } from "./talk-tab.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import "./page.css";
 
@@ -59,6 +59,14 @@ function TavernPage({ subPath }: PluginNavPanelProps) {
   const query = useNeeds();
   const route = pageRoute(subPath);
   const main = useRef<HTMLElement>(null);
+  const scope = route?.kind === "quest" ? route.questId : route?.kind;
+  const previousScope = useRef(scope);
+  const panel = experimental_useAppPanel();
+  const plugin = experimental_usePluginId();
+  useLayoutEffect(() => {
+    if (previousScope.current !== scope) closeTalkTabs(panel, plugin);
+    previousScope.current = scope;
+  }, [scope, panel, plugin]);
   const routedControl = !!(route && (("ask" in route && route.ask) || ("goal" in route && route.goal) ||
     ("intakeId" in route && route.intakeId) || ("ledgerQuery" in route && route.ledgerQuery)));
   useEffect(() => { if (!routedControl) main.current?.focus(); }, [subPath, routedControl]);

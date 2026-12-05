@@ -27,15 +27,18 @@ export function KeeperBar({ standing, unavailable, now, focusMessage }: {
   const message = () => {
     if (!panel.openTab({ tab: TALK_TAB, params: { questId: quest.questId }, title: `Message ${keeper.name}` })) open();
   };
-  return <section className="tv-keeper-bar" aria-label="Current Keeper">
-    <ClassTile job={home ? "home-keeper" : "keeper"} size={18} />
-    <div className="tv-keeper-name">
-      <span><strong>{keeper.name}</strong> <span className="tv-keeper-role">{home ? "Home Keeper" : "Keeper"}</span></span>
-      <Liveness liveness={liveness} detail={elapsed && `${elapsed}${elapsed === "just now" ? "" : " ago"}`} />
-    </div>
-    <div className="tv-keeper-actions">
-      <button ref={messageButton} className="btn" type="button" disabled={unavailable} onClick={message}>Message {keeper.name}</button>
-      <button className="btn" type="button" disabled={unavailable} onClick={open}><Glyph name="external" size={12} />Open {keeper.name}’s thread</button>
-    </div>
-  </section>;
+  const messageControl = <button ref={messageButton} className={home ? "btn pri" : "btn"} type="button"
+    disabled={unavailable} onClick={message}>Message {keeper.name}</button>;
+  const bar = <section className="tv-keeper-bar" aria-label="Current Keeper">
+      <ClassTile job={home ? "home-keeper" : "keeper"} size={18} />
+      <div className="tv-keeper-name">
+        <span><strong>{keeper.name}</strong> <span className="tv-keeper-role">{home ? "Home Keeper" : "Keeper"}</span></span>
+        <Liveness liveness={liveness} detail={elapsed && `${elapsed}${elapsed === "just now" ? "" : " ago"}`} />
+      </div>
+      <div className="tv-keeper-actions">
+        {!home && messageControl}
+        <button className="btn" type="button" disabled={unavailable} onClick={open}><Glyph name="external" size={12} />Open {keeper.name}’s thread</button>
+      </div>
+    </section>;
+  return home ? <><div>{messageControl}</div>{bar}</> : bar;
 }

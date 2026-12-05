@@ -78,6 +78,7 @@ export function parseWake(input: WakeInput, now: number,
   return { ...base, kind: "once", nextAt: validate(at === undefined ? now + inMinutes! * MINUTE : parseInstant(at)) };
 }
 
-export function wakeText(id: string, number: number, note: string, createdAt: number, deadline: boolean) {
-  return `Your wake ${id} #${number} (approves nothing): ${deadline ? "deadline reached. " : ""}${JSON.stringify(note)}. Set by you at ${new Date(createdAt).toISOString()}.`;
+export function wakeText(id: string, number: number, note: string, createdAt: number, deadline: boolean, member: string) {
+  const time = new Date(createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return `Wake: ${deadline ? "deadline reached. " : ""}${JSON.stringify(note)}\nSet by ${member} at ${time} · ${id} #${number} · approves nothing.`;
 }

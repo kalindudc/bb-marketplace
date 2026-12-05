@@ -101,10 +101,10 @@ it.each(["report", "raven"] as const)("folds %s within a fixed window and keeps 
   now++;
   enqueue("next", { kind, foldKey: "matching" });
   await sweep();
-  expect(packets()).toEqual([expect.stringMatching(/\none\ntwo$/)]);
+  expect(packets()).toEqual([expect.stringMatching(/^one\ntwo\n\nTavern quest/)]);
   now += 120_000;
   await sweep();
-  expect(packets().map((packet) => packet.split("\n").at(-1))).toEqual(["two", "elsewhere", "next"]);
+  expect(packets().map((packet) => packet.split("\n\n")[0])).toEqual(["one\ntwo", "elsewhere", "next"]);
 });
 
 it("accepts a BB queue receipt as delivery and backs off on a transient error", async () => {
@@ -171,7 +171,7 @@ it("holds globally, resumes in order, and leaves another quest's hold in place",
   expect(packets()).toEqual([]);
   setGlobalPause(db, false);
   await sweep();
-  expect(packets().map((packet) => packet.split("\n").at(-1))).toEqual(["first", "last"]);
+  expect(packets().map((packet) => packet.split("\n\n")[0])).toEqual(["first", "last"]);
   setQuestHold(db, other.questId, false);
   await sweep();
   expect(targets()).toEqual(["thr_a", "thr_a", "thr_c"]);
@@ -215,6 +215,7 @@ it("after a crash between acceptance and marking, duplicates only the message, n
   await sweep();
   await sweep();
   expect(packets()).toEqual([packets()[0], packets()[0]]);
+  expect(packets()[0]).toMatch(/^Answer to “Keep the fixture\?”: yes[\s\S]*\n\nTavern quest/);
   expect(answer).toThrow(/Already answered/);
   expect(readHistory(db, quest.questId, 10).filter(({ kind }) => kind === "ask-answered")).toHaveLength(1);
 });

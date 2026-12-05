@@ -6,6 +6,7 @@ import { usd } from "./spend.ts";
 import { autoClose, closeClaims } from "./work.ts";
 
 export const DEFAULT_ASK_TEXT_BYTES = 4_000;
+export const RUN_ONCE = "Run it once";
 export const OWN_WORDS = "In my own words";
 export const ASK_DIRECTIVE = "tavern-ask";
 export const askId = z.uuid();
@@ -45,11 +46,20 @@ export const receipt = z.object({
   text: z.string(), option: pick.optional(), note: z.string().optional(),
 });
 export type Receipt = z.output<typeof receipt>;
+export const keeperReview = z.strictObject({ change: text, why: text, undo: text });
+export type KeeperReview = z.output<typeof keeperReview>;
+export const productionCard = z.object({
+  scope: z.union([z.object({ context: z.string().nullable(), namespace: z.string().nullable(), override: z.string().optional() }),
+    z.object({ workspace: z.string().nullable(), directory: z.string() })]).optional(),
+  minutes: z.number(),
+});
 export const exactCard = z.object({
   kind: z.enum(HELD_KINDS), target: z.string(), command: z.string(), cwd: z.string(), summary: z.string().optional(),
   actor: z.string(), check: z.string().nullable(), canReply: z.boolean(),
   state: z.enum(["waiting", "approved", "declined", "escalated", "used", "expired"]),
   expiresAt: z.number().nullable(), rollback: rollbackDetails.optional(),
+  production: productionCard.optional(), review: keeperReview.optional(),
+  refusal: z.object({ reason: z.string(), receiptKey: z.string() }).optional(),
   headCheck: z.discriminatedUnion("state", [
     z.object({ state: z.literal("checked"), sha: z.string() }),
     z.object({ state: z.enum(["unchecked", "changed", "unavailable"]) }),

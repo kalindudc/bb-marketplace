@@ -45,13 +45,16 @@ export function traceTurns(
       }
     }
     const tavernOrigin = origin === "tavern" || origin === "tavern-lab";
-    if (!provenance && (tavernOrigin || origin === undefined) && text.startsWith(`Tavern quest ${quest}.`)) {
+    const pointer = `Tavern quest ${quest}.`;
+    const separator = text.lastIndexOf(`\n\n${pointer}`);
+    const event = separator < 0 ? null : text.slice(0, separator);
+    if (!provenance && (tavernOrigin || origin === undefined) && (event !== null || text.startsWith(pointer))) {
       const matching = wakes.filter((wake) => (!wake.target || wake.target === holder.thread) &&
         at >= holder.started && (holder.ended === null || at <= holder.ended) &&
         wake.at <= at && wake.text && (wake.kind === "wake"
           ? eligible(`outbox:${wake.id}`, wake.at) && wake.id.startsWith("wake:") &&
-            text.includes(`\n\nYour wake ${wake.id.slice(5).replace(":", " #")} (approves nothing):`)
-          : text.endsWith(wake.text)));
+            (event === wake.text || text.includes(`\n\nYour wake ${wake.id.slice(5).replace(":", " #")} (approves nothing):`))
+          : (event ?? text).endsWith(wake.text)));
       if (matching.length === 1) {
         const { id, kind } = matching[0];
         used.add(`outbox:${id}`);

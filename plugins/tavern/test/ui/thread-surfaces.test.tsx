@@ -6,7 +6,7 @@ import { OpenAsks, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/q
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 import { HeldTag } from "../../src/ui/page/sidebar.tsx";
 import { DecisionBanner, focusThreadAsk } from "../../src/ui/thread/ask-pointer.tsx";
-import { decisionsAt } from "../../src/ui/thread/provenance.tsx";
+import { decisionsAt, ThreadProvenance } from "../../src/ui/thread/provenance.tsx";
 
 const hooks = vi.hoisted(() => ({ query: vi.fn(), openTab: vi.fn(), navigate: vi.fn() }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
@@ -170,7 +170,21 @@ it("points to the oldest decision, including held and settings asks, and opens t
   expect(hooks.navigate).not.toHaveBeenCalled();
 
   hooks.query.mockReturnValue({ data: [{ kind: "settings", item: { id: "setting", threadId: "thr_keeper", createdAt: 120_000 }, messageId: null }] });
-  expect(markup(DecisionBanner({ threadId: "thr_keeper" }))).toContain("Review Tavern settings changes");
+  const docked = markup(DecisionBanner({ threadId: "thr_keeper" }));
+  expect(docked).not.toContain("tv-ask-pointer");
+  expect(docked).toContain("tv-composer-docked");
+});
+
+it("keeps one refusal in the transcript after the retry receipt is anchored", () => {
+  const item = { id: "hold", threadId: "thr_keeper", status: "expired", exact: { refusal: { receiptKey: "act:one" } } };
+  const decision = { kind: "ask", item, messageId: "hold-message" };
+  const receipt = { key: "act:one", messageId: "retry-message", label: "Refused at use: Changed.", at: 100 };
+  const onMessage = (id: string) => ThreadProvenance({ message: { id, threadId: item.threadId } } as Parameters<typeof ThreadProvenance>[0]);
+  hooks.query.mockImplementation(({ method }) => ({ data: method === "thread.receipts" ? [] : [decision] }));
+  expect(findComponent(onMessage("hold-message"), "Decision")).toBeDefined();
+  hooks.query.mockImplementation(({ method }) => ({ data: method === "thread.receipts" ? [receipt] : [decision] }));
+  expect(onMessage("hold-message")).toBeNull();
+  expect(findComponent(onMessage("retry-message"), "ReceiptLines")?.props.lines).toEqual([receipt]);
 });
 
 it("renders an anchored decision only on its own message, or docks it if it has no anchor", () => {

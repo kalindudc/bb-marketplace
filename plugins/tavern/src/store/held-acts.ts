@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { KeeperReview } from "../core/ask.ts";
 import type { RollbackDetails } from "../core/work.ts";
 import type { Approver, HeldMatch, HeldState } from "../core/held-acts.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
@@ -19,14 +20,20 @@ type Row = {
   issuer: ThreadId | null;
   callAt: number | null;
   rollbackContext: string | null;
+  keeperReview: string | null;
+  refusal: string | null;
 };
-export type HeldAct = Omit<Row, "exact" | "rollbackContext"> & { match: HeldMatch; rollback?: RollbackDetails };
-const decode = ({ exact, rollbackContext, ...row }: Row): HeldAct => ({ ...row, match: JSON.parse(exact),
-  ...(rollbackContext && { rollback: JSON.parse(rollbackContext) }) });
+export type HeldAct = Omit<Row, "exact" | "rollbackContext" | "keeperReview" | "refusal"> & {
+  match: HeldMatch; rollback?: RollbackDetails; review?: KeeperReview; refusal?: string;
+};
+const decode = ({ exact, rollbackContext, keeperReview, refusal, ...row }: Row): HeldAct => ({ ...row, match: JSON.parse(exact),
+  ...(rollbackContext && { rollback: JSON.parse(rollbackContext) }), ...(keeperReview && { review: JSON.parse(keeperReview) }),
+  ...(refusal && { refusal }) });
 
 const fields = `id, quest_id AS questId, actor_thread_id AS actor, digest, exact_act AS exact, approver,
   checked_by AS "check", state, card_thread_id AS cardThread, card_opened_at AS openedAt,
-  grant_expiry AS expiresAt, issued_by_thread_id AS issuer, call_at AS callAt, rollback_context AS rollbackContext`;
+  grant_expiry AS expiresAt, issued_by_thread_id AS issuer, call_at AS callAt, rollback_context AS rollbackContext,
+  keeper_review AS keeperReview, refused_reason AS refusal`;
 const waiting = "state IN ('waiting', 'escalated')";
 
 export function readHeld(db: Database, id: string): HeldAct | undefined {

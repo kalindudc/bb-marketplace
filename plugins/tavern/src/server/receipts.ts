@@ -5,7 +5,7 @@ import type { Database } from "../store/db.ts";
 
 const fingerprint = (text: string) => createHash("sha256").update(text.trim()).digest("hex");
 
-type Write = Omit<TranscriptReceipt, "messageId"> & { key: string; threadId: string; messageId?: string; seq?: number | null; packet?: string };
+type Write = Omit<TranscriptReceipt, "messageId" | "key"> & { key: string; threadId: string; messageId?: string; seq?: number | null; packet?: string };
 export function recordReceipt(db: Database, { key, threadId, messageId, seq, packet, label, at }: Write) {
   return db.prepare(`INSERT INTO transcript_receipts (id, thread_id, message_id, message_seq, packet_hash, label, at)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(key, threadId, messageId ?? null, seq ?? null,
@@ -13,8 +13,9 @@ export function recordReceipt(db: Database, { key, threadId, messageId, seq, pac
 }
 
 export function readReceipts(db: Database, threadId: string) {
-  return db.prepare<[string], TranscriptReceipt>(`SELECT message_id AS messageId, label, at FROM transcript_receipts
-    WHERE thread_id = ? AND message_id IS NOT NULL ORDER BY at, rowid`).all(threadId);
+  return db.prepare<[string], TranscriptReceipt>(`SELECT id AS key, message_id AS messageId, label, at FROM transcript_receipts
+    WHERE thread_id = ? AND message_id IS NOT NULL ORDER BY at, rowid`).all(threadId)
+    .map(({ key, ...line }) => key?.startsWith("act:") ? { key, ...line } : line);
 }
 
 const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });

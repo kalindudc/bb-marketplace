@@ -1,18 +1,18 @@
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 
 type Step = Pick<QuestView["steps"][number], "id" | "status">;
-const labels = { verified: "seen done", claimed: "Keeper says done", doing: "in progress", open: "to go" } as const;
+const labels = { verified: "seen done", claimed: "Keeper says done", doing: "in progress", blocked: "blocked", open: "to go" } as const;
 type Mark = keyof typeof labels;
 const markOf = (step: Step): Mark => step.status === "verified" ? "verified" : step.status === "done" ? "claimed"
-  : step.status === "doing" ? "doing" : "open";
+  : step.status === "doing" || step.status === "blocked" ? step.status : "open";
 export function heldStepNumber(steps: readonly Step[]) {
   const doing = steps.findIndex(step => step.status === "doing");
-  const next = doing >= 0 ? doing : steps.findIndex(step => markOf(step) === "open");
+  const next = doing >= 0 ? doing : steps.findIndex(step => markOf(step) === "open" || markOf(step) === "blocked");
   return next >= 0 ? next + 1 : null;
 }
 
 export function trailParts(steps: readonly Step[], hasAsk: boolean) {
-  const counts = { verified: 0, claimed: 0, doing: 0, open: 0 };
+  const counts = { verified: 0, claimed: 0, doing: 0, blocked: 0, open: 0 };
   const stepParts = steps.map(step => {
     const mark = markOf(step);
     counts[mark]++;
@@ -28,7 +28,7 @@ export function trailParts(steps: readonly Step[], hasAsk: boolean) {
 export function Trail({ steps, hasAsk, compact = false }: { steps: readonly Step[]; hasAsk: boolean; compact?: boolean }) {
   if (!steps.length) return null;
   const { parts, counts, notch, grouped } = trailParts(steps, hasAsk);
-  const marks = Object.keys(labels) as Mark[];
+  const marks = (Object.keys(labels) as Mark[]).filter(mark => mark !== "blocked" || counts.blocked > 0);
   const words = marks.map(mark => `${counts[mark]} ${labels[mark]}`).join(", ");
   return <>
     <span className={grouped ? "tv-trail tv-trail-grouped" : "tv-trail"} role="img"

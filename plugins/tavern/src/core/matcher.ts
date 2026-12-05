@@ -249,7 +249,7 @@ function terraformEffect(part: Part, program: string, args: readonly string[], i
   }
 }
 
-export function productionSummary(match: Exclude<MatchResult, { kind: "none" }>): string | undefined {
+export function productionDetails(match: Exclude<MatchResult, { kind: "none" }>) {
   if (match.kind !== "production") return;
   const shell = match.shell ?? match.act;
   if (shell.type !== "shell" || !Array.isArray(shell.argv)) return;
@@ -261,16 +261,22 @@ export function productionSummary(match: Exclude<MatchResult, { kind: "none" }>)
     if (Object.hasOwn(clusterCommands, program)) {
       const effect = clusterEffect(program, args);
       if (effect?.kind !== "production" || effect.target !== match.target) continue;
-      const { verb, operation } = clusterInvocation(program as keyof typeof clusterCommands, args);
+      const { rule, verb, operation } = clusterInvocation(program as keyof typeof clusterCommands, args);
       const command = verb === "rollout" && operation ? `${program} rollout ${operation}` : `${program} ${verb}`;
       const namespace = option(args, "--namespace", "-n");
-      return `${command} · ${match.target} · ${namespace ? `namespace ${namespace}` : "namespace not specified"}${tail}`;
+      return { summary: `${command} · ${match.target} · ${namespace ? `namespace ${namespace}` : "namespace not specified"}${tail}`,
+        scope: { context: option(args, ...rule.context) || null, namespace: namespace || null,
+          ...(effect.destination && { override: effect.destination }) } };
     }
     if (terraformPrograms.has(program)) {
       const { verb, rest, workingDir } = terraformInvocation(program, args);
       if (!verb || resolve(shell.cwd, workingDir ?? ".") !== match.target) continue;
       const operation = ["state", "workspace"].includes(verb) ? ` ${rest[0]}` : "";
-      return `${program} ${verb}${operation} · ${match.target}${tail}`;
+      const part = [...shellParts(shell.source, shell.invocationCwd)].find(part => part.cwd === shell.cwd &&
+        part.argv.length === shell.argv.length && part.argv.every((arg, i) => arg === shell.argv[i]));
+      const workspace = part ? wrappedEnv(part.env, part.argv.slice(0, index)).get("TF_WORKSPACE") : undefined;
+      return { summary: `${program} ${verb}${operation} · ${match.target}${tail}`,
+        scope: { workspace: (verb === "workspace" && rest[0] === "delete" ? rest[1] : workspace) || null, directory: match.target } };
     }
   }
 }

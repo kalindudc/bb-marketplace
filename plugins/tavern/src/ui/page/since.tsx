@@ -18,7 +18,7 @@ function SinceSource({ row }: { row: SinceRow }) {
     : row.intakeId ? `home/intake/${encodeURIComponent(row.intakeId)}` : questPath(row.questId);
   return <div className="tv-record-actions">
     {row.link ? <a href={row.link} target="_blank" rel="noopener noreferrer">Open source</a>
-      : row.threadId ? <button className="btn ghost" type="button" onClick={() => navigate.toThread(row.threadId!)}>Open thread</button>
+      : row.threadId ? <button className="tv-record-link" type="button" onClick={() => navigate.toThread(row.threadId!)}>Open thread</button>
       : <PageLink path={path}>{row.askId ? "Open in Ledger" : row.intakeId ? "Open intake" : "Open quest"}</PageLink>}
     {row.decision && <button className="btn" type="button" onClick={open}>Revisit</button>}
   </div>;

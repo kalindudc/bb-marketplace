@@ -7,6 +7,7 @@ import type { ToolInput } from "../../src/core/act.ts";
 import { forgeAdapters } from "../../src/core/forges.ts";
 import { ownReview } from "../../src/core/own-review.ts";
 import { literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
+import { invocationDigest } from "../../src/core/act.ts";
 import { claimGrant, grantDirectory, guardPaused, recordGuardCall, type GuardRecord } from "../../src/guard/grants-file.ts";
 import { readGuardPolicy } from "../../src/guard/policy-file.ts";
 import { guardLimits, positiveInteger } from "../../src/guard/limits.ts";
@@ -153,7 +154,12 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     }
     const hold = (): Block | undefined => {
       if (paused()) return pauseBlock;
-      const grantId = claimGrant(dir, threadId, match.act.digest);
+      let refused: string | undefined;
+      const grantId = claimGrant(dir, threadId, match.act.digest, invocationDigest(match.act), (id, reason) => {
+        refused = reason;
+        recordGuardCall(dir, { ...record, decision: "refused-at-use", grantId: id, reason }, limit);
+      });
+      if (refused) return { block: true, reason: `Tavern refused this approval at use: ${refused}` };
       if (paused()) return pauseBlock;
       if (grantId) {
         recordGuardCall(dir, { ...record, decision: "granted", grantId }, limit);
@@ -161,7 +167,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       }
       recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" }, limit, setup);
       return { block: true, reason: setup ? `Tavern held ${match.kind}. Wait for the user to decide in this setup thread.`
-        : `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
+        : `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.${match.kind === "production" ? " If this is your own Keeper act, include review {change, why, undo} for the user’s card." : ""}` };
     };
     if (match.kind === "send" && match.effects.length === 1 && argv && !paused() && ownReview(argv, adapters)) {
       return workReceipt(argv, undefined, timeout, randomUUID()).then(allowed => {
