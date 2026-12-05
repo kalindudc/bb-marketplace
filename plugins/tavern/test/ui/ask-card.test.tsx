@@ -184,16 +184,16 @@ it("shows the exact configured rule before the user confirms a trust list", () =
   query.mockReturnValue({ data: [{ ...confirmation, changes: [{ key: "sendCommands", before: [], after: [rule] }] }] });
   const nodes = elements(ui.SettingsAsks({}));
   const values = nodes.filter(el => el.type === "dd").map(wording);
-  expect(values).toEqual([`From [] to ${JSON.stringify([rule])}`]);
+  expect(values).toEqual([`From none to ${JSON.stringify([rule])}`]);
 });
 
-it("starts collapsed when several decisions are waiting and falls back to the requester ID", () => {
+it("starts collapsed when several decisions are waiting and links to an untitled requesting thread without showing its ID", () => {
   sidebar.mockReturnValue({ threads: [] });
   query.mockReturnValue({ data: [confirmation, { ...confirmation, id: exact.id + "2" }] });
   const cards = elements(ui.SettingsAsks({}));
   const toggles = cards.filter(el => el.type === "button" && wording(el).includes("Tavern needs you: apply 2 settings"));
   expect(toggles.map(el => el.props["aria-expanded"])).toEqual([false, false]);
-  expect(cards.find(el => el.type === "a" && wording(el) === "thr_settings")?.props.href).toBe("/threads/thr_settings");
+  expect(cards.find(el => el.type === "a" && wording(el) === "the requesting thread")?.props.href).toBe("/threads/thr_settings");
 });
 
 it("lists different new values individually and disables settings actions while pending", () => {

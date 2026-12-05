@@ -24,12 +24,13 @@ import type { ForgePoller } from "./forges/poller.ts";
 import type { Wakes } from "./wakes.ts";
 import type { Ravens } from "./ravens/reader.ts";
 import { setupCommands, type Setup } from "./setup.ts";
+import type { reviewPrograms } from "./settings/programs.ts";
 import { setupHint, setupOffered } from "../core/setup-rpc.ts";
 import { firstStartSetupHint } from "../store/setup.ts";
 
 export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
   quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home,
-  ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller, spend: Spend, setup: Setup) {
+  ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller, spend: Spend, setup: Setup, review: ReturnType<typeof reviewPrograms>) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -77,7 +78,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
     summary: "Manage Tavern quests, work and settings",
     commands: {
       ...settingsCommands(bb, settings),
-      ...setupCommands(bb, setup, settings.read, asks),
+      ...setupCommands(bb, setup, settings.read, asks, review),
       ...forges.commandsFor(settings.read),
       "forges status": cliCommand({
         summary: "Show background forge reads, retry times and hourly call counts",

@@ -358,6 +358,11 @@ export function SettingsReceipt({ id, message, error, focus, context, details }:
 
 function SettingValueText({ value, homeDir }: { value: SettingValue; homeDir?: string }) {
   if (value === "") return <em>blank</em>;
+  if (typeof value === "boolean") return <span>{value ? "On" : "Off"}</span>;
+  if (Array.isArray(value)) {
+    if (!value.length) return <em>none</em>;
+    if (value.every(item => typeof item === "string")) return <span>{value.join(", ")}</span>;
+  }
   if (typeof value !== "string") return <code>{JSON.stringify(value)}</code>;
   const base = homeDir?.slice(0, -1);
   const path = homeDir && base && (value === base || value.startsWith(homeDir)) ? `~${value.slice(base.length)}` : value;
@@ -371,7 +376,7 @@ function Requester({ threadId, thread, label }: { threadId: string; thread?: { t
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate.toThread(threadId);
-  }}>{label || thread?.title?.trim() || threadId}</a>;
+  }}>{label || thread?.title?.trim() || "the requesting thread"}</a>;
 }
 
 function PinChange({ file }: { file: NonNullable<SettingsDecision["files"]>[number] }) {

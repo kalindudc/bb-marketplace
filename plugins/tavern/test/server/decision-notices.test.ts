@@ -1,5 +1,7 @@
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { isHeld } from "../../src/core/held-acts.ts";
+import { matchToolCall } from "../../src/core/matcher.ts";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { sweepOutbox } from "../../src/server/outbox.ts";
@@ -129,16 +131,24 @@ it("notifies a non-member of a settings apply, decline and stale answer without 
   expect(JSON.parse((await cli(["get", "alwaysAsk"])).stdout!)).toBe("merge");
 });
 
-it("notifies the acting setup thread once on a decline, even without a quest", async () => {
-  const id = "9577a97e-fdca-4df5-9f6b-b77bdd5def70";
+it("names each exact setup call on approval and decline, even without a quest", async () => {
+  const commands = ["kubectl --context production apply -f test.yaml", "gh auth status --show-token"];
+  const ids = ["9577a97e-fdca-4df5-9f6b-b77bdd5def70", "0677a97e-fdca-4df5-9f6b-b77bdd5def70"];
   db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(requester, Date.now());
-  db.prepare("INSERT INTO setup_holds (id, thread_id, digest, exact_act, state) VALUES (?, ?, 'fixture', '{}', 'waiting')").run(id, requester);
-  const input = { id, threadId: requester, approve: false };
-  await expect(call("setup.answerHold", input)).resolves.toEqual({ approved: false });
-  await expect(call("setup.answerHold", input)).rejects.toThrow(/no longer open/);
-  expect(sends()).toEqual([{ threadId: requester, mode: "steer-if-active", input: [{
-    type: "text", mentions: [], visibility: "agent-only", text: `The user declined your setup hold ${id}. Leave the original act stopped.`,
-  }] }]);
+  for (const [i, command] of commands.entries()) {
+    const match = matchToolCall("bash", { command }, { cwd: "/scratch" });
+    if (!isHeld(match)) throw new Error("Expected a held test call.");
+    db.prepare("INSERT INTO setup_holds (id, thread_id, digest, exact_act, state) VALUES (?, ?, ?, ?, 'waiting')")
+      .run(ids[i], requester, match.act.digest, JSON.stringify(match));
+  }
+  const approve = { id: ids[0], threadId: requester, approve: true };
+  await expect(call("setup.answerHold", approve)).resolves.toEqual({ approved: true });
+  await expect(call("setup.answerHold", approve)).rejects.toThrow(/no longer open/);
+  await expect(call("setup.answerHold", { id: ids[1], threadId: requester, approve: false })).resolves.toEqual({ approved: false });
+  expect(sends()).toMatchObject([
+    { threadId: requester, mode: "steer-if-active", input: [{ visibility: "agent-only", text: 'Approved once: `kubectl --context production apply -f test.yaml` (in /scratch).\nRepeat the original call exactly once, as written.' }] },
+    { threadId: requester, mode: "steer-if-active", input: [{ visibility: "agent-only", text: 'Declined: `gh auth status --show-token` (in /scratch). Leave this call stopped.' }] },
+  ]);
 });
 
 it("uses the outbox for a member's settings outcome and says nothing on requester withdrawal", async () => {

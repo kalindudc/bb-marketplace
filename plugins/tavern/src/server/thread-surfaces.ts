@@ -13,6 +13,7 @@ import { resolveThreadIdentity } from "./identity.ts";
 import { readReceipts, resolveActReceipts, resolveDeliveryReceipts } from "./receipts.ts";
 import { retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
+import { isSetupThread } from "../store/setup.ts";
 import type { SettingsStore } from "./settings/store.ts";
 
 export function selectDecisionAnchor<T extends { id: string; turnId: string | null; role: "user" | "assistant"; createdAt: number }>(
@@ -147,7 +148,7 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       for (const item of all.settingsAsks) {
         const found = item.threadId === threadId ? ids.get(item.createdAt) : undefined;
         if (found) saveSettingAnchor.run(found, item.id);
-        choices.push({ kind: "settings", item, messageId: item.threadId === threadId ? settingAnchor.get(item.id) ?? null : null });
+        choices.push({ kind: "settings", item, messageId: item.threadId === threadId && !isSetupThread(db, threadId) ? settingAnchor.get(item.id) ?? null : null });
       }
       return choices.sort((a, b) => compareAsks(
         { ...a.item, questId: a.kind === "ask" ? a.item.questId : "" },

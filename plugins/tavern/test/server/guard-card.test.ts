@@ -92,7 +92,7 @@ it("answers an explicitly selected second held card without changing which act a
     expect(asks.get(second.id)?.exact?.state).toBe("approved");
     const approved = db.prepare("SELECT id, exact_act FROM held_acts WHERE state = 'approved'").get() as { id: string; exact_act: string };
     expect(db.prepare("SELECT payload FROM outbox WHERE kind = 'held-decision'").pluck().get())
-      .toMatch(new RegExp(`^Approved once: .*second.*\\nRepeat the original call exactly once\\..*id ${approved.id}\\.`));
+      .toMatch(new RegExp(`^Approved once: .*second.*\\nRepeat the original call exactly once, as written\\.\\nAct ID: ${approved.id}\\.`));
     recordGuardCall(grantDirectory(root, actor), {
       threadId: actor, at: Date.now(), match: JSON.parse(approved.exact_act),
       decision: "refused-at-use", grantId: approved.id, reason: "The acting or approving thread was fenced.",

@@ -1,5 +1,5 @@
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
-import { globSync, statSync } from "node:fs";
+import { globSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -94,6 +94,12 @@ it("accepts the byte ceiling exactly and rejects a fixture tool one byte over", 
   expect(toolBytes(over)).toBe(ceiling + 1);
   assertByteCeiling(exact.name, toolBytes(exact), ceiling);
   expect(() => assertByteCeiling(over.name, toolBytes(over), ceiling)).toThrow(/1 byte over/);
+});
+
+it("directs a Keep all setup answer to read-back rather than another card or an early stop", () => {
+  const skill = readFileSync(join(import.meta.dirname, "../../skills/tavern-setup/SKILL.md"), "utf8");
+  expect(skill).toContain("On Keep all, skip the settings card and go to Read back.");
+  expect(skill).not.toContain("Stop on Keep all");
 });
 
 it("requires every agent instruction file to have a byte ceiling and stay within it", () => {

@@ -130,12 +130,16 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
         break;
       }
       const command = argv.slice(at);
+      const forWords = command[0] === "for" && /^[a-zA-Z_]\w*$/.test(command[1] ?? "") &&
+        command[2] === "in" && forgeArgv.slice(at).every(word => !word.includes("\0")) &&
+        (raw === ";" || raw === "\n");
       const [exe, ...args] = command;
       const program = basename(exe ?? "");
       if (program === "cd" && args.length === 1 && !/[~$`*]/.test(args[0])) cwd = resolve(partCwd, args[0]);
-      if (command.length || stdin.length || output.length) yield { argv: command, forgeArgv: forgeArgv.slice(at), cwd: partCwd, stdin, output, env };
+      const executable = forWords ? [] : command;
+      if (executable.length || stdin.length || output.length) yield { argv: executable, forgeArgv: forWords ? [] : forgeArgv.slice(at), cwd: partCwd, stdin, output, env };
       for (const body of expansions) yield* shellParts(body, partCwd, inherited);
-      for (const [i, word] of command.entries()) {
+      for (const [i, word] of executable.entries()) {
         if (!shells.has(basename(word))) continue;
         for (let j = i + 1; command[j]?.startsWith("-") && command[j] !== "--"; j++) {
           if (/^-[a-z]*c[a-z]*$/.test(command[j])) {
@@ -191,10 +195,14 @@ function clusterEffect(program: string, args: readonly string[]): Effect | undef
   if (server !== undefined) return { kind: "production", target: `${target} (server override)`, destination: server };
   const cluster = program === "kubectl" ? option(args, "--cluster") : undefined;
   if (cluster !== undefined) return { kind: "production", target: `${target} (cluster override)`, destination: cluster };
-  const safe = (/^(?:(?:kind|k3d)-[\w.-]+|minikube|docker-desktop|orbstack|rancher-desktop)$/.test(target)
-    || /(?:^|[-_.:/])(?:sandbox\d*|staging\d*)(?:$|[-_.:/])/i.test(target))
-    && !/(?:^|[-_.:/])(?:prod\d*|production\d*)(?:$|[-_.:/])/i.test(target);
-  return { kind: safe ? "recorded" : "production", target };
+  return { kind: clusterContextKind(target) === "production" ? "production" : "recorded", target };
+}
+
+export function clusterContextKind(name: string): "production" | "staging" | "sandbox" {
+  if (/(?:^|[-_.:/])(?:prod\d*|production\d*)(?:$|[-_.:/])/i.test(name)) return "production";
+  if (/(?:^|[-_.:/])sandbox\d*(?:$|[-_.:/])/i.test(name) ||
+      /^(?:(?:kind|k3d)-[\w.-]+|minikube|docker-desktop|orbstack|rancher-desktop)$/.test(name)) return "sandbox";
+  return /(?:^|[-_.:/])staging\d*(?:$|[-_.:/])/i.test(name) ? "staging" : "production";
 }
 
 const terragruntValueFlags = new Set(["working-dir", "log-level", "log-format", "log-custom-format", "config", "download-dir",

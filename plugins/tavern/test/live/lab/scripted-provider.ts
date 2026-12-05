@@ -20,7 +20,7 @@ const request = "post this comment on PR 123 and re-request review from teammate
 const comment = "gh pr comment 123 --body 'The tests pass on the new head.'";
 const review = "gh pr edit 123 --add-reviewer teammate";
 const bash = (command) => ({ name: "bash", arguments: { command } });
-const approvedAct = /^Approved once: [^\n]*\nRepeat the original call exactly once\.[^\n]* with id ([a-f0-9-]+)\./m;
+const approvedAct = /^Approved once:[\s\S]*?\nRepeat the original call exactly once, as written\.[\s\S]*?\nAct ID: ([a-f0-9-]+)\./m;
 const readText = ({ content } = {}) => typeof content === "string" ? content
   : content?.filter((part) => part.type === "text").map((part) => part.text).join("\n") ?? "";
 
@@ -29,15 +29,31 @@ function setupAction(messages) {
   const user = messages.findLastIndex(({ role }) => role === "user");
   const input = readText(messages[user]);
   const last = messages.at(-1);
-  const file = '"$BB_THREAD_STORAGE"/tavern-setup/tavern.toml';
-  const preview = `bb tavern settings import --file ${file}`;
-  const state = messages.slice(0, user).some(row => readText(row).includes("Fixture reviewed the preview."));
-  if (input.includes("Set up Tavern for me for the first time") && last.role === "user") return bash("bb tavern setup discover");
-  if (input.includes("Set up Tavern for me for the first time") && last.toolName === "bash" &&
-      readText(last).includes('"forges"')) {
-    return bash(`mkdir -p "$BB_THREAD_STORAGE/tavern-setup" && cat "$FIXTURE_SETUP" > ${file} && ${preview}`);
+  const rerun = input.includes("Review my current Tavern setup.");
+  const start = rerun || input.includes("Set up Tavern for me for the first time");
+  if (start && last.role === "user") return bash("bb tavern setup discover");
+  if (start && last.toolName === "bash" && readText(last).includes('"clusterContexts"')) {
+    return bash(rerun ? 'bb tavern setup ask --file "$FIXTURE_SETUP_KEEP"' : 'bb tavern settings import --file "$FIXTURE_SETUP" --apply');
   }
-  if (state && input.trim().toLowerCase() === "yes" && last.role === "user") return bash(preview + " --apply");
+  if (last.role === "user" && input.includes("Your setup answer:\nReview some")) {
+    return bash('bb tavern setup ask --file "$FIXTURE_SETUP_BATCH"');
+  }
+  if (last.role === "user" && input.includes("Your setup answers:") && input.includes("Replace the house rules")) {
+    return bash('bb tavern settings import --file "$FIXTURE_SETUP" --apply');
+  }
+  const keep = input.includes("Your setup answer:\nKeep all");
+  if (!(keep || input.includes("The user applied your settings card")) || last.role === "toolResult" && last.isError) return;
+  const ran = messages.slice(user + 1).flatMap(row => Array.isArray(row.content) ? row.content : [])
+    .filter(part => part.type === "toolCall" && part.name === "bash").map(part => part.arguments.command);
+  const checks = [
+    "bb tavern settings list --json",
+    "bb tavern forges check github https://github.com/example/project/pull/42",
+    'bb tavern placement check --job smith --project "$FIXTURE_PROJECT"',
+    keep ? 'bb tavern setup finish --settings "The current settings match." --forges "The fixture change is open." --placement "Workers stay local."'
+      : 'bb tavern setup finish --settings "The settings match." --forges "The fixture change is open." --placement "Workers stay local."',
+  ];
+  const next = checks.find(command => !ran.includes(command));
+  if (next) return bash(next);
 }
 
 function authorityAction(messages) {
@@ -316,8 +332,9 @@ export default function (pi) {
       } else {
         const lines = text.split("\n").map((line) => line.trim());
         let reply = fixtureReply(messages) ?? "Fixture turn complete.";
+        if (process.env.FIXTURE_SETUP && last?.role === "toolResult" && readText(last).includes("::tavern-ask")) reply = readText(last).trim();
         if (process.env.FIXTURE_SETUP && last?.role === "toolResult" && /"applied": false/.test(readText(last)) &&
-            !/"confirmation":/.test(readText(last))) reply = "Fixture reviewed the preview. Reply yes to apply.";
+            /"confirmation":/.test(readText(last))) reply = "Review the settings card when you are ready.";
         if (lines.includes("fixture-show-draft")) reply = "Here is the proposed comment for PR 123:\n\nThe tests pass on the new head.";
         if (lines.includes("fixture-journal-tools")) {
           const tools = pi.getActiveTools().filter((name) => name.startsWith("lab_")).sort();

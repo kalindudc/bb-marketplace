@@ -16,7 +16,7 @@ import { readHome } from "../../store/quests.ts";
 import { readSlot } from "../../store/slots.ts";
 import { newestTypedMessage, readTypedMessage, type TypedMessage } from "../../store/typed-messages.ts";
 import { resolveThreadIdentity } from "../identity.ts";
-import { actCardDetails, cardAnswer, exact, type CardAnswer } from "./card-reply.ts";
+import { actCardDetails, cardAnswer, exact, exactDecision, type CardAnswer } from "./card-reply.ts";
 import { formatActReceipt, recordReceipt } from "../receipts.ts";
 
 type Decision = CardAnswer | "escalate";
@@ -123,11 +123,9 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
       event: `Approval requested for ${row.match.kind} on ${row.match.target} by ${row.actor}. Read the exact act with ${tool} (id ${row.id}).` }, at);
   }
 
-  const repeat = (id: string) => `Repeat the original call exactly once. If its arguments are not in context, read ${tool} with id ${id}.`;
-
   function result(row: HeldAct): Result {
     const { id, state, approver } = row;
-    const next = state === "approved" ? repeat(id)
+    const next = state === "approved" || state === "declined" ? exactDecision(row.match, state === "approved")
       : pending(row) && approver === "user" ? `Wait for the user to choose ${RUN_ONCE} in ${cardThread(row) ?? "the Keeper thread"}.`
       : pending(row) ? `Wait for ${readSlot(db, approver as QuestId)?.threadId ?? "the Keeper"} to decide ${id}.`
       : `Leave the original call stopped (${state}).`;
@@ -150,14 +148,12 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
         text: decision === "approve" ? RUN_ONCE : "Decline", option: decision === "approve" ? 1 : 2,
         ...((note || message) && { note: note ?? message?.value.text }) }, false);
     }
-    const subject = actCardDetails(row).summary ?? `${row.match.kind} on ${row.match.target}`;
-    const outcome = state === "approved" ? `Approved once: ${subject}\n${repeat(row.id)}`
-      : `Declined: ${subject}\nLeave the original call stopped. Act ID: ${row.id}.`;
+    const outcome = exactDecision(row.match, state === "approved");
     if (wake) enqueueWake(db, { id: `held-decision:${row.id}`, questId: row.questId, threadId: row.actor, kind: "held-decision",
-      event: outcome + (note ? `\nNote: ${note}` : "") }, at);
+      event: outcome + (note ? `\nNote: ${note}` : "") + `\nAct ID: ${row.id}.` }, at);
     if (row.cardThread && row.cardThread !== row.actor && issuer === null) {
       enqueueWake(db, { id: `held-decision:${row.id}:keeper`, questId: row.questId, kind: "held-decision",
-        event: `The user ${state === "approved" ? "approved once" : "declined"}: ${subject}\nAct ID: ${row.id}. Acting thread: ${row.actor}.${note ? `\nNote: ${note}` : ""}` }, at);
+        event: `The user ${state === "approved" ? "approved once" : "declined"} the worker’s call: ${exact(row)} (in ${row.match.act.cwd}).${note ? `\nNote: ${note}` : ""}\nAct ID: ${row.id}. Acting thread: ${row.actor}.` }, at);
     }
     return readHeld(db, row.id)!;
   }

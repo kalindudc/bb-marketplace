@@ -6,7 +6,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, memberNameLengthIssue, sameSetting, settingChange, settingKeys,
   type SettingChange, type SettingValue, type Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
-import { completeSetup, isSetupThread } from "../../store/setup.ts";
+import { completeSetup, isSetupThread, recordSetupApplied } from "../../store/setup.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import type { historyRow } from "../../core/settings-rpc.ts";
 import { z } from "zod";
@@ -201,7 +201,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       const label = spendSetting.key === "spendCapPerQuestUsd" ? "spend cap" : "cost source plugin";
       throw new SettingsRefusal(`Only you can change the ${label}. Run this outside an agent thread.`);
     }
-    if ((threadId || draft) && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
+    const inSetup = threadId !== null && isSetupThread(db, threadId);
+    if (inSetup || (threadId || draft) && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
       const { id } = queue(changes, threadId);
       return { changed: draft ? [] : changes, confirmation: id };
     }
@@ -214,7 +215,6 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       apply(changes, threadId, false, false, !!draft);
       applied?.(changes, nextValues(changes));
       if (importedByUser) completeSetup(db, "import", now());
-      else if (threadId && isSetupThread(db, threadId)) completeSetup(db, "settings", now());
     }).immediate();
     updateValues(changes);
     changed();
@@ -252,7 +252,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
           pin?.();
           apply(changes, pending.threadId, true, false, pending.threadId === null);
           applied?.(changes, nextValues(changes));
-          if (pending.threadId && isSetupThread(db, pending.threadId)) completeSetup(db, "confirmation", now());
+          if (pending.threadId) recordSetupApplied(db, pending.threadId, changes.map(change => change.key));
         }
         closeCard(pending, stale ? "stale" : approve ? "applied" : "declined");
         if (pending.messageId && pending.threadId) recordReceipt(db, { key: `settings:${id}`, threadId: pending.threadId, messageId: pending.messageId, at: now(),

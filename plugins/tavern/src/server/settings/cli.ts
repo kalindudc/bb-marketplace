@@ -118,12 +118,12 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
       },
     }),
     "settings import": cliCommand({
-      summary: "Preview a TOML import; --apply saves the displayed changes",
+      summary: "Preview a TOML import; in setup --apply opens the review card",
       options: {
         file: { type: "string", description: "Read this TOML file" },
         host: hostOpt,
         toml: { type: "string", description: "Read this TOML text instead of a file" },
-        apply: { type: "boolean", description: "Save the changes, or queue an agent trust change for confirmation" },
+        apply: { type: "boolean", description: "Save or open a confirmation card for setup and agent trust changes" },
       },
       async run({ options }, ctx) {
         if ((options.file === undefined) === (options.toml === undefined)) throw new PluginCliError("Choose either --file or --toml.");

@@ -53,7 +53,7 @@ import { registerSurfacesRpc } from "./src/server/surfaces-rpc.ts";
 import { registerThreadRpc } from "./src/server/thread-surfaces.ts";
 import { observeReceiptTurns, recordReceipt } from "./src/server/receipts.ts";
 import { transcriptTag } from "./src/core/thread-rpc.ts";
-import { setupHoldTag } from "./src/core/setup-rpc.ts";
+import { SETUP_TAG, setupHoldTag } from "./src/core/setup-rpc.ts";
 import { mayNotify } from "./src/core/notifications.ts";
 import { createSetup } from "./src/server/setup.ts";
 import { deliverSetupAnswers } from "./src/server/setup-answers.ts";
@@ -93,16 +93,17 @@ export function registerTavern(
   const setup = createSetup(bb, db, (): Readonly<Settings> => settings.read());
   const setupHolds = createSetupHolds(db, dataDir, {
     warn, opened: threadId => notify(threadId, "Open the Tavern setup thread to review the held act."),
-    changed: threadId => bb.rpc.experimental_invalidate([setupHoldTag(threadId)]),
+    changed: threadId => bb.rpc.experimental_invalidate([SETUP_TAG, setupHoldTag(threadId)]),
   });
   const pins = ravenPins(bb, db);
   const noteCommand = notesCommand(bb, db);
   const forges = createForgeService(bb, db);
   const probes = createProbes(bb, db, (): Readonly<Settings> => settings.read(), Date.now, identity);
+  const review = reviewPrograms(bb, db, pins, forges, noteCommand);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
     threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, {
       keys: programKeys,
-      review: reviewPrograms(bb, db, pins, forges, noteCommand),
+      review,
       async prepare(changes, next, reviewed) {
         const prepared = await Promise.all([
           pins.prepare(changes, next, reviewed), forges.prepare(changes, next, reviewed), probes.prepare(changes, next, reviewed),
@@ -184,7 +185,7 @@ export function registerTavern(
       if (!signal.aborted) warn(`Tavern could not poll forges (${(error as Error)?.name ?? "error"})`);
     }
   }, signal) });
-  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller, spend, setup);
+  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller, spend, setup, review);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal), Date.now, spend);
   registerJournalRpc(bb, journal);

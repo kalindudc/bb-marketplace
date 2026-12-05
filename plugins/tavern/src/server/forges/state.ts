@@ -11,6 +11,7 @@ import type { Database } from "../../store/db.ts";
 import { readAsk } from "../../store/asks.ts";
 import { knownGitHubDeployments } from "../../store/deploys.ts";
 import { readHeld } from "../../store/held-acts.ts";
+import { isSetupThread } from "../../store/setup.ts";
 import { inspectProgram, inspectReviewedProgram, programRoots, runProgram, type ReviewedPins } from "../ravens/program.ts";
 import { SettingsRefusal } from "../settings/store.ts";
 
@@ -386,7 +387,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       positionals: [{ name: "forge", description: "Forge adapter id", required: true },
         { name: "url", description: "Qualified HTTPS change URL", required: true }],
       async run({ positionals: { forge, url } }, { cwd, signal, threadId }) {
-        if (threadId) throw new PluginCliError("Run this forge check outside an agent thread.");
+        if (threadId && !isSetupThread(db, threadId)) throw new PluginCliError("Run this forge check outside an agent thread or from Tavern setup.");
         try {
           urlParts(adapterFor(forge, settings()), url);
           const result = await state(forge, { cwd: cwd ?? homedir(), selector: url }, settings, signal);

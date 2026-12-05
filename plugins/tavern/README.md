@@ -30,7 +30,7 @@ You need:
 
 Tavern installs its Pi guard on bb’s primary host by itself. macOS and Linux are supported; Windows is untested.
 
-In the Common room or Tavern Settings, choose **Set up with an agent** to review your choices before applying them, or import a TOML file you already have. Setup is optional. See [Set up Tavern](docs/setup.md).
+In the Common room or Tavern Settings, choose **Set up with an agent** to review your choices on one settings card and follow progress in the Common room, or import a TOML file you already have. Setup is optional. See [Set up Tavern](docs/setup.md).
 
 ## Your first quest
 

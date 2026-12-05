@@ -189,7 +189,9 @@ it("the user's decision and note on a worker's exact act reach the worker and wa
   const rows = db.prepare("SELECT kind, target_thread_id AS target, payload FROM outbox").all() as { kind: string; target: string | null; payload: string }[];
   expect(rows.map(({ kind, target }) => [kind, target])).toEqual([["held-decision", worker], ["held-decision", null]]);
   expect(rows.map(({ payload }) => payload)).toEqual([
-    expect.stringMatching(/^Approved once: kubectl apply · production-east[^\n]*\nRepeat the original call exactly once\.[\s\S]*Note: Roll it back/),
-    expect.stringMatching(/^The user approved once: kubectl apply · production-east[^\n]*\nAct ID: [\s\S]*Note: Roll it back/),
+    expect.stringContaining(`Approved once: \`${prodA}\` `),
+    expect.stringContaining(`The user approved once the worker’s call: ${prodA} `),
   ]);
+  expect(rows.every(({ payload }) => payload.includes("Note: Roll it back if the canary fails."))).toBe(true);
+  expect(rows[1].payload).not.toContain("Repeat the original call");
 });

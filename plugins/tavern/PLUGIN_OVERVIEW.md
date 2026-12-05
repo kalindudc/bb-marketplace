@@ -10,7 +10,7 @@ Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, 
 
 ## Asks and the journal
 
-An ask shows options, a recommendation and space for your own words. Answer related questions on one card and submit once. The first answer wins. **Answer ask** opens the card. Tavern tells the requester when a card fails or a settings change is applied, declined or stale. Tavern remembers your page, folds and scroll. An archived Keeper isn't blocked: replace it or drop the quest. Every thread gets a journal for steps, blockers and evidence.
+Answer related questions on one card and submit once. The first answer wins. Tavern tells the requester what happened, including if a card action failed. It remembers your page, folds and scroll. Every thread gets a journal for steps, blockers and evidence.
 
 ## Safety
 
@@ -20,7 +20,7 @@ On local Pi threads, the guard holds sends as you, production and Terraform stat
 
 ## Settings and ravens
 
-Choose **Set up with an agent** in the Common room or Settings to review your settings as TOML. Or import a file or keep the defaults.
+Choose **Set up with an agent** in the Common room or Settings. Answer the setup questions, review changes on one settings card, and see the read-back results in the Common room. Or import a TOML file or keep the defaults.
 
 Settings have sections, search, a history, and TOML export and import for your dotfiles. Trust changes wait on one confirmation. Agents can withdraw or replace their own pending request, not someone else's.
 

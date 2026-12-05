@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { decisionActionLabel, decisionsRpc, type DecisionFailure } from "../core/decisions-rpc.ts";
+import type { HeldMatch } from "../core/held-acts.ts";
 import type { Settings } from "../core/settings.ts";
 import { withinBytes } from "../core/text.ts";
 import { latestHeldAsk, readAsk } from "../store/asks.ts";
@@ -11,6 +12,7 @@ import { setupAsk } from "../store/setup-asks.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readQuest } from "../store/quests.ts";
 import { sendAgentMessage } from "./agent-message.ts";
+import { exact, exactDecision } from "./guard/card-reply.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { staleSettingsReason } from "./settings/store.ts";
 
@@ -45,8 +47,8 @@ export function registerDecisionNotices(bb: BbPluginApi, db: Database, settings:
       'pending' AS state FROM settings_pending WHERE id = ?
     UNION ALL SELECT thread_id, keys, state FROM settings_decided WHERE id = ?
   `);
-  const setupCard = db.prepare<[string], { threadId: string; state: "waiting" | "approved" | "declined" }>(
-    "SELECT thread_id AS threadId, state FROM setup_holds WHERE id = ?",
+  const setupCard = db.prepare<[string], { threadId: string; state: "waiting" | "approved" | "declined"; act: string }>(
+    "SELECT thread_id AS threadId, state, exact_act AS act FROM setup_holds WHERE id = ?",
   );
   const purge = db.prepare("DELETE FROM decision_failure_reports WHERE at <= ?");
   const claim = db.prepare("INSERT INTO decision_failure_reports (fingerprint, at) VALUES (?, ?) ON CONFLICT DO NOTHING");
@@ -82,7 +84,7 @@ export function registerDecisionNotices(bb: BbPluginApi, db: Database, settings:
     }
     if (kind === "setup") {
       const row = setupCard.get(id);
-      if (row) return { threadId: row.threadId, subject: `setup hold ${id}`, pending: row.state === "waiting", state: row.state };
+      if (row) return { threadId: row.threadId, subject: `held setup call (${exact({ match: JSON.parse(row.act) as HeldMatch })})`, pending: row.state === "waiting", state: row.state };
       return;
     }
     const ask = readAsk(db, id);
@@ -134,9 +136,8 @@ export function registerDecisionNotices(bb: BbPluginApi, db: Database, settings:
       await outcome(`settings-outcome:${id}`, card.threadId, text);
     },
     async setupOutcome(id: string, threadId: string, approved: boolean) {
-      await outcome(`setup-outcome:${id}`, threadId, approved
-        ? `The user approved your setup hold ${id} once. Repeat the original act exactly once.`
-        : `The user declined your setup hold ${id}. Leave the original act stopped.`);
+      const row = setupCard.get(id);
+      if (row?.threadId === threadId) await outcome(`setup-outcome:${id}`, threadId, exactDecision(JSON.parse(row.act) as HeldMatch, approved));
     },
   };
 }

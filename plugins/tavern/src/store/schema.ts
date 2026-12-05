@@ -614,4 +614,6 @@ export const MIGRATIONS = [
   );
   CREATE INDEX setup_asks_thread ON setup_asks(thread_id, created_at);
   CREATE INDEX setup_asks_delivery ON setup_asks(created_at) WHERE answer IS NOT NULL AND delivered_at IS NULL;`,
+  `ALTER TABLE setup_threads ADD COLUMN applied_settings TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE setup_threads ADD COLUMN read_back TEXT;`,
 ] as const;

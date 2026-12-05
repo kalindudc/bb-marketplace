@@ -1,9 +1,21 @@
+import { replayInvocation, type HeldMatch } from "../../core/held-acts.ts";
 import { productionDetails } from "../../core/matcher.ts";
 import { GRANT_MS } from "../../store/grants.ts";
 import type { HeldAct } from "../../store/held-acts.ts";
 
 export const exact = ({ match }: Pick<HeldAct, "match">) => match.shell?.source ?? (match.act.type === "tool"
   ? `${match.act.toolName} ${JSON.stringify(match.act.input)}` : match.act.source);
+
+export function exactDecision(match: HeldMatch, approved: boolean) {
+  const { cwd } = replayInvocation(match);
+  const command = exact({ match });
+  const width = Array.from(command.matchAll(/`+/g)).reduce((max, [run]) => Math.max(max, run.length + 1), 1);
+  const fence = "`".repeat(width);
+  const shown = command.includes("\n") ? `\n${"`".repeat(Math.max(3, width))}\n${command}\n${"`".repeat(Math.max(3, width))}\n`
+    : command.startsWith("`") || command.endsWith("`") ? `${fence} ${command} ${fence}` : `${fence}${command}${fence}`;
+  return approved ? `Approved once: ${shown} (in ${cwd}).\nRepeat the original call exactly once, as written.`
+    : `Declined: ${shown} (in ${cwd}). Leave this call stopped.`;
+}
 
 export function actCardDetails(row: HeldAct) {
   const production = row.match.kind === "production";

@@ -30,6 +30,13 @@ const context: MatchContext = {
   },
 };
 
+it("does not confuse names in a literal loop header with executed commands", () => {
+  const header = 'for c in gh glab forge-cli git kubectl helper; do ';
+  expect(matchCommand(header + 'command -v "$c" || echo "not found"; done', context)).toEqual({ kind: "none" });
+  expect(matchCommand(header + 'kubectl --context production apply -f fixture; done', context).kind).toBe("production");
+  expect(matchCommand('for c in "$(kubectl --context production apply -f fixture)"; do echo "$c"; done', context).kind).toBe("production");
+});
+
 // These are inert strings. The matcher cannot see inside script files or encoded commands.
 const held = [
   ...[

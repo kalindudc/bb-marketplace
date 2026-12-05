@@ -4,7 +4,7 @@ import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { deriveQuestName, questSlug } from "../../src/core/quest-name.ts";
 import { MIGRATIONS } from "../../src/store/schema.ts";
-import { setupStatus } from "../../src/store/setup.ts";
+import { beginSetup, setupStatus } from "../../src/store/setup.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { createSetupHolds } from "../../src/server/guard/setup-holds.ts";
 import { claimGrant, grantDirectory, recordGuardCall } from "../../src/guard/grants-file.ts";
@@ -105,8 +105,8 @@ it("sets up the same user-only hold for children and grandchildren of setup", as
   expect(claimGrant(dir, grandchild.id, match.act.digest)).toBe(id);
 }));
 
-it("hides setup only after a successful setup write, a confirmed setup import or an explicit user import", async () => fixture(async ({ db, harness }) => {
-  db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(actor.threadId, 10);
+it("preserves a dismissed setup when other threads write, then records its own confirmation", async () => fixture(async ({ db, harness }) => {
+  beginSetup(db, actor.threadId, 10);
   await harness.behavior.callRpc("setup.notNow", {});
   expect(setupStatus(db)).toMatchObject({ state: "not-now" });
   const importFrom = (toml: string, apply: boolean, ctx = actor) =>
@@ -119,6 +119,10 @@ it("hides setup only after a successful setup write, a confirmed setup import or
   expect(request.applied).toBe(false);
   expect(setupStatus(db).state).toBe("not-now");
   await harness.behavior.callRpc("settings.answer", { id: request.confirmation, version: 1, answer: { action: "approve" } });
+  expect(setupStatus(db)).toMatchObject({ state: "not-now", progress: { stage: "applied" } });
+  expect((await harness.behavior.runCli([
+    "setup", "finish", "--settings", "Verified.", "--forges", "Skipped.", "--placement", "Skipped.",
+  ], actor)).exitCode).toBe(0);
   expect(setupStatus(db)).toMatchObject({ state: "done", method: "confirmation" });
   await harness.behavior.callRpc("setup.notNow", {});
   expect(setupStatus(db).state).toBe("done");
@@ -134,12 +138,43 @@ it("does not serialize setup state in TOML; an explicit user import can finish s
   expect(exported).not.toMatch(/in-progress|not-started|threadId/);
 }));
 
-it("marks a directly applied setup-thread change done, but not a no-op", async () => fixture(async ({ db, harness }) => {
-  db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(actor.threadId, 10);
-  await harness.behavior.runCli(["settings", "reset", "houseRules"], actor);
-  expect(setupStatus(db).state).toBe("not-started");
-  await harness.behavior.runCli(["settings", "set", "houseRules=Use the notes tool."], actor);
-  expect(setupStatus(db)).toMatchObject({ state: "done", method: "settings" });
+it("previews ordinary setup changes on one card, replaces the card and records applied settings plus read-back", async () => fixture(async ({ db, harness }) => {
+  beginSetup(db, actor.threadId, 10);
+  expect(setupStatus(db).progress).toMatchObject({ stage: "reading", changed: [] });
+  const open = (toml: string) => harness.behavior.runCli(["settings", "import", "--toml", toml, "--apply"], actor);
+  const first = JSON.parse((await open(plain)).stdout!);
+  expect(first).toMatchObject({ applied: false, confirmation: expect.any(String) });
+  expect(setupStatus(db).progress?.stage).toBe("preview");
+  const finish = (ctx?: { threadId: string }) => harness.behavior.runCli([
+    "setup", "finish", "--settings", "The house rules match.", "--forges", "No forge selected.", "--placement", "Local only.",
+  ], ctx);
+  expect((await finish(actor)).exitCode).toBe(1);
+  const second = JSON.parse((await open(plain.replace("notes tool", "project notes"))).stdout!);
+  expect(second.confirmation).not.toBe(first.confirmation);
+  expect(await harness.behavior.callRpc("settings.pending", { threadId: actor.threadId })).toMatchObject([
+    { id: second.confirmation, changes: [{ key: "houseRules", before: "", after: "Use the project notes." }] },
+  ]);
+  const get = async () => JSON.parse((await harness.behavior.runCli(["settings", "get", "houseRules"])).stdout!);
+  expect(await get()).toBe("");
+  await harness.behavior.callRpc("settings.answer", { id: second.confirmation, version: 1, answer: { action: "approve" } });
+  expect(await get()).toBe("Use the project notes.");
+  expect(setupStatus(db).progress).toMatchObject({ stage: "applied", changed: ["House rules"] });
+  expect((await finish({ threadId: "thr_other" })).exitCode).toBe(1);
+  expect((await finish(actor)).exitCode).toBe(0);
+  expect(setupStatus(db)).toMatchObject({ state: "done", method: "confirmation",
+    progress: { stage: "done", changed: ["House rules"], checks: { settings: "The house rules match.", forges: "No forge selected.", placement: "Local only." } } });
+}));
+
+it("finishes with nothing changed when the setup card is declined", async () => fixture(async ({ db, harness }) => {
+  beginSetup(db, actor.threadId, 10);
+  const cmd = await harness.behavior.runCli(["settings", "import", "--toml", plain, "--apply"], actor);
+  const { confirmation } = JSON.parse(cmd.stdout!);
+  await harness.behavior.callRpc("settings.answer", { id: confirmation, version: 1, answer: { action: "decline" } });
+  expect(setupStatus(db).progress).toMatchObject({ stage: "reading", outcome: "declined" });
+  expect((await harness.behavior.runCli([
+    "setup", "finish", "--settings", "Kept the current choices.", "--forges", "No forge selected.", "--placement", "Local only.",
+  ], actor)).exitCode).toBe(0);
+  expect(setupStatus(db).progress).toMatchObject({ stage: "done", changed: [] });
 }));
 
 it("a setup hold opens only in setup, even with a home Keeper, and its grant is exact and single use", async () => fixture(async ({ bb, db }) => {
@@ -166,6 +201,32 @@ it("a setup hold opens only in setup, even with a home Keeper, and its grant is 
   expect(claimGrant(dir, actor.threadId, match.act.digest)).toBe(id);
   expect(claimGrant(dir, actor.threadId, match.act.digest)).toBeUndefined();
   expect(() => holds.answer(actor.threadId, id, true)).toThrow(/no longer open/i);
+}));
+
+it.each(["single", "batch"])("shows a pending %s setup ask and refuses to finish until it is answered", async kind => fixture(async ({ db, harness }) => {
+  beginSetup(db, actor.threadId, Date.now());
+  harness.sdk.stub("threads.get", async () => makeThreadResponse({ id: actor.threadId, environmentId: null }));
+  harness.sdk.stub("system.config", async () => ({ primaryHostId: "host_main" }) as never);
+  const options = [{ label: "Keep all", detail: "Run the read-back checks." }];
+  const single = { question: "Keep your current setup?", why: "Keep the current choices.", meanwhile: "No settings will change.", options, recommendation: 1 };
+  const draft = kind === "single" ? single
+    : { questions: [{ header: "House rules", question: "Keep the house rules?", options, recommendation: 1 }] };
+  harness.sdk.stub("files.read", async () => ({ contentEncoding: "utf8", content: JSON.stringify(draft) }) as never);
+  const open = await harness.behavior.runCli(["setup", "ask", "--file", "/tmp/setup.json"], actor);
+  expect(open.exitCode).toBe(0);
+  const [ask] = await harness.behavior.callRpc("ask.list", {}) as { id: string; version: number }[];
+  const finish = () => harness.behavior.runCli([
+    "setup", "finish", "--settings", "Current choices match.", "--forges", "No selected forge.", "--placement", "Local only.",
+  ], actor);
+  expect(JSON.parse((await harness.behavior.runCli(["setup", "status"])).stdout!)).toMatchObject({ progress: { stage: "asking" } });
+  expect(await harness.behavior.callRpc("setup.status", {})).toMatchObject({ progress: { stage: "asking" } });
+  expect((await finish()).exitCode).toBe(1);
+  const answer = { action: "option", option: 1 };
+  await harness.behavior.callRpc("ask.answer", { id: ask.id, version: ask.version, answer: kind === "single" ? answer : { action: "batch", answers: [answer] } });
+  expect(setupStatus(db).progress?.stage).toBe("reading");
+  expect(db.prepare("SELECT count(*) FROM settings_pending").pluck().get()).toBe(0);
+  expect((await finish()).exitCode).toBe(0);
+  expect(setupStatus(db).progress).toMatchObject({ stage: "done", changed: [], checks: { settings: "Current choices match." } });
 }));
 
 it("on upgrade pins only omitted nonblank defaults once, leaving fresh defaults and existing overrides alone", async () => {

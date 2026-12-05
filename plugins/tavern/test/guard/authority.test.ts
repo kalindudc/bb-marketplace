@@ -205,7 +205,8 @@ it("checks a quest Keeper’s holds at home without letting either Keeper approv
     expect(() => authority.decide(keeper, held.id, "approve", "No")).toThrow(/assigned approver/);
     const approved = authority.decide(home, held.id, "approve", "Checked exact fixture target");
     expect(approved.state).toBe("approved");
-    expect(approved.next).toContain(`read lab_grant with id ${held.id}`);
+    expect(approved.next).toContain(command);
+    expect(approved.next).toContain(fixture.repo.cwd);
     const { invocation } = JSON.parse(authority.inspect(keeper, held.id));
     expect(invocation).toEqual({ toolName: "bash", cwd: fixture.repo.cwd, input: { command } });
     expect(call(keeper, invocation.input.command).output).toBeUndefined();

@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- The Common room shows setup progress, pending decisions and the read-back results. Discovery checks tools and providers without agent shell probes. Review all setup changes on one settings card, and see the exact call when you approve or decline a hold.
 - Keepers, workers and setup can put several questions on one card. Step through, skip or write an answer, then review and submit once. Raven chats offer the questions in order, and you can finish the card in Tavern.
 - The Home Keeper page folds completed and dropped work under Done. Intake shows five recent items by default, with two-line previews and an Earlier fold for the rest. Adjust the count with Intake items shown in Settings.
 - Read a quest’s outcome, past decisions and full recorded history on its page, even after marking new entries read. The Quest tab keeps the same outcome and decisions close to the thread.
@@ -21,7 +22,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Set the charter size and consecutive probe failures under Outposts, and the setup reuse window under Setup.
 - Probe ticks no longer use the outpost Keeper's personal wake allowance. Tavern logs a probe's first skipped run after it loses approval and shows why an approved outpost change couldn't apply.
 - The Pi guard protects pinned program files, and setup descendants send held acts straight to you.
-- Start an optional setup interview from the Common room, Settings or terminal. Review your choices as TOML before applying them. New installs use Pi’s model and reasoning defaults; existing installs keep their current choices.
+- Start an optional setup interview from the Common room, Settings or terminal. Fresh settings use Pi’s model and reasoning defaults; existing installs keep their current choices.
 - A replacement Keeper gets a fresh name. The ledger shows who took over and why, and former Keeper threads keep their names.
 - Edit the name list for each member class in Settings or TOML. Removing a name affects future draws, not existing members.
 - Set an optional spend cap for a quest. At the cap, wakes, ticks and hires wait while running turns and event recording continue. Raise the cap from the ask card to resume waiting work.
