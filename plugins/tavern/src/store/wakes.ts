@@ -20,8 +20,9 @@ const fields = `id, quest_id AS questId, owner_thread_id AS ownerThreadId, kind,
   matched_at AS matchedAt, fire_count AS fireCount, last_fired_at AS lastFiredAt, delivery_id AS deliveryId`;
 const active = "state IN ('scheduled', 'fired')";
 const byOwner = "quest_id = ? AND owner_thread_id IS ?";
+const userSchedules = "id NOT LIKE 'round:%' AND id NOT LIKE 'probe:%'";
 const order = "ORDER BY next_at, rowid";
-type Filter = { questId?: QuestId; ownerThreadId?: ThreadId | null; id?: string };
+type Filter = { questId?: QuestId; ownerThreadId?: ThreadId | null; id?: string; memberOnly?: boolean };
 function scope(filter: Filter) {
   const clauses: string[] = [], args: (string | null)[] = [];
   for (const [key, column] of [["questId", "quest_id"], ["ownerThreadId", "owner_thread_id"], ["id", "id"]] as const) {
@@ -30,7 +31,7 @@ function scope(filter: Filter) {
       args.push(filter[key]);
     }
   }
-  return { sql: [active, ...clauses].join(" AND "), args };
+  return { sql: [active, ...(filter.memberOnly ? [userSchedules] : []), ...clauses].join(" AND "), args };
 }
 
 export function listWakes(db: Database, filter: Filter, offset: number, size: number) {
@@ -86,7 +87,10 @@ export function dueWakes(db: Database, at: number) {
         AND h.at <= wakes.deadline AND h.kind = json_extract(wakes.condition, '$.is'))
   `).run(at, at);
   return db.prepare<[number], StoredWake>(
-    `SELECT ${fields} FROM wakes WHERE state = 'scheduled' AND next_at <= ? ${order}`,
+    `SELECT ${fields} FROM wakes WHERE state = 'scheduled' AND next_at <= ?
+      AND (id NOT LIKE 'round:%' OR NOT EXISTS (
+        SELECT 1 FROM outbox o WHERE o.target_thread_id = wakes.owner_thread_id AND o.kind = 'tell' AND o.state = 'pending'
+      )) ${order}`,
   ).all(at).map(decode);
 }
 
@@ -103,15 +107,30 @@ export function enqueueScheduledWake(db: Database, id: string, at: number): void
       if (pending) return;
     }
     const number = row.fireCount + 1;
-    const deliveryId = `wake:${id}:${number}`;
+    const deliveryId = `wake:${id}:${number}${id.startsWith("round:") ? `:${row.nextAt}` : ""}`;
     enqueueWake(db, { id: deliveryId, questId: row.questId, threadId: row.ownerThreadId ?? undefined, kind: "wake",
       event: wakeText(id, number, row.note, row.createdAt, row.kind === "condition" && row.matchedAt === null) }, at);
     db.prepare("UPDATE wakes SET state = 'fired', delivery_id = ? WHERE id = ?").run(deliveryId, id);
   }).immediate();
 }
 
-export function tickDeadline(db: Database, deliveryId: string): number | undefined {
-  return db.prepare<[string], number>("SELECT deadline FROM wakes WHERE delivery_id = ? AND kind = 'tick'").pluck().get(deliveryId);
+export function scheduledTick(db: Database, deliveryId: string) {
+  return db.prepare<[string], { deadline: number | null }>(
+    "SELECT deadline FROM wakes WHERE delivery_id = ? AND kind = 'tick'",
+  ).get(deliveryId);
+}
+
+export function finishProbeTick(db: Database, id: string, at: number, intervalMs: number) {
+  db.prepare(`UPDATE wakes SET fire_count = fire_count + 1, last_fired_at = ?, next_at = ?, interval_ms = ?
+    WHERE id = ? AND state = 'scheduled'`).run(at, at + intervalMs, intervalMs, id);
+}
+
+export function deferRoundForTell(db: Database, threadId: ThreadId, at: number) {
+  const id = `round:${threadId}`;
+  db.prepare(`UPDATE outbox SET state = 'cancelled' WHERE state = 'pending'
+    AND id = (SELECT delivery_id FROM wakes WHERE id = ? AND state = 'fired')`).run(id);
+  db.prepare(`UPDATE wakes SET state = 'scheduled', delivery_id = NULL, next_at = ? + interval_ms
+    WHERE id = ? AND state IN ('scheduled', 'fired')`).run(at, id);
 }
 
 export function finishScheduledWake(db: Database, deliveryId: string, delivered: boolean, at: number): void {
@@ -125,7 +144,7 @@ export function finishScheduledWake(db: Database, deliveryId: string, delivered:
   }
   const nextAt = at + (row.intervalMs ?? 0);
   const remaining = row.remaining === null ? null : row.remaining - 1;
-  const again = row.kind === "tick" && remaining !== 0 && nextAt <= row.deadline!;
+  const again = row.kind === "tick" && remaining !== 0 && (row.deadline === null || nextAt <= row.deadline);
   db.prepare(`UPDATE wakes SET state = ?, fire_count = fire_count + 1, last_fired_at = ?, remaining = ?,
     next_at = ?, delivery_id = NULL WHERE id = ?`).run(again ? "scheduled" : "done", at, remaining, again ? nextAt : row.nextAt, row.id);
   appendHistory(db, { questId: row.questId, at, kind: "wake-fired",
@@ -159,7 +178,7 @@ export function cancelWakes(db: Database, filter: { questId: QuestId; ownerThrea
 }
 
 export function cancelOwnedWake(db: Database, owner: WakeOwner, id: string, at: number) {
-  const { sql, args } = scope({ ...owner, id });
+  const { sql, args } = scope({ ...owner, id, memberOnly: true });
   return discard(db, sql, args, "cancelled", at, "cancelled by owner");
 }
 

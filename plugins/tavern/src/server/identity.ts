@@ -15,7 +15,7 @@ export type ThreadIdentity = KeeperIdentity | WorkerIdentity | DescendantIdentit
 function prepareIdentity(db: Database) {
   const holder = db.prepare<[ThreadId], KeeperIdentity>(`
     SELECT h.quest_id AS questId, q.kind AS questKind, 'keeper' AS job, h.revision, h.name,
-      CASE WHEN h.revision = s.revision AND h.ended_at IS NULL THEN 'current' ELSE 'fenced' END AS state
+      CASE WHEN q.retired_at IS NULL AND h.revision = s.revision AND h.ended_at IS NULL THEN 'current' ELSE 'fenced' END AS state
     FROM slot_holders h JOIN slots s USING (quest_id) JOIN quests q USING (quest_id)
     WHERE h.thread_id = ?
   `);
@@ -26,7 +26,7 @@ function prepareIdentity(db: Database) {
   `);
   const descendant = db.prepare<[ThreadId], DescendantIdentity>(`
     SELECT d.quest_id AS questId, q.kind AS questKind, 'descendant' AS job, d.root_thread_id AS rootThreadId,
-      CASE WHEN h.ended_at IS NOT NULL OR w.state = 'released' THEN 'fenced' ELSE 'current' END AS state
+      CASE WHEN q.retired_at IS NOT NULL OR h.ended_at IS NOT NULL OR w.state = 'released' THEN 'fenced' ELSE 'current' END AS state
     FROM guard_descendants d JOIN quests q USING (quest_id)
     LEFT JOIN slot_holders h ON h.thread_id = d.root_thread_id
     LEFT JOIN workers w ON w.thread_id = d.root_thread_id
@@ -59,6 +59,9 @@ export function resolveThreadIdentity(db: Database, threadId: ThreadId): ThreadI
 export function refuseFencedKeeper(db: Database, threadId: ThreadId): void {
   const owner = resolveThreadIdentity(db, threadId);
   if (owner?.job === "keeper" && owner.state === "fenced") {
+    if (db.prepare("SELECT retired_at FROM quests WHERE quest_id = ? AND retired_at IS NOT NULL").get(owner.questId)) {
+      throw new Error("This outpost has been retired.");
+    }
     throw new Error(`You no longer hold this quest. The current Keeper is ${readSlot(db, owner.questId)!.threadId}.`);
   }
 }

@@ -53,6 +53,7 @@ export const AGENT_BUDGET = {
   instructionFiles: {
     "src/agents/keeper.md": keeper.typeInstructions,
     "src/agents/home.md": roles.homeKeeper.homeInstructions,
+    "src/agents/outpost.md": 600,
     "src/agents/safe-change.md": keeper.safeChangeGuidance,
     "src/agents/worker.md": worker.typeInstructions,
     "src/agents/ranger.md": worker.jobInstructions,

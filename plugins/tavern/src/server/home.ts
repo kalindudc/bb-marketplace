@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { wakeEventBytes } from "../agents/wake.ts";
+import { parseCharterText } from "../core/charter.ts";
+import { ravenOutpostLookup } from "../store/probes.ts";
+import { checkCharterProbes } from "./probes.ts";
 import type { AskEffect } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { ledgerPage, LEDGER_PAGE_SIZE, type HomeLedgerSection } from "../core/ledger.ts";
@@ -104,8 +107,10 @@ export function createHome(
         ravenId: input.ravenId });
     }
     if (input.charter && !input.goal && !input.name && !input.outpostId && !input.ravenId) {
-      return propose(threadId, { kind: "open-outpost", projectId, charter: input.charter },
-        "Open this outpost?", input.charter, "Open it");
+      const charter = parseCharterText(input.charter);
+      checkCharterProbes(db, charter, settings());
+      return propose(threadId, { kind: "open-outpost", projectId, charter: JSON.stringify(charter) },
+        "Open this outpost?", JSON.stringify(charter, null, 2), "Open it");
     }
     throw new Error("Give a goal for a quest, or a charter for a proposed outpost.");
   }
@@ -128,13 +133,14 @@ export function createHome(
 
   async function tell(threadId: ThreadId, message: string, destination: QuestId | "home", replaceMe = false) {
     const from = db.transaction(() => {
-      const home = requireHome();
       const from = quests.keeperQuest(threadId);
-      const to = destination === "home" ? home.questId : destination;
-      if (destination === "home" ? from === home.questId : from !== home.questId || to === home.questId || replaceMe) {
-        throw new Error("Quest Keepers can tell the home; only the home Keeper can tell another quest.");
-      }
-      if (readQuest(db, to)?.state !== "open" || readQuest(db, from)?.state !== "open") throw new Error("Choose an open quest.");
+      const sender = readQuest(db, from);
+      const to = destination === "home" ? requireHome().questId : destination;
+      const target = readQuest(db, to);
+      const allowed = destination === "home" ? sender?.kind !== "home"
+        : !replaceMe && target?.kind !== "home" && (sender?.kind === "home" || sender?.kind === "outpost" && target?.outpostId === from);
+      if (!allowed) throw new Error("Keepers can tell home. Home can tell any quest; an outpost can tell its linked quests.");
+      if (target?.state !== "open" || sender?.state !== "open") throw new Error("Choose an open quest.");
       const event = `Keeper of ${from}${replaceMe ? " requests replacement and" : ""} says: ${message}`;
       requireBytes("Keeper tell", event, wakeEventBytes(identity, to, settings().wakeBytes));
       const at = now();
@@ -164,14 +170,17 @@ export function createHome(
           keeper: keeper.threadId, keeperName: keeper.name, state, whoseMove, openAsks, ...detail };
       }), offset, LEDGER_PAGE_SIZE);
     } else if (section === "ravens" && !target) {
-      const rows = pendingRavens(db, offset, LEDGER_PAGE_SIZE + 1).map(({ id, line, link }) => ({ id, line, link }));
+      const hints = ravenOutpostLookup(db);
+      const rows = pendingRavens(db, offset, LEDGER_PAGE_SIZE + 1).map(raven => ({
+        id: raven.id, line: raven.line, link: raven.link, possibleOutposts: hints(raven),
+      }));
       page = ledgerPage(rows, offset, LEDGER_PAGE_SIZE);
     } else if (section === "plan" || ((section === "held" || section === "wakes") && !target)) {
       page = readLedger(db, questId, section, offset);
     } else if (section === "notes") {
       page = ledgerPage(readPlan(db, questId).notes.slice(offset, offset + LEDGER_PAGE_SIZE + 1), offset, LEDGER_PAGE_SIZE);
     } else if (section === "charter" && quest.kind === "outpost") {
-      page = { charter: quest.mandate };
+      page = readLedger(db, questId, "charter", offset);
     } else {
       throw new Error("Read home standings, ravens, held acts or wakes, a quest plan or notes, or an outpost charter.");
     }
@@ -196,9 +205,10 @@ export function createHome(
         let applied = true;
         if (effect.kind === "open-outpost") {
           const alreadyOpened = db.prepare<[string], string>("SELECT quest_id FROM quests WHERE opening_ask_id = ?").pluck().get(ask.id);
-          target = alreadyOpened ?? (await quests.startManaged({ kind: "outpost", goal: effect.charter, projectId: effect.projectId,
+          const charter = parseCharterText(effect.charter);
+          target = alreadyOpened ?? (await quests.startManaged({ kind: "outpost", goal: charter.instructions, charter, projectId: effect.projectId,
             openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
-        } else if (effect.kind === "quest-close" || effect.kind === "auto-close" || effect.kind === "auto-close-criteria") {
+        } else if (effect.kind === "quest-close" || effect.kind === "auto-close" || effect.kind === "auto-close-criteria" || effect.kind === "outpost-charter") {
           target = ask.questId;
           applied = await quests.applyQuestEffect(ask);
         } else if (effect.kind === "replace-keeper") {

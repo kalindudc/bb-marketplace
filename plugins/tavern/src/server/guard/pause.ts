@@ -41,7 +41,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
       )
       SELECT thread_id AS threadId, quest_id AS questId FROM managed
       WHERE (? IS NULL OR quest_id = ?)
-      AND NOT (? AND quest_id IS NOT NULL AND quest_id IN (SELECT quest_id FROM quests WHERE state = 'closed'))
+      AND NOT (? AND quest_id IS NOT NULL AND quest_id IN (SELECT quest_id FROM quests WHERE state = 'closed' OR retired_at IS NOT NULL))
       AND (
         EXISTS (SELECT 1 FROM settings WHERE key = 'outbox.paused')
         OR quest_id IN (SELECT quest_id FROM quest_holds)

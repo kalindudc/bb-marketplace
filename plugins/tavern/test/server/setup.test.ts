@@ -140,7 +140,7 @@ it("on upgrade pins only omitted nonblank defaults once, leaving fresh defaults 
     const db = bb.storage.database();
     db.function("tavern_derive_quest_name", deriveQuestName);
     db.function("tavern_quest_slug", questSlug);
-    bb.storage.migrate(db, [...MIGRATIONS.slice(0, -1)]);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, 42)]);
     db.prepare("INSERT INTO settings_migrated VALUES (1)").run();
     db.prepare("INSERT INTO settings_values VALUES ('smithModel', ?), ('wardenReasoning', ?)").run('"fixture/smith"', '""');
     registerTavern(bb, TAVERN);

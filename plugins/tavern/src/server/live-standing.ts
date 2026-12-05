@@ -65,10 +65,12 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
     const { questId } = owner;
     const keeper = readSlot(db, questId)!;
     const isKeeper = owner.job === "keeper";
-    if (owner.state === "fenced") {
-      return isKeeper ? `You no longer hold this quest. The current Keeper is ${keeper.threadId}.` : undefined;
-    }
     const quest = readQuest(db, questId)!;
+    if (owner.state === "fenced") {
+      if (!isKeeper) return;
+      return quest.kind === "outpost" && quest.state === "closed"
+        ? "This outpost has been retired." : `You no longer hold this quest. The current Keeper is ${keeper.threadId}.`;
+    }
     const entries = journalOrder(journal.preview(threadId).entries);
     const at = now();
     const held = holds.all({ threadId, questId, keeper: Number(isKeeper), now: at, limit: LEDGER_PAGE_SIZE }).flatMap<Standing["held"][number]>(row => {

@@ -15,8 +15,10 @@ type NewQuest = Omit<Quest, "questId" | "state" | "outpostId" | "name" | "shortN
 
 export function createQuest(db: Database, { keeper, outpostId, projectId, openingAskId, ...definition }: NewQuest, at: number): Quest {
   return db.transaction(() => {
-    if (outpostId !== undefined && readQuest(db, outpostId)?.kind !== "outpost") {
-      throw new Error("The linked quest is not an outpost");
+    if (outpostId !== undefined) {
+      const outpost = readQuest(db, outpostId);
+      if (definition.kind !== "quest" || outpost?.kind !== "outpost") throw new Error("The linked quest is not an outpost");
+      if (outpost.state !== "open") throw new Error("The linked outpost is retired.");
     }
     const name = definition.name ?? deriveQuestName(definition.title);
     const shortName = definition.shortName ?? questSlug(name);
@@ -30,7 +32,9 @@ export function createQuest(db: Database, { keeper, outpostId, projectId, openin
   }).immediate();
 }
 
-const fields = "quest_id AS questId, kind, name, short_name AS shortName, title, mandate, outpost_id AS outpostId, state";
+const fields = `quest_id AS questId, kind, name, short_name AS shortName, title,
+  COALESCE(json_extract(outpost_charter, '$.instructions'), mandate) AS mandate, outpost_id AS outpostId,
+  CASE WHEN retired_at IS NOT NULL THEN 'closed' ELSE state END AS state`;
 
 export function readQuest(db: Database, questId: QuestId): Quest | undefined {
   return db.prepare<[QuestId], Quest>(`SELECT ${fields} FROM quests WHERE quest_id = ?`).get(questId);

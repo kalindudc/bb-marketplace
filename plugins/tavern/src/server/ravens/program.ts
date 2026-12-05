@@ -59,14 +59,16 @@ export function inspectProgram(path: string, blockedRoots: readonly string[]) {
 }
 
 type Run = { env?: Record<string, string>; text?: string; help?: boolean; signal?: AbortSignal;
-  namespace?: "TAVERN_RAVEN_" | "FORGE_"; cwd?: string };
+  namespace?: "TAVERN_RAVEN_" | "FORGE_" | "PROBE_"; cwd?: string };
 export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderrBytes }: Pick<RavenLimits, "commandTimeoutMs" | "outputBytes" | "stderrBytes">,
   { env: wire = {}, text, help, signal, namespace = "TAVERN_RAVEN_", cwd = homedir() }: Run = {}) {
   signal?.throwIfAborted();
   return new Promise<string>((resolve, reject) => {
     const detached = process.platform !== "win32";
-    const label = namespace === "FORGE_" ? "Forge" : "Raven";
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith(namespace)));
+    const probe = namespace === "PROBE_";
+    const label = probe ? "Probe" : namespace === "FORGE_" ? "Forge" : "Raven";
+    const env = probe ? { PATH: "/usr/bin:/bin", LANG: "C" }
+      : Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith(namespace)));
     for (const [key, value] of Object.entries(wire)) env[namespace + key] = value;
     const child = spawn(path, help ? ["--help"] : [], { cwd, env, detached, shell: false, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = [], errors: Buffer[] = [];

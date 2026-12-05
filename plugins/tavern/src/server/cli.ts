@@ -3,6 +3,7 @@ import type { QuestId } from "../core/ids.ts";
 import { autoClose } from "../core/work.ts";
 import { usd } from "../core/spend.ts";
 import type { Spend } from "./spend.ts";
+import { parseCharterText } from "../core/charter.ts";
 import { questName } from "../core/quest-name.ts";
 import type { Database } from "../store/db.ts";
 import { readQuest } from "../store/quests.ts";
@@ -198,18 +199,36 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
           thread: { type: "string", description: "Existing Pi thread ID to adopt, instead of spawning" },
           name: { type: "string", description: "Short quest name: plain words, at most 32 characters" },
           "auto-close": { type: "string", description: "Optional condition: all-done-when" },
+          outpost: { type: "boolean", description: "Start an outpost with standing instructions or a JSON charter" },
           json: { type: "boolean", description: "Return the quest and Keeper as JSON" },
         },
         async run({ positionals: { goal }, options }, context) {
           if (context.threadId) throw new PluginCliError("Start a quest from outside an agent thread.", { code: "forbidden" });
           const name = questName.optional().safeParse(options.name);
           if (!name.success) throw new PluginCliError(name.error.issues[0].message, { code: "invalid_name" });
-          const { quest, keeper } = await quests.start({
-            goal, name: name.data, autoClose: autoClose.optional().parse(options["auto-close"]), threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
-          });
+          const projectId = options.project ?? (options.thread ? undefined : context.projectId);
+          if (options.outpost && (!projectId || options.thread || options["auto-close"])) {
+            throw new PluginCliError("An outpost needs a project and a new Keeper, without auto-close.");
+          }
+          const charter = options.outpost ? parseCharterText(goal) : undefined;
+          const { quest, keeper } = charter
+            ? await quests.startManaged({ kind: "outpost", goal: charter.instructions, charter, name: name.data, projectId: projectId! })
+            : await quests.start({
+              goal, name: name.data, autoClose: autoClose.optional().parse(options["auto-close"]), threadId: options.thread, projectId,
+            });
           return { exitCode: 0, stdout: options.json ? JSON.stringify({ quest, keeper })
             : [`Started ${quest.name} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.`,
               ...(firstStartSetupHint(db) ? [setupHint] : [])].join("\n") };
+        },
+      }),
+      retire: cliCommand({
+        summary: "Retire an outpost and release its workers (user only)",
+        positionals: [{ name: "quest", description: "Outpost ID", required: true }],
+        async run({ positionals: { quest } }, { threadId }) {
+          if (threadId) throw new PluginCliError("Only you can retire an outpost.", { code: "forbidden" });
+          if (!/^qst_.+$/.test(quest)) throw new PluginCliError("Pass a Tavern outpost ID.", { code: "invalid_quest" });
+          await quests.retire(quest as QuestId);
+          return { exitCode: 0, stdout: `Retired outpost ${quest}.` };
         },
       }),
       "auto-close": cliCommand({

@@ -515,4 +515,22 @@ export const MIGRATIONS = [
       UNION ALL SELECT 'wardenModel', 'anthropic/claude-sonnet-5-5'
       UNION ALL SELECT 'wardenReasoning', 'high'
     ) WHERE EXISTS (SELECT 1 FROM settings_migrated);`,
+  `ALTER TABLE quests ADD COLUMN retired_at INTEGER CHECK (retired_at IS NULL OR kind = 'outpost');
+  ALTER TABLE quests ADD COLUMN outpost_charter TEXT CHECK (outpost_charter IS NULL OR kind = 'outpost');`,
+  `CREATE TABLE probe_pins (
+    path TEXT PRIMARY KEY NOT NULL,
+    sha256 TEXT NOT NULL,
+    mode INTEGER NOT NULL
+  );
+  CREATE TABLE probe_results (
+    id INTEGER PRIMARY KEY,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    path TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    observed TEXT CHECK (observed IN ('ok', 'warn', 'fail')),
+    status TEXT NOT NULL CHECK (status IN ('ok', 'warn', 'fail')),
+    failures INTEGER NOT NULL,
+    summary TEXT NOT NULL
+  );
+  CREATE INDEX probe_results_latest ON probe_results (quest_id, path, id DESC);`,
 ] as const;

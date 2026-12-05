@@ -4,6 +4,7 @@ import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
 import { listQuests, readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
+import { readCharter } from "./probes.ts";
 import { countPendingRavens, pendingRavens } from "./ravens.ts";
 import { independence } from "./verdicts.ts";
 import { listWakes } from "./wakes.ts";
@@ -11,7 +12,7 @@ import { workerBrief } from "./workers.ts";
 
 const openAsks = `FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
   WHERE a.quest_id = ? AND a.answer IS NULL AND a.withdrawn_reason IS NULL
-    AND EXISTS (SELECT 1 FROM quests q WHERE q.quest_id = a.quest_id AND q.state = 'open')
+    AND EXISTS (SELECT 1 FROM quests q WHERE q.quest_id = a.quest_id AND q.state = 'open' AND q.retired_at IS NULL)
     AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated'))`;
 
 const sections = {
@@ -21,7 +22,7 @@ const sections = {
     FROM asks WHERE quest_id = ? ORDER BY answer IS NOT NULL OR withdrawn_reason IS NOT NULL, rowid DESC`,
   held: `SELECT id, kind, target, actor_thread_id AS actorThreadId, approver, state, checked_by AS checkedBy, exact_act
     FROM held_acts WHERE quest_id = ? ORDER BY state NOT IN ('waiting', 'escalated'), rowid DESC`,
-  workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state
+  workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state, round_interval_ms AS roundIntervalMs
     FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
   verdicts: `SELECT id, checker_thread_id AS checkerThreadId, maker_thread_id AS makerThreadId, commit_sha AS "commit", tree_sha AS tree,
     checker_model_family AS checkerFamily, maker_model_family AS makerFamily, maker_confirmed AS makerConfirmed,
@@ -31,8 +32,9 @@ const sections = {
 } satisfies Record<Exclude<LedgerSection, "plan" | "wakes">, string>;
 
 export function readLedger(
-  db: Database, questId: QuestId, section: LedgerSection, offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
+  db: Database, questId: QuestId, section: LedgerSection | "charter", offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
 ) {
+  if (section === "charter") return { section, charter: readCharter(db, questId), changeCount: readPlan(db, questId).changeCount, items: [] };
   if (section === "wakes") {
     return { section, ...listWakes(db, { questId, ownerThreadId: worker }, offset, size) };
   }
@@ -67,7 +69,7 @@ export function readLedger(
   return { section, ...ledgerPage(rows, offset, size) };
 }
 
-export function readWorkerLedger(db: Database, threadId: ThreadId, questId: QuestId, section: LedgerSection, offset: number) {
+export function readWorkerLedger(db: Database, threadId: ThreadId, questId: QuestId, section: LedgerSection | "charter", offset: number) {
   if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes") {
     throw new Error("Workers can read their brief, plan, open asks, held acts and their wakes.");
   }

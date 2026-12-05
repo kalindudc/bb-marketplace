@@ -12,7 +12,9 @@ function endWorkerTurn(db: Database) {
   const idle = db.prepare<[ThreadId, number | null, number | null], { questId: QuestId; reported: number }>(`
     UPDATE worker_activity SET running_since = NULL WHERE thread_id = ? AND running_since IS NOT NULL
     AND (? IS NULL OR running_since = ?) RETURNING quest_id AS questId, reported`);
-  const running = db.prepare<[QuestId], unknown>("SELECT 1 FROM worker_activity WHERE quest_id = ? AND running_since IS NOT NULL LIMIT 1");
+  const running = db.prepare<[QuestId], unknown>(`SELECT 1 FROM worker_activity a JOIN workers w USING (thread_id)
+    WHERE a.quest_id = ? AND a.running_since IS NOT NULL AND w.round_interval_ms IS NULL LIMIT 1`);
+  const round = db.prepare<[ThreadId], number>("SELECT round_interval_ms FROM workers WHERE thread_id = ?").pluck();
   const pending = db.prepare<[QuestId, number], unknown>(
     "SELECT 1 FROM outbox WHERE quest_id = ? AND state = 'pending' AND not_before <= ? LIMIT 1",
   );
@@ -21,6 +23,10 @@ function endWorkerTurn(db: Database) {
     if (!ended) return;
     const { questId, reported } = ended;
     if (reported || deliveryHeld(db, questId) || readQuest(db, questId)?.state !== "open") return;
+    if (round.get(threadId) != null) {
+      appendHistory(db, { questId, at, kind: "worker-round-done", detail: { threadId } });
+      return;
+    }
     db.prepare("UPDATE worker_activity SET quiet_at = ? WHERE thread_id = ?").run(at, threadId);
     appendHistory(db, { questId, at, kind: "worker-quiet", detail: { threadId } });
     if (!running.get(questId) && !pending.get(questId, at)) {
@@ -56,7 +62,7 @@ async function reconcileWorkerTurns(
   const due = db.prepare<number[], { threadId: ThreadId; questId: QuestId; since: number }>(`
     SELECT a.thread_id AS threadId, a.quest_id AS questId, running_since AS since
     FROM worker_activity a JOIN quests q USING (quest_id)
-    WHERE q.state = 'open' AND ${longMs === null ? "running_since IS NOT NULL" : "long_noted = 0 AND running_since <= ?"}
+    WHERE q.state = 'open' AND q.retired_at IS NULL AND ${longMs === null ? "running_since IS NOT NULL" : "long_noted = 0 AND running_since <= ?"}
   `).all(...(longMs === null ? [] : [now - longMs]));
   const end = endWorkerTurn(db);
   const note = db.transaction(({ threadId, questId, since }: typeof due[number], threshold: number) => {

@@ -8,6 +8,7 @@ import { appendHistory } from "../../store/history.ts";
 import { enqueueWake } from "../../store/outbox.ts";
 import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
+import { ravenOutpostLookup } from "../../store/probes.ts";
 import { foundingRaven, insertRaven, readRaven, routeRaven, readReader, saveReader, setRavenAside, waitingRavens, type Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
@@ -50,7 +51,9 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     return true;
   }
   function announce(raven: Raven, target: QuestId, kind: string, id?: string) {
-    wake(raven, target, kind, ravenLead(raven), id);
+    const matches = target === home() ? ravenOutpostLookup(db)(raven) : [];
+    const hint = matches.length ? `\nPossible outposts (charter hints only): ${matches.join(", ")}.` : "";
+    wake(raven, target, kind, ravenLead(raven) + hint, id);
   }
   function flush() {
     const id = availableHome();

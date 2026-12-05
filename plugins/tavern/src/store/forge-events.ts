@@ -27,7 +27,7 @@ export function watchedItem(db: Database, questId: QuestId, id: string) {
 
 export function watchedItems(db: Database, terminalSince: number): WatchedItem[] {
   return db.prepare<[number, number], WatchedItem>(`${watchFields}
-    WHERE q.state = 'open' AND w.forge IS NOT NULL AND w.url IS NOT NULL AND w.kind IN ('pr', 'deploy')
+    WHERE q.state = 'open' AND q.retired_at IS NULL AND w.forge IS NOT NULL AND w.url IS NOT NULL AND w.kind IN ('pr', 'deploy')
       AND w.state <> 'reverted'
       AND COALESCE(f.terminal_at, CASE WHEN w.state IN ('closed', 'merged', 'deployed', 'deploy-failed') THEN w.updated_at END, ?) >= ?
       AND NOT EXISTS (SELECT 1 FROM quest_holds h WHERE h.quest_id = w.quest_id)

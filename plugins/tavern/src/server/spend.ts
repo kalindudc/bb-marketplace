@@ -27,9 +27,9 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
     ORDER BY thread_id
   `).pluck();
   const quest = db.prepare<[QuestId], { cap: number | null; name: string; state: string }>(
-    "SELECT spend_cap_usd AS cap, name, state FROM quests WHERE quest_id = ?");
+    "SELECT spend_cap_usd AS cap, name, CASE WHEN retired_at IS NULL THEN state ELSE 'closed' END AS state FROM quests WHERE quest_id = ?");
   const capped = db.prepare<[number], QuestId>(`
-    SELECT quest_id FROM quests WHERE state = 'open' AND COALESCE(spend_cap_usd, ?) > 0
+    SELECT quest_id FROM quests WHERE state = 'open' AND retired_at IS NULL AND COALESCE(spend_cap_usd, ?) > 0
     UNION SELECT quest_id FROM spend_holds
   `).pluck();
   const cache = new Map<QuestId, Sample>();

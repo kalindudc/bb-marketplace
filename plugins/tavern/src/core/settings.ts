@@ -9,6 +9,7 @@ import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
 import { FIRST_LEDGER_LIMITS } from "./ledger.ts";
 import { placementRulesSchema } from "./placement.ts";
 import { usd } from "./spend.ts";
+import { probePath } from "./charter.ts";
 import { DEFAULT_BLOCKED_MINUTES } from "./standing.ts";
 
 import { quietHours } from "./notifications.ts";
@@ -96,6 +97,9 @@ export const SETTINGS_CATALOG = {
   defaultJob: text("quests", "Default job for a new thread", "Give a new Pi thread you start its own quest on its first message.", "none",
     z.enum(defaultJobChoices.map(choice => choice.value)), { choices: defaultJobChoices }),
   blockedMinutes: number("quests", "Blocked after (minutes)", "How long a quiet quest with open steps can go without activity before it shows as Blocked.", DEFAULT_BLOCKED_MINUTES),
+  outpostProbes: field("outposts", "Approved probe executables", "Absolute executable paths. Review the files before saving; probes run outside the Pi hold.", [],
+    z.array(z.strictObject({ path: probePath })).refine(rows => new Set(rows.map(row => row.path)).size === rows.length, "List each executable once."), { multiline: true }),
+  probeIntervalMinutes: number("outposts", "Probe interval (minutes)", "Time between probe runs while an outpost is not paused.", 5),
   ravenSource: text("ravens", "Read command", "Absolute path to the trusted reader. Verify its author claims before using it.", ""),
   ravenReply: text("ravens", "Reply command", "Absolute path to the trusted reply program. It chooses the destination.", ""),
   ravenAck: text("ravens", "Acknowledgement command", "Absolute path to the optional acknowledgement program.", ""),
@@ -144,7 +148,7 @@ export const SETTINGS_CATALOG = {
   prLookupTimeoutMs: number("advanced", "Forge lookup timeout (ms)", "Time allowed for each read-only forge lookup. An unresolved merge stays held.", guardLimits.prLookupTimeoutMs),
 };
 
-export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "forgeProfiles", "sendCommands", "sendTools", "placementRules"];
+export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "forgeProfiles", "sendCommands", "sendTools", "placementRules", "outpostProbes"];
 
 export type SettingKey = keyof typeof SETTINGS_CATALOG;
 export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };

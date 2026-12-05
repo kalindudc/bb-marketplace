@@ -116,6 +116,7 @@ const started = {
 };
 
 export const questRpc = defineRpcContract({
+    "quest.retire": { input: z.strictObject({ questId }), output: z.object({ questId, state: questState }) },
     "quest.start": {
       input: z.strictObject({ goal: z.string().trim().min(1), name: questName.optional(), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional(), autoClose: autoClose.optional() }),
       output: z.object(started),
@@ -140,6 +141,10 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
     }
   };
   bb.rpc.register(questRpc, {
+    "quest.retire": ({ questId }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return quests.retire(questId);
+    },
     "quest.start": (input, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return quests.start(input);

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../core/ids.ts";
+import { charterOwnership, parseCharter, type Charter } from "../core/charter.ts";
+import { checkCharterProbes, scheduleProbes } from "./probes.ts";
+import { readCharter, writeCharter } from "../store/probes.ts";
 import { progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { LEDGER_PAGE_SIZE, ledgerPage, type LedgerSection } from "../core/ledger.ts";
@@ -19,6 +22,7 @@ import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
 import { readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
+import { voidKeeperGrants } from "../store/grants.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
 import { oldestOpenAsk, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
@@ -39,7 +43,7 @@ import { ravenLead } from "../core/raven.ts";
 import { ravenPending, readRaven, routeRaven } from "../store/ravens.ts";
 
 type Start = { goal: string; name?: string; projectId?: string; threadId?: string; autoClose?: AutoClose };
-type ManagedStart = { goal: string; name?: string; projectId: string; kind: QuestKind; startedBy?: ThreadId; outpostId?: QuestId; openingAskId?: string; ravenId?: string; autoClose?: AutoClose };
+type ManagedStart = { goal: string; charter?: Charter; limits?: Readonly<Settings>; name?: string; projectId: string; kind: QuestKind; startedBy?: ThreadId; outpostId?: QuestId; openingAskId?: string; ravenId?: string; autoClose?: AutoClose };
 type CloseInput = CloseClaims | { dropped: string };
 
 export function createQuestService(
@@ -55,6 +59,13 @@ export function createQuestService(
     return quest;
   }
 
+  function notifyOutpost(outpostId: QuestId | null, questId: QuestId, name: string, event: "started" | "closed", at: number) {
+    if (!outpostId || readQuest(db, outpostId)?.state !== "open") return;
+    appendHistory(db, { questId: outpostId, at, kind: `outpost-quest-${event}`, detail: { questId } });
+    enqueueWake(db, { id: randomUUID(), questId: outpostId, kind: "outpost-quest",
+      event: `Linked quest ${questId} (${name}) ${event}.` }, at);
+  }
+
   function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: ManagedStart, condition?: AutoClose) {
     return db.transaction(() => {
       if (resolveThreadIdentity(db, threadId) || resolveSetupIdentity(db, threadId)) {
@@ -68,12 +79,18 @@ export function createQuestService(
         kind, title, name, mandate: goal, keeper: { name: keeperName, threadId }, projectId,
         outpostId: launch?.outpostId, openingAskId: launch?.openingAskId,
       }, at);
+      if (kind === "outpost") {
+        if (!launch?.charter || !launch.limits) throw new Error("An outpost needs an approved charter.");
+        writeCharter(db, quest.questId, launch.charter);
+        scheduleProbes(db, quest.questId, threadId, launch.charter, launch.limits, at);
+      }
       if (condition) configureAutoClose(quest.questId, condition, "user at start");
       if (launch?.ravenId && !routeRaven(db, launch.ravenId, quest.questId))
         throw new Error("The raven already has an outcome.");
       appendHistory(db, { questId: quest.questId, at, kind: launch ? `${kind}-started` : "quest-adopted",
         detail: { threadId, name: keeperName, ...(launch?.startedBy && { startedBy: launch.startedBy }),
           ...(launch?.openingAskId && { askId: launch.openingAskId }), ...(launch?.ravenId && { ravenId: launch.ravenId }) } });
+      notifyOutpost(quest.outpostId, quest.questId, quest.name, "started", at);
       return { quest, keeper: readSlot(db, quest.questId)! };
     }).immediate();
   }
@@ -99,6 +116,11 @@ export function createQuestService(
 
   async function startManaged(options: ManagedStart) {
     if (options.autoClose && (options.startedBy || options.kind !== "quest")) throw new Error("Only the user can set auto-close at quest start.");
+    if (options.kind === "outpost" && options.startedBy) {
+      const approved = options.openingAskId && readAsk(db, options.openingAskId);
+      if (!approved || approved.threadId !== options.startedBy || approved.effect?.kind !== "open-outpost" ||
+          approved.answer?.by !== "user" || approved.answer.option !== 1) throw new Error("Only the user can open an outpost.");
+    }
     if (options.kind === "home" && (readHome(db) || [...starting.values()].some(({ kind }) => kind === "home"))) {
       throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Tavern already has a home Keeper." });
     }
@@ -112,14 +134,19 @@ export function createQuestService(
     const pending: ManagedStart & { bound?: ReturnType<typeof bind> } = { ...options };
     starting.set(token, pending);
     try {
-      const { keeperModel, keeperReasoning, wakeBytes } = await settings();
+      const limits = pending.limits = await settings();
+      const { keeperModel, keeperReasoning, wakeBytes } = limits;
       const { goal: body, kind, outpostId } = options;
-      const charter = outpostId ? requireQuest(outpostId) : undefined;
-      if (charter && charter.kind !== "outpost") throw new Error("Choose an outpost for this quest.");
+      if (kind === "outpost") {
+        const charter = pending.charter = parseCharter(options.charter ?? body);
+        checkCharterProbes(db, charter, limits);
+      }
+      const outpost = outpostId ? requireQuest(outpostId) : undefined;
+      if (outpost && (outpost.kind !== "outpost" || outpost.state !== "open" || kind !== "quest")) throw new Error("Choose an open outpost for this quest.");
       const thread = await bb.sdk.threads.spawn({
         projectId: pending.projectId, providerId: "pi", environment: { type: "project-default" },
         title: kind === "home" ? "Tavern home Keeper" : withinBytes(body.split("\n", 1)[0], 200),
-        prompt: [body, charter ? `Outpost charter:\n${charter.mandate}` : "",
+        prompt: [body, outpost ? `Outpost instructions:\n${readCharter(db, outpost.questId).instructions}` : "",
           raven ? withinBytes(ravenLead(raven), wakeBytes) : ""].filter(Boolean).join("\n\n"),
         pluginMetadata: {}, pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
@@ -217,6 +244,46 @@ export function createQuestService(
       }
       applyPlan(questId, threadId, change, next);
       return { changeCount: next.changeCount };
+    }).immediate();
+  }
+
+  function saveCharter(questId: QuestId, threadId: ThreadId, charter: Charter, plan: Plan, config: Readonly<Settings>, askId?: string) {
+    writeCharter(db, questId, charter);
+    writePlan(db, questId, { ...plan, changeCount: plan.changeCount + 1 });
+    const at = now();
+    scheduleProbes(db, questId, threadId, charter, config, at);
+    appendHistory(db, { questId, at, kind: "outpost-charter-changed", detail: { threadId, ...(askId && { askId }) } });
+  }
+
+  async function editCharter(threadId: ThreadId, { basedOn, id, text, remove }: { basedOn: number; id: string; text?: string; remove?: boolean }) {
+    const config = await settings();
+    return db.transaction(() => {
+      const questId = keeperQuest(threadId);
+      const quest = requireQuest(questId);
+      if (quest.kind !== "outpost" || quest.state !== "open") throw new Error("Choose an open outpost.");
+      if (remove || !text || (id !== "instructions" && id !== "ownership")) {
+        throw new Error("Set charter instructions as text or ownership as JSON (paths, links, projects and probes).");
+      }
+      const plan = readPlan(db, questId);
+      if (basedOn !== plan.changeCount) throw new Error("The plan changed. Read the charter again before editing.");
+      const previous = readCharter(db, questId);
+      const next = parseCharter(id === "instructions" ? { ...previous, instructions: text }
+        : { ...previous, ...charterOwnership.partial().parse(JSON.parse(text)) });
+      if (JSON.stringify(previous) === JSON.stringify(next)) return { changeCount: basedOn };
+      if (id === "instructions") {
+        saveCharter(questId, threadId, next, plan, config);
+        return { changeCount: basedOn + 1 };
+      }
+      checkCharterProbes(db, next, config);
+      if (!asks) throw new Error("Tavern asks are not loaded.");
+      const ask = asks.create(threadId, {
+        question: "Change this outpost's ownership or probes?",
+        why: JSON.stringify(next, null, 2),
+        options: [{ label: "Confirm", detail: "Apply the proposed charter." },
+          { label: "Keep current charter", detail: "Do not make this change." }],
+        recommendation: 2, meanwhile: "The current charter stays in place until you choose. Review any probe executable before confirming.",
+      }, { kind: "outpost-charter", revision: readSlot(db, questId)!.revision, basedOn, charter: JSON.stringify(next) });
+      return { changeCount: basedOn, ask };
     }).immediate();
   }
 
@@ -328,6 +395,19 @@ export function createQuestService(
 
   async function applyQuestEffect(ask: StoredAsk) {
     const { effect, questId } = ask;
+    if (effect?.kind === "outpost-charter") {
+      const config = await settings();
+      return db.transaction(() => {
+        const quest = readQuest(db, questId);
+        const plan = readPlan(db, questId);
+        if (quest?.kind !== "outpost" || quest.state !== "open" || plan.changeCount !== effect.basedOn ||
+            readSlot(db, questId)?.revision !== effect.revision || ask.answer?.by !== "user" || ask.answer.option !== 1) return false;
+        const charter = parseCharter(JSON.parse(effect.charter));
+        checkCharterProbes(db, charter, config);
+        saveCharter(questId, ask.threadId, charter, plan, config, ask.id);
+        return true;
+      }).immediate();
+    }
     if (effect?.kind !== "quest-close" && effect?.kind !== "auto-close" && effect?.kind !== "auto-close-criteria") return false;
     if (readQuest(db, questId)?.state !== "open" || readSlot(db, questId)?.revision !== effect.revision ||
       db.prepare("SELECT 1 FROM history WHERE quest_id = ? AND kind = 'quest-closed' AND at >= ?").get(questId, ask.createdAt)) return false;
@@ -405,6 +485,7 @@ export function createQuestService(
         claims, observed: observedCloseFacts(db, questId), approval, ...(dropped && { dropped }),
         ...(approval.source === "auto-close" && { reason: "all-done-when" }),
       } });
+      notifyOutpost(quest.outpostId, questId, quest.name, "closed", at);
       const home = readHome(db);
       if (home) enqueueWake(db, { id: randomUUID(), questId: home.questId, kind: "quest-closed",
         event: `Quest ${questId} (${quest.title}) ${dropped ? "dropped" : "closed"}. ${claims.summary}` }, at);
@@ -430,6 +511,40 @@ export function createQuestService(
       }
     }
     return result;
+  }
+
+  async function retire(questId: QuestId) {
+    if (requireQuest(questId).kind !== "outpost") throw new Error("Choose an outpost to retire.");
+    const placed = await checkPlacedWorkers(questId);
+    const retired = db.transaction(() => {
+      if (placedWorkers.all(questId).some(threadId => !placed.has(threadId))) {
+        throw new Error("Another placed worker joined. Retire the outpost again to check its checkout.");
+      }
+      const at = now();
+      if (!db.prepare("UPDATE quests SET retired_at = ? WHERE quest_id = ? AND retired_at IS NULL").run(at, questId).changes) return;
+      const keeper = readSlot(db, questId)!;
+      const openAsks = readOpenAsks(db, questId);
+      for (const ask of openAsks) if (!ask.heldActId) withdrawAsk(db, ask, "The outpost retired", at);
+      voidKeeperGrants(db, keeper.threadId, at);
+      cancelWakes(db, { questId }, "outpost retired", at);
+      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state = 'pending'").run(questId);
+      const workers = db.prepare<[QuestId], ThreadId>("SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'").pluck().all(questId);
+      for (const threadId of workers) releaseWorker(db, questId, threadId, at);
+      appendHistory(db, { questId, at, kind: "outpost-retired", detail: { threadId: keeper.threadId, workers } });
+      return { keeper, workers, openAsks };
+    }).immediate();
+    if (retired) {
+      for (const ask of retired.openAsks) askChanged?.(ask.id);
+      for (const threadId of [retired.keeper.threadId, ...retired.workers]) {
+        try { await bb.sdk.threads.stop({ threadId }); }
+        catch (error) { bb.log.warn(`Tavern retired the outpost but could not stop ${threadId}: ${String(error)}`); }
+      }
+    }
+    for (const [threadId, archive] of placed) if (archive) {
+      try { await bb.sdk.threads.archive({ threadId }); }
+      catch (error) { throw new Error(`The outpost is retired, but placed worker ${threadId} was not archived; retry retire. ${String(error)}`); }
+    }
+    return { questId, state: "closed" as const };
   }
 
   type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;
@@ -469,7 +584,7 @@ export function createQuestService(
       const steps = progress(journal.read(keeper.threadId));
       const { count, oldestAt } = oldestOpenAsk(db, id);
       const facts = projectStanding({
-        closed, paused: deliveryHeld(db, id), openAsks: count,
+        quest, closed, paused: deliveryHeld(db, id), openAsks: count,
         keeperFailed: !closed && (!thread || thread.deletedAt !== null || thread.archivedAt !== null || finalFailure(db, keeper.threadId)),
         keeperActive: display === "active" || display === "starting" || display === "provisioning",
         blockedSteps: steps.blocked,
@@ -515,7 +630,7 @@ export function createQuestService(
     throw new Error("No work page fits the ledger budget.");
   }
 
-  async function ledger(threadId: ThreadId, section: LedgerSection | "work" | "progress" | "forge", offset: number, filters: WorkFilters = {}) {
+  async function ledger(threadId: ThreadId, section: LedgerSection | "charter" | "work" | "progress" | "forge", offset: number, filters: WorkFilters = {}) {
     const owner = resolveThreadIdentity(db, threadId);
     const worker = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced";
     if (section === "work" || section === "progress" || section === "forge") {
@@ -532,7 +647,7 @@ export function createQuestService(
     requireBytes("Ledger page", result, ledgerPageBytes);
     return result;
   }
-  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, projectLedger, rename,
+  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, editCharter, ledger, projectLedger, rename, retire,
     requestClose, proposeAutoClose, configureAutoClose, applyQuestEffect, sweepAutoClose,
     close: async (questId: QuestId, claims: CloseClaims) => (await close(questId, claims, { source: "user" }))!,
     drop: async (questId: QuestId, reason: string) => (await close(questId, { dropped: reason }, { source: "user" }))!,
@@ -553,7 +668,7 @@ export function finalFailure(db: Database, threadId: ThreadId): boolean {
 
 export function reopenQuest(db: Database, questId: QuestId, threadId: ThreadId, at: number, messageAt: number): void {
   const quest = readQuest(db, questId);
-  if (quest?.state !== "closed") return;
+  if (quest?.kind !== "quest" || quest.state !== "closed") return;
   const closedAt = db.prepare<[QuestId], number>(
     "SELECT at FROM history WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1",
   ).pluck().get(questId);

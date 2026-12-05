@@ -2,6 +2,7 @@ import {
   defineRpcContract, type BbPluginApi, type MessageDispatchHookContext, type MessageDispatchHookDecision,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import type { Settings } from "./src/core/settings.ts";
 import { join } from "node:path";
 import { guardPolicy, guardPolicyKeys, writeGuardPolicy } from "./src/guard/policy-file.ts";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
@@ -37,6 +38,7 @@ import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src
 import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
+import { createProbes } from "./src/server/probes.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
 import { createSpend } from "./src/server/spend.ts";
 import { createWork } from "./src/server/work.ts";
@@ -88,12 +90,13 @@ export function registerTavern(
   registerSetupRpc(bb, setup, setupHolds);
   const pins = ravenPins(bb, db);
   const forges = createForgeService(bb, db);
+  const probes = createProbes(bb, db, (): Readonly<Settings> => settings.read(), Date.now, identity);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
     threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, {
-      keys: [...ravenCommandKeys, "forgeProfiles"],
+      keys: [...ravenCommandKeys, "forgeProfiles", "outpostProbes"],
       async prepare(changes, next) {
-        const [raven, forge] = await Promise.all([pins.prepare(changes, next), forges.prepare(changes, next)]);
-        return () => { raven?.(); forge?.(); };
+        const [raven, forge, outpost] = await Promise.all([pins.prepare(changes, next), forges.prepare(changes, next), probes.prepare(changes, next)]);
+        return () => { raven?.(); forge?.(); outpost?.(); };
       },
     },
     (changes, next) => {
@@ -120,7 +123,7 @@ export function registerTavern(
   };
   bb.onDispose(() => { stopped = true; });
   observeHistory(db, invalidateSurfaces);
-  const pause = createPauseControl(bb, db, dataDir, () => settings.read().pauseStopTimeoutMs, invalidateSurfaces);
+  const pause = createPauseControl(bb, db, dataDir, () => settings.read().pauseStopTimeoutMs, () => { probes.stopHeld(); invalidateSurfaces(); });
   const journal = createJournalStore(db, (threadId) => {
     bb.rpc.experimental_invalidate([journalTag(threadId)]);
     if (resolveThreadIdentity(db, threadId)) invalidateSurfaces();
@@ -151,7 +154,7 @@ export function registerTavern(
   registerRavenRpc(bb, ravens);
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
   const readyForTick = threadReadyForTick(bb);
-  const wakes = createWakes(db, settings.read, readyForTick);
+  const wakes = createWakes(db, settings.read, readyForTick, Date.now, probes, warn);
   registerWakesRpc(bb, wakes);
   const forgePoller = createForgePoller(db, forges, settings.read);
   bb.background.service("forge-events", { start: signal => runOutbox(async () => {
@@ -194,10 +197,12 @@ export function registerTavern(
   }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes, work, db);
   const instructions = keeperInstructions(identity, import.meta.url);
   const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
+  const outpostInstructions = keeperInstructions(identity, import.meta.url, "outpost");
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
     (questId) => instructions(questId, settings.read().houseRules), workerInstructions(identity, import.meta.url),
     (questId) => readQuest(db, questId)?.state === "open" ? readSlot(db, questId)?.threadId : undefined,
-    (questId) => homeInstructions(questId, settings.read().houseRules), threadId => resolveSetupIdentity(db, threadId));
+    (questId) => homeInstructions(questId, settings.read().houseRules), threadId => resolveSetupIdentity(db, threadId),
+    (questId) => outpostInstructions(questId, settings.read().houseRules));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),

@@ -127,6 +127,10 @@ Export and import keep your settings in your dotfiles. Agents can tune settings 
 
 A raven is a short note from outside, delivered to the home Keeper as an unverified lead. Send one with **Send to Tavern** on any message, with `bb tavern raven "..."`, or from a reader command you set up, for example one that reads a Slack DM to yourself. The home Keeper routes it to a quest, starts a new quest, replies, or sets it aside. Replies and plain asks go back through a reply command, and you can answer a plain ask in that chat thread. A raven never approves an act. See [Ravens](docs/ravens.md).
 
+## Outposts
+
+Give ongoing work to an [outpost](docs/outposts.md). Its workers check on ticks or when told. Optional pinned probes check without a model turn and wake the Keeper only on a status change. You approve the charter and decide when to retire the outpost.
+
 ## Limits
 
 - Keepers and workers run as Pi threads.
@@ -138,13 +142,13 @@ A raven is a short note from outside, delivered to the home Keeper as an unverif
 
 These are in progress, not shipped:
 
-- Outposts with standing workers and rounds on events. Today the home Keeper can propose an outpost, and it opens when you choose **Open it**.
 - Forge adapters for GitHub, GitLab and any other git server through a command adapter.
 - Remote placement rollout. Leave a remote rule off until you have checked that its providers can start, verify and retire the workers.
 
 ## Docs
 
 - [Quests and Keepers](docs/quests.md): starting, replacing and closing quests, and quest standings.
+- [Outposts](docs/outposts.md): standing duties, worker rounds and optional pinned probes.
 - [Wakes and ticks](docs/wakes.md): schedule, list and cancel your own reminders.
 - [Quest spend](docs/spend.md): read spend and set an optional cap.
 - [Keeping a quest on track through compaction](docs/compaction.md): live standing for Keepers and workers.

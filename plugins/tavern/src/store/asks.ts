@@ -45,7 +45,7 @@ export function readOpenAsks(db: Database, questId?: QuestId): StoredAsk[] {
   return db.prepare<[QuestId | null, QuestId | null], Row>(
     `SELECT ${fields} FROM asks WHERE ${open} AND (? IS NULL OR quest_id = ?)
       AND (held_act_id IS NULL OR EXISTS (SELECT 1 FROM held_acts h WHERE h.id = asks.held_act_id AND h.state IN ('waiting', 'escalated')))
-      AND EXISTS (SELECT 1 FROM quests q WHERE q.quest_id = asks.quest_id AND q.state = 'open')
+      AND EXISTS (SELECT 1 FROM quests q WHERE q.quest_id = asks.quest_id AND q.state = 'open' AND q.retired_at IS NULL)
       ORDER BY created_at, rowid`,
   ).all(questId ?? null, questId ?? null).map(decode);
 }

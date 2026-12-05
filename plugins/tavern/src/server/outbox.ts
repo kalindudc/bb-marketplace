@@ -10,7 +10,7 @@ import { dueDeliveries, readDelivery, reportDeliveryNames } from "../store/outbo
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
 import { readSpendHold } from "../store/spend.ts";
-import { finishScheduledWake, tickDeadline } from "../store/wakes.ts";
+import { deferRoundForTell, finishScheduledWake, scheduledTick } from "../store/wakes.ts";
 import { readHome, readQuest } from "../store/quests.ts";
 import { readWork } from "../store/work.ts";
 import { memberFailed } from "./wakes.ts";
@@ -66,14 +66,15 @@ export async function sweepOutbox(
     }
     const resolve = (delivery: typeof row) => delivery.threadId ?? readSlot(db, delivery.questId)?.threadId;
     const threadId = resolve(row);
-    if (threadId && (readKeeperHandoff(db, threadId) || homeFailed?.(threadId))) return;
+    if (threadId && (readKeeperHandoff(db, threadId) || homeFailed?.(threadId) ||
+        row.threadId === null && readQuest(db, row.questId)?.kind === "outpost" && memberFailed(db, threadId))) return;
     const retargeted = () => {
       const current = readDelivery(db, id);
       return !current || current.state !== "pending" || resolve(current) !== threadId;
     };
     const memberWake = row.kind === "wake";
     const { questId } = row;
-    const wakeHeld = () => (memberWake || forge) && readQuest(db, questId)?.state !== "open" ||
+    const wakeHeld = () => (memberWake || forge || row.kind === "probe-change" || row.kind === "outpost-quest") && readQuest(db, questId)?.state !== "open" ||
       memberWake && !!threadId && memberFailed(db, threadId);
     if (wakeHeld()) return;
     const quiet = !memberWake && !forge && row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
@@ -99,8 +100,9 @@ export async function sweepOutbox(
         throw Object.assign(new Error(`Worker tell no longer fits the ${wakeBytes} bytes wake limit.`), { status: 422 });
       }
       const standing = row.threadId && row.kind !== "ask-refusal" ? await workerStanding?.(threadId, signal) : undefined;
-      const deadline = memberWake ? tickDeadline(db, id) : undefined;
-      if (deadline !== undefined && (now() > deadline || (readyForTick && !await readyForTick(threadId, signal)) || now() > deadline)) return;
+      const tick = memberWake ? scheduledTick(db, id) : undefined;
+      const expired = () => tick?.deadline != null && now() > tick.deadline;
+      if (tick && (expired() || (readyForTick && !await readyForTick(threadId, signal)) || expired())) return;
       if (signal?.aborted || retargeted() || held(row.questId) || wakeHeld()) return;
       packet = event;
       if (row.kind !== "ask-refusal") {
@@ -149,6 +151,7 @@ export async function sweepOutbox(
       if (label) recordReceipt(db, { key: `delivery:${id}`, threadId, label, at: sentAt, packet,
         seq: sent.delivery === "sent" ? sent.messageSequence : null });
       if (memberWake) finishScheduledWake(db, id, true, now());
+      if (row.kind === "tell" && row.threadId) deferRoundForTell(db, row.threadId, sentAt);
       if (homeNoteThrough !== undefined) markHomeQuestStarts(db, row.questId, "noted_through", homeNoteThrough);
       if (quiet.length) {
         const clear = db.prepare("UPDATE worker_activity SET quiet_at = NULL WHERE thread_id = ? AND quiet_at = ?");

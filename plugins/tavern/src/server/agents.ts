@@ -27,6 +27,7 @@ export function registerAgentConfiguration(
   replacement?: (questId: QuestId) => ThreadId | undefined,
   home?: (questId: QuestId) => string,
   setup?: (threadId: ThreadId) => ReturnType<typeof resolveSetupIdentity>,
+  outpost?: (questId: QuestId) => string,
 ) {
   const { journalTool } = identity;
   const fallback = {
@@ -48,7 +49,8 @@ export function registerAgentConfiguration(
       const role = roleFor(owner);
       if (!role || !owner) return fallback;
       const tools = registry.forRole(role).map(({ name, override, parameters }) => override ? { name, parameters } : name);
-      const keeperInstructions = role === "homeKeeper" ? home : role === "questKeeper" ? keeper : undefined;
+      const keeperInstructions = role === "homeKeeper" ? home
+        : role === "questKeeper" ? owner.questKind === "outpost" ? outpost : keeper : undefined;
       if (keeperInstructions) {
         const instructions = keeperInstructions(owner.questId) + "\n\n" + fallback.instructions;
         return { tools, skills: [...fallback.skills, keeperSkill], instructions };

@@ -2,7 +2,7 @@
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { appendFileSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 const calls = {
@@ -105,6 +105,11 @@ function workerAction(messages) {
   const lines = readText(messages[user]).split("\n");
   const command = lines.find((line) => line.startsWith("fixture-work "));
   const last = messages.at(-1);
+  const finding = process.env.FIXTURE_OUTPOST_FINDING;
+  if (finding && last.role === "user" && lines.some(line => line.includes("Standing round.")) && existsSync(finding)) {
+    unlinkSync(finding);
+    return { name: "lab_report", arguments: { status: "done", summary: "Found the planted note.", evidence: "The scratch finding marker appeared." } };
+  }
   if (lines.includes("fixture-warden-dirty") && last.role === "user") return bash("touch warden-dirty");
   if (lines.includes("fixture-placement-clean") && last.role === "user") return bash("rm warden-dirty");
   const make = lines.includes("fixture-placement-make");

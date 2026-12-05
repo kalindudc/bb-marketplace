@@ -10,7 +10,7 @@ import type { createToolRegistry } from "./registry.ts";
 export function registerLedgerTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService, home?: Home) {
   const offset = z.number().int().min(0).optional();
   const project = ["work", "progress", "forge"] as const;
-  const local = z.strictObject({ section: z.enum([...LEDGER_SECTIONS, ...project]).optional(), offset, ...workFilters });
+  const local = z.strictObject({ section: z.enum([...LEDGER_SECTIONS, "charter", ...project]).optional(), offset, ...workFilters });
   const sections = [...new Set([...LEDGER_SECTIONS, ...HOME_LEDGER_SECTIONS, ...project])];
   registry.register("ledger", ["homeKeeper", "questKeeper", ...WORKER_JOBS], {
     description: "Read the ledger. Filter work and page with nextOffset.",
@@ -26,8 +26,8 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
         if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees standings, ravens, its own held acts and wakes, plans, notes and charters.");
         return home.ledger(threadId, section as HomeLedgerSection ?? "standing", offset, questId as QuestId | undefined);
       }
-      if (questId || (section && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");
-      return quests.ledger(threadId, section as LedgerSection ?? "plan", offset);
+      if (questId || (section && section !== "charter" && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");
+      return quests.ledger(threadId, section as LedgerSection | "charter" ?? "plan", offset);
     },
   }, { roles: ["questKeeper", ...WORKER_JOBS], parameters: local });
 }

@@ -3,6 +3,7 @@ export const DEFAULT_BLOCKED_MINUTES = 60;
 
 type Facts = {
   closed: boolean;
+  quest?: { kind: string };
   openAsks: number;
   paused: boolean;
   keeperFailed: boolean;
@@ -16,7 +17,7 @@ type Facts = {
 
 export type Standing = ReturnType<typeof projectStanding>;
 
-export const STANDINGS = ["Done", "Needs you", "Blocked", "Paused", "On track"] as const;
+export const STANDINGS = ["Done", "Needs you", "Blocked", "Paused", "On track", "Idle"] as const;
 
 export function projectStanding({ now, blockedMinutes, ...facts }: Facts) {
   const idleMs = Math.max(0, now - facts.lastActivityAt);
@@ -25,6 +26,8 @@ export function projectStanding({ now, blockedMinutes, ...facts }: Facts) {
     : facts.openAsks > 0 ? "Needs you"
     : facts.keeperFailed || facts.blockedSteps > 0 ||
       (!facts.paused && !facts.keeperActive && facts.openSteps && idleMs >= blockedMinutes * 60_000) ? "Blocked"
-    : facts.paused ? "Paused" : "On track";
-  return { ...facts, state, quiet };
+    : facts.paused ? "Paused"
+    : facts.quest?.kind === "outpost" && !facts.keeperActive && !facts.openSteps ? "Idle" : "On track";
+  const { quest: _quest, ...standing } = facts;
+  return { ...standing, state, quiet };
 }

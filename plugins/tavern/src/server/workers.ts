@@ -25,10 +25,12 @@ import type { Verdicts } from "./verdicts.ts";
 import { requireBytes } from "./limit-settings.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
 import type { Spend } from "./spend.ts";
+import { deferRoundForTell } from "../store/wakes.ts";
+import { roundInterval, scheduleRound } from "./wakes.ts";
 
-type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string; maker?: ThreadId };
+type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string; maker?: ThreadId; roundMinutes?: number };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
-type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; placement?: Placement; bound?: ThreadId; stopping?: boolean };
+type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; placement?: Placement; limits: Readonly<Settings>; bound?: ThreadId; stopping?: boolean };
 
 export function createWorkers(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService,
@@ -53,6 +55,10 @@ export function createWorkers(
     }
     const preset = JOBS[input.job];
     const options = await settings();
+    if (input.roundMinutes !== undefined) {
+      if (readQuest(db, questId)?.kind !== "outpost") throw new Error("Standing rounds are only for outposts.");
+      roundInterval(input.roundMinutes, options);
+    }
     const parent = await bb.sdk.threads.get({ threadId });
     const { primaryHostId } = await bb.sdk.system.config();
     const rule = input.environment === undefined ? matchingPlacement(options.placementRules, input.job, parent.projectId) : undefined;
@@ -122,7 +128,7 @@ export function createWorkers(
       throw new Error("A placed worker already used this branch. Choose a different worker name.");
     }
     const model = input.model?.trim() || placement?.model || options[`${input.job}Model`].trim();
-    const pending: Starting = { ...input, questId, parent: threadId, projectId: parent.projectId, brief, name, model, placement };
+    const pending: Starting = { ...input, questId, parent: threadId, projectId: parent.projectId, brief, name, model, placement, limits: options };
     const token = randomUUID();
     starting.set(token, pending);
     try {
@@ -167,12 +173,15 @@ export function createWorkers(
     try {
       db.transaction(() => {
         if (quests.keeperQuest(pending.parent) !== pending.questId) throw new Error("The worker's Keeper changed.");
-        const { questId, job, name, model, brief, placement } = pending;
+        const { questId, job, name, model, brief, placement, roundMinutes, limits } = pending;
+        const at = now();
         if (readQuest(db, questId)?.state !== "open") throw new Error("This quest is closed.");
         const threadId = thread.id;
-        insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief, placementRule: placement?.rule });
+        const roundIntervalMs = roundMinutes === undefined ? undefined : roundInterval(roundMinutes, limits);
+        insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief, placementRule: placement?.rule, roundIntervalMs });
+        if (roundMinutes !== undefined) scheduleRound(db, questId, threadId, pending.parent, roundMinutes, limits, at);
         db.prepare("DELETE FROM guard_descendants WHERE thread_id = ?").run(threadId);
-        appendHistory(db, { questId, at: now(), kind: "worker-hired", detail: { threadId, job, name, ...(placement && {
+        appendHistory(db, { questId, at, kind: "worker-hired", detail: { threadId, job, name, ...(placement && {
           placement: `placed by rule ${placement.rule}`, ...(placement.remote && { guard: "held by the machine's own policy" }),
         }) } });
       }).immediate();
@@ -201,7 +210,9 @@ export function createWorkers(
     if (Buffer.byteLength(message) > limit) {
       throw new Error(`Shorten the tell to ${limit} bytes (wake limit: ${wakeBytes} bytes), or put the detail in a plan note or hire brief.`);
     }
-    enqueueWake(db, { id: randomUUID(), questId, threadId: target, kind: "tell", event: message }, now());
+    const at = now();
+    deferRoundForTell(db, target, at);
+    enqueueWake(db, { id: randomUUID(), questId, threadId: target, kind: "tell", event: message }, at);
     return "Message queued.";
   }).immediate;
 

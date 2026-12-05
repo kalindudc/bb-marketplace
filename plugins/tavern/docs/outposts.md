@@ -1,0 +1,42 @@
+# Outposts
+
+An outpost is a standing duty without a finish line. Ask the home Keeper to propose one and choose **Open it**, or start one yourself:
+
+```sh
+bb tavern start --outpost --project <project-id> --name 'Documentation watch' \
+  '{"instructions":"Look after the docs","paths":["docs/**"],"links":["https://example.com/manual"],"projects":["proj_docs"]}'
+```
+
+You can pass plain instructions instead of JSON. A charter holds instructions, path patterns, links, project IDs and optional absolute probe paths, up to 2,048 UTF-8 bytes altogether. Paths match slash-separated text: `*` matches within a segment, `**` across segments and `?` matches one character. Links match the same origin and path or a child path. Project IDs match exactly. The home Keeper sees potential matches on a raven and in its ledger. These are hints, not routing rules or approval.
+
+The outpost Keeper reads the charter in `tavern_ledger` with `section: "charter"`. It can edit instructions with `tavern_plan` using `section: "charter"`, `id: "instructions"` and the ledger's `changeCount` as `basedOn`. Notes are ordinary plan notes. To change ownership or the assigned probes, give the plan tool `id: "ownership"` and a JSON object as text. Only the fields supplied change, and nothing applies until you confirm the charter on the card.
+
+The home Keeper can start a finite quest with an outpost ID. The quest Keeper gets a copy of the outpost's instructions. The outpost Keeper hears when that quest starts and closes. An outpost without open work shows **Idle**; a failed Keeper shows **Blocked**.
+
+## Standing rounds
+
+A Keeper hires a standing worker with `roundMinutes`, in whole minutes at or above **Shortest tick (minutes)**. The first check can happen at hire; subsequent rounds use Tavern's durable ticks. An empty round ends without a report. Tavern records **round done**, which doesn't count as a quiet worker or wake the Keeper. A finding goes through the normal report fold window. A tell queues a round now rather than waiting for the next tick. Neither pause nor a busy worker causes a backlog of rounds.
+
+Use **Retire** in the outpost menu or run `bb tavern retire <outpost-id>`. This is your decision, not the Keeper's. It cancels ticks, releases the workers and retains the outpost's records and linked quests. As with a normal release, finish or stop placed workers and commit their changes before retiring, so work isn't discarded.
+
+## Probes
+
+Probes are optional. They run without a model turn and wake the outpost Keeper only when the status changes. In **Settings → Outposts**, save **Approved probe executables** as a list such as `[{"path":"/opt/local/bin/check-docs"}]`. If an agent requests that settings change, it waits for your confirmation. Then include the approved absolute path in the outpost charter's `probes` list. Removing a path from the settings list stops running it.
+
+An executable must be a regular file at its resolved path, executable, not group- or world-writable, and outside agent checkouts, plugin storage and thread storage. Its `--help` output must contain this line:
+
+```text
+tavern-probe: 1
+```
+
+When approved, Tavern checks the help output and pins the file's SHA-256 and mode. The server invokes the pinned executable directly, with no shell or arguments, empty standard input, and a scrubbed environment. It applies the raven command timeout and output limits. The executable must exit successfully and print one JSON line on standard output:
+
+```json
+{"v":1,"status":"ok","summary":"The docs are reachable."}
+```
+
+Use `ok`, `warn` or `fail`. The initial baseline is `ok`. Repeated results with the same status don't wake the Keeper. An invalid result, changed executable, timeout or unsuccessful exit counts as `fail` after two failed runs in a row. The first valid result clears that streak. The wake quotes the summary as unverified text. It approves nothing. The Keeper can raise an ask or tell a Keeper whose work it affects.
+
+**Probe interval (minutes)** defaults to 5. Global pause and the outpost's own hold stop probes. Reload and restart keep their schedules. To approve changed bytes or mode, review the file and re-save the list from outside an agent thread.
+
+**Risk:** A probe runs on the BB server outside the Pi hold. The guard cannot see what it does. No shell, empty arguments, the scrubbed environment and the pin aren't a sandbox: the executable can open files, use the network, and launch programs. Review the file and what it calls before you approve it, including what its help command does. If you approve a probe that writes something, you're responsible for those writes. Leave probes off if standing rounds are enough.

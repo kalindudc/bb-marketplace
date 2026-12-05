@@ -19,13 +19,13 @@ The condition interface also accepts `{"kind":"work-item","is":"merged","item":"
 
 ## How delivery works
 
-Wakes survive a restart. A Keeper's schedule belongs to the quest's slot, so a new holder picks it up; a worker's schedule belongs to its own thread. Releasing or finally failing a worker cancels its wakes. Closing a quest cancels all its wakes. A failed Keeper's pending wakes wait for a replacement or recovery unless their tick deadlines pass.
+Wakes survive a restart. A Keeper's schedule belongs to the quest's slot, so a new holder picks it up; a worker's schedule belongs to its own thread. Releasing or finally failing a worker cancels its wakes. Closing a quest or retiring an outpost cancels all its wakes. A failed Keeper's pending wakes wait for a replacement or recovery unless their tick deadlines pass.
 
 Pause all and per-quest Pause hold delivery. On Resume, Tavern sends at most one overdue tick per schedule rather than replaying every missed interval. A tick waits for the previous delivery and for the member to be idle. Its next interval starts after delivery, and only deliveries count against `count`. A tick that misses its deadline expires; one-time and condition wakes that fall due during a pause are delivered on Resume. Restart recovery uses the existing outbox delivery rules.
 
 ## List or cancel
 
-Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake.
+Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake or a Tavern-managed [outpost](outposts.md) tick.
 
 From your terminal, run `bb tavern wakes` or `bb tavern wakes --quest <quest-id>` to list pending schedules, and `bb tavern wakes cancel <wake-id>` to cancel one.
 

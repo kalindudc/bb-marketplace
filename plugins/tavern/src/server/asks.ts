@@ -63,7 +63,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   function create(threadId: ThreadId, draft: AskDraft, effect?: AskEffect) {
     const slot = keeper(threadId);
     const ask = db.transaction(() => {
-      if (effect?.kind === "quest-close" || effect?.kind === "auto-close" || effect?.kind === "auto-close-criteria") {
+      if (effect?.kind === "quest-close" || effect?.kind === "auto-close" || effect?.kind === "auto-close-criteria" || effect?.kind === "outpost-charter") {
         const previous = readOpenAsks(db, slot.questId).find(row => row.effect?.kind === effect.kind);
         if (previous) {
           if (JSON.stringify(previous.effect) === JSON.stringify(effect) && previous.why === draft.why && previous.recommendation === draft.recommendation) return previous;

@@ -10,7 +10,7 @@ const records = `WITH records AS (
     COALESCE(h.target, '') || ' ' || COALESCE(a.why, '') || ' ' || COALESCE(json_extract(a.answer, '$.note'), '') AS extra,
     CASE WHEN a.withdrawn_reason IS NOT NULL OR h.state = 'expired' AND a.answer IS NULL THEN 'withdrawn'
       WHEN a.answer IS NOT NULL THEN 'answered'
-      WHEN q.state = 'open' AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated')) THEN 'open'
+      WHEN q.state = 'open' AND q.retired_at IS NULL AND (a.held_act_id IS NULL OR h.state IN ('waiting', 'escalated')) THEN 'open'
       ELSE 'withdrawn' END AS status,
     COALESCE(json_extract(a.answer, '$.at'), a.created_at) AS at
   FROM asks a JOIN quests q ON q.quest_id = a.quest_id LEFT JOIN held_acts h ON h.id = a.held_act_id

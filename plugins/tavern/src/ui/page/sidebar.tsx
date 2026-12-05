@@ -87,8 +87,9 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
     </PageLink>
   </li>)}</ul>;
   const home = ordered.find(row => row.quest.kind === "home");
-  const quests = ordered.filter(row => row.quest.kind !== "home");
-  const done = quests.filter(row => row.closed);
+  const quests = ordered.filter(row => row.quest.kind === "quest");
+  const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);
+  const done = ordered.filter(row => row.closed && row.quest.kind !== "home");
   return <nav className="tavern tv-surface-nav" aria-label="Tavern">
     <PageLink path="" current={pageRoute(route)?.kind === "room"} className="tv-nav-needs">Common room {needs && <span className="tv-count-pill" aria-label={`${needs.count} need you`}>{needs.count}</span>}</PageLink>
     <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-needs">
@@ -96,7 +97,8 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
       {!!home?.openAsks && <span className="tv-nav-asks">{home.openAsks} {home.openAsks === 1 ? "ask" : "asks"}</span>}
     </PageLink>
     <h2>Quests</h2>
-    {rows(quests.filter(row => !row.closed && row.quest.kind === "quest"))}
+    {rows(quests.filter(row => !row.closed))}
+    {outposts.length > 0 && <><h2>Outposts</h2>{rows(outposts)}</>}
     {done.length > 0 && <details><summary>Done ({done.length})</summary>{rows(done)}</details>}
     <a className="tv-nav-needs" href={settingsPath(plugin)}>Settings</a>
   </nav>;
@@ -109,7 +111,8 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
   const current = questRoute(route)?.questId;
   const home = ordered.find(row => row.quest.kind === "home");
   const quests = ordered.filter(row => row.quest.kind === "quest");
-  const done = quests.filter(row => row.closed);
+  const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);
+  const done = ordered.filter(row => row.closed && row.quest.kind !== "home");
   const selected = pageRoute(route)?.kind === "home" || (current && home?.quest.questId === current) ? "home" : current ? questPath(current) : "";
   const option = (row: SurfaceStanding) => <option key={row.quest.questId} value={questPath(row.quest.questId)}>{navWording(row)}</option>;
   return <label className="tv-go-to">Go to
@@ -121,6 +124,7 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
       <option value="">Common room{needs && ` (${needs.count})`}</option>
       <option value="home">{home?.paused ? navWording(home, "Home Keeper") : `Home Keeper${home?.openAsks ? ` (${home.openAsks})` : ""}`}</option>
       <optgroup label="Quests">{quests.filter(row => !row.closed).map(option)}</optgroup>
+      {outposts.length > 0 && <optgroup label="Outposts">{outposts.map(option)}</optgroup>}
       {done.length > 0 && <optgroup label={`Done (${done.length})`}>{done.map(option)}</optgroup>}
       <option value="settings">Settings</option>
     </select>

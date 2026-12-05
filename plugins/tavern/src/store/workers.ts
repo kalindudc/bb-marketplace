@@ -6,7 +6,7 @@ import { appendHistory } from "./history.ts";
 import { cancelWakes } from "./wakes.ts";
 
 type Worker = { threadId: ThreadId; questId: QuestId; job: WorkerJob; name: string; family: string; state: string; placementRule: string | null };
-type NewWorker = Omit<Worker, "state" | "placementRule"> & { brief: string; placementRule?: string };
+type NewWorker = Omit<Worker, "state" | "placementRule"> & { brief: string; placementRule?: string; roundIntervalMs?: number };
 
 export function readWorker(db: Database, threadId: ThreadId): Worker | undefined {
   return db.prepare<[ThreadId], Worker>(`SELECT thread_id AS threadId, quest_id AS questId, job, name,
@@ -14,9 +14,9 @@ export function readWorker(db: Database, threadId: ThreadId): Worker | undefined
 }
 
 export function insertWorker(db: Database, worker: NewWorker): void {
-  const { threadId, questId, job, name, family, brief, placementRule } = worker;
-  db.prepare(`INSERT INTO workers (thread_id, quest_id, job, name, model_family, state, placement_rule)
-    VALUES (?, ?, ?, ?, ?, 'active', ?)`).run(threadId, questId, job, name, family, placementRule ?? null);
+  const { threadId, questId, job, name, family, brief, placementRule, roundIntervalMs } = worker;
+  db.prepare(`INSERT INTO workers (thread_id, quest_id, job, name, model_family, state, placement_rule, round_interval_ms)
+    VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`).run(threadId, questId, job, name, family, placementRule ?? null, roundIntervalMs ?? null);
   db.prepare("INSERT INTO worker_activity (thread_id, quest_id, brief) VALUES (?, ?, ?)").run(threadId, questId, brief);
 }
 
