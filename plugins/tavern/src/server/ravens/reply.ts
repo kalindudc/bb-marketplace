@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Settings } from "../../core/settings.ts";
-import { formatChatText } from "../../core/chat-text.ts";
+import { formatChatText, type ChatReply } from "../../core/chat-text.ts";
 import { cleanRavenText, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import { grantDirectory, readGuardRecords } from "../../guard/grants-file.ts";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
@@ -10,14 +10,14 @@ import { exact } from "../guard/card-reply.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk } from "../../store/asks.ts";
 import { ravenOfferForAsk } from "../../store/raven-asks.ts";
-import { readQuest } from "../../store/quests.ts";
+import { displayName } from "../../store/quests.ts";
 import { resolveThreadIdentity } from "../identity.ts";
 import { readGlobalPause } from "../../store/pause.ts";
 import type { Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
-import { appendHistory } from "../../store/history.ts";
+import { appendHistory, updateHistoryDetail } from "../../store/history.ts";
 import type { RavenPins } from "./pins.ts";
-import { runProgram } from "./program.ts";
+import { ProgramUnconfirmed, runProgram } from "./program.ts";
 import { limits, RAVEN_HOUR_MS } from "./settings.ts";
 
 export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPins,
@@ -60,25 +60,25 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
   const threadName = db.prepare<[ThreadId, ThreadId], string>(`
     SELECT name FROM slot_holders WHERE thread_id = ? UNION ALL SELECT name FROM workers WHERE thread_id = ?
   `).pluck();
-  function chatText(raw: string, thread?: string | null) {
-    return formatChatText(raw, id => {
-      if (id.startsWith("qst_")) return readQuest(db, id as QuestId)?.title;
-      if (id.startsWith("thr_")) return threadName.get(id, id);
-      const ask = readAsk(db, id);
-      if (!ask) return;
-      const offer = ravenOfferForAsk(db, id);
-      return offer && offer.handle > 0 && offer.thread === thread ? `card ${offer.handle}` : ask.question;
-    });
+  function replyLabel(id: string, thread?: string | null) {
+    if (id.startsWith("qst_")) return displayName(db, id as QuestId);
+    if (id.startsWith("thr_")) return threadName.get(id, id);
+    const ask = readAsk(db, id);
+    if (!ask) return;
+    const offer = ravenOfferForAsk(db, id);
+    return offer && offer.handle > 0 && offer.thread === thread ? `card ${offer.handle}` : ask.question;
   }
-  async function reply(id: string, raven: Raven | undefined, body: string, options: {
+  async function reply(id: string, raven: Raven | undefined, reply: ChatReply, options: {
     thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
-    bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId; notice?: string;
+    bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId; notice?: string; report?: boolean;
   } = {}) {
     if (!options.notice) assertRunning();
     const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
     const senderQuest = options.sender ? resolveThreadIdentity(db, options.sender)?.questId : undefined;
     const filter = relayFilter(raven?.questId ?? senderQuest, options.sender);
-    const clean = (text: string) => filter(chatText(filter(text), options.thread ?? raven?.thread));
+    const thread = options.thread ?? raven?.thread;
+    const label = (id: string) => replyLabel(id, thread);
+    const clean = (text: string) => filter(formatChatText(filter(text), label));
     const origin = options.keeper ?? { name: slot?.name ?? "Tavern", threadUrl: null };
     const keeper = { name: clean(origin.name), threadUrl: origin.threadUrl && filter(origin.threadUrl) };
     const asks = options.asks?.map(ask => ({
@@ -88,18 +88,28 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     const cardUrl = options.cardUrl ? filter(options.cardUrl) : keeper.threadUrl;
     const quest = options.quest && { title: clean(options.quest.title), url: filter(options.quest.url) };
     const format = (text: string) => ravenReply(id, keeper, text, cardUrl, asks, options.push, quest);
-    const text = clean(body);
+    const acknowledgement = reply.acknowledgement && clean(reply.acknowledgement);
+    const next = reply.next && clean(reply.next);
+    const outcome = clean(reply.outcome);
+    const render = (outcome: string) => [acknowledgement, outcome, next].filter(Boolean).join("\n");
+    const text = render(outcome);
     if (!text && !asks?.length) return { sent: false };
     const bounded = (limit: number) => {
-      const room = limit - format("").text.length;
-      if (!options.bounded || text.length <= room) return format(text);
-      return format(room <= 0 ? "" : text.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…");
+      const payload = format(text);
+      if (!options.bounded || payload.text.length <= limit) return payload;
+      // The candidate includes the sender separator and newlines, which are absent with an empty outcome.
+      const room = limit - (format(render("…")).text.length - 1);
+      return format(render(room <= 0 ? "" : outcome.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…"));
     };
     let payload = bounded(settings().ravenReplyChars);
-    const thread = options.thread ?? raven?.thread;
+    if (!settings().ravenReply || (raven && raven.origin !== "reader")) return { sent: false };
+    if (options.notice && (!raven || !thread || !claimNotice.run(raven.id, options.notice).changes)) return { sent: false };
+    const questId = raven?.questId ?? senderQuest;
+    const history = (delivery: "attempted" | "sent" | "failed" | "unconfirmed") => ({ id, body: payload.body, push: options.push, delivery, report: options.report === true,
+      ...(options.sender && { sender: options.sender }) });
+    const event = questId && !options.notice ? appendHistory(db, { questId, at: now(), kind: "raven-reply", detail: history("attempted") }) : undefined;
+    let delivery: "sent" | "failed" | "unconfirmed" = "failed";
     try {
-      if (!settings().ravenReply || (raven && raven.origin !== "reader")) return { sent: false };
-      if (options.notice && (!raven || !thread || !claimNotice.run(raven.id, options.notice).changes)) return { sent: false };
       await pins.run("ravenReply", settings, (pin, current) => {
         if (!options.notice) assertRunning();
         if (options.bounded) payload = bounded(current.ravenReplyChars);
@@ -108,9 +118,13 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
           env: { ID: id, ...(thread && { THREAD: thread }) }, text: pin.structured ? JSON.stringify(payload) : payload.text, signal: signal(),
         });
       });
+      delivery = "sent";
       return { sent: true };
+    } catch (error) {
+      if (error instanceof ProgramUnconfirmed) delivery = "unconfirmed";
+      throw error;
     } finally {
-      if (raven?.questId && !options.notice) appendHistory(db, { questId: raven.questId, at: now(), kind: "raven-reply", detail: { id, body: payload.body, push: options.push } });
+      if (event !== undefined) updateHistoryDetail(db, event, history(delivery));
     }
   }
   const hasExplicit = db.prepare(`SELECT 1 FROM raven_seen

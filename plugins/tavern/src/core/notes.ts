@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 export const KEEPER_NOTE_OWNER = "keeper";
+
+export const isWorkingState = (key: string) => /^working-state(?:[._-]|$)/.test(key);
 export const noteKind = z.enum(["finding", "decision", "howto", "status", "scratch"]);
 export const noteKey = z.string().regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/, "Use lowercase letters and numbers separated by dots, underscores or dashes.");
 export const noteTitle = z.string().trim().min(1).refine(value => !/[\r\n]/.test(value), "Use a one-line title.");

@@ -101,7 +101,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (candidates.length > 1) {
       if (settings().ravenPushAsks === "off" || !number && !candidates.some(({ ask }) => ask.questions
         ? matchesBatch(ask) : ravenBareChoice(text, ask.options, !!ask.effect))) return;
-      return { kind: "clarification" as const, text: `More than one card is open. Say which card and option, like raven@tavern ${raven.id}.<ask number> <option>.` };
+      return { kind: "clarification" as const, text: "More than one card is open. Copy the reply line from the card you mean and replace the final number with your choice." };
     }
     const sent = candidates.length ? [] : offers.filter(row => row.sentAt !== null || row.batchSent > 0);
     const latest = sent.reduce<RavenAsk | undefined>((last, row) => !last || row.handle > last.handle ? row : last, undefined);
@@ -154,7 +154,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
         const listing = plain ? [offer(ask, raven.id, handle)] : [];
         const body = plain ? `Card ${handle} needs your answer.` : "Open the card in bb to decide.";
         const fits = ravenReply(raven.id, keeper, body, cardUrl, listing).text.length <= settings().ravenReplyChars;
-        const result = await reply.reply(raven.id, raven, fits ? body : "Open the question in bb.", {
+        const result = await reply.reply(raven.id, raven, { outcome: fits ? body : "Open the question in bb." }, {
           cardUrl, asks: fits ? listing : [], push: ask.version > 1 ? "updated" : "new", keeper,
         });
         if (fits && result.sent) db.prepare("UPDATE raven_asks SET sent_at = ? WHERE ask_id = ?").run(now(), ask.id);
@@ -175,7 +175,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     // Claim the step before posting: a reply program can post and then fail.
     if (!db.prepare("UPDATE raven_asks SET batch_sent = ? WHERE ask_id = ? AND batch_sent = ? AND closed = 0")
       .run(index + 1, ask.id, index).changes) return;
-    const result = await reply.reply(raven.id, raven, fits ? body : "Open the question in bb.", {
+    const result = await reply.reply(raven.id, raven, { outcome: fits ? body : "Open the question in bb." }, {
       cardUrl, asks: fits ? [listing] : [], push, keeper,
     });
     if (fits && result.sent) db.prepare("UPDATE raven_asks SET sent_at = ? WHERE ask_id = ?").run(now(), ask.id);
@@ -208,7 +208,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       : readQuest(db, ask.questId)?.state === "closed" ? `Card ${row.handle} closed with the quest.` : undefined;
     if (ending === undefined || !db.prepare("UPDATE raven_asks SET closed = 1 WHERE ask_id = ? AND closed = 0").run(row.askId).changes) return;
     if (ending) {
-      try { await reply.reply(raven.id, raven, ending, { push: "updated", thread: row.thread, bounded: true }); }
+      try { await reply.reply(raven.id, raven, { outcome: ending }, { push: "updated", thread: row.thread, bounded: true }); }
       catch (error) { warn(error instanceof Error ? error.message : "Could not send a Raven answer update."); }
     }
   }

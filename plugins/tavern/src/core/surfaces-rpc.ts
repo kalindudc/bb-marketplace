@@ -19,13 +19,14 @@ const questId = surfaceQuestId;
 const threadId = z.string().min(1);
 export const questKind = z.enum(QUEST_KINDS);
 const item = z.object({ id: z.string(), text: z.string() });
+const planNote = item.extend({ title: z.string().optional(), source: z.string().optional() });
 const standing = z.object({
   quest: z.object({
     questId, kind: questKind, name: z.string(), shortName: z.string(), title: z.string(), mandate: z.string(),
     outpostId: questId.nullable(), state: z.enum(["open", "closed"]),
   }),
   keeper: z.object({ questId, threadId, name: z.string(), revision: z.number() }),
-  state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
+  label: z.string().optional(), state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
   keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
   lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(),
   keeperUpdatedAt: z.number().nullable(),
@@ -62,10 +63,10 @@ const outcome = z.union([ending, z.object({
 })]);
 export type QuestOutcomeView = z.output<typeof outcome>;
 const questView = z.object({
-  standing, spend: spendView, outcome: outcome.optional(),
+  standing, spend: spendView, outcome: outcome.optional(), takeover: z.object({ line: z.string(), at: z.number() }).optional(),
   plan: z.object({
     doneWhen: z.array(item), deliverables: z.array(item.extend({ state: z.enum(["seen", "claimed"]) })),
-    notes: z.array(item), rules: z.array(item), changeCount: z.number(),
+    notes: z.array(planNote), rules: z.array(item), changeCount: z.number(),
   }),
   steps: z.array(item.extend({
     parent: z.string().nullable(), status: z.enum(journalStatuses), owner: threadId.nullable().optional(),
@@ -110,11 +111,11 @@ const scope = { questId: questId.optional() };
 export const LOOKED_TAG = "looked";
 const sinceRow = z.object({
   id: pageIndex, at: z.number(), questId, title: z.string(), label: z.string(), text: z.string(),
-  threadId: threadId.nullable(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
+  threadId: threadId.nullable(), source: z.string().optional(), caption: z.string().optional(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
 });
 export type SinceRow = z.output<typeof sinceRow>;
 const steps = z.array(z.object({ id: z.string(), status: z.enum(journalStatuses), owner: threadId.nullable().optional() }));
-const roomRows = z.array(z.object({ questId, steps, closedAt: z.number().nullable(), dropped: z.boolean() }));
+const roomRows = z.array(z.object({ questId, steps, closedAt: z.number().nullable(), dropped: z.boolean(), startedBy: z.string().optional() }));
 export type RoomRow = z.output<typeof roomRows>[number];
 const intakeRow = z.object({
   id: z.string(), at: z.number(), text: z.string(), outcome: z.enum(["Started", "Waiting", "Routed", "Set aside"]),
@@ -173,6 +174,9 @@ export const surfacesRpc = defineRpcContract({
   "ledger.search": {
     input: z.strictObject({ questId, filter: ledgerFilter.default("all"), query: z.string().trim().default(""), offset: pageIndex.default(0) }),
     output: z.object({ rows: z.array(ledgerRow), next: pageIndex.nullable(), counts: z.record(ledgerFilter, pageIndex) }), tags,
+  },
+  "ledger.record": {
+    input: z.strictObject({ questId, anchor: askId }), output: ledgerRow.nullable(), tags,
   },
   "work.list": {
     input: z.strictObject({ questId, offset: pageIndex.default(0), query: z.string().trim().default(""), state: z.enum(workStates).optional() }),

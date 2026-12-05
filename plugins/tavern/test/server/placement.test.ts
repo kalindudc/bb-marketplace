@@ -49,7 +49,7 @@ async function fixture(rules = [rule]) {
 it("previews without spawning, then binds a new-machine worker before execution and records the remote posture", async () => {
   const f = await fixture([remote]);
   try {
-    const preview = await f.harness.behavior.runCli(["placement", "check", "--job", "smith", "--project", "proj_test",
+    const preview = await f.harness.behavior.runCli(["placement", "check", "--json", "--job", "smith", "--project", "proj_test",
       "--quest", f.questId, "--name", "Fen"]);
     expect(preview.exitCode).toBe(0);
     expect(JSON.parse(preview.stdout!)).toMatchObject({ rule: "fixture", branch: `tavern/${f.questId}-test-fen`,

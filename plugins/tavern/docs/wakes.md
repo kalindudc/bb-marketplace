@@ -31,6 +31,6 @@ Once bb accepts a worker report or forge wake, Tavern drops the outbox copy of i
 
 Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake or a Tavern-managed [outpost](outposts.md) tick.
 
-From your terminal, run `bb tavern wakes` or `bb tavern wakes --quest <quest-id>` to list pending schedules, and `bb tavern wakes cancel <wake-id>` to cancel one.
+From your terminal, run `bb tavern wakes` or `bb tavern wakes --quest <quest-id>` to list pending schedules, and `bb tavern wakes --detail` for the references. Run `bb tavern wakes cancel <wake-id>` to cancel one. The existing machine output is available with `--json`.
 
 In **Wakes and ticks** settings, the defaults are a 10-minute shortest tick (an agent's change to it waits for your confirmation), 10 pending schedules per member, 50 per quest, a 7-day scheduling horizon and a 500-byte note. Longer notes are shortened with an ellipsis. The wake packet has its own size limit and may shorten the note further.

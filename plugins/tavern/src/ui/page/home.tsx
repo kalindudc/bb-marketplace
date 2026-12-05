@@ -6,7 +6,7 @@ import { homeRpc } from "../../server/rpc.ts";
 import { QuestCrest } from "../kit/crest.tsx";
 import { EnamelIcon } from "../kit/class-icon.tsx";
 import { compareStanding } from "../../core/needs.ts";
-import { projectStanding } from "../../core/standing.ts";
+import { endingCounts, projectStanding } from "../../core/standing.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { historyDayBreak } from "../../core/since.ts";
 import { surfacesRpc, type HomeView, type NeedsView, type RoomRow, type SurfaceStanding } from "../../core/surfaces-rpc.ts";
@@ -69,18 +69,20 @@ function StandingTable({ rows, progress, unavailable, showPlan, live = false }: 
   rows: SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; showPlan: boolean; live?: boolean;
 }) {
   return <table className="tv-home-table">
-    <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
+    <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th><th scope="col" className="tv-home-origin">Started by</th></tr></thead>
     <tbody>{rows.map(row => {
-      const { quest, keeper, state, paused, openAsks, closed } = row;
+      const { quest, keeper, label, state, paused, openAsks, closed } = row;
       return <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
       <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />
-        {progress.get(quest.questId)?.dropped && " · Dropped"}{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
+        {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
       <th scope="row"><PageLink path={questPath(quest.questId)}><QuestCrest {...quest} size={18}
-        change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /> {quest.name}</PageLink>
-        {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
+        change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /> {label ?? quest.name}</PageLink>
+        {quest.kind === "outpost" && <span className="m"> · Outpost</span>}
+        <div className="m tv-home-origin-small">Started by: {progress.get(quest.questId)?.startedBy ?? "Not recorded"}</div></th>
       {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
         paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} /></td>}
       <td><KeeperIdentity standing={row} unavailable={unavailable} /></td>
+      <td className="tv-home-origin">{progress.get(quest.questId)?.startedBy ?? "Not recorded"}</td>
     </tr>; })}</tbody>
   </table>;
 }
@@ -108,8 +110,8 @@ function HomePageControls({ label, offset, next, change }: {
   </nav>;
 }
 
-export function HomeStandings({ quests, progress, unavailable, keeperName, showPlan = !!progress, motionReady = false }: {
-  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean; keeperName?: string; showPlan?: boolean; motionReady?: boolean;
+export function HomeStandings({ quests, progress, unavailable, showPlan = !!progress, motionReady = false }: {
+  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean; showPlan?: boolean; motionReady?: boolean;
 }) {
   const now = useMinute();
   const led = quests.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
@@ -131,15 +133,15 @@ export function HomeStandings({ quests, progress, unavailable, keeperName, showP
   useCloseRows(doneFold, [...onPage.map(({ quest }) => ({ id: quest.questId, closed: false })),
     ...done.filter(row => closedAt(row) !== null && !byQuest.get(row.quest.questId)?.dropped).map(({ quest }) => ({ id: quest.questId, closed: true }))], motionReady);
   return <>
-    {keeperName && <h2>Led by {keeperName} <span className="m">{live.length}</span></h2>}
+    <h2>All quests <span className="m">{led.length}</span></h2>
     {live.length ? <StandingTable {...table} rows={onPage} live={motionReady} />
-      : <p className="m">{done.length ? "No open work." : "No led work yet."}</p>}
+      : <p className="m">{done.length ? "No open work." : "No quests or outposts yet."}</p>}
     <HomePageControls label="Open work" {...livePage} />
     {done.length > 0 && <details ref={doneFold} className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary data-motion-close-fold>Done <strong>{done.length}</strong><span className="m">· {doneToday} today</span></summary>
+      <summary data-motion-close-fold>Ended <strong>{done.length}</strong><span className="m">: {endingCounts(done)} · {doneToday} today</span></summary>
       {open && <div className="tv-fold-body">
         <StandingTable {...table} rows={done.slice(donePage.offset, donePage.end)} />
-        <HomePageControls label="Done quests" {...donePage} />
+        <HomePageControls label="Ended quests" {...donePage} />
       </div>}
     </details>}
   </>;
@@ -238,8 +240,8 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
     </section>
     <div className="tv-room-grid">
       <div className="tv-page-stack">
-        <section className="tv-surface-section" aria-label="Work led by the home Keeper">
-          <HomeStandings quests={quests} progress={progress} keeperName={keeper.name} unavailable={unavailable} motionReady={standingsReady && !!needs} />
+        <section className="tv-surface-section" aria-label="All quests">
+          <HomeStandings quests={quests} progress={progress} unavailable={unavailable} motionReady={standingsReady && !!needs} />
         </section>
         <HomeAsks view={view} standing={standing} unavailable={unavailable} ask={ask} motionReady={motionReady} />
       </div>

@@ -12,8 +12,8 @@ import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import { ExpandsMark, Glyph, type GlyphName } from "../kit/glyphs.tsx";
 import { WorkingThreads } from "../kit/live-motion.ts";
-import { Fold, LedgerFold } from "../page/quest-pane.tsx";
-import { DoneWhen, QuestDecisions, QuestOutcome } from "../page/quest-record.tsx";
+import { Fold, LedgerFold, PlanNotes } from "../page/quest-pane.tsx";
+import { DoneWhen, KeeperChange, QuestDecisions, QuestOutcome } from "../page/quest-record.tsx";
 import { QuestProgress } from "../page/quest.tsx";
 import { Trail, trailParts } from "../page/trail.tsx";
 import { WorkItems } from "../page/work.tsx";
@@ -21,6 +21,7 @@ import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/side
 import { OpenAsks, OpenAsksContent, useOpenAsks, useThreadQuest } from "./quest-segment.tsx";
 import { QUEST_TAB } from "./tabs.ts";
 import { MemberNotes, MemberNotesContent, useMemberNotes } from "./member-notes.tsx";
+import { useMinute } from "../surface-clock.ts";
 import { useViewValue, ViewScope } from "../view-state.ts";
 
 function ReadError({ message, retry }: { message: string; retry: () => unknown }) {
@@ -88,14 +89,14 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
   const options: LedgerItem[] = [
     { key: "spend", title: "Spend", glyph: "ledger", tone: spend.held ? "attention" : undefined, body: <p>{spendLine}</p> },
     { key: "plan", title: "Plan and progress", glyph: "journal", count: steps.length + plan.deliverables.length + (progress?.workers.length ?? 0),
-      body: <><p className="tv-thread-brief" data-content>{plainWords(data.standing.quest.mandate)}</p>
+      body: <><p className="tv-thread-brief" data-content>{data.standing.quest.mandate}</p>
         <WorkingThreads.Provider value={working}><Trail key={visibilityKey} steps={steps} hasAsk={!!asksCount} live={live} surface={surface}
           motionKey={questId} keeperThreadId={data.standing.keeper.threadId} paused={data.standing.paused || data.standing.closed} /></WorkingThreads.Provider>
         <QuestProgress {...data} plain /></> },
     { key: "criteria", title: "Done when", glyph: "verified", count: criteria.length,
       tone: criteria.length > 0 && met === criteria.length ? "success" : undefined, body: <DoneWhen {...data} /> },
     { key: "rules", title: "Rules", glyph: "pin", count: plan.rules.length, body: <RecordList items={plan.rules} /> },
-    { key: "plan-notes", title: "Plan notes", glyph: "report", count: plan.notes.length, body: <RecordList items={plan.notes} /> },
+    { key: "plan-notes", title: "Plan notes", glyph: "report", count: plan.notes.length, body: <PlanNotes items={plan.notes} /> },
     { key: "notes", title: "Notes", glyph: "book", count: notes.error ? undefined : notes.data?.notes.length, body: <MemberNotesContent {...notes} /> },
     { key: "work", title: "Work", glyph: "board-quest", count: data.workCounts.reduce((sum, row) => sum + row.count, 0),
       tone: needsKeeper ? "attention" : undefined, detail: workDetail,
@@ -169,6 +170,7 @@ function HomeLedger({ questId }: { questId: QuestId }) {
 }
 
 function ThreadLedger({ threadId }: { threadId: string }) {
+  const now = useMinute();
   const { data, error, refetch, isFetching } = useThreadQuest(threadId);
   const navigate = useBbNavigate();
   const plugin = experimental_usePluginId();
@@ -190,9 +192,9 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           <span className="tv-ledger-keeper"><ClassIcon job={data.kind === "home" ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
         </p>
         {data.former && <p className="m">{data.holderName} no longer leads this quest.</p>}
-        {data.takeover && <p className="m">{plainWords(`${data.takeover.line}: ${data.takeover.reason}`)}</p>}
+        <KeeperChange change={data.takeover} now={now} />
         <div className="tv-inline-actions">
-          {data.state !== "Done" && <PauseControls questId={data.questId} unavailable={!!error} />}
+          {data.state !== "Done" && data.state !== "Dropped" && <PauseControls questId={data.questId} unavailable={!!error} />}
           <PageLink className="btn ghost" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
         </div>
       </header>

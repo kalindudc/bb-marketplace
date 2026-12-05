@@ -31,7 +31,7 @@ import type { PluginIdentity } from "../plugin-id.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
-import { createQuest, listQuests, readHome, readQuest } from "../store/quests.ts";
+import { createQuest, displayName, listQuests, readHome, readQuest } from "../store/quests.ts";
 import { keeperNameUses, readSlot, recordKeeperDeletion, reserveKeeperName } from "../store/slots.ts";
 import { configuredNamePool } from "../store/member-names.ts";
 import { createMemberTitles, keeperTask, memberTitle, rememberMemberTitle } from "./member-titles.ts";
@@ -231,12 +231,15 @@ export function createQuestService(
   const showCriteria = (items: Plan["doneWhen"]) => items.map(({ id, text }) => `${id}: ${text}`).join("\n") || "(None)";
 
   function applyPlan(questId: QuestId, threadId: ThreadId, change: PlanChange, next: Plan) {
+    const existing = change.remove && change.section === "notes" ? readPlan(db, questId).notes.find(item => item.id === change.id) : undefined;
+    const noteTitle = change.section === "notes" ? (existing || next.notes.find(item => item.id === change.id))?.title : undefined;
     writePlan(db, questId, next);
     if (change.section === "doneWhen") {
       db.prepare("DELETE FROM done_when_evidence WHERE quest_id = ? AND criterion = ?").run(questId, change.id);
     }
     appendHistory(db, { questId, at: now(), kind: "plan-changed", detail: {
       threadId, section: change.section, id: change.id, changeCount: next.changeCount, removed: change.remove === true,
+      ...(noteTitle && { noteTitles: [noteTitle] }),
       ...(change.text !== undefined && !change.remove && { text: change.text }),
     } });
   }
@@ -249,6 +252,7 @@ export function createQuestService(
       if (quest.state === "closed") throw new Error("The quest is closed. A new message from the user reopens it.");
       if (quest.kind === "home" && change.section !== "notes") throw new Error("The home plan holds notes only.");
       requireBytes("Plan item text", change.text?.trim(), planItemBytes);
+      requireBytes("Plan note title", change.title, planItemBytes);
       const previous = readPlan(db, questId);
       const next = changePlan(previous, change, planNotesBytes);
       if (previous === next) return { changeCount: previous.changeCount };
@@ -677,6 +681,9 @@ export function createQuestService(
     return read;
   }
 
+  const lastClose = db.prepare<[QuestId], number>(`SELECT COALESCE(json_extract(detail, '$.dropped'), 0) FROM history
+    WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`).pluck();
+
   async function standing(questId?: QuestId, page?: { offset: number; size: number }) {
     const { blockedMinutes } = await settings();
     const rows = questId ? [requireQuest(questId)] : listQuests(db);
@@ -700,7 +707,7 @@ export function createQuestService(
       const { count, oldestAt } = oldestOpenAsk(db, id);
       const archived = !closed && !!thread && thread.deletedAt === null && thread.archivedAt !== null;
       const facts = projectStanding({
-        quest, closed, liveness: archived ? "Archived" : undefined, paused: deliveryHeld(db, id), openAsks: count,
+        quest, closed, dropped: closed && !!lastClose.get(id), liveness: archived ? "Archived" : undefined, paused: deliveryHeld(db, id), openAsks: count,
         keeperFailed: !closed && (!thread || thread.deletedAt !== null || thread.archivedAt !== null || finalFailure(db, keeper.threadId)),
         keeperActive: display === "active" || display === "starting" || display === "provisioning",
         blockedSteps: steps.blocked,
@@ -710,12 +717,13 @@ export function createQuestService(
       });
       const liveness = facts.keeperFailed ? archived ? "Archived" as const : "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
         : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
-      return { quest, keeper, ...facts, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
+      return { quest, keeper, ...facts, label: displayName(db, id) ?? quest.name, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
     }));
   }
 
   async function status(questId?: QuestId, page?: { offset: number; size: number }) {
-    return (await standing(questId, page)).map(({ blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, ...row }) => row);
+    return (await standing(questId, page)).map(({ label, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, ...row }) =>
+      row.state === "Dropped" ? { ...row, state: "Done" as const } : row);
   }
 
   async function projectLedger(questId: QuestId, section: "work" | "progress" | "forge", offset: number, filters: WorkFilters) {

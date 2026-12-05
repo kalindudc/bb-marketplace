@@ -81,7 +81,7 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
       const quest = standing?.quest;
       const heldStep = stepByQuest?.get(item.questId);
       const questKind = item.identity?.kind ?? quest?.kind;
-      const row = <AskSummary who={item.asker} questName={quest?.name} job={item.identity?.job} standing={standing}
+      const row = <AskSummary who={item.asker} questName={standing?.label ?? quest?.name} job={item.identity?.job} standing={standing}
         crest={questKind && { questId: item.questId, kind: questKind }}
         at={item.createdAt} title={item.exact?.kind === "production" ? item.exact.summary ?? item.exact.target : item.question}
         tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} heldStep={heldStep ?? undefined} />;
@@ -138,7 +138,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
     {!inRoom && blocked.length > 0 && <section className="tv-surface-section">
       <h2>Blocked with no ask</h2>
       <ul>{blocked.map(row => <li key={row.quest.questId}><PageLink path={questPath(row.quest.questId)} className="tv-blocked-link">
-        <StateMark {...row} /> {row.quest.name} · {blockedReason(row)} <HeldTag {...row} />
+        <StateMark {...row} /> {row.label ?? row.quest.name} · {blockedReason(row)} <HeldTag {...row} />
       </PageLink></li>)}</ul>
     </section>}
   </>;

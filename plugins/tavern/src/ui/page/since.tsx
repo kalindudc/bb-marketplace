@@ -21,9 +21,10 @@ function SinceSource({ row, history }: { row: SinceRow; history: boolean }) {
   const path = row.askId ? `${questPath(row.questId)}/ledger/${row.askId}`
     : row.intakeId ? `home/intake/${encodeURIComponent(row.intakeId)}` : questPath(row.questId);
   return <div className="tv-record-actions">
+    {row.askId && <PageLink path={path}>Open in Ledger</PageLink>}
     {row.link ? <a href={row.link} target="_blank" rel="noopener noreferrer">Open source</a>
       : row.threadId ? <button className="tv-record-link" type="button" onClick={() => navigate.toThread(row.threadId!)}>Open thread</button>
-      : (!history || row.askId || row.intakeId) && <PageLink path={path}>{row.askId ? "Open in Ledger" : row.intakeId ? "Open intake" : "Open quest"}</PageLink>}
+      : (!row.askId && (!history || row.intakeId)) && <PageLink path={path}>{row.intakeId ? "Open intake" : "Open quest"}</PageLink>}
     {row.decision && row.text && <button className="btn" type="button" onClick={open}>Revisit</button>}
   </div>;
 }
@@ -43,7 +44,10 @@ function Rows({ rows, previous, room, history = false, live = false }: {
         {row.unread && <span className="tv-record-new">New</span>}
         <time dateTime={new Date(row.at).toISOString()}>{clock(row.at)}</time></span>
       {(row.text || room) && <span className={history ? "tv-record-text" : undefined} data-content>
-        {row.text}{room && <span className="m"> · {row.title}</span>}</span>}
+        {row.text}{room && <span className="m">{row.text ? " · " : ""}{row.title}</span>}</span>}
+      {row.caption && <span className="m">{row.caption}</span>}
+      {row.source && <details><summary>{row.label === "Plan changed" ? "Read the Keeper’s notes" : "Read the saved details"}</summary>
+        <p className="tv-record-text" data-source="true">{row.source}</p></details>}
       <SinceSource row={row} history={history} />
     </li>;
   })}</ul>;

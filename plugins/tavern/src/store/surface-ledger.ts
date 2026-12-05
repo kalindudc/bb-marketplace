@@ -54,6 +54,12 @@ export function settledDecisions(db: Database, questId: QuestId, offset: number)
     next: rows.length > LEDGER_PAGE_SIZE ? offset + LEDGER_PAGE_SIZE : null };
 }
 
+export function exactLedgerRecord(db: Database, questId: QuestId, anchor: string) {
+  return db.prepare<[{ questId: QuestId; anchor: string }], LedgerRow>(`
+    ${records} SELECT id, askId, threadId, question, result, status, at FROM records WHERE askId = @anchor
+  `).get({ questId, anchor }) ?? null;
+}
+
 export function searchLedger(db: Database, questId: QuestId, filter: LedgerFilter, query: string, offset: number) {
   const rows = db.prepare<[{ questId: QuestId; filter: string; query: string; offset: number; size: number }], LedgerRow>(
     `${records} SELECT id, askId, threadId, question, result, status, at FROM records

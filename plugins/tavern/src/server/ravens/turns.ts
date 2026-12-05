@@ -145,7 +145,7 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       for (const { raven, id, startedAt } of byRaven.values()) {
         if (raven.source !== source() || !replies.claimKeeperReply(raven, { id, startedAt })) continue;
         try {
-          const { sent } = await replies.reply(raven.id, raven, body, { bounded: true, keeper: { name: slot.name, threadUrl }, sender: thread.id });
+          const { sent } = await replies.reply(raven.id, raven, { outcome: body }, { bounded: true, keeper: { name: slot.name, threadUrl }, sender: thread.id, report: true });
           if (sent && messageSeq !== undefined && lastAssistantText) {
             await recordRelay(bb, db, thread.id, messageSeq, completed.scope.turnId, lastAssistantText, now());
           }

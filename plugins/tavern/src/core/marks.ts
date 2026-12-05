@@ -69,6 +69,7 @@ export const STATE_MARK = {
   Paused: { glyph: "‖", color: "muted-foreground" },
   "On track": { glyph: "●", color: "success" },
   Done: { glyph: "✓", color: "success" },
+  Dropped: { glyph: "×", color: "muted-foreground" },
   Idle: { glyph: "○", color: "muted-foreground" },
   "Keeper archived": { glyph: "□", color: "muted-foreground" },
 } as const satisfies Record<Standing["state"], { glyph: string; color: string }>;
@@ -85,7 +86,7 @@ export function standingLabel(standing: Pick<Standing, "state" | "paused" | "ope
   const { state, paused, openAsks } = standing;
   return [
     state,
-    paused && state !== "Paused" && state !== "Done" ? "paused" : "",
+    paused && state !== "Paused" && state !== "Done" && state !== "Dropped" ? "paused" : "",
     openAsks > 0 ? `${openAsks} ${openAsks === 1 ? "ask" : "asks"}` : "",
     oldest !== null ? `oldest ${age(oldest, now)}` : "",
   ].filter(Boolean).join(", ");

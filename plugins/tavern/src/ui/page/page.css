@@ -272,6 +272,12 @@
 .tv-home-table :is(td:last-child, th:last-child) { text-align: end; }
 .tv-home-table :is(a, button) { white-space: normal; }
 .tv-home-table .tv-home-standing { white-space: nowrap; }
+.tv-home-table .tv-home-origin { white-space: nowrap; }
+.tv-home-table .tv-home-origin-small { display: none; font-weight: normal; }
+@container (max-width: 600px) {
+  .tv-home-table .tv-home-origin { display: none; }
+  .tv-home-table .tv-home-origin-small { display: block; }
+}
 .tv-home-table .tv-keeper-identity { justify-content: flex-end; }
 .tv-home-plan { width: 20%; }
 .tavern.tv-surface-nav > h2 {

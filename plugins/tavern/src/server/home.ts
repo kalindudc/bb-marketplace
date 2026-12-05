@@ -122,7 +122,7 @@ export function createHome(
       const charter = parseCharterText(input.charter, config.outpostCharterBytes);
       checkCharterProbes(db, charter, config);
       const name = input.name ?? deriveQuestName(charter.instructions.split("\n", 1)[0]);
-      return propose(threadId, { kind: "open-outpost", name, projectId, charter: JSON.stringify(charter) },
+      return propose(threadId, { kind: "open-outpost", name: input.name, projectId, charter: JSON.stringify(charter) },
         `Open the outpost “${name}”?`, charter.instructions, "Open it");
     }
     return quests.startManaged({ kind: "quest", goal: input.goal!, name: input.name, projectId, outpostId: input.outpostId,

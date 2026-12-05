@@ -20,11 +20,12 @@ export function rowMark(row: RowIdentity, now: number) {
   const { job, standing, former, descendant } = row;
   const projected = projectStanding({ ...standing, now });
   const lead = !descendant && (job === "keeper" || job === "home-keeper");
-  const { name, title } = standing.quest;
+  const { title } = standing.quest;
+  const name = standing.label ?? standing.quest.name;
   const label = [
     `${former ? "Former " : ""}${CLASS_ICON[job].label}${lead ? ` ${row.formerName ?? standing.keeper.name}` : ""}${descendant ? " subthread" : ""}`,
-    !lead && name !== title ? name : "",
-    title,
+    name,
+    !lead && title !== name ? title : "",
     !former ? standingLabel(projected, standing.oldestAt, now) : "",
   ].filter(Boolean).join(" · ");
   const mark = !lead ? undefined : former ? "former"
@@ -32,7 +33,7 @@ export function rowMark(row: RowIdentity, now: number) {
     : projected.state === "Blocked" ? (projected.paused ? "blocked-held" : "blocked")
     : projected.state === "Paused" ? "paused"
     : projected.state === "Done" ? "done" : undefined;
-  const state = former ? "Former" : `${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && projected.state !== "Done" ? " ‖" : ""}`;
+  const state = former ? "Former" : `${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && !projected.closed ? " ‖" : ""}`;
   const suffix = ` · ${state}`;
   const room = 24 - suffix.length;
   const characters = [...name];

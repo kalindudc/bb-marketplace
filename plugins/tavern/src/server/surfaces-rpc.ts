@@ -4,102 +4,28 @@ import { ledgerPage, LEDGER_PAGE_SIZE } from "../core/ledger.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import { journalOrder } from "../core/journal.ts";
 import { compareAsks, projectNeeds } from "../core/needs.ts";
-import { LOOKED_TAG, surfacesRpc, type RowIdentity, type SinceRow, type WorkerDetails } from "../core/surfaces-rpc.ts";
+import { LOOKED_TAG, surfacesRpc, type RowIdentity, type WorkerDetails } from "../core/surfaces-rpc.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readGlobalPause } from "../store/pause.ts";
 import { questProgress } from "../store/progress.ts";
 import { readPlan } from "../store/plans.ts";
 import { listQuests, readQuest } from "../store/quests.ts";
-import { readSlot } from "../store/slots.ts";
+import { readKeeperTakeover, readSlot } from "../store/slots.ts";
 import { countIntake, readIntake } from "../store/ravens.ts";
 import { markLooked, sinceHistory } from "../store/looked.ts";
-import { ledgerCounts, searchLedger } from "../store/surface-ledger.ts";
+import { exactLedgerRecord, ledgerCounts, searchLedger } from "../store/surface-ledger.ts";
 import type { Home } from "./home.ts";
 import type { Spend } from "./spend.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
-import { createQuestRecord } from "./quest-record.ts";
+import { createQuestRecord, presentPlanNote, takeoverWords } from "./quest-record.ts";
 import type { SettingsStore } from "./settings/store.ts";
 import { listWakes } from "../store/wakes.ts";
-import { outpostView, sourceLink, surfaceWorkPage, questWorkSummary, workerPlacement } from "./surface-data.ts";
+import { outpostView, surfaceWorkPage, questWorkSummary, workerPlacement } from "./surface-data.ts";
 import { approvedProbe } from "./probes.ts";
-
-function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRow {
-  const detail = JSON.parse(row.detail) as Record<string, unknown>;
-  const word = (key: string) => typeof detail[key] === "string" ? detail[key] : undefined;
-  const source = { id: row.id, at: row.at, questId: row.questId, title: row.title, threadId: word("threadId") ?? null };
-  switch (row.kind) {
-    case "quest-closed": {
-      const claims = detail.claims as { summary?: string } | undefined;
-      return { ...source, label: detail.dropped ? "Dropped" : "Closed", text: claims?.summary ?? row.title };
-    }
-    case "thread-failed":
-    case "delivery-failed":
-      return { ...source, label: "Failed", text: word("error") ?? "Delivery failed" };
-    case "ask-answered": {
-      const answer = detail.answer as { text?: string; surface?: string } | undefined;
-      const label = answer?.surface === "timer" ? "Default applied" : answer?.surface === "slack" ? "Answered from Slack" : "Answered in thread";
-      const askId = word("askId");
-      return { ...source, label, text: row.question ?? answer?.text ?? "Ask answered", ...(askId && { askId }) };
-    }
-    case "held-act-approved":
-    case "held-act-declined":
-      return { ...source, label: "Decided alone", text: row.act
-        ? `${row.kind === "held-act-approved" ? "Approved" : "Declined"}: ${row.act}` : word("check") ?? "Keeper decision",
-        threadId: word("issuer") ?? null, decision: true };
-    case "raven":
-    case "raven-outcome": {
-      const link = row.link && /^https?:\/\//i.test(row.link) && URL.canParse(row.link) ? row.link : null;
-      const intakeId = word("id");
-      const label = row.kind === "raven" ? "Raven" : detail.action === "aside" ? "Raven set aside" : "Raven routed";
-      return { ...source, label, text: word("text") ?? row.ravenText ?? label,
-        ...(link && { link }), ...(intakeId && { intakeId }) };
-    }
-    case "keeper-replaced": {
-      const line = word("line"), reason = word("reason");
-      return { ...source, label: "Keeper replaced", text: line && reason ? `${line}: ${reason}` : reason ?? row.title,
-        threadId: word("oldThreadId") ?? null };
-    }
-    case "worker-report": {
-      const verdict = detail.verdict as { result?: string } | undefined;
-      return { ...source, label: verdict ? verdict.result === "verified" ? "Warden verified" : "Warden rejected" : "Outpost finding",
-        text: word("summary") ?? row.title };
-    }
-    case "plan-changed":
-      return { ...source, label: "Plan changed", text: word("reason") ?? row.title };
-    case "work-state":
-    case "forge-event": {
-      const merged = row.kind === "work-state";
-      const link = sourceLink(merged ? row.workUrl : row.deployUrl);
-      return { ...source, label: merged ? "Merged" : "Deploy failed", text: word("id") ?? row.title, ...(link && { link }) };
-    }
-    case "work-unblocked": {
-      const items = Array.isArray(detail.items) ? detail.items as { id: string; track: string }[] : [];
-      const tracks = new Map<string, string[]>();
-      for (const { id, track } of items) {
-        const ids = tracks.get(track) ?? [];
-        ids.push(id);
-        tracks.set(track, ids);
-      }
-      return { ...source, label: "Tracks unblocked", text: [...tracks].map(([track, ids]) => `${track} (${ids.join(", ")})`).join(" · ") || row.title };
-    }
-    case "spend-held": {
-      const askId = word("askId");
-      return { ...source, label: "Spend held", text: `Spend $${detail.usd} of $${detail.cap}`, ...(askId && { askId }) };
-    }
-    case "outpost-retired":
-      return { ...source, threadId: null, label: "Outpost retired", text: row.title };
-    case "outpost-quest-started":
-    case "outpost-quest-closed":
-      return { ...source, questId: (word("questId") ?? row.questId) as QuestId,
-        label: row.kind === "outpost-quest-started" ? "Outpost quest started" : "Outpost quest closed", text: row.childName ?? row.title };
-    default:
-      return { ...source, label: "Started", text: row.title };
-  }
-}
 
 export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: QuestService,
   asks: Asks, settings: SettingsStore, journal: JournalStore, home: Home, spend: Spend,
@@ -168,7 +94,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         const { questId, state } = quest;
         const ending = state === "closed" ? close.get(questId) : undefined;
         const steps = orderedSteps(readSlot(db, questId)!.threadId).map(({ id, status, owner }) => ({ id, status, owner }));
-        return { questId, closedAt: ending?.at ?? null, dropped: !!ending?.dropped, steps };
+        return { questId, closedAt: ending?.at ?? null, dropped: !!ending?.dropped, startedBy: record.startedBy(questId), steps };
       });
     },
     "room.tally"({ start, end }, { experimental_caller }) {
@@ -234,6 +160,13 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       const format = record.formatter();
       return { ...page, rows: rows.map(row => ({ ...row, question: format(row.question), result: format(row.result) || null })) };
     },
+    "ledger.record"({ questId, anchor }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      requireQuest(questId);
+      const row = exactLedgerRecord(db, questId, anchor);
+      const format = record.formatter();
+      return row && { ...row, question: format(row.question), result: format(row.result) || null };
+    },
     "quest.decisions"({ questId, offset }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       requireQuest(questId);
@@ -248,7 +181,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       clientOnly(experimental_caller.kind);
       if (questId) requireQuest(questId);
       const { rows, ...page } = sinceHistory(db, questId, through, offset);
-      return { ...page, rows: rows.map(sinceRow) };
+      return { ...page, rows: rows.map(row => record.presentEvent(row)) };
     },
     "since.markRead"({ questId, through }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
@@ -275,6 +208,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       const quest = requireQuest(questId);
       const [standing] = await quests.standing(questId);
       const outcome = record.outcome(questId, quest.state === "closed", standing.keeper.name);
+      const takeover = readKeeperTakeover(db, standing.keeper.threadId, false);
       const format = record.formatter();
       const plan = readPlan(db, questId);
       const progress = questProgress(db, journal, questId);
@@ -286,7 +220,9 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       });
       return {
         standing, spend: await spend.view(questId), ...(outcome && { outcome }),
-        plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })) }, progress: { ...progress, doneWhen },
+        ...(takeover && { takeover: { line: takeoverWords(takeover.line, takeover.reason), at: takeover.at } }),
+        plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })),
+          notes: plan.notes.map(presentPlanNote), rules: plan.rules.map(row => ({ ...row, text: format(row.text) })) }, progress: { ...progress, doneWhen },
         ledgerCount: ledgerCounts(db, questId).all, ...questWorkSummary(db, questId),
         ...(quest.kind === "outpost" && { outpost: outpostView(db, questId, path => approvedProbe(db, settings.read(), path)) }),
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, owner, evidence }) =>

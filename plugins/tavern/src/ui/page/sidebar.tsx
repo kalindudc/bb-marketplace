@@ -5,7 +5,7 @@ import { askId } from "../../core/ask.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
-import { projectStanding } from "../../core/standing.ts";
+import { endingCounts, projectStanding } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
@@ -16,7 +16,7 @@ import { useViewValue } from "../view-state.ts";
 export const PANEL_PATH = "tavern";
 export const questPath = (id: string, ask?: string) => `quest/${id}${ask ? `/ask/${ask}` : ""}`;
 
-export function questRoute(subPath: string): { questId: QuestId; ask?: string; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop" } | null {
+export function questRoute(subPath: string): { questId: QuestId; ask?: string; ledger?: boolean; ledgerAnchor?: string; action?: "Replace Keeper" | "Drop" } | null {
   try {
     const [route, id, segment, ask, ...rest] = subPath.split("/").map(decodeURIComponent);
     if (route !== "quest" || !id || !/^qst_[a-zA-Z0-9_-]+$/.test(id) || rest.length) return null;
@@ -25,7 +25,7 @@ export function questRoute(subPath: string): { questId: QuestId; ask?: string; l
     if (ask === undefined && (segment === "replace" || segment === "drop"))
       return { questId: id as QuestId, action: segment === "replace" ? "Replace Keeper" : "Drop" };
     if (segment === "ledger" && ask === undefined) return { questId: id as QuestId, ledger: true };
-    if (segment === "ledger" && askId.safeParse(ask).success) return { questId: id as QuestId, ledger: true, ledgerQuery: ask };
+    if (segment === "ledger" && askId.safeParse(ask).success) return { questId: id as QuestId, ledger: true, ledgerAnchor: ask };
   } catch { /* Malformed percent encoding is not a route. */ }
   return null;
 }
@@ -74,7 +74,7 @@ export function PageLink({ path, children, current, className }: {
 }
 
 export function HeldTag({ state, paused }: Pick<SurfaceStanding, "state" | "paused">) {
-  return paused && state !== "Paused" && state !== "Done" ? <span className="tv-held">‖ paused</span> : null;
+  return paused && state !== "Paused" && state !== "Done" && state !== "Dropped" ? <span className="tv-held">‖ paused</span> : null;
 }
 
 export function StateMark({ state }: Pick<SurfaceStanding, "state">) {
@@ -100,8 +100,8 @@ function useQuestList(needs: NeedsView | undefined) {
   return (needs?.standings ?? []).map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
 }
 
-function navWording(row: SurfaceStanding, name = row.quest.name) {
-  return `${name} · ${row.state}${row.paused && row.state !== "Paused" && row.state !== "Done" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
+function navWording(row: SurfaceStanding, name = row.label ?? row.quest.name) {
+  return `${name} · ${row.state}${row.paused && !row.closed && row.state !== "Paused" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
 }
 
 /** Grows the nav to the spare height of bb's sidebar scroll area, so Settings sits at its bottom; it never adds a scrollbar. */
@@ -132,7 +132,7 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
   const ordered = useQuestList(needs);
   const current = questRoute(route)?.questId;
   const [doneOpen, setDoneOpen] = useViewValue<boolean>("done", false);
-  const held = (row: SurfaceStanding) => row.paused && row.state !== "Paused" && row.state !== "Done";
+  const held = (row: SurfaceStanding) => row.paused && !row.closed && row.state !== "Paused";
   const stepsByQuest = new Map(progress?.map(({ questId, steps }) => [questId, steps]));
   const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => {
     const steps = stepsByQuest.get(row.quest.questId) ?? [];
@@ -141,7 +141,7 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
       <span className="tv-crest-label"><span className="tv-nav-crest"><QuestCrest {...row.quest} size={16}
         change={{ state: JSON.stringify([row.state, row.openAsks, row.oldestAt, row.liveness]) }} /><StateMark state={row.state} /></span>
-        <span className="tv-nav-name" title={row.quest.name}>{row.quest.name}</span></span>
+        <span className="tv-nav-name" title={row.label ?? row.quest.name}>{row.label ?? row.quest.name}</span></span>
       <span className="tv-nav-state"><StateWord state={row.state} />
         {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
       </span>
@@ -173,9 +173,9 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
     {rows(quests.filter(row => !row.closed))}
     {outposts.length > 0 && <><h2 className="tv-identity"><Glyph name="standing" size={14} /> Outposts</h2>{rows(outposts)}</>}
     {done.length > 0 && <details className="tv-nav-done" open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
-      <summary className="tv-nav-row"><span className="tv-state tv-state-success" aria-hidden="true">✓</span>
-        <span className="tv-nav-name">Done</span><span className="tv-nav-count">{done.length}</span></summary>
-      <PageLink path="done" current={route === "done"} className="tv-nav-row">Open Done</PageLink>
+      <summary className="tv-nav-row">
+        <span className="tv-nav-name" title={endingCounts(done)}>Ended</span><span className="tv-nav-count">{done.length}</span></summary>
+      <PageLink path="done" current={route === "done"} className="tv-nav-row">Open ended quests</PageLink>
       {rows(done)}
     </details>}
     <PageLink path="settings" current={pageRoute(route)?.kind === "settings"} className="tv-nav-row tv-nav-settings">
@@ -203,7 +203,7 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
       <option value="home">{home && (home.paused || home.state === "Keeper archived") ? navWording(home, "Home Keeper") : `Home Keeper${home?.openAsks ? ` (${home.openAsks})` : ""}`}</option>
       <optgroup label="Quests">{quests.filter(row => !row.closed).map(option)}</optgroup>
       {outposts.length > 0 && <optgroup label="Outposts">{outposts.map(option)}</optgroup>}
-      {done.length > 0 && <optgroup label={`Done (${done.length})`}><option value="done">Open Done</option>{done.map(option)}</optgroup>}
+      {done.length > 0 && <optgroup label={`Ended (${endingCounts(done)})`}><option value="done">Open ended quests</option>{done.map(option)}</optgroup>}
       <option value="settings">Settings</option>
     </select>
   </label>;

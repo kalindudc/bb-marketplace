@@ -162,7 +162,7 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     expect(again).toEqual({ questId: quest.questId, state: "closed" });
     expect(await harness.behavior.callRpc("quest.status", { questId: quest.questId })).toMatchObject([{ state: "Done", closed: true, keeperFailed: false }]);
     setQuestHold(db, quest.questId, true);
-    expect((await harness.behavior.runCli(["status"])).stdout).toContain("Done");
+    expect((await harness.behavior.runCli(["status"])).stdout).toContain("Completed");
     expect(harness.inspection.sdk.callsTo("threads.get")).toHaveLength(0);
     setQuestHold(db, quest.questId, false);
     expect(await call("ledger", { section: "plan" })).toMatch(/Tests pass/);

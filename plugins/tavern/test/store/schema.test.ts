@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { expect, it } from "vitest";
 import { openDatabase } from "../../src/store/db.ts";
 import { MIGRATIONS } from "../../src/store/schema.ts";
-import { deriveQuestName, questSlug } from "../../src/core/quest-name.ts";
+import { createMemberTitles } from "../../src/server/member-titles.ts";
+import { rememberMemberTitle } from "../../src/server/member-titles.ts";
+import { deriveQuestName, legacyQuestName, questSlug } from "../../src/core/quest-name.ts";
 
 it("scopes each quest-owned table to a non-null quest id", async () => {
   const { bb, harness } = createFakePluginHost();
@@ -98,6 +100,42 @@ it("backfills each existing Keeper holder from the slot without changing the cur
   } finally {
     await harness.lifecycle.dispose();
   }
+});
+
+it("repairs a generated outpost name and its managed title once without changing an explicit name", async () => {
+  const pluginId = "tavern";
+  const { bb, harness } = createFakePluginHost({ pluginId });
+  try {
+    const db = bb.storage.database();
+    db.function("tavern_derive_quest_name", legacyQuestName);
+    db.function("tavern_quest_slug", questSlug);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, -1)]);
+    const goal = "Watch Rowan's open changes for the morning";
+    const legacy = legacyQuestName(goal);
+    const put = db.prepare("INSERT INTO quests (quest_id, state, title, name, short_name, kind, mandate) VALUES (?, 'open', ?, ?, ?, ?, ?)");
+    put.run("qst_generated", goal, legacy, questSlug(legacy), "outpost", goal);
+    put.run("qst_explicit", goal, legacy, questSlug(legacy), "outpost", goal);
+    db.exec(`INSERT INTO slots (quest_id, revision) VALUES ('qst_generated', 1);
+      INSERT INTO slot_holders (quest_id, revision, thread_id, started_at, name) VALUES ('qst_generated', 1, 'thr_holder', 1, 'Wren');`);
+    const stub = makeThreadResponse({ id: "thr_holder", title: `Wren · ${legacy}`, originPluginId: pluginId });
+    harness.sdk.stub("threads.get", async () => stub);
+    harness.sdk.stub("threads.update", async ({ title }) => ({ ...stub, title: title ?? null }));
+    rememberMemberTitle(db, "thr_holder", stub.title);
+    db.prepare(`INSERT INTO asks (id, quest_id, question, options, version, effect)
+      VALUES ('ask-fixture', 'qst_generated', 'Start the watch?', '[]', 1, '{"kind":"open-outpost"}')`).run();
+    db.prepare("UPDATE quests SET opening_ask_id = 'ask-fixture' WHERE quest_id = 'qst_generated'").run();
+    openDatabase(bb.storage);
+    const result = db.prepare("SELECT name, display_number AS number FROM quests ORDER BY quest_id").all();
+    expect(result).toEqual([{ name: legacy, number: 2 }, { name: "Watch Rowan's open changes", number: 1 }]);
+    expect(db.prepare("SELECT json_extract(detail, '$.from') AS old, json_extract(detail, '$.source') AS source FROM history WHERE kind = 'quest-renamed'").all())
+      .toEqual([{ old: legacy, source: "name-repair" }]);
+    const titles = createMemberTitles(bb, db, pluginId);
+    await titles.syncKeeper("qst_generated");
+    expect(harness.inspection.sdk.callsTo("threads.update")).toHaveLength(1);
+    expect(db.prepare("SELECT title FROM member_thread_titles WHERE thread_id = 'thr_holder'").pluck().get()).toBe("Wren · Watch Rowan's open changes");
+    openDatabase(bb.storage);
+    expect(db.prepare("SELECT name, display_number AS number FROM quests ORDER BY quest_id").all()).toEqual(result);
+  } finally { await harness.lifecycle.dispose(); }
 });
 
 it("keeps the initial migration hashes as an append-only prefix", () => {

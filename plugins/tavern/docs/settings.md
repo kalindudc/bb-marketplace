@@ -7,6 +7,8 @@ Use BB's Pi picker to set a model and reasoning together for each role. **Use Pi
 Under **Ravens**, **Intake items shown** sets how many recent items appear above the **Earlier** fold on the Home Keeper page. The default is five. Use `intakeItemsShown` on the CLI or in the `[ravens]` TOML table.
 
 ```sh
+bb tavern settings list            # Names and sections
+bb tavern settings list --detail   # Keys and full values
 bb tavern settings list --json
 bb tavern settings get keeperReasoning
 bb tavern settings set 'keeperReasoning=high' workersPerQuest=8

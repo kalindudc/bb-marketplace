@@ -34,11 +34,11 @@ In the Common room or Tavern Settings, choose **Set up with an agent** to review
 
 ## Your first quest
 
-1. Start the home Keeper once: `bb tavern home start --project <project-id>`. Run `bb tavern home` to find its thread.
+1. Start the home Keeper once: `bb tavern home start --project <project-id>`. Run `bb tavern home` to see who holds it, or add `--detail` for the thread reference.
 2. Give it a goal in its thread. It starts a quest with its own Keeper. You can also start one yourself from the new-thread Send menu with **Start as a Tavern quest**, or run `bb tavern start "Fix the flaky sync test" --project <project-id>`.
 3. Talk to the quest's Keeper in its thread. It edits the plan, hires workers and folds their reports.
 4. Open **Needs you** in Tavern's Common room to answer asks from all your quests. In a thread, **Answer ask** jumps to the card or opens it at the composer. The first answer wins.
-5. Open a quest from Tavern's sidebar to see its goal, steps and current Keeper. Brass-rimmed icons identify jobs and round-footed crests identify quests. The [surface guide](docs/surfaces.md) explains the icons and badges. Tavern remembers your page, folds and scroll when you leave and return. On the command line, `bb tavern status` lists standings. Command-Shift-L opens any thread's journal.
+5. Open a quest from Tavern's sidebar to see its goal, steps and current Keeper. Brass-rimmed icons identify jobs and round-footed crests identify quests. The [surface guide](docs/surfaces.md) explains the icons and badges. Tavern remembers your page, folds and scroll when you leave and return. On the command line, `bb tavern status` lists short quest names, Keepers and next actions. Use `--detail` for goals and references. Command-Shift-L opens any thread's journal.
 6. The Keeper asks you to close the quest, showing the verified evidence for each done-when and what is still open. You can opt into automatic close. Write in its thread to reopen it.
 
 ## How it works

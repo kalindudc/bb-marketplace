@@ -218,7 +218,7 @@ it.each(["single", "batch"])("shows a pending %s setup ask and refuses to finish
   const finish = () => harness.behavior.runCli([
     "setup", "finish", "--settings", "Current choices match.", "--forges", "No selected forge.", "--placement", "Local only.",
   ], actor);
-  expect(JSON.parse((await harness.behavior.runCli(["setup", "status"])).stdout!)).toMatchObject({ progress: { stage: "asking" } });
+  expect(JSON.parse((await harness.behavior.runCli(["setup", "status", "--json"])).stdout!)).toMatchObject({ progress: { stage: "asking" } });
   expect(await harness.behavior.callRpc("setup.status", {})).toMatchObject({ progress: { stage: "asking" } });
   expect((await finish()).exitCode).toBe(1);
   const answer = { action: "option", option: 1 };

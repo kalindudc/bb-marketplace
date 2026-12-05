@@ -329,7 +329,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       </label>
     </fieldset>}
     {!ask.exact && !ask.outpost && <details><summary>Answer in the Keeper’s thread instead</summary>
-      <p>Start your reply with <code>answer {ask.id} v{ask.version}:</code> followed by your answer. To pick an option,
+      <p>Start your reply with <code data-source="true">answer {ask.id} v{ask.version}:</code> followed by your answer. To pick an option,
         add <code>option</code> and its number before the colon.</p>
     </details>}
     <p>Meanwhile: {ask.meanwhile}</p>

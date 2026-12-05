@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
+import { expectPublicMarkup } from "./fixture-markup.ts";
 import { expect, it, vi } from "vitest";
 import type { AskView } from "../../src/core/ask.ts";
 import * as ui from "../../src/ui/ask-card.tsx";
@@ -95,7 +96,9 @@ it("shows the before and after of a charter revision with approval states", () =
 });
 
 it("preselects the recommendation, keeps own words available and names the outcome", () => {
-  const nodes = elements(AskCard({ ask: plain }));
+  const tree = AskCard({ ask: plain });
+  expectPublicMarkup(tree);
+  const nodes = elements(tree);
   expect(nodes.filter(el => el.type === "input").map(el => el.props.checked)).toEqual([false, true, false]);
   expect(nodes.filter(el => el.props.className === "tv-option-number").map(wording)).toEqual(["1", "2", "✎"]);
   expect(nodes.filter(el => el.props.className === "tv-option-effect").map(wording)).toEqual(["Same fixture", "New fixture"]);
@@ -278,6 +281,8 @@ it.each([
   ["refused effect", { ...plain, status: "answered", answer: userAnswer, effectFailure: "The plan changed." }, "Not applied: The plan changed."],
 ] satisfies [string, AskView, string][])("shows the %s receipt without answer controls", (_kind, ask, text) => {
   const tree = AskCard({ ask });
+  const receipt = elements(tree).find(el => el.props["aria-live"] === "polite");
+  expectPublicMarkup(receipt);
   expect(wording(tree)).toContain(text);
   expect(elements(tree).some(el => el.props["aria-live"] === "polite")).toBe(true);
   expect(elements(tree).filter(el => el.type === "button")).toHaveLength(0);

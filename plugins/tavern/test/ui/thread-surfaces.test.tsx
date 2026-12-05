@@ -8,6 +8,7 @@ import { OpenAsks, OpenAsksContent, QuestSegment, QuestSegmentLabel } from "../.
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 import { NoteRow } from "../../src/ui/thread/member-notes.tsx";
 import { HeldTag } from "../../src/ui/page/sidebar.tsx";
+import { KeeperChange } from "../../src/ui/page/quest-record.tsx";
 import { DecisionBanner } from "../../src/ui/thread/ask-pointer.tsx";
 import { decisionsAt, ThreadProvenance } from "../../src/ui/thread/provenance.tsx";
 
@@ -34,6 +35,7 @@ const markup = (node: ReactNode): string => {
   if (!node || typeof node !== "object" || !("props" in node)) return "";
   const { type, props } = node as ReactElement<{ children?: ReactNode; className?: string; title?: string }>;
   if (type === HeldTag) return markup(HeldTag(props as Parameters<typeof HeldTag>[0]));
+  if (type === KeeperChange) return markup(KeeperChange(props as Parameters<typeof KeeperChange>[0]));
   return `<span class="${props.className ?? ""}" title="${props.title ?? ""}">${markup(props.children)}</span>`;
 };
 
@@ -41,7 +43,7 @@ const base = {
   questId: "qst_sample", kind: "quest", openAsks: 0, keeperActive: false, name: "Envoy", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
   state: "Needs you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
   homeCount: 4, workerStep: null, former: false, failure: null, holderName: "Birch",
-  takeover: { line: "Wren took over from Birch", reason: "Fresh context" },
+  takeover: { line: "Wren took over from Birch. Reason: Fresh context.", reason: "Fresh context", at: 120_000 },
 } as const;
 
 it("registers the quest before the journal, with native expanded details and no floating header row", async () => {
@@ -119,7 +121,7 @@ it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appr
   const tree = renderThreadBody(body);
   expect(markup(tree)).toContain("Open quest page");
   expect(markup(tree)).toContain("Envoy");
-  expect(markup(tree)).toContain("Wren took over from Birch: Fresh context");
+  expect(markup(tree)).toContain("Wren took over from Birch. Reason: Fresh context.");
   expect(findComponent(tree, "StateWord")?.props.state).toBe("Needs you");
   const components = markupComponents(tree);
   expect(components.includes("OpenAsks")).toBe(kind === "home-keeper");

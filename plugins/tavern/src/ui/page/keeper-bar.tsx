@@ -15,15 +15,15 @@ export function Liveness({ liveness, detail }: { liveness: SurfaceStanding["live
   </span>;
 }
 
-export function KeeperIdentity({ standing: { keeper, quest, liveness }, unavailable, className }: {
-  standing: Pick<SurfaceStanding, "keeper" | "quest" | "liveness">; unavailable: boolean; className?: string;
+export function KeeperIdentity({ standing: { keeper, quest, label, liveness }, unavailable, className }: {
+  standing: Pick<SurfaceStanding, "keeper" | "quest" | "label" | "liveness">; unavailable: boolean; className?: string;
 }) {
   const navigate = useBbNavigate();
   return <span className={`tv-keeper-identity ${className ?? ""}`}>
     <ClassIcon job={quest.kind === "home" ? "home-keeper" : "keeper"}
       change={{ identity: keeper.threadId, state: liveness, ready: !unavailable }} />
     {unavailable ? <strong>{keeper.name}</strong> : <a href={`/threads/${encodeURIComponent(keeper.threadId)}`}
-      aria-label={`Open ${keeper.name}’s thread for ${quest.name}`} onClick={event => {
+      aria-label={`Open ${keeper.name}’s thread for ${label ?? quest.name}`} onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         navigate.toThread(keeper.threadId);

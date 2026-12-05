@@ -24,8 +24,9 @@ export function createQuest(db: Database, { keeper, outpostId, projectId, openin
     const shortName = definition.shortName ?? questSlug(name);
     const quest: Quest = { ...definition, name, shortName, questId: newQuestId(), state: "open", outpostId: outpostId ?? null };
     db.prepare(`
-      INSERT INTO quests (quest_id, kind, name, short_name, title, mandate, outpost_id, state, project_id, opening_ask_id)
-      VALUES (@questId, @kind, @name, @shortName, @title, @mandate, @outpostId, @state, @projectId, @openingAskId)
+      INSERT INTO quests (quest_id, kind, name, short_name, title, mandate, outpost_id, state, project_id, opening_ask_id, display_number)
+      VALUES (@questId, @kind, @name, @shortName, @title, @mandate, @outpostId, @state, @projectId, @openingAskId,
+        (SELECT COALESCE(MAX(display_number), 0) + 1 FROM quests))
     `).run({ ...quest, projectId: projectId ?? null, openingAskId: openingAskId ?? null });
     createSlot(db, { ...keeper, questId: quest.questId }, at);
     return quest;
@@ -35,6 +36,15 @@ export function createQuest(db: Database, { keeper, outpostId, projectId, openin
 const fields = `quest_id AS questId, kind, name, short_name AS shortName, title,
   COALESCE(json_extract(outpost_charter, '$.instructions'), mandate) AS mandate, outpost_id AS outpostId,
   CASE WHEN retired_at IS NOT NULL THEN 'closed' ELSE state END AS state`;
+
+export function displayName(db: Database, questId: QuestId): string | undefined {
+  const row = db.prepare<[QuestId], { name: string; number: number; shared: number }>(`
+    SELECT q.name, q.display_number AS number, EXISTS (
+      SELECT 1 FROM quests other WHERE other.name = q.name COLLATE NOCASE AND other.quest_id <> q.quest_id
+    ) AS shared FROM quests q WHERE q.quest_id = ?
+  `).get(questId);
+  return row && (row.shared ? `${row.name} · Quest ${row.number}` : row.name);
+}
 
 export function readQuest(db: Database, questId: QuestId): Quest | undefined {
   return db.prepare<[QuestId], Quest>(`SELECT ${fields} FROM quests WHERE quest_id = ?`).get(questId);

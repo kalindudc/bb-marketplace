@@ -1,5 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { deriveQuestName, questSlug } from "../core/quest-name.ts";
+import { deriveQuestName, legacyQuestName, questSlug } from "../core/quest-name.ts";
 import { MIGRATIONS } from "./schema.ts";
 
 type Storage = BbPluginApi["storage"];
@@ -12,7 +12,8 @@ export function openDatabase(storage: Storage): Database {
     throw new Error("Tavern 0.4.0 database found. Back up and move data.db and its WAL/SHM files before starting Tavern 0.5.0.");
   }
   db.pragma("foreign_keys = ON");
-  db.function("tavern_derive_quest_name", deriveQuestName);
+  db.function("tavern_derive_quest_name", legacyQuestName);
+  db.function("tavern_readable_quest_name", deriveQuestName);
   db.function("tavern_quest_slug", questSlug);
   storage.migrate(db, [...MIGRATIONS]);
   return db;

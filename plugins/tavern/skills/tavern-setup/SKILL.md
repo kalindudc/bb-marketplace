@@ -7,7 +7,7 @@ STOP unless this is the Tavern setup thread or the user explicitly asked for fir
 
 ## Read first
 
-Run `bb plugin list`, `bb tavern settings list --json`, `bb tavern setup status`, and `bb tavern setup discover`. Use only BB commands. Never run shell probes. Discovery checks forge sign-in, remotes without credentials, configured program and pin status, cluster context names and placement providers on the primary host. State what was found in plain words: project names and matches, signed-in or unknown hosts, executable and pin status, context groups and any unchecked providers. Never print raw IDs or credentials. A provider named by settings alone is configured but not verified.
+Run `bb plugin list`, `bb tavern settings list --json`, `bb tavern setup status --json`, and `bb tavern setup discover`. Use only BB commands. Never run shell probes. Discovery checks forge sign-in, remotes without credentials, configured program and pin status, cluster context names and placement providers on the primary host. State what was found in plain words: project names and matches, signed-in or unknown hosts, executable and pin status, context groups and any unchecked providers. Never print raw IDs or credentials. A provider named by settings alone is configured but not verified.
 
 ## Ask once
 
@@ -30,4 +30,4 @@ Use the file-writing tool to write only chosen changes to `$BB_THREAD_STORAGE/ta
 
 ## Read back
 
-After the card outcome, or if nothing changed, use `bb tavern settings list --json`, `bb tavern forges check` for an agreed read-only target, and `bb tavern placement check` for each chosen rule. Report any failed or skipped check and why. Finish with `bb tavern setup finish --settings "<result>" --forges "<result>" --placement "<result>"` to show the results in the Common room. Offer `bb tavern settings export --file <path>` for dotfiles; write it only after a yes naming that path.
+After the card outcome, or if nothing changed, use `bb tavern settings list --json`, `bb tavern forges check` for an agreed read-only target, and `bb tavern placement check --json` for each chosen rule. Report any failed or skipped check and why. Finish with `bb tavern setup finish --settings "<result>" --forges "<result>" --placement "<result>"` to show the results in the Common room. Offer `bb tavern settings export --file <path>` for dotfiles; write it only after a yes naming that path.

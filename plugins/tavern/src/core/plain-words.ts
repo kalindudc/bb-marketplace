@@ -32,17 +32,29 @@ function withoutJson(text: string) {
   return result + text.slice(cursor);
 }
 
+const assignment = /(?:^|[ \t])(?:[\w.-]+|"[^"\n]+")=\S+/g;
+const machineLine = /^\s*\d+=\S+|\b[\da-f]{7,40},\d+,[\w:-]+,[\w-]+(?:,[\w-]+)*|(?:\d+|[#\w.-]+)\|\S+\|\S+/i;
+const quotedField = /\b(?:id|state|status|version|threadId|questId|askId|ravenId)\s*:\s*"(?:\\.|[^"\n])*"[,;]?/gi;
+
+export function looksLikeWorkingState(text: string) {
+  return text.split(/\r?\n/).some(line => machineLine.test(line) || [...line.matchAll(assignment)].length > 1 ||
+    /^\s*[\w.-]+=\S+\s*$/i.test(line));
+}
+
 const prose = (text: string) => withoutJson(cleanRavenText(text).replace(fenced, "").replace(form, ""))
   .replace(/!?\[([^\]\n]+)\]\([^\n)]*\)/g, "$1")
   .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
   .replace(/\*\*([^*\n]+)\*\*|__([^_\n]+)__/g, (_match, stars, underscores) => stars ?? underscores)
-  .replace(/`([^`\n]+)`/g, "$1");
+  .replace(/`([^`\n]+)`/g, "$1")
+  .replace(quotedField, "")
+  .split("\n").filter(line => !looksLikeWorkingState(line)).join("\n");
 
 const generic = (id: string) => /^qst_/i.test(id) ? "a quest" : /^thr_/i.test(id) ? "a thread" : "a reference";
 
-export function plainWords(text: string, label: (id: string) => string | undefined = () => undefined): string {
+export function plainWords(text: string, label: (id: string) => string | undefined = () => undefined,
+  fallback: (id: string) => string = generic): string {
   return prose(text).replace(reference, (_raw, id: string) => {
     const resolved = label(id.toLowerCase());
-    return (resolved && prose(resolved).replace(reference, (_ref, nested: string) => generic(nested)).trim()) || generic(id);
-  }).replace(/([!?])\.(?=\s|$)/g, "$1").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    return (resolved && prose(resolved).replace(reference, (_ref, nested: string) => generic(nested)).trim()) || fallback(id);
+  }).replace(/([!?])\.(?=\s|$)/g, "$1").replace(/[ \t]+([.,;:!?])/g, "$1").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 }

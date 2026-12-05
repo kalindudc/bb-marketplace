@@ -1,6 +1,6 @@
 # Member notes
 
-Keep verified findings, decisions and how-tos with the source and date. Use status or scratch for work in progress. Plan notes are different: they hold the quest's current decisions, promises and next moves, and appear in the Keeper's live standing. The journal is still the checklist.
+Keep verified findings, decisions and how-tos with the source and date. Save private tracking under `working-state` or a key such as `working-state.review-baseline`, with kind `status` or `scratch`. Members can read those keys through `tavern_note`, but Tavern does not list or open them in the UI. The notes adapter still saves them outside durable memory. Plan notes hold decisions, promises and next moves in plain words. Give each note a `title` when editing it with `tavern_plan`. Tavern shows the title first and the body when you open it. The journal is still the checklist.
 
 Every Keeper and worker can call `tavern_note`:
 
@@ -12,7 +12,7 @@ Open **Quest → Ledger → Notes** in a Tavern thread to read its member notes,
 
 ## Files and settings
 
-Tavern always writes Markdown first. Leave **Notes folder** blank to use `notes/` in Tavern's plugin storage on the bb server. Set an absolute server-side directory to put new quest folders elsewhere. The path cannot contain a newline or NUL. An agent’s folder change waits for your confirmation. A quest keeps the folder it first used; changing the setting doesn't move old files. Each quest has `<project-slug>/<quest-id>-<short-name>/<owner>-<key>.md` and an `index.md`. The home Keeper uses `home/<quest-id>/`. The header records who saved the note, when, and the external ID when known. The title and body together must fit **Note size (bytes)**, which starts at 30,000. **Note search results** starts at 10. **Plan notes total (bytes)** starts at 2,048 and only affects working plan notes.
+Tavern always writes Markdown first. Leave **Notes folder** blank to use `notes/` in Tavern's plugin storage on the bb server. Set an absolute server-side directory to put new quest folders elsewhere. The path cannot contain a newline or NUL. An agent’s folder change waits for your confirmation. A quest keeps the folder it first used; changing the setting doesn't move old files. Each quest has `<project-slug>/<quest-id>-<short-name>/<owner>-<key>.md` and an `index.md`. The home Keeper uses `home/<quest-id>/`. The header records who saved the note, when, and the external ID when known. The title and body together must fit **Note size (bytes)**, which starts at 30,000. **Note search results** starts at 10. **Plan notes total (bytes)** starts at 2,048 and only affects the text of plan notes.
 
 ## Optional notes command
 

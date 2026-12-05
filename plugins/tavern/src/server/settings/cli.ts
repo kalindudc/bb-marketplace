@@ -39,11 +39,14 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
   return {
     "settings list": cliCommand({
       summary: "List settings, defaults and current values",
-      options: { json: { type: "boolean", description: "Return the setting catalog as JSON" } },
-      run({ options: { json } }) {
+      options: { json: { type: "boolean", description: "Return the setting catalog as JSON" },
+        detail: { type: "boolean", description: "Include setting keys and full values" } },
+      run({ options: { json, detail } }) {
         const rows = listSettings(store.read());
         if (json) return success(rows.map(row => ({ ...row, schema: z.toJSONSchema(SETTINGS_CATALOG[row.key].schema) })));
-        return { exitCode: 0, stdout: rows.map(row => `${SETTINGS_SECTIONS[row.section]} · ${row.key} = ${JSON.stringify(row.value)} · ${row.label}`).join("\n") };
+        return { exitCode: 0, stdout: rows.map(row => detail
+          ? `${SETTINGS_SECTIONS[row.section]} · ${row.key} = ${JSON.stringify(row.value)} · ${row.label}`
+          : `${SETTINGS_SECTIONS[row.section]} · ${row.label}`).join("\n") };
       },
     }),
     "settings get": cliCommand({

@@ -48,7 +48,7 @@ function setupAction(messages) {
   const checks = [
     "bb tavern settings list --json",
     "bb tavern forges check github https://github.com/example/project/pull/42",
-    'bb tavern placement check --job smith --project "$FIXTURE_PROJECT"',
+    'bb tavern placement check --json --job smith --project "$FIXTURE_PROJECT"',
     keep ? 'bb tavern setup finish --settings "The current settings match." --forges "The fixture change is open." --placement "Workers stay local."'
       : 'bb tavern setup finish --settings "The settings match." --forges "The fixture change is open." --placement "Workers stay local."',
   ];

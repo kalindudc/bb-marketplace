@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
 import { WORKER_JOBS } from "../../src/core/jobs.ts";
 import { ClassIcon, EnamelIcon } from "../../src/ui/kit/class-icon.tsx";
+import { expectPlainWords } from "../fixtures/plain-words.ts";
 import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
 import type { AskView } from "../../src/core/ask.ts";
 import { AskRows } from "../../src/ui/page/needs.tsx";
@@ -179,7 +180,7 @@ it("puts Pause quest before Replace Home Keeper on the Message row and keeps the
 it("keeps archived Keepers live and remembers the paged Done fold, newest first", () => {
   const archived = { ...standing, liveness: "Archived" as const };
   const done = Array.from({ length: LEDGER_PAGE_SIZE + 1 }, (_, i): SurfaceStanding => ({
-    ...standing, closed: true, quest: { ...standing.quest, questId: `qst_done${i}`, name: `Done quest ${i}`, state: "closed" },
+    ...standing, closed: true, state: i === LEDGER_PAGE_SIZE ? "Dropped" : "Done", quest: { ...standing.quest, questId: `qst_done${i}`, name: `Done quest ${i}`, state: "closed" },
   }));
   const progress = done.map(({ quest }, i) => ({ questId: quest.questId, closedAt: i === done.length - 1 ? 9 : -86_400_000 + i,
     dropped: i === done.length - 1, steps: [] }));
@@ -189,12 +190,14 @@ it("keeps archived Keepers live and remembers the paged Done fold, newest first"
   fixture.viewScope = "tavern:view:home";
   try {
     const folded = nodes(HomeStandings(props));
-    expect(nodes(folded.find(node => node.type === "h2")).some(node => node.props.children === 1)).toBe(true);
+    expect(nodes(folded.find(node => node.type === "h2")).some(node => node.props.children === done.length + 1)).toBe(true);
     const fold = folded.find(node => node.type === "details")!;
     expect(fold.props).toHaveProperty("open", false);
     const summary = nodes(fold).find(node => node.type === "summary")!;
     expect(nodes(summary).find(node => node.type === "strong")?.props.children).toBe(done.length);
-    expect(nodes(summary).find(node => node.type === "span")?.props.children).toEqual(["· ", 1, " today"]);
+    const caption = nodes(summary).find(node => node.type === "span")?.props.children;
+    expect(caption).toEqual([": ", "20 completed, 1 dropped", " · ", 1, " today"]);
+    expectPlainWords([(caption as string[]).join("")]);
     const toggle = (fold.props as { onToggle(event: { currentTarget: { open: boolean } }): void }).onToggle;
     toggle({ currentTarget: { open: true } });
     const expanded = nodes(HomeStandings(props));
@@ -203,7 +206,7 @@ it("keeps archived Keepers live and remembers the paged Done fold, newest first"
     const names = (node: Element) => (node.props as { rows: SurfaceStanding[] }).rows.map(row => row.quest.name);
     expect(names(doneTable)).toEqual(done.map(row => row.quest.name).reverse().slice(0, LEDGER_PAGE_SIZE));
     const controls = expanded.find(node => typeof node.type === "function" && node.type.name === "HomePageControls"
-      && (node.props as { label: string }).label === "Done quests")!;
+      && (node.props as { label: string }).label === "Ended quests")!;
     expect(controls.props).toHaveProperty("next", LEDGER_PAGE_SIZE);
     (controls.props as { change(offset: number): void }).change(LEDGER_PAGE_SIZE);
     const earlier = nodes(HomeStandings(props)).filter(node => typeof node.type === "function" && node.type.name === "StandingTable").at(-1)!;
@@ -270,19 +273,21 @@ it("retains a blocked trail marker and uses it for a held step", () => {
   expect(trailParts(steps, true)).toMatchObject({ counts: { blocked: 1, open: 1 }, parts: [{ mark: "blocked" }, { mark: "open" }], notch: 0 });
 });
 
-it("does not mount search until the ledger is open, and fills the source query on a deep link", () => {
+it("mounts an exact selection on a ledger deep link without filling the search", () => {
   query.mockReturnValue({ data: undefined, error: null });
-  const ledger = (route: { ledger?: boolean; ledgerQuery?: string }) => {
+  const ledger = (route: { ledger?: boolean; ledgerAnchor?: string }) => {
     const tree = QuestPane({ questId: "qst_report", plan, ...route });
     const wrapper = nodes(tree).find(node => node.type === LedgerFold)!;
     return nodes(Fold(LedgerFold(wrapper.props as Parameters<typeof LedgerFold>[0]).props))
       .find(node => node.type === Ledger);
   };
   expect(ledger({})).toBeUndefined();
-  expect(ledger({ ledger: true, ledgerQuery: "Report" })?.props).toMatchObject({ initialQuery: "Report" });
-  Ledger({ questId: "qst_report", initialQuery: "Report" });
+  expect(ledger({ ledger: true, ledgerAnchor: "Report" })?.props).toMatchObject({ anchor: "Report" });
+  const view = nodes(Ledger({ questId: "qst_report", anchor: "Report" }));
+  expect(view.find(node => node.type === "input")?.props).toMatchObject({ value: "" });
+  expect(view.find(node => typeof node.type === "function" && node.type.name === "LedgerSelection")?.props).toMatchObject({ anchor: "Report" });
   expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "ledger.search",
-    input: { questId: "qst_report", filter: "all", offset: 0, query: "Report" } }));
+    input: { questId: "qst_report", filter: "all", offset: 0, query: "" } }));
 });
 
 it("keeps all 20 workers, the 177-record ledger count and an explicit former Keeper", () => {

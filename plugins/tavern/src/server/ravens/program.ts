@@ -72,6 +72,8 @@ export function inspectReviewedProgram(path: string, blocked: readonly string[],
   return current;
 }
 
+export class ProgramUnconfirmed extends Error {}
+
 type Run = { env?: Record<string, string>; text?: string; help?: boolean; signal?: AbortSignal;
   namespace?: "TAVERN_RAVEN_" | "FORGE_" | "PROBE_" | "NOTES_"; cwd?: string };
 export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderrBytes }: Pick<RavenLimits, "commandTimeoutMs" | "outputBytes" | "stderrBytes">,
@@ -111,13 +113,13 @@ export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderr
         reject(error);
       } else resolve(Buffer.concat(chunks).toString("utf8"));
     };
-    const abort = () => finish(new Error(`${label} command cancelled.`));
-    const timer = setTimeout(() => finish(new Error(`${label} command timed out. (limit ${commandTimeoutMs} ms)`)), commandTimeoutMs);
+    const abort = () => finish(new ProgramUnconfirmed(`${label} command cancelled.`));
+    const timer = setTimeout(() => finish(new ProgramUnconfirmed(`${label} command timed out. (limit ${commandTimeoutMs} ms)`)), commandTimeoutMs);
     signal?.addEventListener("abort", abort, { once: true });
     child.on("error", () => finish(new Error(`${label} executable could not start.`)));
     child.stdout.on("data", (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > outputBytes) finish(new Error(`${label} command exceeded its output limit. (limit ${outputBytes} bytes)`));
+      if (bytes > outputBytes) finish(new ProgramUnconfirmed(`${label} command exceeded its output limit. (limit ${outputBytes} bytes)`));
       else chunks.push(chunk);
     });
     child.stderr.on("data", (chunk: Buffer) => {
@@ -128,9 +130,10 @@ export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderr
     });
     child.stdin.on("error", () => { stdinFailed = text !== undefined; });
     child.on("close", code => {
-      if (code === 0) { finish(stdinFailed ? new Error(`${label} command did not read its input.`) : undefined); return; }
+      if (code === 0) { finish(stdinFailed ? new ProgramUnconfirmed(`${label} command did not read its input.`) : undefined); return; }
       const snippet = withinBytes(cleanRavenText(Buffer.concat(errors).toString("utf8")).replace(/\s+/g, " ").trim(), stderrBytes);
-      finish(new Error(`${label} command failed (${code === null ? "no exit code" : `exit ${code}`}).${snippet ? ` ${snippet}` : ""}`));
+      const Failure = code === null ? ProgramUnconfirmed : Error;
+      finish(new Failure(`${label} command failed (${code === null ? "no exit code" : `exit ${code}`}).${snippet ? ` ${snippet}` : ""}`));
     });
     child.stdin.end(text);
   });

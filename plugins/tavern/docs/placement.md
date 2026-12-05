@@ -23,7 +23,7 @@ For providers that accept a branch name, `{branch}` expands to `tavern/<quest-id
 
 ```sh
 bb tavern placement check --job smith --project proj_example
-bb tavern placement check --job warden --project proj_example --quest qst_example --name Rook --base work/fen
+bb tavern placement check --json --job warden --project proj_example --quest qst_example --name Rook --base work/fen
 ```
 
 The preview does not spawn or reserve anything. Without `--quest` or `--name` it uses sample values. An explicit hire environment takes precedence: pass a local environment ID or `"local"` to skip the rule and start a fresh worktree on the main host. A bad rule or provider refusal never causes a local fallback. If the provider fails during asynchronous setup, the failed worker and its reason remain in BB and Tavern wakes the Keeper.

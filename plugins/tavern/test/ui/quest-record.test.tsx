@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
-import { DecisionRows, DoneWhen, QuestOutcome } from "../../src/ui/page/quest-record.tsx";
+import { DecisionRows, DoneWhen, KeeperChange, QuestOutcome } from "../../src/ui/page/quest-record.tsx";
 import { Liveness } from "../../src/ui/page/keeper-bar.tsx";
+import { expectPlainWords } from "../fixtures/plain-words.ts";
+import { expectPublicMarkup } from "./fixture-markup.ts";
+import { PlanNotes } from "../../src/ui/page/quest-pane.tsx";
 import type { QuestView } from "../../src/core/surfaces-rpc.ts";
 
 vi.mock("react", async original => ({
@@ -45,7 +48,27 @@ it("marks criteria with and without evidence in words as well as shapes", () => 
 
 it("shows the latest summary without making an open quest look closed", () => {
   const text = visibleText(<QuestOutcome view={view({ kind: "latest", keeper: "Wren", summary: "Checking the draft.", at: 10 })} />);
+  expectPlainWords([text]);
   expect(text).toMatch(/Latest from Wren.*Checking the draft.*No completion criteria yet/);
+});
+
+it("keeps Keeper changes in the headline for one day", () => {
+  const change = { at: 100, line: "Alder took over from Wren when you replaced the Keeper." };
+  expect(visibleText(<KeeperChange change={change} now={10_000} />)).toBe(change.line);
+  expect(visibleText(<KeeperChange change={change} now={change.at + 86_400_000} />)).toBe("");
+});
+
+it("marks the saved machine note as source, not as its visible title", () => {
+  const source = "last=09:40 open=24 inbox=0";
+  const tree = PlanNotes({ items: [{ id: "baseline", title: "Review baseline", text: "", source }] });
+  expectPublicMarkup(tree);
+  const list = tree.props.children[0];
+  const disclosure = list.props.children;
+  expect(disclosure.type).toBe("details");
+  expect(disclosure.props.open).toBeUndefined();
+  const [heading, content] = disclosure.props.children;
+  expectPlainWords([visibleText(heading)]);
+  expect(content.props).toMatchObject({ "data-source": "true", children: source });
 });
 
 it("shows a decision's question, answer, author and surface", () => {

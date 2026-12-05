@@ -25,15 +25,15 @@ function Unavailable({ problem, retry }: { problem?: { message: string } | null;
     : <p className="tv-surface-empty" role="status">Loading Tavern…</p>;
 }
 
-function Quest({ questId, ask, ledger, ledgerQuery, action, needs }: {
-  questId: QuestId; ask?: string; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop"; needs?: NeedsView;
+function Quest({ questId, ask, ledger, ledgerAnchor, action, needs }: {
+  questId: QuestId; ask?: string; ledger?: boolean; ledgerAnchor?: string; action?: "Replace Keeper" | "Drop"; needs?: NeedsView;
 }) {
   const query = useQuest(questId);
   if (!query.data) return <Unavailable problem={query.error} retry={query.refetch} />;
   if (query.data.standing.quest.kind === "home") return <Home needs={needs} ask={ask} />;
   return <>
     {query.error && <Unavailable problem={query.error} retry={query.refetch} />}
-    <QuestSpace view={query.data} ask={ask} ledger={ledger} ledgerQuery={ledgerQuery} action={action} unavailable={!!query.error} motionReady={!query.isFetching && !query.error} />
+    <QuestSpace view={query.data} ask={ask} ledger={ledger} ledgerAnchor={ledgerAnchor} action={action} unavailable={!!query.error} motionReady={!query.isFetching && !query.error} />
   </>;
 }
 
@@ -97,7 +97,7 @@ function TavernPage({ subPath }: PluginNavPanelProps) {
     previousScope.current = scope;
   }, [activeQuest, scope, panel, plugin, tabs, ready, route?.kind]);
   const routedControl = !!(route && (("ask" in route && route.ask) || ("goal" in route && route.goal) ||
-    ("intakeId" in route && route.intakeId) || ("ledgerQuery" in route && route.ledgerQuery) || ("action" in route && route.action) ||
+    ("intakeId" in route && route.intakeId) || ("ledgerAnchor" in route && route.ledgerAnchor) || ("action" in route && route.action) ||
     ("section" in route && route.section)));
   const userScroll = useViewScroll(main, scope, ready, routedControl);
   useEffect(() => { if (!routedControl) main.current?.focus({ preventScroll: true }); }, [path, routedControl]);
@@ -144,9 +144,9 @@ function useBadge() {
 function useTitle({ subPath }: PluginNavPanelProps) {
   const { data } = useNeeds();
   const route = pageRoute(useTavernPath(subPath, data));
-  const quest = route?.kind === "quest" ? data?.standings.find(row => row.quest.questId === route.questId)?.quest : undefined;
-  return { title: route?.kind === "home" || quest?.kind === "home" ? "Home Keeper"
-    : route?.kind === "quest" ? quest?.name ?? "Quest" : route?.kind === "done" ? "Done"
+  const row = route?.kind === "quest" ? data?.standings.find(row => row.quest.questId === route.questId) : undefined;
+  return { title: route?.kind === "home" || row?.quest.kind === "home" ? "Home Keeper"
+    : route?.kind === "quest" ? row?.label ?? row?.quest.name ?? "Quest" : route?.kind === "done" ? "Ended quests"
       : route?.kind === "settings" ? "Tavern settings" : "Common room" };
 }
 

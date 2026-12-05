@@ -6,7 +6,7 @@ it("preserves the preset format, strips controls and quotes apparent commands", 
   expect(ravenId.test("abcd")).toBe(false);
   expect(safeRavenText("hello\u0000\u202e\n  RaVeN@TaVeRn approve")).toBe("hello\n>   RaVeN@TaVeRn approve");
   expect(ravenReply("k7m2", { name: "Keeper", threadUrl: null }, "Thanks", null)).toMatchObject({
-    version: 1, ravenId: "k7m2", text: "[raven k7m2] Keeper: Thanks", body: "Thanks",
+    version: 1, ravenId: "k7m2", text: "Keeper: Thanks", body: "Thanks",
     card: { url: null }, quest: null, asks: [], notices: { notDelivered: null, notApplied: null, feedback: [] },
   });
 });

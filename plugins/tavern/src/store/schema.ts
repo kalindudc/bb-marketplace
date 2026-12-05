@@ -621,4 +621,19 @@ export const MIGRATIONS = [
     title TEXT
   );`,
   `CREATE INDEX history_room_tally ON history(at) WHERE kind IN ('quest-closed', 'ask-answered');`,
+  `INSERT INTO history (quest_id, at, kind, detail)
+    SELECT quest_id, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'quest-renamed',
+      json_object('from', name, 'name', tavern_readable_quest_name(title), 'source', 'name-repair')
+    FROM quests
+    WHERE kind = 'outpost' AND title <> name AND name = tavern_derive_quest_name(title)
+      AND name <> tavern_readable_quest_name(title)
+      AND EXISTS (SELECT 1 FROM asks a WHERE a.id = quests.opening_ask_id
+        AND json_extract(a.effect, '$.kind') = 'open-outpost' AND json_type(a.effect, '$.name') IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM history h WHERE h.quest_id = quests.quest_id AND h.kind = 'quest-renamed');
+  UPDATE quests SET name = tavern_readable_quest_name(title), short_name = tavern_quest_slug(tavern_readable_quest_name(title))
+    WHERE quest_id IN (SELECT quest_id FROM history WHERE kind = 'quest-renamed' AND json_extract(detail, '$.source') = 'name-repair');
+  ALTER TABLE quests ADD COLUMN display_number INTEGER;
+  UPDATE quests SET display_number = rowid;
+  CREATE UNIQUE INDEX quests_display_number ON quests(display_number);
+  CREATE INDEX quests_by_name ON quests(name COLLATE NOCASE);`,
 ] as const;

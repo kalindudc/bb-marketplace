@@ -11,7 +11,7 @@ import { AskRows } from "./needs.tsx";
 import { PauseControls } from "./pause.tsx";
 import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
-import { QuestDecisions, QuestOutcome } from "./quest-record.tsx";
+import { KeeperChange, QuestDecisions, QuestOutcome } from "./quest-record.tsx";
 import { ReadMore } from "./read-more.tsx";
 import { QuestHistory } from "./since.tsx";
 import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
@@ -62,8 +62,8 @@ export function QuestProgress({ steps, plan, progress, plain }: Pick<QuestView, 
   </>;
 }
 
-export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action, motionReady = false }: {
-  view: QuestView; ask?: string; unavailable: boolean; motionReady?: boolean; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop";
+export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, action, motionReady = false }: {
+  view: QuestView; ask?: string; unavailable: boolean; motionReady?: boolean; ledger?: boolean; ledgerAnchor?: string; action?: "Replace Keeper" | "Drop";
 }) {
   const now = useMinute();
   const { quest, oldestAt } = view.standing;
@@ -95,7 +95,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
         <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord state={state} />
           {state === "Blocked" && ` · ${blockedReason(facts)}`}
         </span>
-        {facts.paused && state !== "Paused" && state !== "Done" && <span><HeldTag {...facts} /></span>}
+        {facts.paused && state !== "Paused" && !facts.closed && <span><HeldTag {...facts} /></span>}
         <span>{openAsks} {openAsks === 1 ? "ask" : "asks"}{oldestAt !== null && ` · oldest ${age(oldestAt, now, true)}`}</span>
         {view.steps.length ? <TrailCaption verified={verified} claimed={claimed} total={view.steps.length} /> : !facts.closed && <span>No steps yet</span>}
         {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
@@ -106,9 +106,11 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
         <QuestMenu key={action ?? "default"} view={view} unavailable={unavailable} initialAction={action} />
       </div>
       </div>
-      <h1 className="tv-crest-label" title={quest.title}><QuestCrest {...quest} size={40}
-        change={{ state: JSON.stringify([state, view.asks.map(ask => ask.id), verified]), ready: motionReady }} /><span>{quest.name}</span></h1>
-      {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <ReadMore text={quest.mandate} viewKey="goal" />}
+      <h1 className="tv-crest-label"><QuestCrest {...quest} size={40}
+        change={{ state: JSON.stringify([state, view.asks.map(ask => ask.id), verified]), ready: motionReady }} /><span>{view.standing.label ?? quest.name}</span></h1>
+      {quest.kind === "outpost" && <p className="m">Standing outpost</p>}
+      <ReadMore text={quest.mandate} viewKey="goal" source />
+      <KeeperChange change={view.takeover} now={now} />
     </header>
     <QuestOutcome view={view} live={motionReady} />
     {keeper}
@@ -124,7 +126,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
           <section className="tv-surface-section"><h2>Progress</h2><QuestProgress {...view} /></section>}
         <QuestHistory questId={quest.questId} />
       </div>
-      <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery}
+      <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerAnchor ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerAnchor={ledgerAnchor}
         workCounts={view.workCounts} keeperThreadId={view.standing.keeper.threadId} outpost={view.outpost} />
     </div>
   </>;

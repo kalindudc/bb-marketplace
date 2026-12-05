@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize } from "node:path";
 import { z } from "zod";
 import type { QuestId } from "../core/ids.ts";
-import { KEEPER_NOTE_OWNER, noteKey, noteKind, noteTitle, noteUrl, type NewNote, type NoteAuthor } from "../core/notes.ts";
+import { KEEPER_NOTE_OWNER, isWorkingState, noteKey, noteKind, noteTitle, noteUrl, type NewNote, type NoteAuthor } from "../core/notes.ts";
 import { questSlug } from "../core/quest-name.ts";
 import type { Settings } from "../core/settings.ts";
 import { withinBytes } from "../core/text.ts";
@@ -106,6 +106,7 @@ export function createNotes(bb: BbPluginApi, db: Database, dataDir: string, sett
       const current = settings();
       const key = noteKey.parse(note.key), title = noteTitle.parse(note.title), kind = noteKind.parse(note.kind);
       if (key.length > current.noteKeyLength) throw new NoteRefusal(`A note key may contain at most ${current.noteKeyLength} characters.`);
+      if (isWorkingState(key) && kind !== "status" && kind !== "scratch") throw new NoteRefusal("Use status or scratch for working-state notes.");
       const bytes = Buffer.byteLength(note.text);
       if (bytes + Buffer.byteLength(title) > current.noteBytes) throw new NoteRefusal(`Note title and text may contain at most ${current.noteBytes.toLocaleString("en-US")} bytes.`);
       const location = await target(questId).catch(error => {
@@ -143,7 +144,7 @@ export function createNotes(bb: BbPluginApi, db: Database, dataDir: string, sett
   const noteDirectory = db.prepare<[QuestId], string>("SELECT path FROM member_notes WHERE quest_id = ? LIMIT 1").pluck();
   const find = (questId: QuestId, owner: string, key: string) => {
     const row = getNote(db, questId, owner, key);
-    if (!row) throw new NoteRefusal("Note not found.");
+    if (!row || isWorkingState(row.key)) throw new NoteRefusal("Note not found.");
     return row;
   };
 
@@ -188,7 +189,7 @@ export function createNotes(bb: BbPluginApi, db: Database, dataDir: string, sett
   return {
     list: (questId: QuestId) => {
       quest(questId);
-      return { notes: listNotes(db, questId).map(noteMetadataOf), canResend: !!settings().notesCommand };
+      return { notes: listNotes(db, questId).filter(row => !isWorkingState(row.key)).map(noteMetadataOf), canResend: !!settings().notesCommand };
     },
     read: (questId: QuestId, owner: string, key: string) => load(find(questId, owner, key)),
     async resend(questId: QuestId, owner: string, key: string) {

@@ -1,10 +1,10 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keeperTakeoverLine } from "../../core/slot.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { JOBS } from "../../core/jobs.ts";
-import { LEDGER_FILTERS, surfacesRpc, type LedgerFilter, type QuestView, type WorkerDetails } from "../../core/surfaces-rpc.ts";
+import { LEDGER_FILTERS, surfacesRpc, type LedgerFilter, type LedgerRow, type QuestView, type WorkerDetails } from "../../core/surfaces-rpc.ts";
 import { decisionTime } from "../ask-card.tsx";
 import { PageLink, questPath } from "./sidebar.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
@@ -16,38 +16,54 @@ import { WorkFold } from "./work.tsx";
 const labels = { all: "All", open: "Open", answered: "Answered", alone: "Decided alone", withdrawn: "Withdrawn" };
 const statuses = { open: "Open", answered: "Answered", alone: "Decided alone", withdrawn: "Withdrawn" };
 
-export function Ledger({ questId, initialQuery = "" }: { questId: QuestId; initialQuery?: string }) {
-  const [query, setQuery] = useState(initialQuery);
+function LedgerEntry({ row, questId, selected = false }: { row: LedgerRow; questId: QuestId; selected?: boolean }) {
+  const navigate = useBbNavigate();
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (selected) ref.current?.focus(); }, [row.id, selected]);
+  return <li ref={ref} className={selected ? "tv-highlight" : undefined} tabIndex={selected ? -1 : undefined}>
+    <span className="tv-record-meta"><strong>{statuses[row.status]}</strong>
+      <time dateTime={new Date(row.at).toISOString()}>{decisionTime(row.at)}</time></span>
+    <span data-content>{row.question}</span>
+    {row.result && <span className="m" data-content>{row.result}</span>}
+    <div className="tv-record-actions">
+      {row.askId && row.status === "open" && <PageLink path={questPath(questId, row.askId)}>Open ask</PageLink>}
+      {row.threadId && <button type="button" className="btn ghost" onClick={() => navigate.toThread(row.threadId!)}>Open source thread</button>}
+    </div>
+  </li>;
+}
+
+function LedgerSelection({ questId, anchor }: { questId: QuestId; anchor: string }) {
+  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "ledger.record", input: { questId, anchor } });
+  return error ? <p role="alert">Could not open this decision. <button type="button" className="btn" onClick={refetch}>Retry loading this decision</button></p>
+    : data === null ? <p role="status">This decision is no longer available.</p>
+    : data ? <ul className="tv-records" aria-label="Selected decision"><LedgerEntry selected row={data} questId={questId} /></ul>
+    : <p role="status">Opening the decision…</p>;
+}
+
+export function Ledger({ questId, anchor }: { questId: QuestId; anchor?: string }) {
+  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<LedgerFilter>("all");
   const [offset, setOffset] = useState(0);
-  const navigate = useBbNavigate();
   const input = useId();
+  const [selection, setSelection] = useState(anchor);
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "ledger.search", input: { questId, filter, query, offset } });
 
   return <div className="tv-page-stack tv-fold-body">
+    {selection && <LedgerSelection questId={questId} anchor={selection} />}
     <label htmlFor={input}>Find an ask or decision</label>
-    <input type="search" id={input} value={query} placeholder="Find an ask or decision" autoFocus={!!initialQuery}
-      onChange={event => { setQuery(event.target.value); setOffset(0); }} />
+    <input type="search" id={input} value={query} placeholder="Find an ask or decision"
+      onChange={event => { setSelection(undefined); setQuery(event.target.value); setOffset(0); }} />
     <div className="tv-ledger-filters" role="group" aria-label="Ledger filter">{LEDGER_FILTERS.map(value =>
       <button type="button" key={value} className="btn" aria-pressed={filter === value}
-        onClick={() => { setFilter(value); setOffset(0); }}>
+        onClick={() => { setSelection(undefined); setFilter(value); setOffset(0); }}>
         {labels[value]}{data && ` · ${data.counts[value]}`}
       </button>)}</div>
     {error && <p role="alert">{error.message} <button type="button" className="btn" onClick={refetch}>Retry</button></p>}
     {!data && !error && <p role="status">Searching the ledger…</p>}
     {data && <>
       {!data.rows.length && <p role="status">No matching records.</p>}
-      <ul className="tv-records">{data.rows.map(row => <li key={row.id}>
-        <span className="tv-record-meta"><strong>{statuses[row.status]}</strong>
-          <time dateTime={new Date(row.at).toISOString()}>{decisionTime(row.at)}</time></span>
-        <span data-content>{row.question}</span>
-        {row.result && <span className="m" data-content>{row.result}</span>}
-        <div className="tv-record-actions">
-          {row.askId && row.status === "open" && <PageLink path={questPath(questId, row.askId)}>Open ask</PageLink>}
-          {row.threadId && <button type="button" className="btn ghost"
-            onClick={() => navigate.toThread(row.threadId!)}>Open source thread</button>}
-        </div>
-      </li>)}</ul>
+      <ul className="tv-records">{data.rows.filter(row => row.id !== selection).map(row =>
+        <LedgerEntry key={row.id} questId={questId} row={row} />)}</ul>
       <div className="tv-inline-actions">
         {offset > 0 && <button type="button" className="btn" onClick={() => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE))}>Newer records</button>}
         {data.next !== null && <button type="button" className="btn" onClick={() => setOffset(data.next!)}>Older records</button>}
@@ -67,11 +83,11 @@ export function Fold({ title, count, children, initiallyOpen = false, forceOpen 
   </details>;
 }
 
-export function LedgerFold({ questId, count, ledger, ledgerQuery, title = "Ledger" }: {
-  questId: QuestId; count?: number; ledger?: boolean; ledgerQuery?: string; title?: string;
+export function LedgerFold({ questId, count, ledger, ledgerAnchor, title = "Ledger" }: {
+  questId: QuestId; count?: number; ledger?: boolean; ledgerAnchor?: string; title?: string;
 }) {
   return <Fold title={title} count={count} forceOpen={ledger}>
-    <Ledger questId={questId} initialQuery={ledgerQuery} />
+    <Ledger questId={questId} anchor={ledgerAnchor} />
   </Fold>;
 }
 function Items({ items, empty }: { items: { id: string; text: string }[]; empty: string }) {
@@ -79,10 +95,16 @@ function Items({ items, empty }: { items: { id: string; text: string }[]; empty:
     : <p className="m">{empty}</p>;
 }
 
+export function PlanNotes({ items }: { items: QuestView["plan"]["notes"] }) {
+  return items.length ? <ul className="tv-records">{items.map(({ id, title, text, source }) => <li key={id}>
+    <details><summary>{title ?? "Keeper’s note"}</summary><p className="tv-record-text" data-source="true">{source ?? text}</p></details>
+  </li>)}</ul> : <p className="m">No plan notes yet.</p>;
+}
+
 export function RulesAndNotes({ plan }: { plan: QuestView["plan"] }) {
   return <>
     <Fold title="Rules" count={plan.rules.length}><Items items={plan.rules} empty="No quest rules yet." /></Fold>
-    <Fold title="Plan notes" count={plan.notes.length}><Items items={plan.notes} empty="No plan notes yet." /></Fold>
+    <Fold title="Plan notes" count={plan.notes.length}><PlanNotes items={plan.notes} /></Fold>
   </>;
 }
 
@@ -95,8 +117,8 @@ export function WorkerPlacement({ placement, verdict }: Pick<WorkerDetails, "pla
   </>;
 }
 
-export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keeperThreadId, outpost }: {
-  questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerQuery?: string;
+export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, keeperThreadId, outpost }: {
+  questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerAnchor?: string;
   workCounts?: QuestView["workCounts"]; keeperThreadId?: string; outpost?: QuestView["outpost"];
 }) {
   const [visible, setVisible] = useViewValue<boolean>("quest-details", true, !!ledger);
@@ -124,7 +146,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keep
           <WorkerPlacement {...worker} />
         </li>)}</ul>
       </Fold>}
-      <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerQuery={ledgerQuery} />
+      <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerAnchor={ledgerAnchor} />
       <RulesAndNotes plan={plan} />
       {data && <Fold title="Keepers" count={data.former.length}>
         {!data.former.length && <p className="m">No former Keepers.</p>}

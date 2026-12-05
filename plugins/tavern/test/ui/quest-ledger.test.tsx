@@ -4,6 +4,7 @@ import type { ThreadContext } from "../../src/core/thread-rpc.ts";
 import type { QuestView } from "../../src/core/surfaces-rpc.ts";
 import { WorkingThreads } from "../../src/ui/kit/live-motion.ts";
 import { QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
+import { expectPlainWords } from "../fixtures/plain-words.ts";
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 
 const test = vi.hoisted(() => ({ query: vi.fn(), scope: "", id: 0, focus: vi.fn(), selected: true, fetching: false,
@@ -21,6 +22,7 @@ vi.mock("../../src/ui/thread/provenance.tsx", async original => ({
   ...await original<typeof import("../../src/ui/thread/provenance.tsx")>(),
   Decision: () => <button type="button">Answer ask</button>,
 }));
+vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 180_000 }));
 vi.mock("../../src/ui/kit/motion.ts", async original => ({
   ...await original<typeof import("../../src/ui/kit/motion.ts")>(), motion: { cue: test.cue, stop: vi.fn() },
 }));
@@ -42,6 +44,14 @@ const context: ThreadContext = {
   job: "keeper", state: "On track", paused: false, steps: [], homeCount: 0, workerStep: null, former: false,
   failure: null, holderName: "Wren", takeover: null,
 };
+it("keeps the dropped standing separate from finished work", () => {
+  const nodes = render(<QuestSegmentLabel context={{ ...context, state: "Dropped", paused: true }} askCount={0} />);
+  const text = nodes.map(node => node.text).join(" ");
+  expect(text).toContain("Dropped");
+  expect(text).not.toContain("paused");
+  expectPlainWords([text]);
+});
+
 const step = (status: QuestView["steps"][number]["status"]) => ({ id: status, text: `Step ${status}`, parent: null, status, evidence: [] });
 const criterion = { id: "sample", text: "Check the readings" };
 const view = {

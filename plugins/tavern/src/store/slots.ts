@@ -26,13 +26,13 @@ export function readSlot(db: Database, questId: QuestId): KeeperSlot | undefined
 
 export function readKeeperTakeover(db: Database, threadId: ThreadId, former: boolean) {
   const oldOrNew = former ? "previous" : "holder";
-  const row = db.prepare<[ThreadId], { name: string; previousName: string; reason: string }>(`
-    SELECT holder.name, previous.name AS previousName, previous.reason
+  const row = db.prepare<[ThreadId], { name: string; previousName: string; reason: string; at: number }>(`
+    SELECT holder.name, previous.name AS previousName, previous.reason, previous.ended_at AS at
     FROM slot_holders holder JOIN slot_holders previous
       ON previous.quest_id = holder.quest_id AND previous.revision + 1 = holder.revision
     WHERE ${oldOrNew}.thread_id = ? AND holder.name <> previous.name
   `).get(threadId);
-  return row ? { line: keeperTakeoverLine(row.name, row.previousName), reason: row.reason } : null;
+  return row ? { line: keeperTakeoverLine(row.name, row.previousName), reason: row.reason, at: row.at } : null;
 }
 
 // The first prompt needs the name before spawn returns a thread to bind.

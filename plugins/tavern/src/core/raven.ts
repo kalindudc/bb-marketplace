@@ -121,14 +121,14 @@ export function ravenReply(id: string, keeper: { name: string; threadUrl: string
   const options = asks.length ? [
     `\nOpen asks (reply with raven@tavern ${id}.<ask number> <option>):`,
     ...asks.flatMap(ask => [
-      `${id}.${ask.handle} ${safeRavenText(ask.question)}`,
+      `Card ${ask.handle}: ${safeRavenText(ask.question)}`,
       ...ask.options.map(option => `${option.id}. ${safeRavenText(option.label)}`),
       `Reply: ${ask.reply}`,
     ]),
   ] : [];
   return {
     version: 1 as const, ravenId: id, keeper: { ...keeper, name },
-    text: [ `[raven ${id}] ${name}: ${body}`, ...options, url ?? quest?.url ].filter(Boolean).join("\n"),
+    text: [body ? `${name}: ${body}` : name, ...options, url ?? quest?.url ].filter(Boolean).join("\n"),
     body, card: { url }, quest, asks, notices: { notDelivered: null, notApplied: null, feedback: [] }, ...(push && { push }),
   };
 }

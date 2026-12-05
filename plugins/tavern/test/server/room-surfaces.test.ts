@@ -94,6 +94,18 @@ it("shows no home, then an archived home and waiting, routed, started and set-as
       { id: routed.id, outcome: "Routed" }, { id: waiting.id, outcome: "Waiting" }] });
 });
 
+it("credits the original Home Keeper separately from the current Keeper", async () => {
+  const { db, call, questId, addQuest } = fixture();
+  const home = addQuest("home", "home");
+  replaceKeeper(db, home.questId, 1, "thr_new_home", "New Home Keeper", 8, { name: "Ash" });
+  db.prepare("UPDATE slot_holders SET name = 'Maple' WHERE thread_id = 'thr_home'").run();
+  appendHistory(db, { questId, at: 7, kind: "quest-started",
+    detail: { startedBy: "thr_home", threadId: "thr_report" } });
+  expect(await call("room.view", {})).toEqual(expect.arrayContaining([
+    expect.objectContaining({ questId, startedBy: "Maple" }),
+  ]));
+});
+
 it("caps recent intake by the saved setting, pages earlier items without overlap and keeps direct links", async () => {
   const { db, call, addQuest } = fixture();
   addQuest("home", "home");
@@ -124,7 +136,7 @@ it("reads real workers, former Keeper and ledger count, and treats Drop as a rec
   createJournalStore(db, () => {}).add("thr_new", { text: "Worker's step", owner: "thr_worker" }, questId);
   expect(await call("quest.details", { questId })).toMatchObject({ workers: [{ name: "Forge", job: "smith", liveness: "Idle", step: 1 }],
     former: [{ threadId: "thr_report", name: "Birch", successorName: slot.name, reason: "New holder" }], ledgerCount: 1 });
-  expect(await call("since.list", { questId })).toMatchObject({ rows: [{ text: `${line}: New holder` }] });
+  expect(await call("since.list", { questId })).toMatchObject({ rows: [{ text: `${line}. Reason: New holder.` }] });
   await expect(call("quest.rename", { questId, name: "symbols ##" })).rejects.toThrow(/validation failed/);
   await call("quest.rename", { questId, name: "New name" });
   expect(await call("quest.view", { questId })).toMatchObject({ standing: { quest: { shortName: "new-name" } } });
@@ -159,7 +171,7 @@ it("reads role-specific thread identity and the worker's own brief", async () =>
     ["thr_report", "keeper", questId, true],
   ]) expect(await call("thread.quest", { threadId })).toMatchObject({ questId: quest, kind: job === "home-keeper" ? "home" : "quest", job, former });
   expect(await call("thread.quest", { threadId: "thr_report" })).toMatchObject({ holderName: "Birch", keeper: { name: slot.name },
-    takeover: { line: `${slot.name} took over from Birch`, reason: "Fixture handoff" } });
+    takeover: { line: `${slot.name} took over from Birch. Reason: Fixture handoff.`, reason: "Fixture handoff" } });
   expect(await call("thread.quest", { threadId: "thr_current" })).toMatchObject({ holderName: slot.name });
   expect(await call("thread.quest", { threadId: "thr_unrelated" })).toBeNull();
   expect(await call("thread.workerBrief", { threadId: "thr_worker" })).toBe("Read the report.");
@@ -242,7 +254,7 @@ it("reads the last probe status change, worker verdict and standing rounds witho
     rounds: [{ name: "Reef", at: 5 }],
   } });
   expect(await call("quest.details", { questId })).toMatchObject({ workers: [{ verdict: { result: "verified", commit: "a".repeat(40), tree: "b".repeat(40) } }] });
-  expect(await call("since.list", { questId })).toMatchObject({ count: 1, rows: [{ label: "Outpost finding", text: "Discovered a stale check" }] });
+  expect(await call("since.list", { questId })).toMatchObject({ count: 1, rows: [{ label: "Worker report", text: "Discovered a stale check", caption: "Reef" }] });
 });
 
 it("reports merges, deploy failures, unblocked tracks and spend holds as distinct catch-up records", async () => {
@@ -254,8 +266,8 @@ it("reports merges, deploy failures, unblocked tracks and spend holds as distinc
     ["spend-held", { usd: 25, cap: 25, askId }], ["work-state", { id: "W5", to: "in-review" }],
   ] as const) appendHistory(db, { questId, kind, detail, at: 1 });
   expect(await call("since.list", { questId })).toMatchObject({ count: 4, rows: [
-    { label: "Spend held", askId }, { label: "Tracks unblocked", text: "Webhook (W3, W4)" },
-    { label: "Deploy failed", text: "W2" }, { label: "Merged", text: "W1" },
+    { label: "Spend held", text: "Spend $25 of $25" }, { label: "Work unblocked", text: "Webhook" },
+    { label: "Deploy failed" }, { label: "Merged" },
   ] });
 });
 

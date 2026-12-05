@@ -244,7 +244,19 @@ export function setupCommands(bb: BbPluginApi, setup: Setup, settings: () => Rea
   return {
     "setup status": cliCommand({
       summary: "Show the first-run setup state",
-      run: () => ({ exitCode: 0, stdout: JSON.stringify(setup.status()) }),
+      options: { json: { type: "boolean", description: "Return setup state as JSON" },
+        detail: { type: "boolean", description: "Include setup thread and recorded checks" } },
+      run({ options: { json, detail } }) {
+        const status = setup.status();
+        if (json || detail) return { exitCode: 0, stdout: JSON.stringify(status) };
+        const line = {
+          "not-started": "Tavern setup has not started. Open the Common room to set up with an agent.",
+          "not-now": "Tavern is using its defaults. You can start setup from the Common room.",
+          "in-progress": "Tavern setup is in progress. Open the setup thread from the Common room to continue.",
+          done: "Tavern setup is complete. Open Settings if you want to make changes.",
+        }[status.state];
+        return { exitCode: 0, stdout: line };
+      },
     }),
     "setup start": cliCommand({
       summary: "Open the first-run setup interview (user only)",

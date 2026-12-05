@@ -10,7 +10,7 @@ A Keeper or worker asks when you need to make a decision. Each ask shows the que
 - If an answer fails, the card shows a short explanation. Technical details are under **Error details**. Tavern also tells the requesting Keeper or worker what failed and whether the card is still open. Repeated failures for the same card, action and error are coalesced; **Duplicate card failure window (seconds)** defaults to 60. An error notice is not an answer or an approval.
 - The first answer wins. A second answer shows what was accepted, where, and when. A revised ask leaves a receipt with its reason and a link to the replacement. Not now collapses the card without answering.
 - Only a plain reversible choice can have a timed recommendation. The card shows the deadline and choice. An answer, revision or withdrawal cancels the timer. A paused quest does not apply a timed default until it resumes.
-- `bb tavern asks` lists open asks and links back to their cards. It does not answer them. Closing a quest withdraws its plain asks and cancels their timers.
+- `bb tavern asks` lists open asks by Keeper and question. Add `--detail` for exact card links and versions. It does not answer them. Closing a quest withdraws its plain asks and cancels their timers.
 - **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused so you never answer clipped text. Close and drop cards show the full quest list and done-when evidence. Outpost proposal details follow the charter size limit instead.
 
 ## Several questions on one card

@@ -1,6 +1,6 @@
 import { age } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
-import { projectStanding } from "../../core/standing.ts";
+import { endingCounts, projectStanding } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
@@ -20,14 +20,14 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
 }) {
   return <ul className="tv-room-rows">{rows.map(row => {
     const { keeper, quest, openAsks, state } = row;
-    const { steps = [], dropped } = progress.get(quest.questId) ?? {};
+    const { steps = [] } = progress.get(quest.questId) ?? {};
     const { verified, claimed } = trailParts(steps, false).counts;
     return <li key={quest.questId} className="tv-room-row">
       <StateMark state={state} />
       <div className="tv-room-item">
         <PageLink path={questPath(quest.questId)} className="tv-room-name"><QuestCrest {...quest} size={16}
-          change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /> <strong>{quest.name}</strong></PageLink>
-        <span><StateWord state={state} />{dropped && " · Dropped"} <HeldTag {...row} />
+          change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /> <strong>{row.label ?? quest.name}</strong></PageLink>
+        <span><StateWord state={state} /> <HeldTag {...row} />
           {openAsks > 0 && ` · ${openAsks} ${openAsks === 1 ? "ask" : "asks"}`}
           {state === "Blocked" && ` · ${blockedReason(row)}`}
         </span>
@@ -55,7 +55,7 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
   const quests = standings.filter(row => row.quest.kind === "quest");
   const open = quests.filter(row => !row.closed);
   const outposts = standings.filter(row => row.quest.kind === "outpost" && !row.closed);
-  const done = quests.filter(row => row.closed);
+  const done = standings.filter(row => row.closed && row.quest.kind !== "home");
   const byQuest = new Map(progress.map(row => [row.questId, row]));
   const steps = new Map(progress.map(row => [row.questId, heldStepNumber(row.steps)]));
   const today = new Date(now).toDateString();
@@ -66,7 +66,8 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
   const [doneOpen, setDoneOpen] = useViewValue<boolean>("done-today", false);
   const [earlierOpen, setEarlierOpen] = useViewValue<boolean>("done-earlier", false);
   if (archive) return <section className="tv-surface-section">
-    <h1>Done</h1>
+    <h1>Ended quests</h1>
+    {done.length > 0 && <p>{endingCounts(done)}</p>}
     {done.length ? <QuestRows rows={done} progress={byQuest} unavailable={unavailable} /> : <p className="m">No closed quests yet.</p>}
   </section>;
   const oldest = view.queue[0]?.item.createdAt;
@@ -78,7 +79,7 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
         {view.count > 0 && <span className="tv-standing-lead tv-state-attention"><strong className="tv-big-num">{view.count}</strong> {view.count === 1 ? "ask needs" : "asks need"} you</span>}
         {oldest !== undefined && <span>oldest <strong>{age(oldest, now, true)}</strong></span>}
         {tallies.map(state => <span key={state} className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> {open.filter(row => state === "Paused" ? row.paused && row.state !== "Keeper archived" : row.state === state).length} {state.toLowerCase()}</span>)}
-        {view.count > 0 && <span>{doneToday.length} done today</span>}
+        {view.count > 0 && <span>{doneToday.length} ended today</span>}
       </p>
     </header>
     <div className="tv-room-grid">
@@ -91,7 +92,7 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
           {open.length ? <QuestRows rows={open} progress={byQuest} unavailable={unavailable} motionReady={progressReady} />
             : <p className="m">No open quests. Bring a goal to the home Keeper.</p>}
           {done.length > 0 && <details className="tv-fold" open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
-            <summary>Done today <strong>{doneToday.length}</strong><span className="m">· {done.length} in all</span></summary>
+            <summary>Ended <strong>{done.length}</strong><span className="m">: {endingCounts(done)} · {doneToday.length} today</span></summary>
             {doneToday.length > 0 && <QuestRows rows={doneToday} progress={byQuest} unavailable={unavailable} />}
             {done.length > doneToday.length && <details className="tv-fold" open={earlierOpen} onToggle={event => setEarlierOpen(event.currentTarget.open)}>
               <summary>Earlier quests ({done.length - doneToday.length})</summary>

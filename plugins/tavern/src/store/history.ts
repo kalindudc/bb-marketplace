@@ -14,9 +14,15 @@ export function observeHistory(db: Database, changed: () => void): void {
   listeners.set(db, changed);
 }
 
-export function appendHistory(db: Database, entry: HistoryEntry): void {
-  db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)")
+export function appendHistory(db: Database, entry: HistoryEntry): number {
+  const result = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)")
     .run(entry.questId, entry.at, entry.kind, JSON.stringify(entry.detail));
+  listeners.get(db)?.();
+  return Number(result.lastInsertRowid);
+}
+
+export function updateHistoryDetail(db: Database, id: number, detail: Record<string, unknown>) {
+  db.prepare("UPDATE history SET detail = ? WHERE id = ?").run(JSON.stringify(detail), id);
   listeners.get(db)?.();
 }
 

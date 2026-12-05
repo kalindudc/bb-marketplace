@@ -6,6 +6,7 @@ import { threadRpc, type ThreadContext, type ThreadDecision } from "../core/thre
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { listQuests, readHome, readQuest } from "../store/quests.ts";
+import { takeoverWords } from "./quest-record.ts";
 import { listKeeperHandoffs, readKeeperTakeover, readSlot } from "../store/slots.ts";
 import { workerBrief } from "../store/workers.ts";
 import type { Asks } from "./asks.ts";
@@ -100,10 +101,11 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const steps = journalOrder(journal.read(keeper.threadId));
       const owned = steps.map((step, index) => ({ ...step, index: index + 1 })).filter(step => step.owner === threadId);
       const workerStep = (owned.find(step => step.status === "doing") ?? owned[0])?.index ?? null;
+      const takeover = holder?.job === "keeper" ? readKeeperTakeover(db, threadId, former) : null;
       return {
-        questId, kind: questKind, name: quest.name, shortName: quest.shortName, keeper, former, failure, state, paused, openAsks, keeperActive,
+        questId, kind: questKind, name: standing.label, shortName: quest.shortName, keeper, former, failure, state, paused, openAsks, keeperActive,
         holderName: holder?.job === "keeper" ? holder.name : null,
-        takeover: holder?.job === "keeper" ? readKeeperTakeover(db, threadId, former) : null,
+        takeover: takeover && { ...takeover, line: takeoverWords(takeover.line, takeover.reason) },
         job: owner.job === "keeper" && questKind === "home" ? "home-keeper" : owner.job,
         steps: owner.job === "keeper" && questKind !== "home" && !former ? steps.map(({ id, status }) => ({ id, status })) : [],
         homeCount: questKind === "home" && !former ? listQuests(db).filter(row => row.kind !== "home" && row.state === "open").length : 0,

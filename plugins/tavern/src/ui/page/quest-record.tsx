@@ -11,6 +11,11 @@ import { NoteBody } from "../thread/member-notes.tsx";
 import { useViewValue } from "../view-state.ts";
 import { Fold } from "./quest-pane.tsx";
 
+export function KeeperChange({ change, now }: { change?: { line: string; at?: number } | null; now: number }) {
+  if (!change?.line || change.at === undefined || now - change.at >= 86_400_000) return null;
+  return <p className="m">{change.line}</p>;
+}
+
 function Time({ at }: { at: number }) {
   const date = new Date(at);
   return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{decisionTime(at)}</time>;

@@ -248,6 +248,16 @@ it("uses the configured plan-note limit and permits removing notes after lowerin
   await expect(plan({ basedOn: 1, id: "one", remove: true })).resolves.toBeDefined();
 });
 
+it("keeps working-state notes off client surfaces without hiding them from the Keeper", async () => {
+  const { quest, call, harness } = f;
+  const input = { action: "save", key: "working-state.reviews", title: "Review baseline", kind: "scratch", text: "open=24 inbox=0" };
+  await expect(call(keeper, { ...input, kind: "finding" })).rejects.toThrow(/status or scratch/);
+  await call(keeper, input);
+  await expect(call(keeper, { action: "read", key: input.key })).resolves.toMatchObject({ text: input.text });
+  await expect(harness.behavior.callRpc("notes.list", { questId: quest.questId })).resolves.toMatchObject({ notes: [] });
+  await expect(harness.behavior.callRpc("notes.read", { questId: quest.questId, key: input.key, owner: "keeper" })).rejects.toThrow(/Note not found/);
+});
+
 it("saves the user-approved close summary in the Keeper's status note", async () => {
   await f.harness.behavior.callRpc("quest.close", { questId: f.quest.questId, summary: "Checked all fixtures", notDone: "Nothing", doneWhen: [] });
   await expect(f.harness.behavior.callRpc("notes.read", { ...ref(), key: "close" })).resolves.toMatchObject({ text: "Checked all fixtures" });

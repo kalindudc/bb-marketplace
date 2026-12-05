@@ -37,7 +37,7 @@ export function projectNeeds<A extends Timed & { questId: string }, S extends Ti
 }
 
 export function compareStanding(a: QuestStanding, b: QuestStanding) {
-  const rank = (state: Standing["state"]) => state === "Done" ? STANDINGS.length : STANDINGS.indexOf(state);
+  const rank = (state: Standing["state"]) => state === "Done" || state === "Dropped" ? STANDINGS.length : STANDINGS.indexOf(state);
   return rank(a.state) - rank(b.state) || a.quest.title.localeCompare(b.quest.title)
     || a.quest.questId.localeCompare(b.quest.questId);
 }

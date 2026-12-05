@@ -123,7 +123,7 @@ try {
   await until("initial watch", () => db.prepare("SELECT cursor FROM forge_item_watch WHERE item = 'W1'").get()?.cursor);
   assert.equal(outbox().length, 0);
   await bb(labId, "pause", "--quest", questId);
-  const countReads = async () => Number((JSON.parse(await bb(labId, "forges", "status")) as { forge: string; callsThisHour: number }[])
+  const countReads = async () => Number((JSON.parse(await bb(labId, "forges", "status", "--json")) as { forge: string; callsThisHour: number }[])
     .find(row => row.forge === "github")?.callsThisHour);
   const before = await countReads();
   snapshot.reviews.nodes.push(review("CHANGES_REQUESTED", "r1", reviewText));
