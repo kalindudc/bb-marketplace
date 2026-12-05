@@ -126,7 +126,7 @@ export function ravenReply(id: string, keeper: { name: string; threadUrl: string
   ] : [];
   return {
     version: 1 as const, ravenId: id, keeper: { ...keeper, name },
-    text: [ `[raven ${id}] ${name}: ${body}`, ...options, url ].filter(Boolean).join("\n"),
+    text: [ `[raven ${id}] ${name}: ${body}`, ...options, url ?? quest?.url ].filter(Boolean).join("\n"),
     body, card: { url }, quest, asks, notices: { notDelivered: null, notApplied: null, feedback: [] }, ...(push && { push }),
   };
 }

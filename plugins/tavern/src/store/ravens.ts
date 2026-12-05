@@ -42,6 +42,12 @@ export function newestRaven(db: Database, questId: QuestId, source: string) {
   return row && decode(row);
 }
 
+export function foundingRaven(db: Database, questId: QuestId) {
+  const id = db.prepare<[QuestId], string | null>(`SELECT json_extract(detail, '$.ravenId')
+    FROM history WHERE quest_id = ? AND kind = 'quest-started' ORDER BY id LIMIT 1`).pluck().get(questId);
+  return id ? readRaven(db, id) : undefined;
+}
+
 export function insertRaven(db: Database, source: string, itemId: string | undefined, line: string, facts: RavenFacts, arrivedAt: number) {
   const insert = db.prepare(`INSERT INTO ravens (raven_id, source, item_id, line, facts, arrived_at, outcome)
     VALUES (?, ?, ?, ?, ?, ?, 'waiting') ON CONFLICT(raven_id) DO NOTHING`);

@@ -26,6 +26,7 @@ import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { Settings } from "../core/settings.ts";
 import { requireBytes } from "./limit-settings.ts";
+import type { Ravens } from "./ravens/reader.ts";
 import { ravenLead } from "../core/raven.ts";
 import { ravenPending, readRaven, routeRaven } from "../store/ravens.ts";
 
@@ -35,7 +36,7 @@ export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: s
 
 export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<Readonly<Settings>>, now = Date.now, askChanged?: (id: string) => void,
+  settings: () => Promise<Readonly<Settings>>, ravens: Pick<Ravens, "routed" | "result">, now = Date.now, askChanged?: (id: string) => void,
 ) {
   const starting = new Map<string, ManagedStart & { bound?: ReturnType<typeof bind> }>();
   bb.events.on("thread.deleted", ({ thread }) => { recordKeeperDeletion(db, thread.id, thread.deletedAt ?? now()); });
@@ -114,6 +115,7 @@ export function createQuestService(
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
       });
       if (pending.bound?.keeper.threadId !== thread.id) throw new Error("BB did not bind the Keeper before its first turn.");
+      if (ravenId) await ravens.routed(ravenId);
       return pending.bound;
     } finally {
       starting.delete(token);
@@ -185,13 +187,13 @@ export function createQuestService(
       return { questId, state: current.state };
     }
     const { closeSummaryBytes, reportEvidenceBytes } = await settings();
-    const { result, openAsks, workers } = db.transaction(() => {
+    const { result, openAsks, workers, closed } = db.transaction(() => {
       if (placedWorkers.all(questId).some(threadId => !placed.has(threadId))) {
         throw new Error("Another placed worker joined while closing. Close the quest again to check its checkout.");
       }
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
-      if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [] };
+      if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [], closed: false };
       requireBytes("Close summary", claims.summary, closeSummaryBytes);
       requireBytes("Not-done summary", claims.notDone, closeSummaryBytes);
       for (const { evidence } of claims.doneWhen) requireBytes("Done-when evidence", evidence, reportEvidenceBytes);
@@ -216,9 +218,10 @@ export function createQuestService(
       const home = readHome(db);
       if (home) enqueueWake(db, { id: randomUUID(), questId: home.questId, kind: "quest-closed",
         event: `Quest ${questId} (${quest.title}) closed. ${claims.summary}` }, at);
-      return { result: { questId, state }, openAsks, workers };
+      return { result: { questId, state }, openAsks, workers, closed: true };
     }).immediate();
     for (const ask of openAsks) askChanged?.(ask.id);
+    if (closed) await ravens.result(questId, claims.summary);
     for (const threadId of workers) {
       if (placed.has(threadId)) continue;
       try { await bb.sdk.threads.stop({ threadId }); }

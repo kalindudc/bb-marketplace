@@ -20,12 +20,14 @@ import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { requireBytes } from "./limit-settings.ts";
 import { SWEEP_MS } from "./outbox.ts";
+import type { Ravens } from "./ravens/reader.ts";
 import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
 import type { KeeperReplacement } from "./replace.ts";
 
 export function createHome(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService, asks: Asks,
-  replacement: KeeperReplacement, settings: () => Readonly<Settings>, notify: (threadId: ThreadId) => void, now = Date.now,
+  replacement: KeeperReplacement, ravens: Pick<Ravens, "result">,
+  settings: () => Readonly<Settings>, notify: (threadId: ThreadId) => void, now = Date.now,
 ) {
   let observed: { threadId: ThreadId; retired: boolean } | undefined;
   for (const event of ["thread.archived", "thread.deleted", "thread.unarchived"] as const) {
@@ -124,8 +126,8 @@ export function createHome(
       `Replace ${slot.name}, Keeper of ${questId}?`, reason, "Replace Keeper");
   }
 
-  function tell(threadId: ThreadId, message: string, destination: QuestId | "home", replaceMe = false) {
-    return db.transaction(() => {
+  async function tell(threadId: ThreadId, message: string, destination: QuestId | "home", replaceMe = false) {
+    const from = db.transaction(() => {
       const home = requireHome();
       const from = quests.keeperQuest(threadId);
       const to = destination === "home" ? home.questId : destination;
@@ -140,8 +142,10 @@ export function createHome(
       if (replaceMe) db.prepare("UPDATE slots SET replace_requested = 1 WHERE quest_id = ?").run(from);
       appendHistory(db, { questId: from, at, kind: replaceMe ? "keeper-requests-replacement" : "keeper-tell", detail: { id, threadId, to, message } });
       enqueueWake(db, { id, questId: to, kind: "tell", event }, at);
-      return "Message queued.";
+      return from;
     }).immediate();
+    if (destination === "home" && !replaceMe) await ravens.result(from, message);
+    return "Message queued.";
   }
 
   async function ledger(threadId: ThreadId, section: HomeLedgerSection, offset: number, target?: QuestId) {

@@ -111,7 +111,9 @@ export function registerTavern(
   registerStandingRpc(bb, standing, standingAccess);
   observeCompactions(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
-  const quests = createQuestService(bb, db, identity, journal, readSettings, Date.now, askChanged);
+  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
+  const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
+  const quests = createQuestService(bb, db, identity, journal, readSettings, ravens, Date.now, askChanged);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
       if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {
@@ -121,10 +123,8 @@ export function registerTavern(
     });
   }
   const replacement = createKeeperReplacement(bb, db, identity, journal, readSettings);
-  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
-  const home = createHome(bb, db, identity, quests, asks, replacement, settings.read,
+  const home = createHome(bb, db, identity, quests, asks, replacement, ravens, settings.read,
     threadId => notify(threadId, "Replace it to pick up its notes and waiting work.", "Tavern home Keeper failed"));
-  const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
   registerRavenRpc(bb, ravens);
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
   const readyForTick = threadReadyForTick(bb);

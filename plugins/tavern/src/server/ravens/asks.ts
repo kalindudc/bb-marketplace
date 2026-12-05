@@ -31,6 +31,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       throw new AskRefusal("That reply does not name a current offer sent before it. Check the latest number.");
     const ask = requireOpenAsk(db, row.askId, row.version);
     if (ask.heldActId || ask.questId !== raven.questId) throw new AskRefusal("This ask needs you in bb.");
+    if (row.closed) throw new AskRefusal("That offer is closed. Check the latest number.");
     if (readQuest(db, ask.questId)?.state !== "open") throw new AskRefusal("The quest closed.");
     if (settings().ravenPushAsks === "off") throw new AskRefusal("Raven questions are turned off. Answer in bb.");
     if (!text.trim()) throw new AskRefusal("Write an option or answer in your own words after the number.");
@@ -38,26 +39,23 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     return asks.answer(ask.id, ask.version, choice ?? ravenChoice(text, ask.options), "slack");
   }
 
-  function bareChoice(raven: Raven, thread: string | undefined, handles: readonly number[] | undefined, text: string, at: number) {
+  function bareChoice(raven: Raven, thread: string | undefined, text: string, at: number) {
     if (!thread || thread !== raven.thread || !raven.questId) return;
-    const listed = handles && new Set(handles);
-    // Held cards have no public handle, but their delivered bb link can still be refused.
-    const offers = threadRavenAsks(db, raven.id, thread).filter(row => row.handle < 0 || !listed || listed.has(row.handle));
-    // Keep a sole settled offer identifiable so a second reply gets the usual refusal.
-    let candidates = offers;
-    if (offers.length > 1) {
-      const open = new Map(readOpenAsks(db, raven.questId).map(ask => [ask.id, ask.version]));
-      candidates = offers.filter(row => open.get(row.askId) === row.version);
-    }
-    if (candidates.length !== 1) return;
-    const [row] = candidates;
+    const offers = threadRavenAsks(db, raven.id, thread);
+    if (!offers.length) return;
+    const open = new Map(readOpenAsks(db, raven.questId).map(ask => [ask.id, ask.version]));
+    const candidates = offers.filter(row => !row.closed && open.get(row.askId) === row.version);
+    if (candidates.length > 1) return;
+    // Keep a sole settled offer or held-card link identifiable for the existing refusal.
+    const row = candidates[0] ?? (offers.length === 1 ? offers[0] : undefined);
+    if (!row) return;
     const ask = readAsk(db, row.askId);
     if (!ask) return;
     const choice = ravenBareChoice(text, ask.options);
     if (!choice) return;
     // Pass held cards through the refusal path, never through option application.
     if (ask.heldActId || choice.action === "option") return { kind: "selection" as const, handle: row.handle, choice: choice.action === "option" ? choice : undefined };
-    if (ask.answer || ask.withdrawnReason || row.sentAt === null || at <= row.sentAt ||
+    if (row.closed || ask.answer || ask.withdrawnReason || row.sentAt === null || at <= row.sentAt ||
       settings().ravenPushAsks === "off" || readQuest(db, ask.questId)?.state !== "open") return;
     const options = ask.options.map(({ label }, i) => `${i + 1} ${safeRavenText(label).replace(/\n/g, " ")}`);
     return { kind: "clarification" as const, text: `Which one: ${options.slice(0, -1).join(", ")}, or ${options.at(-1)}? Reply with the number.` };

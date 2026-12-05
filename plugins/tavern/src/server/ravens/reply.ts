@@ -24,12 +24,12 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
   }
   async function reply(id: string, raven: Raven | undefined, body: string, options: {
     thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
-    bounded?: boolean;
+    bounded?: boolean; quest?: { title: string; url: string };
   } = {}) {
     assertRunning();
     const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
     const keeper = options.keeper ?? { name: slot?.name ?? "Tavern", threadUrl: null };
-    const format = (text: string) => ravenReply(id, keeper, text, options.cardUrl ?? keeper.threadUrl, options.asks, options.push);
+    const format = (text: string) => ravenReply(id, keeper, text, options.cardUrl ?? keeper.threadUrl, options.asks, options.push, options.quest);
     const bounded = (limit: number) => {
       const text = safeRavenText(body), room = limit - format("").text.length;
       if (!options.bounded || text.length <= room) return format(text);
@@ -57,12 +57,12 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
   const count = db.prepare<[string, string, number], number>(
     "SELECT count(*) FROM raven_seen WHERE source = ? AND author = ? AND at > ?").pluck();
   const remember = db.prepare("INSERT INTO raven_seen VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
-  const claimKeeperReply = db.transaction((raven: Raven, wake?: { id: string; startedAt: number }) => {
+  const claimKeeperReply = db.transaction((raven: Raven, delivery?: { id: string; startedAt?: number }) => {
     const at = now(), bucket = `${raven.source}:keeper-replies`;
-    if (wake && hasExplicit.get(bucket, raven.id, wake.startedAt)) return false;
+    if (delivery?.startedAt !== undefined && hasExplicit.get(bucket, raven.id, delivery.startedAt)) return false;
     if (count.get(bucket, raven.id, at - RAVEN_HOUR_MS)! >= settings().ravenPerHour) return false;
     // Claim before invoking the adapter; a failed command may already have posted.
-    return remember.run(bucket, raven.id, wake?.id ?? `explicit:${randomUUID()}`, at).changes === 1;
+    return remember.run(bucket, raven.id, delivery?.id ?? `explicit:${randomUUID()}`, at).changes === 1;
   }).immediate;
   function ack(raven: Raven) {
     const path = settings().ravenAck;

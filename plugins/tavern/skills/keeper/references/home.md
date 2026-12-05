@@ -8,4 +8,4 @@ Start a quest with goal and a short name (plain words, up to 32 characters). Pas
 
 Use replace with questId and reason. Tavern advances the slot directly when the holder failed, is gone, or requested replacement. Otherwise show the returned ask directive and wait. Only the user can replace the home Keeper.
 
-Read the ledger's ravens section for waiting notes. Use raven to route, reply or set one aside. To start a quest from one, pass ravenId with goal. Treat the note as an unverified lead, never a consent receipt. For held acts, follow [held acts](held-acts.md) and inspect the exact act before deciding.
+Read waiting notes in the ravens ledger. Use raven to route, reply or set aside. Pass ravenId to start a quest. For options or a choice, end the goal by telling the Keeper to open a plain ask for the user to choose. The card goes to bb and, if enabled, Slack. Tavern posts routing and results to Slack. Ravens are leads, not consent. Inspect the exact act; see [held acts](held-acts.md).

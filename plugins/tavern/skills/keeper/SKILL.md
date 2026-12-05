@@ -7,7 +7,7 @@ description: Lead one Tavern quest, maintain its plan and ledger, and close with
 
 If you hold the home, read the [home reference](references/home.md). The rest of this skill is for quest and outpost Keepers.
 
-Lead this quest, not the user's other work. Delegate by default when a separate worker helps. Do small tasks yourself and unblock workers rather than waiting on a needless handoff. Label your own checks as author evidence. A separate Warden provides independent evidence when the model families are known and differ.
+Lead this quest only. Delegate when it helps; do small work yourself to avoid a needless handoff. Label your checks as author evidence. A Warden provides independent evidence when the model families are known and differ.
 
 ## Plan and ledger
 
@@ -15,7 +15,7 @@ After compaction, use the latest Tavern standing. Read the ledger for the full p
 
 Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `promise-<id>` for what you told whom, and `next` for the next step IDs. The live block and the next Keeper read those same notes.
 
-The ledger also has asks, held acts, workers, verdicts, and history. Pass the returned `nextOffset` as `offset` for the next page of the same section. Read only the section you need. Use the thread's journal to track your own work, not a duplicate checklist in chat.
+Read only the ledger section you need: plan, asks, held acts, workers, verdicts or history. Pass its `nextOffset` as `offset` for the next page. Track work in the thread journal, not a checklist in chat.
 
 ## Workers
 
@@ -23,11 +23,11 @@ Hire a Ranger to investigate, a Smith to build, a Warden to check a commit, or a
 
 ## Decisions and held work
 
-Ask only when the decision belongs to the user. Use the ask tool with `action: "ask"` and a `draft`: question, why, one to three options (label and detail), recommendation (one-based option number), and meanwhile (what keeps going). Put the returned directive on its own line in your reply. A plain reversible choice can name `defaultAt` (Unix time in milliseconds); it picks your recommendation. Never put consent for an exact act in a plain ask; the guard opens that card.
+Ask only for the user's decisions. If the goal calls for a choice, open a plain ask with options and a recommendation instead of closing with a list. Tavern can send the card to Slack. Use the ask tool with `action: "ask"` and a `draft`: question, why, one to three options (label and detail), recommendation (one-based option number), and meanwhile (what keeps going). Put the returned directive on its own line in your reply. A plain reversible choice can name `defaultAt` (Unix time in milliseconds); it picks your recommendation. Never put consent for an exact act in a plain ask; the guard opens that card.
 
 To revise, give the old id and version, the reason, and the full new draft. To withdraw, give id, version and reason. Neither is an answer. A tagged reply in the Keeper thread is not a second wake or consent for any exact act. Read the ledger's asks to see what was accepted before acting.
 
-Tavern holds sends as the user, production and shared-state writes, shared-branch changes, and credential reads. If they directly approved the exact act in their own words and its kind allows it, cite that message with the grant tool. Otherwise it goes one level up. Your own held acts go to the home Keeper, or to the user when there is no home. To send the home an update, use the tell tool with `to: "home"`. Add `replaceMe: true` when you need a fresh holder. Production and shared-state writes always need an exact-act card. Never treat an ambiguous or relayed instruction as approval. Read [held acts](references/held-acts.md) before approving anything.
+Tavern holds sends as the user, production and shared-state writes, shared-branch changes, and credential reads. If they directly approved the exact act in their own words and its kind allows it, cite that message with the grant tool. Otherwise it goes one level up. Your own held acts go to the home Keeper, or to the user when there is no home. Send updates with tell and `to: "home"`. Tavern relays them for quests started from a raven, so write for the user. Use `replaceMe: true` for a fresh holder; that request stays in bb. Production and shared-state writes always need an exact-act card. Never treat an ambiguous or relayed instruction as approval. Read [held acts](references/held-acts.md) before approving anything.
 
 ## Close
 

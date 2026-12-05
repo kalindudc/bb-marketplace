@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { parseRavenRead, parseRavenAnswer, ravenLead, ravenLine, ravenSendInput, safeRavenText } from "../../core/raven.ts";
@@ -6,9 +6,9 @@ import type { Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { appendHistory } from "../../store/history.ts";
 import { enqueueWake } from "../../store/outbox.ts";
-import { readGlobalPause } from "../../store/pause.ts";
+import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
-import { insertRaven, readRaven, routeRaven, readReader, saveReader, setRavenAside, waitingRavens, type Raven } from "../../store/ravens.ts";
+import { foundingRaven, insertRaven, readRaven, routeRaven, readReader, saveReader, setRavenAside, waitingRavens, type Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Asks } from "../asks.ts";
@@ -80,6 +80,25 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     return { id: result.id };
   }
 
+  async function relayLifecycle(raven: Raven | undefined, body: (keeper: string, quest: string) => string) {
+    if (!raven?.thread || !raven.questId || raven.origin !== "reader" || raven.source !== source() ||
+        !settings().ravenReply || deliveryHeld(db, raven.questId)) return;
+    const quest = readQuest(db, raven.questId), slot = readSlot(db, raven.questId);
+    if (!quest || !slot) return;
+    if (!replies.claimKeeperReply(raven, { id: `lifecycle:${randomUUID()}` })) return;
+    try {
+      const title = safeRavenText(quest.name).replace(/\n+/g, " ");
+      const base = bb.server.experimental_appUrl ?? bb.server.loopbackBaseUrl;
+      const url = new URL(`/plugins/${encodeURIComponent(identity.pluginId)}/tavern/quest/${encodeURIComponent(quest.questId)}`, base).href;
+      await replies.reply(raven.id, raven, body(slot.name, title), { bounded: true, quest: { title, url } });
+    } catch (error) {
+      warn(error instanceof Error ? error.message : "Could not send a raven quest update.");
+    }
+  }
+  const routed = (id: string, reason = "") => relayLifecycle(readRaven(db, id), (keeper, quest) =>
+    `Routed to ${keeper} (quest "${quest}")${reason ? `: ${reason}` : "."}`);
+  const result = (questId: QuestId, summary: string) => relayLifecycle(foundingRaven(db, questId), () => summary);
+
   async function act(thread: ThreadId, input: { id: string; action: "route" | "reply" | "aside"; quest?: string; text?: string }) {
     const owner = resolveThreadIdentity(db, thread);
     if (owner?.job !== "keeper" || owner.state !== "current" || owner.questKind !== "home")
@@ -111,6 +130,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       }
       appendHistory(db, { questId: owner.questId, at: now(), kind: "raven-outcome", detail: { ...input, text: reason || undefined } });
     }).immediate();
+    if (input.action === "route") await routed(raven.id, reason);
     if (input.action === "aside" && raven.thread && raven.source === source() && settings().ravenReply) {
       const end = /[.!?]$/.test(reason) ? "" : ".";
       try { await replies.reply(raven.id, raven, `Set aside: ${reason}${end} Reply here if you want it done anyway.`, { bounded: true }); }
@@ -157,7 +177,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
                 continue;
               }
               if (raven.source !== key || raven.author !== me || (raven.thread && item.replyThread && item.replyThread !== raven.thread)) continue;
-              const bare = answer.handle === undefined ? questions.bareChoice(raven, item.replyThread, item.ravenAskHandles, answer.text, item.at) : undefined;
+              const bare = answer.handle === undefined ? questions.bareChoice(raven, item.replyThread, answer.text, item.at) : undefined;
               if (bare?.kind === "clarification") {
                 responses.push({ id: raven.id, raven, text: bare.text });
                 continue;
@@ -213,6 +233,6 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     return { enabled: !!settings().ravenSource, paused: !!readGlobalPause(db), lastGoodRead,
       lastError: lastError ?? sendError, itemsToday: day === Math.floor(now() / (24 * HOUR)) ? itemsToday : 0 };
   }
-  return { send, act, poll, status };
+  return { send, act, poll, status, routed, result };
 }
 export type Ravens = ReturnType<typeof createRavens>;

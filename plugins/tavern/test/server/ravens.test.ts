@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makeMessageDispatchHookContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import type { QuestId } from "../../src/core/ids.ts";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,11 +39,24 @@ function fixture() {
   const list: Events = async ({ threadId, types, afterSeq, beforeSeq, limit }) => events.filter(row => row.threadId === threadId &&
     (!types || types.includes(row.type)) && (!afterSeq || row.seq > Number(afterSeq)) && (!beforeSeq || row.seq < Number(beforeSeq)))
     .reverse().slice(0, limit ? Number(limit) : events.length);
-  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: {
+  const appUrl = "https://bb.example";
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, appUrl, sdk: {
     projects: { list: async () => [] }, environments: { list: async () => [] },
     threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture" }), events: { list } },
   } });
   const db = registerTavern(bb, TAVERN);
+  let spawns = 0;
+  harness.sdk.stub("system.config", async () => ({ primaryHostId: null }));
+  harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
+    const thread = makeThreadResponse({ id: `thr_spawn${++spawns}`, status: "pending", providerId: "pi",
+      projectId: input.projectId, originPluginId: TAVERN.pluginId });
+    const decision = await harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+      thread, input: { text: input.prompt! }, requestedExecution: { providerId: "pi" }, attempt: "start-turn",
+      experimental_submission: input.pluginSubmission!,
+    }));
+    expect(decision.action).toBe("proceed");
+    return thread;
+  });
   const makeQuest = (kind: "home" | "quest", threadId: string) => createQuest(db, {
     kind, shortName: kind, title: kind, mandate: "Fixture", keeper: { name: "Ada", threadId },
   }, 0).questId;
@@ -105,7 +119,16 @@ function fixture() {
     }, TAVERN, clock);
     return sent;
   }
-  return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer, ids, output, reader, clock, idle, wakes };
+  const call = (threadId: string, name: string, params: object) => harness.behavior.callAgentTool(`tavern_${name}`, params, { threadId });
+  const startFrom = async (ravenId: string) => JSON.parse(await call("thr_home", "start", {
+    projectId: "proj_fixture", ravenId, goal: "Suggest five titles", name: "Story titles",
+  }) as string) as { quest: { questId: QuestId }; keeper: { name: string; threadId: string } };
+  const configure = async (...values: string[]) => {
+    const result = await harness.behavior.runCli(["settings", "set", ...values]);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer,
+    ids, output, reader, clock, idle, wakes, call, startFrom, configure, writer, appUrl };
 }
 
 let f: ReturnType<typeof fixture>;
@@ -207,12 +230,89 @@ async function routedRaven() {
   return id;
 }
 
+it("posts one routing line to the source thread after routing to an existing quest", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  const route = { action: "route" as const, id, quest: f.quest, text: "Checking the fixture.\nUsing two suites." };
+  await f.ravens.act("thr_home", route);
+  await expect(f.ravens.act("thr_home", route)).rejects.toThrow(/already has an outcome/);
+  expect(f.output().filter(row => row.body)).toEqual([expect.objectContaining({
+    ravenId: id, target: sourceThread, body: 'Routed to Ada (quest "quest"): Checking the fixture. Using two suites.',
+  })]);
+});
+
+it("posts a quest start, report and actual close only to the founding raven thread", async () => {
+  const id = await waitingRaven();
+  const { quest, keeper } = await f.startFrom(id);
+  const otherThread = "https://chat.example/notes/99";
+  f.page([f.wire("other", { link: otherThread, replyThread: otherThread })]); await f.poll();
+  const other = f.ids().at(-1)!;
+  await f.ravens.act("thr_home", { action: "route", id: other, quest: quest.questId });
+  await f.call(keeper.threadId, "tell", { to: "home", message: "I need a replacement.", replaceMe: true });
+  await f.call(keeper.threadId, "tell", { to: "home", message: "Five titles are ready. " + "More detail. ".repeat(30) });
+  const close = { summary: "The Glass Horizon is my pick.", doneWhen: [], notDone: "Nothing" };
+  await f.call(keeper.threadId, "close", close);
+  await f.call(keeper.threadId, "close", close);
+  const posts = f.output().filter(row => row.body && row.ravenId === id);
+  const questUrl = `${f.appUrl}/plugins/tavern/tavern/quest/${quest.questId}`;
+  expect(posts).toEqual([
+    expect.objectContaining({ body: `Routed to ${keeper.name} (quest "Story titles").` }),
+    expect.objectContaining({ body: expect.stringMatching(/^Five titles are ready\..+…$/) }),
+    expect.objectContaining({ body: close.summary }),
+  ]);
+  for (const post of posts) {
+    expect(post).toMatchObject({ target: sourceThread, quest: { title: "Story titles", url: questUrl } });
+    expect(post.text).toContain(questUrl);
+    expect(post.text.length).toBeLessThanOrEqual(220);
+  }
+  expect(f.output().filter(row => row.target === otherThread).map(row => row.body)).toEqual([
+    expect.stringContaining("Routed to"),
+  ]);
+});
+
+it("does not post lifecycle messages without the raven's own recorded reply thread", async () => {
+  const id = await waitingRaven({ replyThread: undefined });
+  const { keeper } = await f.startFrom(id);
+  await f.call(keeper.threadId, "tell", { to: "home", message: "In bb only." });
+  await f.call(keeper.threadId, "close", { summary: "Done in bb.", doneWhen: [], notDone: "Nothing" });
+  expect(f.output()).toEqual([{ ack: id, link: sourceThread }]);
+});
+
+it("shares the per-raven reply budget across routing, reports and close without blocking quest work", async () => {
+  const id = await waitingRaven();
+  await f.configure("ravenPerHour=1");
+  const { quest, keeper } = await f.startFrom(id);
+  await f.call(keeper.threadId, "tell", { to: "home", message: "Ready to close." });
+  await f.call(keeper.threadId, "close", { summary: "Done.", doneWhen: [], notDone: "Nothing" });
+  const secondThread = "https://chat.example/notes/47";
+  f.page([f.wire("second", { link: secondThread, replyThread: secondThread })]); await f.poll();
+  const [, second] = f.ids();
+  await f.startFrom(second);
+  expect(f.output().filter(row => row.body)).toEqual([
+    expect.objectContaining({ ravenId: id, target: sourceThread, body: expect.stringContaining("Routed to") }),
+    expect.objectContaining({ ravenId: second, target: secondThread, body: expect.stringContaining("Routed to") }),
+  ]);
+  expect(f.db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(quest.questId)).toBe("closed");
+});
+
+async function waitingRaven(patch?: Partial<Wire>) {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  await f.configure(`ravenSource=${f.reader}`, `ravenReply=${f.writer}`, "ravenReplyChars=220");
+  f.page([]); await f.poll();
+  f.page([f.wire("raven", patch)]); await f.poll();
+  return f.ids()[0];
+}
+
 it.each([
   { text: "bEtA", handles: [1], option: 2, label: "Beta" },
-  { text: "1", handles: undefined, option: 1, label: "Alpha" },
-  { text: "Beta please", handles: [1], option: 2, label: "Beta" },
-  { text: "Please pick the first one", handles: [1], option: 1, label: "Alpha" },
-  { text: "option 2", handles: [1], option: 2, label: "Beta" },
+  { text: "1", handles: [], option: 1, label: "Alpha" },
+  { text: "Beta please", handles: [99], option: 2, label: "Beta" },
+  { text: "Please pick the first one", handles: [], option: 1, label: "Alpha" },
+  { text: "option 2", handles: undefined, option: 2, label: "Beta" },
 ])("answers the one offer with bare option $text", async ({ text, handles, option, label }) => {
   const id = await routedRaven();
   const ask = f.asks.create("thr_quest", draft);
@@ -229,7 +329,7 @@ it.each([
 it.each([
   { text: "2", handles: [1, 2], open: 2 },
   { text: "2", handles: undefined, open: 2 },
-  { text: "2", handles: [], open: 1 },
+  { text: "2", handles: [], open: 2 },
   { text: "Both suites, please", handles: [1], open: 1 },
   { text: "3", handles: [1], open: 1 },
 ])("keeps $text as context with handles $handles and $open open asks", async ({ text, handles, open }) => {
@@ -302,7 +402,7 @@ it("replies when a raven is set aside and relays the home Keeper's reply to a la
 
 it("limits Keeper relays per raven and does not forward mixed output", async () => {
   const id = await routedRaven();
-  await f.settings.write({ ravenPerHour: 1 }, null);
+  await f.settings.write({ ravenPerHour: 2 }, null);
   await f.wakes();
   f.page([f.answer("one", "Extra context for the fixture", { ravenIds: [id] })]); await f.poll();
   const [mixed] = await f.wakes();
@@ -310,7 +410,9 @@ it("limits Keeper relays per raven and does not forward mixed output", async () 
   f.page([f.answer("two", "One more thought", { ravenIds: [id] })]); await f.poll();
   const [limited] = await f.wakes();
   await f.idle(limited.threadId, "Do not forward above the rate", limited.input);
-  expect(f.output().filter(row => row.body)).toEqual([expect.objectContaining({ target: sourceThread, body: expect.stringContaining("in bb") })]);
+  expect(f.output().filter(row => row.body && !row.quest)).toEqual([
+    expect.objectContaining({ target: sourceThread, body: expect.stringContaining("in bb") }),
+  ]);
 });
 
 it.each([null, "subagent"])("does not relay stale or nested assistant text (%s) or duplicate an explicit home Keeper reply", async subagent => {
@@ -319,7 +421,9 @@ it.each([null, "subagent"])("does not relay stale or nested assistant text (%s) 
   f.page([f.answer("one", "Extra context for the fixture", { ravenIds: [id] })]); await f.poll();
   const [wake] = await f.wakes();
   await f.idle(wake.threadId, "Private output", wake.input, subagent && "Private output", subagent ?? undefined);
-  expect(f.output().filter(row => row.body)).toEqual([expect.objectContaining({ target: sourceThread, body: expect.stringContaining("in bb") })]);
+  expect(f.output().filter(row => row.body && !row.quest)).toEqual([
+    expect.objectContaining({ target: sourceThread, body: expect.stringContaining("in bb") }),
+  ]);
 
   f.db.prepare("UPDATE quests SET state = 'closed' WHERE quest_id = ?").run(f.quest);
   f.page([f.answer("two", "A follow-up for home", { ravenIds: [id] })]); await f.poll();
@@ -327,7 +431,7 @@ it.each([null, "subagent"])("does not relay stale or nested assistant text (%s) 
   expect(atHome.threadId).toBe("thr_home");
   await f.ravens.act("thr_home", { action: "reply", id, text: "Reply sent from the home Keeper." });
   await f.idle(atHome.threadId, "Already sent the reply.", atHome.input);
-  expect(f.output().filter(row => row.body)).toHaveLength(2);
+  expect(f.output().filter(row => row.body && !row.quest)).toHaveLength(2);
   expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: "Reply sent from the home Keeper." });
 });
 
@@ -342,7 +446,7 @@ it("does not turn setting aside a raven without a reply thread into a top-level 
   expect(f.output()).toEqual([{ ack: id, link: sourceThread }]);
 });
 
-it("uses the adapter's offered handles, not other open asks on the raven", async () => {
+it("does not let the adapter's offered handles hide another open offer", async () => {
   const id = await routedRaven();
   const first = f.asks.create("thr_quest", draft), second = f.asks.create("thr_quest", draft);
   await f.poll();
@@ -350,8 +454,9 @@ it("uses the adapter's offered handles, not other open asks on the raven", async
   f.page([f.answer("answer", "2", { ravenIds: [id], ravenAskHandles: [1, 1] })]);
   await f.poll();
 
-  expect(f.asks.get(first.id)?.answer).toMatchObject({ option: 2, surface: "slack" });
+  expect(f.asks.get(first.id)?.answer).toBeNull();
   expect(f.asks.get(second.id)?.answer).toBeNull();
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(1);
 });
 
 it("prefers the sole open offer over a previously answered offer", async () => {
@@ -447,7 +552,7 @@ it("wakes a replacement Keeper with context, acknowledging each reply link only 
   expect(sent[1][1]).toContain("approves nothing");
   expect(sent[2][1]).toContain("more context");
   expect(f.db.prepare("SELECT count(*) FROM consent_uses").pluck().get()).toBe(0);
-  expect(f.output()).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }, { ack: id, link: outside }]);
+  expect(f.output().filter(row => row.ack)).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }, { ack: id, link: outside }]);
 });
 
 it.each([true, false])("routes a closed quest's follow-up only if home is available (%s)", async available => {
@@ -518,7 +623,7 @@ it("never publishes production cards, and lets no exact act be answered from Sla
   };
   const production = make("production"), send = make("send");
   await f.poll(); await f.poll();
-  const posts = f.output().filter(row => row.text);
+  const posts = f.output().filter(row => row.text && !row.quest);
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ text: expect.stringContaining(`#ask-${send.id}`), asks: [] });
   expect(JSON.stringify(posts)).not.toMatch(/Never transmit|production/);
