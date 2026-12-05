@@ -9,7 +9,7 @@
 .tavern .tv-setting-edit,
 .tavern .tv-setting-fold-body,
 .tavern .tv-setting-preview { display: grid; gap: 8px; min-width: 0; }
-.tavern .tv-setting-tools > label:first-child, .tavern .tv-setting-copy label { font-weight: 700; }
+.tavern .tv-setting-tools > label:first-child, .tavern .tv-setting-copy :is(label, strong) { font-weight: 700; }
 .tavern .tv-setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tavern .tv-setting-actions > [type="search"] { flex: 1 1 170px; min-width: 0; }
 .tavern .tv-setting-check { display: flex; width: fit-content; gap: 7px; align-items: center; }
@@ -32,6 +32,33 @@
 }
 .tavern .tv-setting-row:focus-within { background: color-mix(in oklab, var(--primary) 5%, transparent); }
 .tavern .tv-setting-copy { display: grid; gap: 4px; }
+.tavern .tv-setting-row-full { grid-template-columns: minmax(0, 1fr); }
+.tavern .tv-setting-long {
+  field-sizing: content;
+  min-height: 2.5em;
+  width: 100%;
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tavern .tv-setting-edit fieldset { display: grid; gap: 6px; min-width: 0; }
+.tavern .tv-setting-picker { min-width: 0; }
+.tavern .tv-setting-picker > button { max-width: 100%; }
+.tavern .tv-setting-draft {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  background: var(--tavern-paper, var(--card));
+  border: 1px solid var(--tavern-line);
+  border-radius: var(--radius);
+}
+.tavern .tv-setting-draft > [role="alert"] { flex-basis: 100%; }
 .tavern .tv-setting-edit input[type="checkbox"] { justify-self: start; }
 .tavern .tv-setting-edit [aria-disabled="true"] { opacity: .5; cursor: default; }
 .tavern .tv-setting-edit [aria-disabled="true"]:hover { background: transparent; }
@@ -51,6 +78,8 @@
   .tavern .tv-setting-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .tavern .tv-setting-actions .btn,
   .tavern .tv-setting-tools input[type="search"],
+  .tavern .tv-setting-edit select,
+  .tavern .tv-setting-picker > button,
   .tavern .tv-setting-check,
   .tavern .tv-setting-fold > summary { min-height: 44px; }
 }

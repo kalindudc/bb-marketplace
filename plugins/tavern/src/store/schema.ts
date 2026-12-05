@@ -301,4 +301,5 @@ export const MIGRATIONS = [
     mode INTEGER NOT NULL,
     PRIMARY KEY (profile_id, command)
   );`,
+  `ALTER TABLE settings_history ADD COLUMN additional_changes TEXT;`,
 ] as const;

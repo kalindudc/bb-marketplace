@@ -12,6 +12,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Guard GitHub and GitLab through their own adapters, or configure another forge and your own send tools. Tavern records draft changes and shows whether a held merge's head matches a recorded check.
 - Send notes to the home Keeper from a message, the CLI or a trusted chat adapter. Answer current plain asks in the raven’s Slack thread. Exact-act approvals still stay in bb.
 - Find Tavern settings by section, label, help or key. Filter to settings you have changed, reset individual values, and export or preview a TOML import. Agents can tune settings from their threads. Changes record who made them, and the Always ask me list needs your confirmation when an agent requests it.
+- Pick a Pi model and reasoning together for each role. Save all settings edits and resets together, or discard them. Tavern warns before closing a page with unsaved edits, and command fields show the full value.
 
 ### Fixed
 

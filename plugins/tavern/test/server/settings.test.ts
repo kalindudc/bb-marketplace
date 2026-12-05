@@ -106,6 +106,64 @@ it("only applies the exact UI preview and never overwrites a newer change", asyn
   expect(await get("keeperReasoning")).toBe("low");
 });
 
+it("saves a model, reasoning and another edit in one history entry, without changing TOML", async () => {
+  const changes = [
+    { key: "keeperModel", before: "", after: "fixture/model" },
+    { key: "keeperReasoning", before: "", after: "high" },
+    { key: "workersPerQuest", before: 20, after: 8 },
+  ];
+  await expect(rpc("writeDraft", { changes, confirmed: false })).resolves.toEqual({ changed: changes });
+  expect(await rpc("history", {})).toMatchObject({ rows: [{ ...changes[0], additionalChanges: changes.slice(1) }] });
+  const toml = await rpc("export", { all: false });
+  expect(toml).toBe('# Tavern settings\n\n[quests]\nkeeperModel = "fixture/model"\nkeeperReasoning = "high"\n\n[workers]\nworkersPerQuest = 8\n');
+  expect(await rpc("preview", { toml })).toMatchObject({ changed: [], unchanged: changes.map(row => row.key) });
+  await rpc("writeDraft", { changes: changes.slice(0, 2).map(({ key, before, after }) => ({ key, before: after, after: before })), confirmed: false });
+  expect(await get("keeperModel")).toBe("");
+  expect(await get("keeperReasoning")).toBe("");
+  expect(await get("workersPerQuest")).toBe(8);
+  expect(await rpc("history", {})).toMatchObject({ rows: [
+    { key: "keeperModel", after: "", additionalChanges: [{ key: "keeperReasoning", after: "" }] }, {},
+  ] });
+});
+
+it("requires confirmation for a trust edit and refuses a stale draft without saving the other keys", async () => {
+  const changes = [
+    { key: "alwaysAsk", before: defaultSettings().alwaysAsk, after: "merge" },
+    { key: "keeperModel", before: "", after: "fixture/model" },
+    { key: "keeperReasoning", before: "", after: "" },
+  ];
+  await expect(rpc("writeDraft", { changes, confirmed: false })).rejects.toThrow(/confirm/i);
+  expect(await get("keeperModel")).toBe("");
+  await rpc("write", { key: "keeperReasoning", before: "", value: "low" });
+  await expect(rpc("writeDraft", { changes, confirmed: true })).rejects.toThrow(/changed since/);
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+  await rpc("writeDraft", { changes: changes.slice(0, 2), confirmed: true });
+  expect(await get("alwaysAsk")).toBe("merge");
+  expect(await get("keeperModel")).toBe("fixture/model");
+});
+
+it("saves typed trust lists with structurally equal snapshots and groups the history", async () => {
+  const initial = [{ prefix: "fixture send", targetFlags: ["--to"] }];
+  await rpc("write", { key: "sendCommands", before: [], value: initial });
+  const changes = [
+    { key: "sendCommands", before: [{ targetFlags: ["--to"], prefix: "fixture send" }], after: [] },
+    { key: "sendTools", before: [], after: [{ pattern: "fixture_send" }] },
+    { key: "forgeProfiles", before: [], after: [{ enabled: false, id: "gitlab" }] },
+  ];
+  await expect(rpc("writeDraft", { changes, confirmed: false })).rejects.toThrow(/confirm/i);
+  expect(await get("sendCommands")).toEqual(initial);
+  await rpc("writeDraft", { changes, confirmed: true });
+  expect(await get("sendCommands")).toEqual([]);
+  expect(await get("sendTools")).toEqual(changes[1].after);
+  expect(await get("forgeProfiles")).toEqual(changes[2].after);
+  await rpc("writeDraft", { changes: [{ key: "forgeProfiles", before: [{ id: "gitlab", enabled: false }],
+    after: [{ enabled: false, id: "gitlab" }] }], confirmed: false });
+  expect(await rpc("history", {})).toMatchObject({ rows: [
+    { key: "sendCommands", after: [], confirmed: true, additionalChanges: changes.slice(1) },
+    { key: "sendCommands", after: initial },
+  ] });
+});
+
 it("maps the obvious 0.4.0 names but reports unmappable entries", () => {
   const preview = previewToml('tavern_settings_format = 1\n[keepers]\nalways_ask = ["merge", "credential"]\n[classes.keeper]\nmodel = "demo"\n[removed]\nknob = 1', defaultSettings());
   expect(preview.changed.map(({ key, after }) => [key, after])).toEqual([["alwaysAsk", "merge, credential"], ["keeperModel", "demo"]]);

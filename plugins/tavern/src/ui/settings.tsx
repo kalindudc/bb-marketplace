@@ -1,73 +1,39 @@
 import { experimental_copyToClipboard, experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
-import { useId, useRef, useState, type FormEvent } from "react";
-import { filterSettings, sameSetting, settingList, SETTINGS_SECTIONS, type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
+import { useEffect, useId, useRef, useState } from "react";
+import { z } from "zod";
+import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, type SettingChange,
+  type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
 import { settingsRpc } from "../core/settings-rpc.ts";
-import { SettingsAsks } from "./ask-card.tsx";
+import { SettingsAsks, SettingsChangeDetails, SettingsDraftReview } from "./ask-card.tsx";
+import { groupedSettings, ModelField, SettingField, usePiCatalog } from "./settings-fields.tsx";
 import "./settings.css";
 
 const showSetting = (value: SettingValue) => JSON.stringify(value);
 
-function SettingEditor({ row, onSaved }: { row: SettingRow; onSaved: (value: SettingValue) => void }) {
-  const id = useId();
-  const [draft, setDraft] = useState<{ before: SettingValue; text: string }>();
-  const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.write" });
-  const text = draft?.text ?? (Array.isArray(row.value) ? JSON.stringify(row.value, null, 2) : String(row.value));
-  const edit = (next: string) => setDraft(previous => ({ before: previous?.before ?? row.value, text: next }));
-  const save = async (value: SettingValue, before: SettingValue) => {
-    await mutation.mutate({ key: row.key, value, before });
-    setDraft(undefined);
-    onSaved(value);
-  };
-  const [error, setError] = useState("");
-  const attempt = (value: SettingValue, before: SettingValue) => {
-    setError("");
-    void save(value, before).catch(error => setError(error instanceof Error ? error.message : String(error)));
-  };
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!draft || mutation.isPending) return;
-    let value: SettingValue = text;
-    if (typeof row.default === "number") {
-      value = Number(text);
-      if (!text.trim() || !Number.isFinite(value)) { setError("Enter a number."); return; }
-    } else if (typeof row.default === "boolean") value = text === "true";
-    else if (Array.isArray(row.default)) {
-      try { value = settingList.parse(JSON.parse(text)); }
-      catch { setError("Enter a JSON list of objects."); return; }
-    }
-    attempt(value, draft.before);
+const draftKey = "tavern:settings:draft";
+const draftSchema = z.array(settingChange.refine(({ key }) => isSettingKey(key)));
+
+function readDraft(): SettingChange[] {
+  try {
+    const saved = globalThis.sessionStorage?.getItem(draftKey);
+    if (!saved) return [];
+    const parsed = draftSchema.safeParse(JSON.parse(saved));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
   }
-  const control = { id, "aria-describedby": `${id}-help ${id}-default`, disabled: mutation.isPending };
-  const atDefault = sameSetting(row.value, row.default);
-  const resetDisabled = atDefault || mutation.isPending;
-  return <form className="tv-setting-row" onSubmit={submit}>
-    <div className="tv-setting-copy">
-      <label htmlFor={id}>{row.label}</label>
-      <p className="m" id={`${id}-help`}>{row.help}</p>
-      <code className="m">{row.key}</code>
-      <p className="m" id={`${id}-default`}>
-        {atDefault ? "Default" : "Changed. Default:"}{atDefault ? "" : " "}
-        {!atDefault && (row.default === "" ? <em>blank</em> : <code>{row.choices?.find(choice => choice.value === row.default)?.label ?? showSetting(row.default)}</code>)}
-      </p>
-    </div>
-    <div className="tv-setting-edit">
-      {row.choices ? <select {...control} value={text} onChange={e => edit(e.target.value)}>
-        {row.choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-      </select> : row.multiline ? <textarea {...control} value={text} onChange={e => edit(e.target.value)} />
-        : typeof row.default === "boolean" ? <input {...control} type="checkbox" checked={text === "true"} onChange={e => edit(String(e.target.checked))} />
-        : <input {...control} type={typeof row.default === "number" ? "number" : "text"} step="any" value={text}
-          onChange={e => edit(e.target.value)} autoComplete="off" spellCheck={false} />}
-      <div className="tv-setting-actions">
-        <button type="submit" className="btn" disabled={!draft || mutation.isPending}>Save<span className="sr"> {row.label}</span></button>
-        <button type="button" className="btn ghost" aria-disabled={resetDisabled}
-          onClick={() => { if (!resetDisabled) attempt(row.default, row.value); }}>Reset<span className="sr"> {row.label} to default</span></button>
-        {draft && <button type="button" className="btn ghost" disabled={mutation.isPending}
-          onClick={() => { setDraft(undefined); setError(""); document.getElementById(id)?.focus(); }}>Cancel<span className="sr"> {row.label} edit</span></button>}
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </div>
-  </form>;
 }
+
+function parseDraftValue(change: SettingChange): SettingChange {
+  if (!Array.isArray(change.before) || typeof change.after !== "string") return change;
+  try {
+    return { ...change, after: settingList.parse(JSON.parse(change.after)) };
+  } catch {
+    return change;
+  }
+}
+
+const changed = ({ before, after }: SettingChange) => !sameSetting(before, after);
 
 function TomlControls() {
   const exportRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.export" });
@@ -172,8 +138,13 @@ function HistoryRows() {
   return <div className="tv-setting-fold-body">
     {!rows.length ? <p className="m">No settings changes recorded.</p> : <ol className="tv-setting-changes">
       {rows.map(row => <li key={row.id}>
-        <strong>{row.key}</strong>
-        <span>From <code>{showSetting(row.before)}</code> to <code>{showSetting(row.after)}</code></span>
+        {row.additionalChanges?.length ? <>
+          <strong>{1 + row.additionalChanges.length} settings changed</strong>
+          <SettingsChangeDetails changes={[row, ...row.additionalChanges]} />
+        </> : <>
+          <strong>{row.key}</strong>
+          <span>From <code>{showSetting(row.before)}</code> to <code>{showSetting(row.after)}</code></span>
+        </>}
         <p className="m">{row.migrated ? "Copied from BB settings" : row.threadId ? <>Agent <code>{row.threadId}</code></> : "You"}
           {row.confirmed && " · You confirmed"} · <time dateTime={new Date(row.at).toISOString()}>{new Date(row.at).toLocaleString()}</time></p>
       </li>)}
@@ -191,10 +162,94 @@ export function TavernSettings() {
   const [changedOnly, setChangedOnly] = useState(false);
   const [history, setHistory] = useState(false);
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [storageIssue, setStorageIssue] = useState(false);
+  const [draft, setDraft] = useState(readDraft);
+  const [review, setReview] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.writeDraft" });
   const searchBox = useRef<HTMLInputElement>(null);
+  const reviewCard = useRef<HTMLDivElement>(null);
   const id = useId();
-  const rows = filterSettings(query.data ?? [], search, changedOnly);
+  const rows = groupedSettings(query.data ?? [], search, changedOnly);
+  const catalog = usePiCatalog(rows.some(row => row.reasoning));
+  const byKey = new Map(draft.map(change => [change.key, change.after]));
+  const changes = draft.map(parseDraftValue);
+  const dirty = changes.filter(changed);
+  const busy = mutation.isPending || review;
   const clear = () => { setSearch(""); searchBox.current?.focus(); };
+
+  useEffect(() => {
+    try {
+      if (draft.length) sessionStorage.setItem(draftKey, JSON.stringify(draft));
+      else sessionStorage.removeItem(draftKey);
+      setStorageIssue(false);
+    } catch {
+      setStorageIssue(draft.length > 0);
+    }
+  }, [draft]);
+
+  const hasChanges = dirty.length > 0;
+  useEffect(() => {
+    if (!hasChanges) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasChanges]);
+
+  useEffect(() => { if (review) reviewCard.current?.focus(); }, [review]);
+
+  function stage(...edits: [SettingRow, SettingValue][]) {
+    setError("");
+    setNotice("");
+    setDraft(previous => {
+      const changes = new Map(previous.map(change => [change.key, change]));
+      const edited = edits.map(([row, raw]) => {
+        const after = typeof row.default === "number" && typeof raw === "string" && raw.trim() && Number.isFinite(Number(raw))
+          ? Number(raw) : raw;
+        return { key: row.key, before: changes.get(row.key)?.before ?? row.value, after };
+      });
+      const keep = edited.some(change => changed(parseDraftValue(change)));
+      for (const change of edited) {
+        if (keep) changes.set(change.key, change);
+        else changes.delete(change.key);
+      }
+      return [...changes.values()];
+    });
+  }
+
+  function discard() {
+    setDraft([]);
+    setReview(false);
+    setError("");
+    setRevision(version => version + 1);
+  }
+
+  async function save(confirmed = false) {
+    if (!hasChanges || mutation.isPending) return;
+    const invalidList = changes.find(({ before, after }) => Array.isArray(before) && !Array.isArray(after));
+    if (invalidList && isSettingKey(invalidList.key)) {
+      setError(`${SETTINGS_CATALOG[invalidList.key].label}: Enter a JSON list of objects.`);
+      return;
+    }
+    setError("");
+    if (!confirmed && dirty.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
+      setReview(true);
+      return;
+    }
+    try {
+      const { changed } = await mutation.mutate({ changes, confirmed });
+      discard();
+      setNotice(`${changed.length} ${changed.length === 1 ? "setting" : "settings"} saved.`);
+      if (changedOnly) searchBox.current?.focus();
+      void query.refetch();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
+  }
   return <div className="tavern tv-settings">
     <SettingsAsks />
     <p className="m">Find a setting, make a change, or take your settings with you.</p>
@@ -223,11 +278,27 @@ export function TavernSettings() {
       const group = rows.filter(row => row.section === section);
       return !!group.length && <section key={section} className="tv-setting-card" aria-labelledby={`${id}-${section}`}>
         <h3 id={`${id}-${section}`}>{title}</h3>
-        {group.map(row => <SettingEditor key={row.key} row={row} onSaved={value => {
-          setNotice(`${row.label} saved.`);
-          if (changedOnly && sameSetting(value, row.default)) searchBox.current?.focus();
-        }} />)}
+        {group.map(row => {
+          const value = byKey.get(row.key) ?? row.value;
+          const reasoning = row.reasoning;
+          return reasoning ? <ModelField key={`${row.key}-${revision}`} row={{ ...row, reasoning }} model={String(value)}
+            reasoning={String(byKey.get(reasoning.key) ?? reasoning.value)} catalog={catalog} busy={busy}
+            stage={(model, level) => stage([row, model], [reasoning, level])} />
+            : <SettingField key={row.key} row={row} value={value} busy={busy} stage={value => stage([row, value])} />;
+        })}
       </section>;
     })}
+    {review && <div ref={reviewCard} tabIndex={-1}>
+      <SettingsDraftReview changes={dirty} busy={mutation.isPending} onApply={() => void save(true)} onBack={() => setReview(false)} />
+    </div>}
+    {hasChanges && <div className="tv-setting-draft" aria-label="Settings draft">
+      <span role="status">{dirty.length} unsaved {dirty.length === 1 ? "change" : "changes"}</span>
+      <div className="tv-setting-actions">
+        <button type="button" className="btn pri" disabled={busy || !query.data} onClick={() => save()}>Save changes</button>
+        <button type="button" className="btn ghost" disabled={mutation.isPending} onClick={discard}>Discard</button>
+      </div>
+      {storageIssue && <p role="alert">This browser could not keep the draft. Save before leaving Settings.</p>}
+      {error && <p role="alert">{error}</p>}
+    </div>}
   </div>;
 }

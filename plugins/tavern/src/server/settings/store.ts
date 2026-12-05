@@ -11,8 +11,8 @@ import type { historyRow } from "../../core/settings-rpc.ts";
 import { z } from "zod";
 
 export class SettingsRefusal extends Error {}
-type StoredHistory = Omit<z.output<typeof historyRow>, "before" | "after" | "confirmed" | "migrated"> &
-  { before: string; after: string; confirmed: number; migrated: number };
+type StoredHistory = Omit<z.output<typeof historyRow>, "before" | "after" | "confirmed" | "migrated" | "additionalChanges"> &
+  { before: string; after: string; confirmed: number; migrated: number; additionalChanges: string | null };
 type PendingRow = { id: string; threadId: string; at: number; changes: string };
 const parseChanges = (value: string) => z.array(settingChange).parse(JSON.parse(value));
 const settingVersion = 1;
@@ -53,26 +53,29 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   const readOverrides = db.prepare("SELECT key, value FROM settings_values");
   const upsert = db.prepare("INSERT INTO settings_values (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const remove = db.prepare("DELETE FROM settings_values WHERE key = ?");
-  const audit = db.prepare(`INSERT INTO settings_history (key, before_value, after_value, at, thread_id, confirmed, migrated)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const audit = db.prepare(`INSERT INTO settings_history (key, before_value, after_value, at, thread_id, confirmed, migrated, additional_changes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
   const pendingFields = "id, thread_id AS threadId, at, changes";
   const readPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE id = ?`);
   const threadPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE thread_id = ? ORDER BY at, rowid`);
   const allPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending ORDER BY at, rowid`);
   const removePending = db.prepare("DELETE FROM settings_pending WHERE id = ?");
   const requestApproval = db.prepare("INSERT INTO settings_pending (id, thread_id, at, changes) VALUES (?, ?, ?, ?)");
-  const readHistory = db.prepare(`SELECT id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated
-    FROM settings_history WHERE id < ? ORDER BY id DESC LIMIT ?`);
-  const latestHistory = db.prepare(`SELECT id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated
-    FROM settings_history ORDER BY id DESC LIMIT ?`);
+  const historyFields = "id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated, additional_changes AS additionalChanges";
+  const readHistory = db.prepare(`SELECT ${historyFields} FROM settings_history WHERE id < ? ORDER BY id DESC LIMIT ?`);
+  const latestHistory = db.prepare(`SELECT ${historyFields} FROM settings_history ORDER BY id DESC LIMIT ?`);
 
-  function apply(changes: readonly SettingChange[], threadId: string | null, confirmed: boolean, migrated = false) {
+  function apply(changes: readonly SettingChange[], threadId: string | null, confirmed: boolean, migrated = false, group = false) {
     const at = now();
-    for (const { key, before, after } of changes) {
+    for (const { key, after } of changes) {
       if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
       if (sameSetting(after, SETTINGS_CATALOG[key].default)) remove.run(key);
       else upsert.run(key, JSON.stringify(after));
-      audit.run(key, JSON.stringify(before), JSON.stringify(after), at, threadId, +confirmed, +migrated);
+    }
+    const [first, ...rest] = changes;
+    for (const { key, before, after } of group && first ? [first] : changes) {
+      audit.run(key, JSON.stringify(before), JSON.stringify(after), at, threadId, +confirmed, +migrated,
+        group && rest.length ? JSON.stringify(rest) : null);
     }
   }
 
@@ -92,7 +95,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     ({ ...values, ...Object.fromEntries(changes.map(({ key, after }) => [key, after])) });
   const prepare = (changes: readonly SettingChange[]) => programs?.prepare(changes, nextValues(changes));
 
-  async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[]) {
+  async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[],
+    draft?: { confirmed: boolean }) {
     for (const key of Object.keys(entries)) if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
     const changes = settingKeys.flatMap(key => {
       if (!Object.hasOwn(entries, key)) return [];
@@ -101,8 +105,9 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       return sameSetting(checked.data, values[key]) && !(checked.data && expected === undefined && programs?.keys.includes(key))
         ? [] : [{ key, before: values[key], after: checked.data }];
     });
-    if (expected && (expected.length !== changes.length || changes.some(next =>
-      !expected.some(was => was.key === next.key && sameSetting(was.before, next.before) && sameSetting(was.after, next.after))))) {
+    const expectedChanges = draft ? expected?.filter(({ before, after }) => !sameSetting(before, after)) : expected;
+    if ((draft && expected && isStale(expected)) || (expectedChanges && (expectedChanges.length !== changes.length || changes.some(next =>
+      !expectedChanges.some(was => was.key === next.key && sameSetting(was.before, next.before) && sameSetting(was.after, next.after)))))) {
       throw new SettingsRefusal("Settings changed since the preview. Review them again before saving.");
     }
     if (!changes.length) return { changed: changes, confirmation: null };
@@ -115,9 +120,11 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     }
     const pin = await prepare(changes);
     db.transaction(() => {
-      if (isStale(changes)) throw new SettingsRefusal("Settings changed while checking the commands. Save again.");
+      if (isStale(draft && expected ? expected : changes)) throw new SettingsRefusal(draft
+        ? "Settings changed while preparing the update. Review and save again."
+        : "Settings changed while checking the commands. Save again.");
       pin?.();
-      apply(changes, threadId, false);
+      apply(changes, threadId, draft?.confirmed ?? false, false, !!draft);
       applied?.(changes, nextValues(changes));
     }).immediate();
     updateValues(changes);
@@ -155,9 +162,10 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     const pageSize = LEDGER_PAGE_SIZE;
     const rows = (before === undefined ? latestHistory.all(pageSize + 1) : readHistory.all(before, pageSize + 1)) as StoredHistory[];
     const next = rows.length > pageSize ? rows[pageSize - 1].id : null;
-    return { next, rows: rows.slice(0, pageSize).map(row => ({
+    return { next, rows: rows.slice(0, pageSize).map(({ additionalChanges, ...row }) => ({
       ...row, before: JSON.parse(row.before) as SettingValue, after: JSON.parse(row.after) as SettingValue,
       confirmed: Boolean(row.confirmed), migrated: Boolean(row.migrated),
+      ...(additionalChanges && { additionalChanges: parseChanges(additionalChanges) }),
     })) };
   }
 

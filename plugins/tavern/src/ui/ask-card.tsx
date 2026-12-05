@@ -4,7 +4,7 @@ import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experim
 import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEventHandler, type ReactNode } from "react";
 import type { z } from "zod";
 import { askId, type AnswerInput, type AskView } from "../core/ask.ts";
-import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, isSettingKey, type SettingValue } from "../core/settings.ts";
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, isSettingKey, sameSetting, type SettingChange, type SettingValue } from "../core/settings.ts";
 import { settingsRpc, type pendingSettingsCard } from "../core/settings-rpc.ts";
 import { askRpc } from "../server/rpc.ts";
 import { RUN_ONCE } from "../server/guard/card-reply.ts";
@@ -168,6 +168,38 @@ function Requester({ threadId, thread }: { threadId: string; thread?: { title: s
   }}>{thread?.title?.trim() || threadId}</a>;
 }
 
+export function SettingsChangeDetails({ changes, homeDir }: { changes: SettingChange[]; homeDir?: string }) {
+  const first = changes[0]?.after;
+  const shareValue = first !== undefined && changes.length > 1 && changes.every(({ after }) => sameSetting(after, first));
+  return <dl className="tv-ask-details tv-ask-changes">
+      {changes.map(({ key, before, after }) => {
+        const setting = isSettingKey(key) ? SETTINGS_CATALOG[key] : undefined;
+        const label = setting ? `${setting.label} (${SETTINGS_SECTIONS[setting.section]})` : `Unrecognized setting (${key})`;
+        return <DetailRow key={key} align="start" label={<>{label}
+          {SETTINGS_TRUST_KEYS.includes(key) && <span className="tv-ask-trust">trust setting</span>}</>}>
+          From <SettingValueText value={before} homeDir={homeDir} />
+          {!shareValue && <> to <SettingValueText value={after} homeDir={homeDir} /></>}
+        </DetailRow>;
+      })}
+      {shareValue && first !== undefined && <DetailRow align="start" label="New value for all changes">
+        <SettingValueText value={first} homeDir={homeDir} />
+      </DetailRow>}
+    </dl>;
+}
+
+export function SettingsDraftReview({ changes, busy, onApply, onBack }: {
+  changes: SettingChange[]; busy: boolean; onApply: () => void; onBack: () => void;
+}) {
+  return <DecisionCard id="settings-draft" title="Confirm changes to trust settings" summary="review settings changes"
+    byline="Review the whole draft before applying it. Nothing has been saved yet." defaultExpanded>
+    <SettingsChangeDetails changes={changes} />
+    <div className="tv-ask-actions">
+      <button type="button" className="btn pri" disabled={busy} onClick={onApply}>Apply changes</button>
+      <button type="button" className="btn" disabled={busy} onClick={onBack}>Back to editing</button>
+    </div>
+  </DecisionCard>;
+}
+
 function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded }: {
   ask: SettingsDecision; unavailable: boolean; settled: (message: string, error?: boolean) => void;
   thread: ComponentProps<typeof Requester>["thread"]; defaultExpanded: boolean;
@@ -179,26 +211,11 @@ function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded }: {
       (error: unknown) => settled(error instanceof Error ? error.message : String(error), true));
   const count = ask.changes.length;
   const subject = count === 1 ? "1 Tavern setting" : `${count} Tavern settings`;
-  const first = ask.changes[0]?.after;
-  const shareValue = count > 1 && ask.changes.every(({ after }) => after === first);
   const blocked = mutation.isPending || unavailable;
   return <DecisionCard id={ask.id} title={`Apply ${subject}?`} summary={`apply ${count} ${count === 1 ? "setting" : "settings"}`}
     byline={<>Requested by <Requester threadId={ask.threadId} thread={thread} /> · <RelativeTime at={ask.createdAt} /></>}
     defaultExpanded={defaultExpanded}>
-    <dl className="tv-ask-details tv-ask-changes">
-      {ask.changes.map(({ key, before, after }) => {
-        const setting = isSettingKey(key) ? SETTINGS_CATALOG[key] : undefined;
-        const label = setting ? `${setting.label} (${SETTINGS_SECTIONS[setting.section]})` : `Unrecognized setting (${key})`;
-        return <DetailRow key={key} align="start" label={<>{label}
-          {SETTINGS_TRUST_KEYS.includes(key) && <span className="tv-ask-trust">trust setting</span>}</>}>
-          From <SettingValueText value={before} homeDir={ask.homeDir} />
-          {!shareValue && <> to <SettingValueText value={after} homeDir={ask.homeDir} /></>}
-        </DetailRow>;
-      })}
-      {shareValue && first !== undefined && <DetailRow align="start" label="New value for all changes">
-        <SettingValueText value={first} homeDir={ask.homeDir} />
-      </DetailRow>}
-    </dl>
+    <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} />
     <div className="tv-ask-actions">
       <button type="button" className="btn pri" disabled={blocked} onClick={() => confirm("approve")}>Apply changes</button>
       <button type="button" className="btn" disabled={blocked} onClick={() => confirm("decline")}>Decline</button>

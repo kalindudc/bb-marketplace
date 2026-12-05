@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { listSettings, sameSetting } from "../../core/settings.ts";
+import { listSettings, sameSetting, SETTINGS_TRUST_KEYS } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
 import { SettingsRefusal, type SettingsStore } from "./store.ts";
 import { exportToml, previewToml } from "./toml.ts";
@@ -28,6 +28,17 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     "settings.write": ({ key, value, before }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return asConflict(() => store.write({ [key]: value }, null, sameSetting(before, value) ? [] : [{ key, before, after: value }]));
+    },
+    "settings.writeDraft": ({ changes, confirmed }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return asConflict(() => {
+        const entries = Object.fromEntries(changes.map(({ key, after }) => [key, after]));
+        if (Object.keys(entries).length !== changes.length) throw new SettingsRefusal("A setting appears twice in the draft.");
+        if (!confirmed && changes.some(({ key, before, after }) => !sameSetting(before, after) && SETTINGS_TRUST_KEYS.includes(key))) {
+          throw new SettingsRefusal("Confirm the trust changes before saving.");
+        }
+        return store.write(entries, null, changes, { confirmed });
+      });
     },
     "settings.import": ({ toml, expected }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);

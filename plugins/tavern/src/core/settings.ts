@@ -134,11 +134,12 @@ export function listSettings(values: Settings): SettingRow[] {
   });
 }
 
-export function filterSettings(rows: SettingRow[], query: string, changedOnly: boolean): SettingRow[] {
+export function filterSettings<Row extends SettingRow & { reasoning?: SettingRow }>(rows: Row[], query: string, changedOnly: boolean): Row[] {
   const terms = query.toLowerCase().trim().split(/\s+/);
-  return rows.filter(({ key, section, label, help, value, default: fallback }) => {
-    if (changedOnly && sameSetting(value, fallback)) return false;
-    const haystack = [key, section, SETTINGS_SECTIONS[section], label, help].join(" ").toLowerCase();
+  return rows.filter(({ key, section, label, help, value, default: fallback, reasoning }) => {
+    if (changedOnly && sameSetting(value, fallback) && (!reasoning || sameSetting(reasoning.value, reasoning.default))) return false;
+    const haystack = [key, section, SETTINGS_SECTIONS[section], label, help, reasoning?.key, reasoning?.label, reasoning?.help]
+      .join(" ").toLowerCase();
     return terms.every(term => haystack.includes(term));
   });
 }

@@ -8,6 +8,7 @@ export const pendingSettingsTag = (threadId?: string) => threadId ? `settings-pe
 
 export const historyRow = settingChange.extend({
   id: z.number(), at: z.number(), threadId: z.string().nullable(), confirmed: z.boolean(), migrated: z.boolean(),
+  additionalChanges: z.array(settingChange).optional(),
 });
 
 const decision = z.strictObject({ action: z.enum(["approve", "decline"]) });
@@ -20,6 +21,10 @@ export const settingsRpc = defineRpcContract({
   "settings.list": { input: z.strictObject({}), output: z.array(settingRow), tags: () => [settingsTag] },
   "settings.write": {
     input: z.strictObject({ key: z.string(), value: settingValue, before: settingValue }),
+    output: z.object({ changed: z.array(settingChange) }),
+  },
+  "settings.writeDraft": {
+    input: z.strictObject({ changes: z.array(settingChange).min(1), confirmed: z.boolean() }),
     output: z.object({ changed: z.array(settingChange) }),
   },
   "settings.export": { input: z.strictObject({ all: z.boolean() }), output: z.string() },
