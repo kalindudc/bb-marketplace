@@ -8,9 +8,16 @@ export interface HistoryEntry {
   detail: Record<string, unknown>;
 }
 
+const listeners = new WeakMap<Database, () => void>();
+
+export function observeHistory(db: Database, changed: () => void): void {
+  listeners.set(db, changed);
+}
+
 export function appendHistory(db: Database, entry: HistoryEntry): void {
   db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)")
     .run(entry.questId, entry.at, entry.kind, JSON.stringify(entry.detail));
+  listeners.get(db)?.();
 }
 
 export function readHistory(db: Database, questId: QuestId, limit: number): HistoryEntry[] {

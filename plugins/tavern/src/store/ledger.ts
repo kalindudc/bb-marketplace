@@ -104,6 +104,12 @@ export function observedCloseFacts(db: Database, questId: QuestId) {
   };
 }
 
+export function oldestOpenAsk(db: Database, questId: QuestId) {
+  return db.prepare<[QuestId], { count: number; oldestAt: number | null }>(
+    `SELECT COUNT(*) AS count, MIN(a.created_at) AS oldestAt ${openAsks}`,
+  ).get(questId)!;
+}
+
 export function countOpenAsks(db: Database, questId: QuestId): number {
-  return db.prepare<[QuestId], number>(`SELECT COUNT(*) ${openAsks}`).pluck().get(questId)!;
+  return oldestOpenAsk(db, questId).count;
 }

@@ -14,6 +14,8 @@ type Facts = {
   blockedMinutes: number;
 };
 
+export type Standing = ReturnType<typeof projectStanding>;
+
 export const STANDINGS = ["Done", "Needs you", "Blocked", "Paused", "On track"] as const;
 
 export function projectStanding({ now, blockedMinutes, ...facts }: Facts) {
@@ -24,5 +26,5 @@ export function projectStanding({ now, blockedMinutes, ...facts }: Facts) {
     : facts.keeperFailed || facts.blockedSteps > 0 ||
       (!facts.paused && !facts.keeperActive && facts.openSteps && idleMs >= blockedMinutes * 60_000) ? "Blocked"
     : facts.paused ? "Paused" : "On track";
-  return { state, ...facts, quiet };
+  return { ...facts, state, quiet };
 }

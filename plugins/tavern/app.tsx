@@ -8,6 +8,8 @@ import { TavernSettings } from "./src/ui/settings.tsx";
 import { JournalTab } from "./src/ui/thread/journal.tsx";
 import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } from "./src/ui/thread/journal-segment.tsx";
 import { JOURNAL_TAB } from "./src/ui/thread/tabs.ts";
+import { registerRows } from "./src/ui/rows.tsx";
+import { registerPages } from "./src/ui/page/page.tsx";
 import "./src/ui/kit/tavern.css";
 import "./src/ui/kit/components.css";
 
@@ -31,6 +33,8 @@ export default definePluginApp((app) => {
     </div>;
   }
 
+  registerRows(app);
+  registerPages(app);
   app.slots.messageDirective({ id: ASK_DIRECTIVE, component: AskDirectiveCard });
   app.slots.experimental_threadHeaderRow({ id: "decisions", component: ThreadAskCards });
   app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: TavernSettings });

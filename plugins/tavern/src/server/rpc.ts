@@ -6,6 +6,8 @@ import { cardTag } from "./authority-rpc.ts";
 import type { Authority } from "./guard/route.ts";
 import type { QuestId } from "../core/ids.ts";
 import { STANDINGS } from "../core/standing.ts";
+import { ASKS_TAG, SURFACES_TAG } from "../core/surfaces-rpc.ts";
+export { ASKS_TAG } from "../core/surfaces-rpc.ts";
 import type { QuestService } from "./quests.ts";
 import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
@@ -39,7 +41,7 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
       ...started, state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(),
       keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
       lastActivityAt: z.number(), quiet: z.boolean(),
-    })), tags: () => [ASKS_TAG] },
+    })), tags: () => [ASKS_TAG, SURFACES_TAG] },
   });
   const clientOnly = (kind: string) => {
     if (kind !== "client") {
@@ -92,7 +94,6 @@ export function registerRavenRpc(bb: BbPluginApi, ravens: Ravens) {
   });
 }
 
-export const ASKS_TAG = "asks";
 export const askTag = (id: string) => `ask:${id}`;
 export const askRpc = defineRpcContract({
   "ask.list": {

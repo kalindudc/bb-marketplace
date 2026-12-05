@@ -9,6 +9,16 @@ import { exportToml, previewToml } from "./toml.ts";
 export const settingsChanged = (bb: BbPluginApi, threadId?: string) =>
   bb.rpc.experimental_invalidate(threadId ? [settingsTag, pendingSettingsTag(), pendingSettingsTag(threadId)] : [settingsTag]);
 
+export function pendingSettings(store: SettingsStore, threadId?: string) {
+  const home = homedir();
+  const homeDir = home.endsWith(sep) ? home : home + sep;
+  const isHomePath = (value: unknown) => typeof value === "string" && (value === home || value.startsWith(homeDir));
+  return store.pending(threadId).map(({ id, version, threadId, at, changes }) => ({
+    id, version, threadId, createdAt: at, changes,
+    ...(changes.some(({ before, after }) => isHomePath(before) || isHomePath(after)) && { homeDir }),
+  }));
+}
+
 export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
   bb.rpc.register(settingsRpc, {
     "settings.list": () => listSettings(store.read()),
@@ -17,13 +27,7 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     "settings.history": ({ before }) => store.history(before),
     "settings.pending": ({ threadId }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      const home = homedir();
-      const homeDir = home.endsWith(sep) ? home : home + sep;
-      const isHomePath = (value: unknown) => typeof value === "string" && (value === home || value.startsWith(homeDir));
-      return store.pending(threadId).map(({ id, version, threadId, at, changes }) => ({
-        id, version, threadId, createdAt: at, changes,
-        ...(changes.some(({ before, after }) => isHomePath(before) || isHomePath(after)) && { homeDir }),
-      }));
+      return pendingSettings(store, threadId);
     },
     "settings.write": ({ key, value, before }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);

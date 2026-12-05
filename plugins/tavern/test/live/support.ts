@@ -20,7 +20,7 @@ type PluginRow = {
   statusDetail?: string;
 };
 
-export async function requireScratch() {
+export async function requireScratch({ sandboxed = false } = {}) {
   const url = process.env.BB_SERVER_URL;
   const rootArg = process.env.TAVERN_LIVE_ROOT;
   assert(url && /^http:\/\/127\.0\.0\.1:[1-9][0-9]*$/.test(url) && new URL(url).port !== "38886",
@@ -40,8 +40,15 @@ export async function requireScratch() {
     BB_SERVER_URL: url,
     BB_HOST_DAEMON_PORT: process.env.BB_HOST_DAEMON_PORT,
   };
+  const launcher = sandboxed ? (await exec("/usr/bin/which", ["bb"])).stdout.trim() : "bb";
+  if (sandboxed) {
+    assert(existsSync(join(root, "bin/security")), "The scratch keychain shim is missing.");
+    env.PATH = [join(root, "bin"), join(process.execPath, ".."), "/usr/bin:/bin:/usr/sbin:/sbin"].join(":");
+  }
   const call = async (args: string[], senderThreadId?: string): Promise<string> =>
-    (await exec("bb", args, { env: senderThreadId ? { ...env, BB_THREAD_ID: senderThreadId } : env, cwd: root, timeout: 20_000 })).stdout.trim();
+    (await exec(sandboxed ? "/usr/bin/sandbox-exec" : launcher,
+      sandboxed ? ["-f", join(root, "isolation.sb"), launcher, ...args] : args,
+      { env: senderThreadId ? { ...env, BB_THREAD_ID: senderThreadId } : env, cwd: root, timeout: 20_000 })).stdout.trim();
   const bb = (...args: string[]) => call(args);
   assert.equal(JSON.parse(await bb("status", "--json")).dataDir, dataDir,
     "BB_SERVER_URL does not own the scratch data directory");

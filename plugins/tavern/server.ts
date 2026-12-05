@@ -38,6 +38,9 @@ import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { readQuest } from "./src/store/quests.ts";
 import { readSlot } from "./src/store/slots.ts";
 import { openDatabase } from "./src/store/db.ts";
+import { observeHistory } from "./src/store/history.ts";
+import { SURFACES_TAG } from "./src/core/surfaces-rpc.ts";
+import { registerSurfacesRpc } from "./src/server/surfaces-rpc.ts";
 
 const rpc = defineRpcContract({
   status: { input: z.null(), output: z.object({ pluginId: z.string(), ready: z.literal(true) }) },
@@ -82,10 +85,34 @@ export function registerTavern(
   const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
   const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings.read, ancestry.resolve);
-  const pause = createPauseControl(bb, db, dataDir, () => settings.read().pauseStopTimeoutMs);
-  const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
+  let invalidating = false;
+  let stopped = false;
+  const invalidateSurfaces = () => {
+    if (invalidating || stopped) return;
+    invalidating = true;
+    // History and journal callbacks can run inside a transaction.
+    queueMicrotask(() => {
+      invalidating = false;
+      if (!stopped) bb.rpc.experimental_invalidate([SURFACES_TAG]);
+    });
+  };
+  bb.onDispose(() => { stopped = true; });
+  observeHistory(db, invalidateSurfaces);
+  const pause = createPauseControl(bb, db, dataDir, () => settings.read().pauseStopTimeoutMs, invalidateSurfaces);
+  const journal = createJournalStore(db, (threadId) => {
+    bb.rpc.experimental_invalidate([journalTag(threadId)]);
+    if (resolveThreadIdentity(db, threadId)?.job === "keeper") invalidateSurfaces();
+  });
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const quests = createQuestService(bb, db, identity, journal, readSettings, Date.now, askChanged);
+  for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
+    bb.events.on(event, ({ thread }) => {
+      if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {
+        quests.forgetKeeperReads();
+        invalidateSurfaces();
+      }
+    });
+  }
   const replacement = createKeeperReplacement(bb, db, identity, journal, readSettings);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const home = createHome(bb, db, identity, quests, asks, replacement, settings.read,
@@ -106,6 +133,7 @@ export function registerTavern(
     opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
   });
   registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
+  registerSurfacesRpc(bb, db, quests, asks, settings, journal);
   const registry = registerTavernTools(identity, bb.agents, authority, {
     store: journal,
     questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,
@@ -137,7 +165,9 @@ export function registerTavern(
     bb.events.on(event, ({ thread }) => {
       ancestry.invalidate(thread.id);
       if (thread.parentThreadId) {
-        void ancestry.resolve(thread.id, thread).catch(() => warn(`Could not record Tavern ancestry for ${thread.id}.`));
+        void ancestry.resolve(thread.id, thread).then(owner => {
+          if (owner) invalidateSurfaces();
+        }).catch(() => warn(`Could not record Tavern ancestry for ${thread.id}.`));
       }
     });
   }

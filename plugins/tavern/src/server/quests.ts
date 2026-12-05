@@ -12,7 +12,7 @@ import { withinBytes } from "../core/text.ts";
 import { readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
-import { countOpenAsks, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
+import { oldestOpenAsk, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { enqueueWake } from "../store/outbox.ts";
@@ -233,18 +233,34 @@ export function createQuestService(
     return result;
   }
 
-  async function status(questId?: QuestId, page?: { offset: number; size: number }) {
+  type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;
+  const keeperReads = new Map<ThreadId, Promise<Thread | undefined>>();
+  function keeperThread(threadId: ThreadId) {
+    const current = keeperReads.get(threadId);
+    if (current) return current;
+    const read = bb.sdk.threads.get({ threadId }).catch((error: unknown) => {
+      if (!retiredThread(error)) throw error;
+      return undefined;
+    }).finally(() => {
+      if (keeperReads.get(threadId) === read) keeperReads.delete(threadId);
+    });
+    keeperReads.set(threadId, read);
+    return read;
+  }
+
+  async function standing(questId?: QuestId, page?: { offset: number; size: number }) {
     const { blockedMinutes } = await settings();
     const rows = questId ? [requireQuest(questId)] : listQuests(db);
     const selected = page ? rows.filter(({ kind }) => kind !== "home").slice(page.offset, page.offset + page.size) : rows;
-    const results = [];
-    for (const { questId: id, state } of selected) {
-      const keeper = readSlot(db, id)!;
-      let thread: Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>> | undefined;
-      try {
-        if (state !== "closed") thread = await bb.sdk.threads.get({ threadId: keeper.threadId });
-      } catch (error) {
-        if (!retiredThread(error)) throw error;
+    return Promise.all(selected.map(async ({ questId: id, state }) => {
+      let keeper = readSlot(db, id)!;
+      let thread = state !== "closed" ? await keeperThread(keeper.threadId) : undefined;
+      let current = readSlot(db, id)!;
+      // A handoff may finish while bb looks up the old thread.
+      while (keeper.threadId !== current.threadId) {
+        keeper = current;
+        thread = await keeperThread(keeper.threadId);
+        current = readSlot(db, id)!;
       }
       const quest = requireQuest(id);
       const history = readHistory(db, id, 1);
@@ -252,17 +268,24 @@ export function createQuestService(
       const closed = quest.state === "closed";
       const display = thread?.runtime.displayStatus;
       const steps = progress(journal.read(keeper.threadId));
-      results.push({ quest, keeper, ...projectStanding({
-        closed, paused: deliveryHeld(db, id), openAsks: countOpenAsks(db, id),
+      const { count, oldestAt } = oldestOpenAsk(db, id);
+      const facts = projectStanding({
+        closed, paused: deliveryHeld(db, id), openAsks: count,
         keeperFailed: !closed && (!thread || thread.deletedAt !== null || thread.archivedAt !== null || finalFailure(db, keeper.threadId)),
         keeperActive: display === "active" || display === "starting" || display === "provisioning",
         blockedSteps: steps.blocked,
         openSteps: steps.done < steps.total ||
           plan.doneWhen.length > 0 || plan.deliverables.some(({ state }) => state === "claimed"),
         lastActivityAt: Math.max(history[0]?.at ?? 0, thread?.updatedAt ?? 0), now: now(), blockedMinutes,
-      }) });
-    }
-    return results;
+      });
+      const liveness = facts.keeperFailed ? "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
+        : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
+      return { quest, keeper, ...facts, blockedMinutes, oldestAt, liveness };
+    }));
+  }
+
+  async function status(questId?: QuestId, page?: { offset: number; size: number }) {
+    return (await standing(questId, page)).map(({ blockedMinutes, oldestAt, liveness, ...row }) => row);
   }
 
   async function ledger(threadId: ThreadId, section: LedgerSection, offset: number) {
@@ -275,7 +298,9 @@ export function createQuestService(
     requireBytes("Ledger page", result, ledgerPageBytes);
     return result;
   }
-  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, status };
+  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, status, standing,
+    forgetKeeperReads: () => keeperReads.clear() };
+
 }
 
 export type QuestService = ReturnType<typeof createQuestService>;

@@ -9,7 +9,7 @@ import { readQuest } from "../../store/quests.ts";
 import { resolveThreadIdentity } from "../identity.ts";
 import { SWEEP_MS } from "../outbox.ts";
 
-export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: string, timeoutMs: () => number) {
+export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: string, timeoutMs: () => number, changed?: () => void) {
   const requests = new Set<ThreadId>();
   let recheck = true;
   let releasing = false;
@@ -104,6 +104,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
       else setGlobalPause(db, true);
       syncMarker();
     }).immediate();
+    changed?.();
     return status(questId, "stop");
   }
 
@@ -128,6 +129,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
       else setGlobalPause(db, false);
       syncMarker();
       recheck = true;
+      changed?.();
       return { released: true, stopping };
     } finally {
       clearTimeout(timer);

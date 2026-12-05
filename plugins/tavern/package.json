@@ -10,7 +10,29 @@
   "bb": {
     "name": "Tavern",
     "description": "Keep quests, outposts and their workers organized around a quest ledger.",
-    "branding": { "icon": "ScrollText", "experimental_icons": { "journal": "./icons/journal.svg", "raven": "./icons/raven.svg" } },
+    "branding": {
+      "icon": "./icons/tavern.svg",
+      "experimental_icons": {
+        "tavern": "./icons/tavern.svg",
+        "home-keeper": "./icons/home-keeper.svg",
+        "keeper": "./icons/keeper.svg",
+        "smith": "./icons/smith.svg",
+        "ranger": "./icons/ranger.svg",
+        "warden": "./icons/warden.svg",
+        "wanderer": "./icons/wanderer.svg",
+        "board-quest": "./icons/board-quest.svg",
+        "standing": "./icons/standing.svg",
+        "ask": "./icons/ask.svg",
+        "ledger": "./icons/ledger.svg",
+        "report": "./icons/report.svg",
+        "verified": "./icons/verified.svg",
+        "rejected": "./icons/rejected.svg",
+        "rule": "./icons/rule.svg",
+        "decided": "./icons/decided.svg",
+        "journal": "./icons/journal.svg",
+        "raven": "./icons/raven.svg"
+      }
+    },
     "server": "./server.ts",
     "host": "./host.ts",
     "app": "./app.tsx",
