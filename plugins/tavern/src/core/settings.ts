@@ -152,7 +152,8 @@ export const SETTINGS_CATALOG = {
   prLookupTimeoutMs: number("advanced", "Forge lookup timeout (ms)", "Time allowed for each read-only forge lookup. An unresolved merge stays held.", guardLimits.prLookupTimeoutMs),
 };
 
-export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "forgeProfiles", "sendCommands", "sendTools", "placementRules", "outpostProbes"];
+export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "ravenAck", "forgeProfiles", "sendCommands", "sendTools",
+  "placementRules", "outpostProbes", "shortestTickMinutes", "probeIntervalMinutes"];
 
 export type SettingKey = keyof typeof SETTINGS_CATALOG;
 export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };

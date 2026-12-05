@@ -180,6 +180,12 @@ it("requires confirmation to pin agent-edited commands, refuses changed bytes, a
   expect(f.db.prepare("SELECT * FROM raven_pins").all()).toHaveLength(0);
   await f.settings.answer(pending.confirmation!, 1, true);
   expect(f.settings.read().ravenSource).toBe(f.reader);
+  const ack = await f.settings.write({ ravenAck: f.writer }, "thr_agent");
+  expect(ack.confirmation).not.toBeNull();
+  expect(f.settings.read().ravenAck).toBe("");
+  expect(f.db.prepare("SELECT key FROM raven_pins WHERE key = 'ravenAck'").all()).toHaveLength(0);
+  await f.settings.answer(ack.confirmation!, 1, true);
+  expect(f.settings.read().ravenAck).toBe(f.writer);
   await f.load();
   f.page([]);
   await f.poll();

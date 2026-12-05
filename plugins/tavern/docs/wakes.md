@@ -29,4 +29,4 @@ Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id
 
 From your terminal, run `bb tavern wakes` or `bb tavern wakes --quest <quest-id>` to list pending schedules, and `bb tavern wakes cancel <wake-id>` to cancel one.
 
-In **Wakes and ticks** settings, the defaults are a 10-minute shortest tick, 10 pending schedules per member, 50 per quest, a 7-day scheduling horizon and a 500-byte note. Longer notes are shortened with an ellipsis. The wake packet has its own size limit and may shorten the note further.
+In **Wakes and ticks** settings, the defaults are a 10-minute shortest tick (an agent's change to it waits for your confirmation), 10 pending schedules per member, 50 per quest, a 7-day scheduling horizon and a 500-byte note. Longer notes are shortened with an ellipsis. The wake packet has its own size limit and may shorten the note further.

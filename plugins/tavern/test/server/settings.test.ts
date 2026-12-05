@@ -33,6 +33,10 @@ it("lists one validated catalog, grouped without BB's flat editor", async () => 
   for (const row of rows) expect(SETTINGS_SECTIONS).toHaveProperty(row.section);
   expect(h.inspection.registrations.settingsDescriptors).toEqual({});
   expect(rows.find((row: { key: string }) => row.key === "alwaysAsk")).toMatchObject({ requiresConfirmation: true });
+  for (const key of ["ravenAck", "shortestTickMinutes", "probeIntervalMinutes"]) {
+    expect(rows.find((row: { key: string }) => row.key === key)).toMatchObject({ requiresConfirmation: true });
+  }
+  for (const key of ["notifyOn", "quietHours"]) expect(rows.find((row: { key: string }) => row.key === key)).toMatchObject({ requiresConfirmation: false });
 });
 
 it("searches label, help, key and section, and intersects with changed-only", () => {

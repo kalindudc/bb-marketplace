@@ -42,6 +42,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- An agent's change to the raven acknowledgement command, **Shortest tick** or **Probe interval** now waits for your confirmation, like the other trust settings.
 - A draft opened with an environment prefix, such as `GH_REPO=owner/repo gh pr create --draft`, is now recognised as the quest's own change. Tavern still checks that the returned change belongs to the checkout's own origin.
 - A worker's ledger tool now offers only the sections a worker may read (plan, asks, held acts, wakes, charter, work and forge), so it no longer picks one that Tavern refuses.
 - A Keeper can name a planned change's forge before its draft exists; only a change URL is refused in a plan.
