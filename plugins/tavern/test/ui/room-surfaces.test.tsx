@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 import { QuestRows } from "../../src/ui/page/room.tsx";
 import { HomeSpace } from "../../src/ui/page/home.tsx";
-import { Ledger, QuestPane } from "../../src/ui/page/quest-pane.tsx";
+import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { pageRoute } from "../../src/ui/page/sidebar.tsx";
 import { heldStepNumber } from "../../src/ui/page/trail.tsx";
@@ -54,17 +54,21 @@ it("shows the start card rather than a goal composer when there is no home", () 
 
 it("does not mount search until the ledger is open, and fills the source query on a deep link", () => {
   query.mockReturnValue({ data: undefined, error: null });
-  const closed = QuestPane({ questId: "qst_report", plan });
-  expect(nodes(closed).some(node => node.type === Ledger)).toBe(false);
-  const opened = QuestPane({ questId: "qst_report", plan, ledger: true, ledgerQuery: "Report" });
-  expect(nodes(opened).some(node => node.type === Ledger)).toBe(true);
+  const ledger = (route: { ledger?: boolean; ledgerQuery?: string }) => {
+    const tree = QuestPane({ questId: "qst_report", plan, ...route });
+    const wrapper = nodes(tree).find(node => node.type === LedgerFold)!;
+    return nodes(Fold(LedgerFold(wrapper.props as Parameters<typeof LedgerFold>[0]).props))
+      .find(node => node.type === Ledger);
+  };
+  expect(ledger({})).toBeUndefined();
+  expect(ledger({ ledger: true, ledgerQuery: "Report" })?.props).toMatchObject({ initialQuery: "Report" });
   Ledger({ questId: "qst_report", initialQuery: "Report" });
   expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "ledger.search",
     input: { questId: "qst_report", filter: "all", offset: 0, query: "Report" } }));
 });
 
 it("offers the quest menu only on open individual quests", () => {
-  const view = { standing, plan, steps: [], asks: [] };
+  const view = { standing, plan, steps: [], asks: [], ledgerCount: 0, workCount: 0 };
   expect(nodes(QuestMenu({ view, unavailable: false })).some(node => node.props["aria-label"] === "More quest actions")).toBe(true);
   expect(QuestMenu({ view: { ...view, standing: { ...standing, closed: true } }, unavailable: false })).toBeNull();
 });

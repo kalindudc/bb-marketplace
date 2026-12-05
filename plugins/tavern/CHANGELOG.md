@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Open the Quest tab from any Tavern member’s thread to see the quest’s asks, plan, work items and searchable decision history. Workers see their brief and Keeper first, and the home Keeper sees quest standings.
 - Start a Tavern quest or send a goal to the home Keeper from bb's new-thread Send menu. Home sees quests started elsewhere on its next turn without a separate wake.
 - Tavern watches registered pull requests and deployments without an agent turn. The owner gets one wake for a burst of new feedback, and the Keeper hears when a pull request is approved and mergeable. Pause holds the wakes, and review text never grants approval.
 - Track pull requests and deploys by dependency, and see the journals and verified evidence behind quest progress. Tavern records review replies, resolves and re-review requests on its verified PRs, but holds merges. The Keeper asks before closing or dropping a quest unless you set a matching auto-close condition.

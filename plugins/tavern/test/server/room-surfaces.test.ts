@@ -9,6 +9,7 @@ import { insertRaven, routeRaven, setRavenAside } from "../../src/store/ravens.t
 import { replaceKeeper } from "../../src/store/slots.ts";
 import { createJournalStore } from "../../src/store/journal.ts";
 import { insertWorker } from "../../src/store/workers.ts";
+import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
 
 function fixture() {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: { threads: {
@@ -94,10 +95,44 @@ it("reads real workers, former Keeper and ledger count, and treats Drop as a rec
   expect(await call("since.list", { questId })).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ text: "No longer needed" })]) });
 });
 
+it("reads role-specific thread identity and the worker's own brief", async () => {
+  const { db, call, questId, addQuest } = fixture();
+  const home = addQuest("home", "home");
+  replaceKeeper(db, questId, 1, "thr_current", "Fixture handoff", 2);
+  insertWorker(db, { threadId: "thr_worker", questId, job: "smith", name: "Forge", family: "fixture", brief: "Read the report." });
+  for (const [threadId, job, quest, former] of [
+    ["thr_current", "keeper", questId, false],
+    ["thr_worker", "smith", questId, false],
+    ["thr_home", "home-keeper", home.questId, false],
+    ["thr_report", "keeper", questId, true],
+  ]) expect(await call("thread.quest", { threadId })).toMatchObject({ questId: quest, job, former });
+  expect(await call("thread.quest", { threadId: "thr_unrelated" })).toBeNull();
+  expect(await call("thread.workerBrief", { threadId: "thr_worker" })).toBe("Read the report.");
+  expect(await call("thread.workerBrief", { threadId: "thr_current" })).toBeNull();
+});
+
+it("counts and pages quest work with tracks and states, excluding other quests", async () => {
+  const { db, call, questId, addQuest, insert } = fixture();
+  const other = addQuest("other").questId;
+  const work = db.prepare("INSERT INTO work_items (quest_id, id, kind, title, track, state, updated_at) VALUES (?, ?, 'pr', ?, 'Report', 'planned', ?)");
+  work.run(other, "not-shared", "Other quest", 100);
+  for (let i = 0; i <= LEDGER_PAGE_SIZE; i++) work.run(questId, `work-${i}`, `Work item ${i}`, i);
+  insert("One decision", 1);
+  expect(await call("quest.view", { questId })).toMatchObject({ workCount: LEDGER_PAGE_SIZE + 1, ledgerCount: 1 });
+  const page = await call("quest.work", { questId, offset: 0 }) as { items: unknown[]; nextOffset: number };
+  expect(page.items).toHaveLength(LEDGER_PAGE_SIZE);
+  expect(page.items[0]).toEqual({ id: `work-${LEDGER_PAGE_SIZE}`, title: `Work item ${LEDGER_PAGE_SIZE}`, track: "Report", state: "planned" });
+  expect(page.nextOffset).toBe(LEDGER_PAGE_SIZE);
+  expect(await call("quest.work", { questId, offset: page.nextOffset })).toEqual({
+    items: [{ id: "work-0", title: "Work item 0", track: "Report", state: "planned" }], nextOffset: null,
+  });
+});
+
 it("refuses non-client access to the new page reads and writes", async () => {
   const { call, questId } = fixture();
   for (const [method, input] of [
     ["home.view", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
-    ["ledger.search", { questId }], ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
+    ["ledger.search", { questId }], ["quest.work", { questId, offset: 0 }], ["thread.workerBrief", { threadId: "thr_worker" }],
+    ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
   ] as const) await expect(call(method, input, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/Tavern client/);
 });

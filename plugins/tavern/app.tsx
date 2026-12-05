@@ -10,7 +10,7 @@ import { askTab } from "./src/ui/thread/ask-tab.tsx";
 import { registerNewQuest } from "./src/ui/thread/new-quest.ts";
 import { ThreadProvenance } from "./src/ui/thread/provenance.tsx";
 import { QuestSegment, QuestSegmentDetails, useQuestSegmentVisible } from "./src/ui/thread/quest-segment.tsx";
-import { questTab } from "./src/ui/thread/quest-tab.tsx";
+import { questTab, registerQuestLedgerActions } from "./src/ui/thread/quest-tab.tsx";
 import { TavernSettings } from "./src/ui/settings.tsx";
 import { JournalTab } from "./src/ui/thread/journal.tsx";
 import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } from "./src/ui/thread/journal-segment.tsx";
@@ -49,6 +49,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_messageMetadata({ id: "tavern-provenance", component: ThreadProvenance });
   app.slots.experimental_tab(askTab);
   app.slots.experimental_tab(questTab);
+  registerQuestLedgerActions(app);
   app.slots.experimental_threadContextSegment({
     id: "quest", title: "Tavern quest", group: "2_tavern-journal", order: 0,
     summary: QuestSegment, details: QuestSegmentDetails, useVisible: useQuestSegmentVisible,

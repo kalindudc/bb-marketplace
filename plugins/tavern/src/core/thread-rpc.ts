@@ -4,14 +4,14 @@ import { askView } from "./ask.ts";
 import { WORKER_JOBS } from "./jobs.ts";
 import { journalStatuses } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
-import { ASKS_TAG, SURFACES_TAG } from "./surfaces-rpc.ts";
+import { ASKS_TAG, SURFACES_TAG, surfaceQuestId } from "./surfaces-rpc.ts";
 import { STANDINGS } from "./standing.ts";
 
 const threadId = z.string().min(1);
 const input = z.strictObject({ threadId });
 const keeper = z.object({ threadId, name: z.string() });
 const context = z.object({
-  questId: z.string(), shortName: z.string(), keeper,
+  questId: surfaceQuestId, name: z.string(), shortName: z.string(), keeper,
   job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]),
   former: z.boolean(), failure: z.object({ replacing: z.boolean(), home: keeper.nullable() }).nullable(),
   state: z.enum(STANDINGS), paused: z.boolean(),
@@ -29,6 +29,7 @@ export type TranscriptReceipt = z.output<typeof receipt>;
 export const transcriptTag = (threadId: string) => `transcript:${threadId}`;
 export const threadRpc = defineRpcContract({
   "thread.quest": { input, output: context.nullable(), tags: () => [SURFACES_TAG, ASKS_TAG, settingsTag] },
+  "thread.workerBrief": { input, output: z.string().nullable(), tags: () => [SURFACES_TAG] },
   "thread.decisions": { input, output: z.array(decision), tags: ({ threadId }) => [SURFACES_TAG, ASKS_TAG, pendingSettingsTag(), transcriptTag(threadId)] },
   "thread.receipts": { input, output: z.array(receipt), tags: ({ threadId }) => [transcriptTag(threadId)] },
 });

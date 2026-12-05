@@ -6,11 +6,13 @@ import { WORKER_JOBS } from "./jobs.ts";
 import { journalStatuses, evidenceKinds } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
 import { STANDINGS } from "./standing.ts";
+import { workStates } from "./work.ts";
 
 export const SURFACES_TAG = "surfaces";
 export const ASKS_TAG = "asks";
 export const ROW_BATCH_SIZE = 500;
-const questId = z.custom<QuestId>(value => typeof value === "string" && /^qst_.+$/.test(value));
+export const surfaceQuestId = z.custom<QuestId>(value => typeof value === "string" && /^qst_.+$/.test(value));
+const questId = surfaceQuestId;
 const threadId = z.string().min(1);
 const questKind = z.enum(["home", "quest", "outpost"]);
 const item = z.object({ id: z.string(), text: z.string() });
@@ -49,6 +51,8 @@ const questView = z.object({
     evidence: z.array(z.object({ kind: z.enum(evidenceKinds), ref: z.string(), detail: z.string().optional(), exitCode: z.number().optional() })),
   })),
   asks: z.array(askView),
+  ledgerCount: z.number().int().nonnegative(),
+  workCount: z.number().int().nonnegative(),
   progress: z.object({
     doneWhen: z.array(item.extend({ backing: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("verdict"), id: z.string(), commit: z.string() }),
@@ -128,6 +132,10 @@ export const surfacesRpc = defineRpcContract({
   "ledger.search": {
     input: z.strictObject({ questId, filter: ledgerFilter.default("all"), query: z.string().trim().default(""), offset: pageIndex.default(0) }),
     output: z.object({ rows: z.array(ledgerRow), next: pageIndex.nullable(), counts: z.record(ledgerFilter, pageIndex) }), tags,
+  },
+  "quest.work": {
+    input: z.strictObject({ questId, offset: pageIndex }),
+    output: z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), track: z.string(), state: z.enum(workStates) })), nextOffset: pageIndex.nullable() }), tags,
   },
   "quest.view": {
     input: z.strictObject({ questId }), output: questView, tags,

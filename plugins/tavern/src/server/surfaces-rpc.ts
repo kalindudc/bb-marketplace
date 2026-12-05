@@ -1,6 +1,7 @@
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId } from "../core/ids.ts";
-import { LEDGER_PAGE_SIZE } from "../core/ledger.ts";
+import { ledgerPage, LEDGER_PAGE_SIZE } from "../core/ledger.ts";
+import type { WorkState } from "../core/work.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import { journalOrder } from "../core/journal.ts";
 import { compareAsks, projectNeeds } from "../core/needs.ts";
@@ -82,6 +83,11 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
   const close = db.prepare<[QuestId], { at: number; dropped: number }>(`
     SELECT at, COALESCE(json_extract(detail, '$.dropped'), 0) AS dropped
     FROM history WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`);
+  const workCount = db.prepare<[QuestId], number>("SELECT COUNT(*) FROM work_items WHERE quest_id = ?").pluck();
+  const workRows = db.prepare<[QuestId, number, number], { id: string; title: string; track: string; state: WorkState }>(`
+    SELECT id, title, track, state FROM work_items WHERE quest_id = ?
+    ORDER BY state IN ('changes-requested', 'approved', 'deploy-failed') DESC, updated_at DESC, rowid DESC LIMIT ? OFFSET ?
+  `);
   const orderedSteps = (threadId: string) => journalOrder(journal.read(threadId));
 
   bb.rpc.register(surfacesRpc, {
@@ -177,11 +183,17 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       bb.rpc.experimental_invalidate([LOOKED_TAG]);
       return {};
     },
+    "quest.work"({ questId, offset }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      requireQuest(questId);
+      return ledgerPage(workRows.all(questId, LEDGER_PAGE_SIZE + 1, offset), offset, LEDGER_PAGE_SIZE);
+    },
     async "quest.view"({ questId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const [standing] = await quests.standing(questId);
       return {
         standing, plan: readPlan(db, questId), progress: questProgress(db, journal, questId),
+        ledgerCount: ledgerCounts(db, questId).all, workCount: workCount.get(questId)!,
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, evidence }) =>
           ({ id, text, parent, status, evidence: [...evidence] })),
         asks: asks.list(questId).sort(compareAsks),

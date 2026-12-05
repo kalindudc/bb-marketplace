@@ -119,9 +119,9 @@
 }
 .tv-trail-key .tv-trail-notch { width: 14px; height: 10px; }
 .tv-trail-key .tv-trail-notch::before { top: 1px; }
-.tv-surface summary, .tv-surface-nav summary { min-height: var(--tavern-control-standard); display: flex; align-items: center; gap: 6px; }
-.tv-surface summary::before, .tv-surface-nav summary::before { content: "▸"; }
-.tv-surface details[open] > summary::before, .tv-surface-nav details[open] > summary::before { content: "▾"; }
+:is(.tv-surface, .tv-surface-nav, .tv-thread-ledger) summary { min-height: var(--tavern-control-standard); display: flex; align-items: center; gap: 6px; }
+:is(.tv-surface, .tv-surface-nav, .tv-thread-ledger) summary::before { content: "▸"; }
+:is(.tv-surface, .tv-surface-nav, .tv-thread-ledger) details[open] > summary::before { content: "▾"; }
 .tv-surface :is(.tv-plan-steps, .tv-evidence) { list-style: disc; padding-inline-start: 1.3em; }
 .tv-surface :is(.tv-evidence a, .tv-ask-details a, .tv-ask-byline a) {
   display: inline-flex; align-items: center; min-height: var(--tavern-control-standard);
@@ -147,7 +147,7 @@
 .tv-pane .tv-detail-fold, .tv-fold, .tv-room-row, .tv-home-table tr { border-block-start: 1px solid var(--border); }
 .tv-detail-fold > summary > span:last-child { margin-inline-start: auto; }
 .tv-fold-body { padding-block: 4px 8px; }
-.tv-surface .tv-records { list-style: none; display: grid; gap: 0; }
+:is(.tv-surface, .tv-thread-ledger) .tv-records { list-style: none; display: grid; gap: 0; }
 .tv-records > li { display: grid; gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
 .tv-record-day { font-weight: 700; }
 .tv-record-meta time, .tv-room-progress, .tv-room-item > span, .tv-room-keeper small {

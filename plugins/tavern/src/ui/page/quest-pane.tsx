@@ -52,22 +52,39 @@ export function Ledger({ questId, initialQuery = "" }: { questId: QuestId; initi
   </div>;
 }
 
-function Fold({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  return <details className="tv-detail-fold">
-    <summary><strong>{title}</strong><span className="m">{count}</span></summary>
-    <div className="tv-fold-body">{children}</div>
+export function Fold({ title, count, children, initiallyOpen = false }: {
+  title: string; count?: number; children: ReactNode; initiallyOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  return <details className="tv-detail-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary><strong>{title}</strong>{count !== undefined && <span className="m">{count}</span>}</summary>
+    {open && <div className="tv-fold-body">{children}</div>}
   </details>;
+}
+
+export function LedgerFold({ questId, count, ledger, ledgerQuery, title = "Ledger" }: {
+  questId: QuestId; count?: number; ledger?: boolean; ledgerQuery?: string; title?: string;
+}) {
+  return <Fold title={title} count={count} initiallyOpen={ledger}>
+    <Ledger questId={questId} initialQuery={ledgerQuery} />
+  </Fold>;
 }
 function Items({ items, empty }: { items: { id: string; text: string }[]; empty: string }) {
   return items.length ? <ul className="tv-records">{items.map(({ id, text }) => <li key={id} data-content>{text}</li>)}</ul>
     : <p className="m">{empty}</p>;
 }
 
-export function QuestPane({ questId, plan, ledger, ledgerQuery = "" }: {
+export function RulesAndNotes({ plan }: { plan: QuestView["plan"] }) {
+  return <>
+    <Fold title="Rules" count={plan.rules.length}><Items items={plan.rules} empty="No quest rules yet." /></Fold>
+    <Fold title="Notes" count={plan.notes.length}><Items items={plan.notes} empty="No notes yet." /></Fold>
+  </>;
+}
+
+export function QuestPane({ questId, plan, ledger, ledgerQuery }: {
   questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerQuery?: string;
 }) {
   const [visible, setVisible] = useState(true);
-  const [ledgerOpen, setLedgerOpen] = useState(!!ledger);
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId }, enabled: visible });
@@ -88,12 +105,8 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery = "" }: {
           <span className="m">{worker.step !== null ? `Step ${worker.step} · ` : ""}{worker.liveness}</span>
         </li>)}</ul>
       </Fold>}
-      <details className="tv-detail-fold" open={ledgerOpen} onToggle={event => setLedgerOpen(event.currentTarget.open)}>
-        <summary><strong>Ledger</strong>{data && <span className="m">{data.ledgerCount}</span>}</summary>
-        {ledgerOpen && <Ledger questId={questId} initialQuery={ledgerQuery} />}
-      </details>
-      <Fold title="Rules" count={plan.rules.length}><Items items={plan.rules} empty="No quest rules yet." /></Fold>
-      <Fold title="Notes" count={plan.notes.length}><Items items={plan.notes} empty="No notes yet." /></Fold>
+      <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerQuery={ledgerQuery} />
+      <RulesAndNotes plan={plan} />
       {data && <Fold title="Keepers" count={data.former.length}>
         {!data.former.length && <p className="m">No former Keepers.</p>}
         <ul className="tv-records">{data.former.map(holder => <li key={holder.threadId}>

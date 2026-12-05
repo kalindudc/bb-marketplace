@@ -23,17 +23,18 @@ function StepItem({ step, work = [] }: { step: Step; work?: { id: string; state:
   </li>;
 }
 
-function Plan({ steps, plan, progress }: Pick<QuestView, "steps" | "plan" | "progress">) {
+export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps" | "plan" | "progress">) {
   const done = steps.filter(({ status }) => status === "verified" || status === "done");
   const open = steps.filter(step => step.status !== "verified" && step.status !== "done");
-  return <section className="tv-surface-section">
-    <h2>Progress</h2>
+  const workByStep = new Map(progress?.steps.map(({ id, work }) => [id, work]));
+  return <>
+    {!steps.length && !plan.deliverables.length && !progress?.workers.length && <p className="m">No plan steps or deliverables yet.</p>}
     {open.length > 0 && <ul className="tv-plan-steps">{open.map(step => <StepItem key={step.id} step={step}
-      work={progress?.steps.find(row => row.id === step.id)?.work} />)}</ul>}
+      work={workByStep.get(step.id)} />)}</ul>}
     {done.length > 0 && <details>
       <summary>Done steps ({done.length})</summary>
       <ul className="tv-plan-steps">{done.map(step => <StepItem key={step.id} step={step}
-        work={progress?.steps.find(row => row.id === step.id)?.work} />)}</ul>
+        work={workByStep.get(step.id)} />)}</ul>
     </details>}
     {!!progress?.workers.length && <details>
       <summary>Worker journals ({progress.workers.length})</summary>
@@ -45,7 +46,17 @@ function Plan({ steps, plan, progress }: Pick<QuestView, "steps" | "plan" | "pro
     {plan.deliverables.length > 0 && <><h3>Deliverables</h3><ul className="tv-plan-steps">
       {plan.deliverables.map(({ id, text, state }) => <li key={id}>{text} · {state === "seen" ? "Seen" : "Claimed"}</li>)}
     </ul></>}
-  </section>;
+  </>;
+}
+
+export function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress">) {
+  if (!plan.doneWhen.length) return <span className="m">No completion criteria yet.</span>;
+  const evidence = new Map(progress?.doneWhen.map(({ id, backing }) => [id, backing]));
+  return <ul data-content>{plan.doneWhen.map(({ id, text }) => {
+    const backing = evidence.get(id);
+    return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict" ? `Verified verdict ${backing.id}`
+      : backing?.kind === "work" ? `${backing.id} ${backing.state}` : "Not met"}</span></li>;
+  })}</ul>;
 }
 
 export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
@@ -92,13 +103,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       <h1 data-content>{quest.mandate}</h1>
       <div className="tv-done-when">
         <strong>Done when</strong>
-        {view.plan.doneWhen.length > 0
-          ? <ul data-content>{view.plan.doneWhen.map(({ id, text }) => {
-            const backing = view.progress?.doneWhen.find(row => row.id === id)?.backing;
-            return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict" ? `Verified verdict ${backing.id}`
-              : backing?.kind === "work" ? `${backing.id} ${backing.state}` : "Not met"}</span></li>;
-          })}</ul>
-          : <span className="m">No completion criteria yet.</span>}
+        <DoneWhen {...view} />
       </div>
     </header>
     {keeper}
@@ -110,7 +115,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       <div className="tv-page-stack">
         {asks}
         {(view.steps.length > 0 || view.plan.deliverables.length > 0 || !!view.progress?.workers.length) &&
-          <Plan steps={view.steps} plan={view.plan} progress={view.progress} />}
+          <section className="tv-surface-section"><h2>Progress</h2><QuestProgress {...view} /></section>}
         <Since questId={quest.questId} />
       </div>
       <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery} />

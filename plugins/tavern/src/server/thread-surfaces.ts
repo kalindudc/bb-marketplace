@@ -7,6 +7,7 @@ import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { listQuests, readHome, readQuest } from "../store/quests.ts";
 import { listKeeperHandoffs, readSlot } from "../store/slots.ts";
+import { workerBrief } from "../store/workers.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { readReceipts, resolveActReceipts, resolveDeliveryReceipts } from "./receipts.ts";
@@ -98,12 +99,16 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const owned = steps.map((step, index) => ({ ...step, index: index + 1 })).filter(step => step.owner === threadId);
       const workerStep = (owned.find(step => step.status === "doing") ?? owned[0])?.index ?? null;
       return {
-        questId, shortName: quest.shortName, keeper, former, failure, state, paused,
+        questId, name: quest.name, shortName: quest.shortName, keeper, former, failure, state, paused,
         job: owner.job === "keeper" && questKind === "home" ? "home-keeper" : owner.job,
         steps: owner.job === "keeper" && questKind !== "home" && !former ? steps.map(({ id, status }) => ({ id, status })) : [],
         homeCount: questKind === "home" && !former ? listQuests(db).filter(row => row.kind !== "home" && row.state === "open").length : 0,
         workerStep: owner.job !== "keeper" ? workerStep : null,
       } satisfies ThreadContext;
+    },
+    "thread.workerBrief"({ threadId }, { experimental_caller }) {
+      check(experimental_caller.kind);
+      return workerBrief(db, threadId) ?? null;
     },
     async "thread.decisions"({ threadId }, { experimental_caller }) {
       check(experimental_caller.kind);

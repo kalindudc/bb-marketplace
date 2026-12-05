@@ -8,7 +8,9 @@ import { Decision, openDecisions, useThreadDecisions } from "./provenance.tsx";
 import { QUEST_TAB } from "./tabs.ts";
 import "./thread.css";
 
-export const useThreadQuest = (threadId: string) => experimental_useRpcQuery({ contract: threadRpc, method: "thread.quest", input: { threadId } });
+export const useThreadQuest = (threadId: string) => experimental_useRpcQuery({
+  contract: threadRpc, method: "thread.quest", input: { threadId }, enabled: !!threadId,
+});
 
 export function useQuestSegmentVisible({ threadId }: ExperimentalThreadContextSegmentInput) {
   return !!useThreadQuest(threadId).data;
@@ -36,16 +38,14 @@ export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadC
 export function QuestSegment({ threadId, isExpanded, onToggle }: ExperimentalThreadContextSegmentProps) {
   const { data } = useThreadQuest(threadId);
   if (!data) return null;
-  if (data.former || !["keeper", "home-keeper"].includes(data.job)) return <span className="tavern tv-quest-segment">
-    <QuestSegmentLabel context={data} askCount={0} />
-  </span>;
-  return <KeeperSegment threadId={threadId} context={data} expanded={isExpanded} toggle={onToggle} />;
+  return <MemberSegment context={data} expanded={isExpanded} toggle={onToggle} />;
 }
 
-function KeeperSegment({ threadId, context, expanded, toggle }: { threadId: string; context: ThreadContext; expanded: boolean; toggle: () => void }) {
-  const asks = useThreadDecisions(threadId);
+function MemberSegment({ context, expanded, toggle }: { context: ThreadContext; expanded: boolean; toggle: () => void }) {
+  const keeper = context.job === "keeper" || context.job === "home-keeper";
+  const asks = useThreadDecisions(context.keeper.threadId, keeper && !context.former);
   const panel = experimental_useAppPanel();
-  return <button type="button" className="tavern tv-quest-segment" title="Open quest and asks" onClick={() => {
+  return <button type="button" className="tavern tv-quest-segment" title="Show quest ledger" onClick={() => {
     if (!panel.openTab({ tab: QUEST_TAB })) toggle();
   }} aria-expanded={expanded || undefined}>
     <QuestSegmentLabel context={context} askCount={openDecisions(asks.data).length} />
@@ -53,25 +53,27 @@ function KeeperSegment({ threadId, context, expanded, toggle }: { threadId: stri
 }
 
 export function QuestSegmentDetails({ threadId, isExpanded }: ExperimentalThreadContextSegmentProps) {
-  if (!isExpanded) return null;
-  return <div className="tv-thread-disclosure"><OpenAsks threadId={threadId} /></div>;
+  const { data } = useThreadQuest(threadId);
+  if (!isExpanded || !data) return null;
+  return <div className="tv-thread-disclosure">
+    <OpenAsks context={data} />
+    <PageLink path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
+  </div>;
 }
 
-export function OpenAsks({ threadId }: { threadId: string }) {
-  const quest = useThreadQuest(threadId);
-  const decisions = useThreadDecisions(threadId);
-  if (!quest.data || quest.data.former || !["keeper", "home-keeper"].includes(quest.data.job)) return null;
+export function OpenAsks({ context }: { context: ThreadContext }) {
+  const decisions = useThreadDecisions(context.keeper.threadId);
   const open = openDecisions(decisions.data);
-  const step = heldStepNumber(quest.data.steps);
+  const step = heldStepNumber(context.steps);
+  const currentKeeper = !context.former && (context.job === "keeper" || context.job === "home-keeper");
   return <section className="tavern tv-thread-open" aria-label="Open asks">
     <h2>Open asks{open.length > 0 && ` · ${open.length}`}</h2>
     {decisions.error && <p role="alert">Could not refresh open asks. <button type="button" className="btn" onClick={() => void decisions.refetch()}>Retry</button></p>}
     {decisions.isLoading && <p role="status">Finding open asks…</p>}
     <div className="tv-ask-list">
       {open.map(decision => <Decision key={decision.item.id} decision={decision} panel unavailable={!!decisions.error}
-        step={step ?? undefined} expanded={open.length === 1} />)}
+        step={step ?? undefined} expanded={currentKeeper && open.length === 1} />)}
       {decisions.data && !open.length && <p>No open asks.</p>}
     </div>
-    <PageLink path={quest.data.job === "home-keeper" ? "home" : questPath(quest.data.questId)}>Open {quest.data.job === "home-keeper" ? "Home" : "quest"}</PageLink>
   </section>;
 }

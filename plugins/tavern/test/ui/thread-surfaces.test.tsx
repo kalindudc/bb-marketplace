@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import type { PluginAppBuilder, PluginAppSetup } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
-import { QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
+import { OpenAsks, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
+import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 import { DecisionBanner, focusThreadAsk } from "../../src/ui/thread/ask-pointer.tsx";
 import { decisionsAt } from "../../src/ui/thread/provenance.tsx";
 
@@ -10,6 +11,7 @@ const hooks = vi.hoisted(() => ({ query: vi.fn(), openTab: vi.fn(), navigate: vi
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: hooks.query,
   experimental_useAppPanel: () => ({ openTab: hooks.openTab }), useBbNavigate: () => ({ toPluginPanel: hooks.navigate }),
+  useBbContext: () => ({ threadId: "thr_fixture" }),
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 180_000 }));
 
@@ -22,7 +24,7 @@ const markup = (node: ReactNode): string => {
 };
 
 const base = {
-  questId: "qst_sample", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
+  questId: "qst_sample", name: "Envoy", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
   state: "Needs you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
   homeCount: 4, workerStep: null, former: false, failure: null,
 } as const;
@@ -30,7 +32,17 @@ const base = {
 it("registers the quest before the journal, with native expanded details and no floating header row", async () => {
   const { default: app } = await import("../../app.tsx");
   const slots = new Proxy<Record<string, ReturnType<typeof vi.fn>>>({}, { get: (target, key: string) => target[key] ??= vi.fn() });
-  app.setup({ slots, commands: { register: vi.fn() }, composer: { customize: vi.fn() } } as unknown as PluginAppBuilder);
+  const register = vi.fn();
+  app.setup({ slots, commands: { register }, composer: { customize: vi.fn() } } as unknown as PluginAppBuilder);
+  const command = register.mock.calls.find(([row]) => row.title === "Tavern: Show quest ledger")?.[0];
+  const panel = { openTab: vi.fn() };
+  expect(command.isAvailable({ threadId: null })).toBe(false);
+  command.run({ threadId: "thr_fixture", experimental_panel: panel });
+  expect(panel.openTab).toHaveBeenCalledWith({ tab: expect.objectContaining({ id: "quest" }) });
+  const [action] = slots.experimental_threadAction.mock.calls.find(([row]) => row.id === "show-quest-ledger")!;
+  expect(action.item({ thread: { id: "thr_other" }, data: "thr_fixture" })).toBeNull();
+  action.item({ thread: { id: "thr_fixture" }, data: "thr_fixture", experimental_panel: panel }).run();
+  expect(panel.openTab).toHaveBeenCalledTimes(2);
   expect(slots.messageDirective.mock.calls.map(([{ id }]) => id)).toEqual(["tavern-ask"]);
   expect(slots.experimental_threadHeaderRow).not.toHaveBeenCalled();
   const [quest, journal] = slots.experimental_threadContextSegment.mock.calls.map(([segment]) => segment);
@@ -56,6 +68,60 @@ it("gives workers, home and former Keepers their own short labels", () => {
   expect(label({ ...base, job: "home-keeper" })).toContain("Home · 4 quests");
   expect(label({ ...base, job: "keeper", former: true })).toBe("envoy · no longer leads");
 });
+
+it.each(["keeper", "smith", "home-keeper", "former"] as const)("opens the quest tab from a %s segment", kind => {
+  const context = { ...base, job: kind === "former" ? "keeper" : kind, former: kind === "former" };
+  hooks.query.mockImplementation(({ method }) => ({ data: method === "thread.quest" ? context : [] }));
+  hooks.openTab.mockClear().mockReturnValue(true);
+  const toggle = vi.fn();
+  const element = QuestSegment({ threadId: "thr_fixture", projectId: "proj_fixture", environment: null, segments: [],
+    isExpanded: false, onToggle: toggle })!;
+  const button = renderThreadBody(element) as ReactElement<{ onClick(): void }>;
+  expect(button.type).toBe("button");
+  button.props.onClick();
+  expect(hooks.openTab).toHaveBeenCalledWith({ tab: expect.objectContaining({ id: "quest" }) });
+  expect(toggle).not.toHaveBeenCalled();
+});
+
+it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appropriate ledger for a %s thread", kind => {
+  const context = { ...base, job: kind === "former" ? "keeper" : kind, former: kind === "former" };
+  hooks.query.mockImplementation(({ method }) => ({ data: method === "thread.quest" ? context : undefined }));
+  const body = questTab.component({ threadId: "thr_fixture", environment: null }) as ReactElement;
+  const tree = renderThreadBody(body);
+  expect(markup(tree)).toContain("Open quest page");
+  expect(markup(tree)).toContain("Envoy");
+  expect(findComponent(tree, "StateWord")?.props.state).toBe("Needs you");
+  const components = markupComponents(tree);
+  expect(components).toContain("OpenAsks");
+  expect(components).toContain(kind === "home-keeper" ? "HomeLedger" : "QuestLedger");
+  expect(components.includes("WorkerBrief")).toBe(kind === "smith");
+  if (kind === "smith") expect(components.indexOf("WorkerBrief")).toBeLessThan(components.indexOf("OpenAsks"));
+  expect(markup(tree).includes("no longer leads")).toBe(kind === "former");
+  expect(hooks.query.mock.calls.at(-1)?.[0].method).toBe("thread.quest");
+  hooks.query.mockReturnValue({ data: [{ kind: "ask", item: { id: "fixture", status: "open" } }] });
+  const open = OpenAsks({ context: { ...context, steps: [...context.steps] } });
+  expect(findComponent(open, "Decision")?.props.expanded).toBe(kind === "keeper" || kind === "home-keeper");
+  expect(hooks.query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "thread.decisions", input: { threadId: "thr_keeper" } }));
+});
+
+function renderThreadBody(element: ReactElement): ReactNode {
+  return typeof element.type === "function" ? (element.type as (props: unknown) => ReactNode)(element.props) : element;
+}
+
+function findComponent(node: ReactNode, name: string): ReactElement<Record<string, unknown>> | undefined {
+  if (Array.isArray(node)) return node.map(child => findComponent(child, name)).find(Boolean);
+  if (!node || typeof node !== "object" || !("props" in node)) return;
+  const element = node as ReactElement<Record<string, unknown>>;
+  if (typeof element.type === "function" && element.type.name === name) return element;
+  return findComponent(element.props.children as ReactNode, name);
+}
+
+function markupComponents(node: ReactNode): string[] {
+  if (Array.isArray(node)) return node.flatMap(markupComponents);
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  const element = node as ReactElement<{ children?: ReactNode }>;
+  return (typeof element.type === "function" ? [element.type.name] : []).concat(markupComponents(element.props.children));
+}
 
 it("jumps to and focuses a rendered ask, opening a collapsed card before scrolling", () => {
   const button = { getAttribute: () => "false", click: vi.fn(), focus: vi.fn() };

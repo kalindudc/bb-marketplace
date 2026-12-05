@@ -35,19 +35,37 @@ function StartHome({ unavailable }: { unavailable: boolean }) {
   </section>;
 }
 
+export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => row.quest.kind !== "home") ?? [];
+
+export function HomeStandings({ quests, progress, unavailable }: {
+  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean;
+}) {
+  const now = useMinute();
+  const navigate = useBbNavigate();
+  const led = quests.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
+  const steps = new Map(progress?.map(row => [row.questId, row.steps]));
+  return led.length ? <table className="tv-home-table">
+    <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{progress && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
+    <tbody>{led.map(({ quest, keeper, liveness, state, paused, openAsks }) => <tr key={quest.questId}>
+      <td><StateMark state={state} /> <StateWord state={state} />{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
+      <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
+        {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
+      {progress && <td className="tv-home-plan"><Trail steps={steps.get(quest.questId) ?? []} hasAsk={openAsks > 0} compact /></td>}
+      <td><button type="button" className="btn" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
+        aria-label={`Open ${keeper.name}’s thread for ${quest.name}`}>{keeper.name} · {liveness}</button></td>
+    </tr>)}</tbody>
+  </table> : <p className="m">No led work yet.</p>;
+}
+
 export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, intakeId, previous, next }: {
   view: HomeView; needs?: NeedsView; progress?: readonly RoomRow[]; unavailable: boolean; ask?: string; goal?: boolean; intakeId?: string;
   previous?: () => void; next?: () => void;
 }) {
   const now = useMinute();
-  const navigate = useBbNavigate();
   const { standing } = view;
   if (!standing) return <><h1 className="sr">Home Keeper</h1><StartHome unavailable={unavailable} /></>;
   const { keeper } = standing;
-  const led = (needs?.standings ?? []).filter(row => row.quest.kind !== "home").map(row => ({
-    ...row, ...projectStanding({ ...row, now }),
-  })).sort(compareStanding);
-  const steps = new Map(progress.map(row => [row.questId, row.steps]));
+  const quests = homeQuests(needs);
   return <>
     <h1 className="sr">Home Keeper</h1>
     <section className="tv-surface-section" aria-labelledby="tv-home-goal">
@@ -57,18 +75,8 @@ export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, 
     <div className="tv-room-grid">
       <div className="tv-page-stack">
         <section className="tv-surface-section" aria-label="Work led by the home Keeper">
-          <h2>Led by {keeper.name} <span className="m">{led.length}</span></h2>
-          {led.length ? <table className="tv-home-table">
-            <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th><th className="tv-home-plan" scope="col">Plan</th><th scope="col">Keeper</th></tr></thead>
-            <tbody>{led.map(({ quest, keeper, liveness, state, paused, openAsks }) => <tr key={quest.questId}>
-              <td><StateMark state={state} /> <StateWord state={state} />{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
-              <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
-                {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
-              <td className="tv-home-plan"><Trail steps={steps.get(quest.questId) ?? []} hasAsk={openAsks > 0} compact /></td>
-              <td><button type="button" className="btn" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
-                aria-label={`Open ${keeper.name}’s thread for ${quest.name}`}>{keeper.name} · {liveness}</button></td>
-            </tr>)}</tbody>
-          </table> : <p className="m">No led work yet.</p>}
+          <h2>Led by {keeper.name} <span className="m">{quests.length}</span></h2>
+          <HomeStandings quests={quests} progress={progress} unavailable={unavailable} />
         </section>
         <section className="tv-surface-section" aria-label="Asks for the home Keeper">
           <h2>Needs you from {keeper.name} <span className="m">{view.asks.length}</span></h2>

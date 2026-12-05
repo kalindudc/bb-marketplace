@@ -3,7 +3,9 @@ import { useState } from "react";
 import { threadRpc, type ThreadDecision } from "../../core/thread-rpc.ts";
 import { AskCard, SettingsAsk, SettingsReceipt, decisionTime } from "../ask-card.tsx";
 
-export const useThreadDecisions = (threadId: string) => experimental_useRpcQuery({ contract: threadRpc, method: "thread.decisions", input: { threadId } });
+export const useThreadDecisions = (threadId: string, enabled = true) => experimental_useRpcQuery({
+  contract: threadRpc, method: "thread.decisions", input: { threadId }, enabled,
+});
 export const openDecisions = (items: readonly ThreadDecision[] = []) => items.filter(row => row.kind === "settings" || row.item.status === "open");
 export const decisionsAt = <T extends { messageId: string | null }>(items: readonly T[], messageId: string | null) => items.filter(row => row.messageId === messageId);
 

@@ -135,7 +135,7 @@ describe("the notebook marks", () => {
 function registrations() {
   const slots = {
     messageDirective: vi.fn(), experimental_threadHeaderRow: vi.fn(), experimental_messageMetadata: vi.fn(), experimental_tab: vi.fn(),
-    experimental_threadContextCardSection: vi.fn(), experimental_threadContextSegment: vi.fn(),
+    experimental_threadAction: vi.fn(), experimental_threadContextCardSection: vi.fn(), experimental_threadContextSegment: vi.fn(),
     messageAction: vi.fn(), experimental_appOverlay: vi.fn(), settingsSection: vi.fn(),
   };
   const commands = { register: vi.fn() };
