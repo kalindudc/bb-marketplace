@@ -7,6 +7,7 @@ import { notesTag } from "./notes.ts";
 import { journalStatuses, evidenceKinds } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
 import { spendView } from "./spend.ts";
+import { QUEST_KINDS } from "./quest.ts";
 import { STANDINGS } from "./standing.ts";
 import { workStates } from "./work.ts";
 
@@ -16,7 +17,7 @@ export const ROW_BATCH_SIZE = 500;
 export const surfaceQuestId = z.custom<QuestId>(value => typeof value === "string" && /^qst_.+$/.test(value));
 const questId = surfaceQuestId;
 const threadId = z.string().min(1);
-const questKind = z.enum(["home", "quest", "outpost"]);
+export const questKind = z.enum(QUEST_KINDS);
 const item = z.object({ id: z.string(), text: z.string() });
 const standing = z.object({
   quest: z.object({

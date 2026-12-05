@@ -32,6 +32,7 @@ export const SETTINGS_SECTIONS = {
   wakes: "Wakes and ticks",
   events: "Events",
   notifications: "Notifications",
+  appearance: "Appearance",
   notes: "Notes",
 } as const;
 
@@ -172,6 +173,9 @@ export const SETTINGS_CATALOG = {
   wandererNames: names("Wanderer", WORKER_NAMES),
   notifyOn: text("notifications", "Notify on", "Which Tavern events can send a BB notification.", "asks-and-failures",
     z.enum(notifyChoices.map(choice => choice.value)), { choices: notifyChoices }),
+  iconSheenSeconds: number("appearance", "Icon sheen interval (seconds)",
+    "Time between soft glints on larger Tavern icons. Set to 0 to turn off glints. Smaller icons and reduced motion stay still.",
+    9, z.number().int().nonnegative()),
   quietHours: text("notifications", "Quiet hours", "Suppress notifications during HH:MM-HH:MM on the BB server clock. Blank means off. Cards remain available.", "", quietHours),
   trackUnblockWakes: field("quests", "Track unblock wakes", "Wake the Keeper when all dependencies of a waiting work item are met.", true, z.boolean()),
   workUnblockedFoldSeconds: number("events", "Work unblocked fold window (seconds)", "Combine unblocked work notices into one Keeper wake during this window.", 120, z.number().int().nonnegative()),

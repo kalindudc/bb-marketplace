@@ -1,4 +1,4 @@
-const DURATION = { arrival: 1500, settle: 240, working: 2800, verified: 260, close: 1500, feedback: 120 } as const;
+const DURATION = { arrival: 1500, settle: 240, working: 2800, verified: 260, close: 1500, feedback: 120, "icon-event": 360 } as const;
 export type Cue = keyof typeof DURATION;
 export const TYPING_HOLD_MS = 2000;
 const WINDOW_MS = 30_000;

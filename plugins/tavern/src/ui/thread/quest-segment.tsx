@@ -3,6 +3,7 @@ import { STATE_MARK } from "../../core/marks.ts";
 import { threadRpc, type ThreadContext } from "../../core/thread-rpc.ts";
 import { useRetainedAsks } from "../retained-asks.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
+import { QuestCrest } from "../kit/crest.tsx";
 import { HeldTag, PageLink, questPath, StateMark, StateWord } from "../page/sidebar.tsx";
 import { Trail, heldStepNumber } from "../page/trail.tsx";
 import { Decision, openDecisions, useThreadDecisions } from "./provenance.tsx";
@@ -17,12 +18,15 @@ export function useQuestSegmentVisible({ threadId }: ExperimentalThreadContextSe
   return !!useThreadQuest(threadId).data;
 }
 
-export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadContext, "steps"> & { steps: readonly ThreadContext["steps"][number][] }; askCount: number }) {
+export function QuestSegmentLabel({ context, askCount, threadId }: {
+  context: Omit<ThreadContext, "steps"> & { steps: readonly ThreadContext["steps"][number][] }; askCount: number; threadId?: string;
+}) {
   const { job, former, name, keeper, workerStep, homeCount, paused, steps } = context;
   const keeperJob = job === "keeper" || job === "home-keeper";
   const state = askCount ? "Needs you" : context.state;
   const completed = steps.filter(({ status }) => status === "verified" || status === "done").length;
-  const mark = <ClassIcon job={job} size={16} />;
+  const change = threadId ? { surface: `thread:${threadId}`, state: JSON.stringify([state, askCount, context.keeperActive, completed, workerStep]) } : undefined;
+  const mark = <><ClassIcon job={job} size={16} mark={former ? "former" : undefined} /><QuestCrest {...context} size={16} change={change} /></>;
   if (former) return <>{mark}<span className="tv-thread-name">{context.holderName} · no longer leads</span></>;
   if (!keeperJob) return <>{mark}<span className="tv-thread-name" title={name}>{name}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span>
     {paused && state !== "Done" && <span><StateMark state={state} /> <StateWord state={state} /> <HeldTag state={state} paused /></span>}</>;
@@ -41,17 +45,17 @@ export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadC
 export function QuestSegment({ threadId, isExpanded, onToggle }: ExperimentalThreadContextSegmentProps) {
   const { data } = useThreadQuest(threadId);
   if (!data) return null;
-  return <MemberSegment context={data} expanded={isExpanded} toggle={onToggle} />;
+  return <MemberSegment context={data} threadId={threadId} expanded={isExpanded} toggle={onToggle} />;
 }
 
-function MemberSegment({ context, expanded, toggle }: { context: ThreadContext; expanded: boolean; toggle: () => void }) {
+function MemberSegment({ context, threadId, expanded, toggle }: { context: ThreadContext; threadId: string; expanded: boolean; toggle: () => void }) {
   const keeper = context.job === "keeper" || context.job === "home-keeper";
   const asks = useThreadDecisions(context.keeper.threadId, keeper && !context.former);
   const panel = experimental_useAppPanel();
   return <button type="button" className="tavern tv-quest-segment" title="Show quest ledger" onClick={() => {
     if (!panel.openTab({ tab: QUEST_TAB })) toggle();
   }} aria-expanded={expanded || undefined}>
-    <QuestSegmentLabel context={context} askCount={openDecisions(asks.data).length} />
+    <QuestSegmentLabel context={context} threadId={threadId} askCount={asks.data ? openDecisions(asks.data).length : context.openAsks} />
   </button>;
 }
 

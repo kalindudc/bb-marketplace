@@ -111,9 +111,15 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return requireOpenAsk(db, id, version);
   }
 
+  const askIdentity = db.prepare<[ThreadId, QuestId], NonNullable<AskView["identity"]>>(`
+    SELECT q.kind, COALESCE(w.job, CASE WHEN q.kind = 'home' THEN 'home-keeper' ELSE 'keeper' END) AS job
+    FROM quests q LEFT JOIN workers w ON w.thread_id = ? AND w.quest_id = q.quest_id WHERE q.quest_id = ?
+  `);
+
   function view({ heldActId, effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
     const exact = held ? { ...actCardDetails(held), ...(held.cardThread !== ask.threadId && { canReply: false }) } : null;
-    const result: AskView = { ...ask, exact, ...(effect && { hasEffect: true }), status: ask.withdrawnReason ? "withdrawn"
+    const identity = askIdentity.get(ask.threadId, ask.questId);
+    const result: AskView = { ...ask, exact, ...(identity && { identity }), ...(effect && { hasEffect: true }), status: ask.withdrawnReason ? "withdrawn"
       : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
     if (isCharterProposal(effect)) {
       const preview = ({ probes, ...charter }: Charter) => ({ ...charter, probes: probes.map(path => ({ path, approved: probeApproved(path) })) });

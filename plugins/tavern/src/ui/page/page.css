@@ -39,8 +39,6 @@
 }
 .tavern .tv-col-head h2 { margin: 0; }
 .tavern .tv-col-note { color: var(--tavern-muted); font-weight: 400; }
-.tavern .tv-tile { display: inline-grid; place-items: center; flex: none; padding: 3px; background: var(--foreground); }
-.tavern .tv-tile .tv-class-icon { color: var(--background); }
 .tavern .tv-live { display: inline-flex; align-items: center; gap: 5px; color: var(--tavern-muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .tavern .tv-live-mark { inline-size: 1em; text-align: center; flex: none; }
 .tavern .tv-live-working { color: color-mix(in oklab, var(--success-text, var(--success)) 55%, var(--foreground)); }
@@ -65,14 +63,10 @@
 .tv-room-head .tv-quest-standing > span:not([class]) { font-weight: 400; }
 .tavern .tv-big-num { font-size: 2rem; line-height: 1; font-weight: 700; margin-inline-end: 6px; }
 .tv-state { font-weight: 700; }
-.tv-class-icon { flex: none; }
-.tv-class-ink { color: var(--foreground); }
-.tv-class-teal { color: color-mix(in oklab, var(--timeline-accent) 65%, var(--foreground)); }
-.tv-class-plum { color: color-mix(in oklab, var(--pr-merged) 65%, var(--foreground)); }
-.tv-class-needs, .tv-state-attention { color: color-mix(in oklab, var(--attention) 45%, var(--foreground)); }
-.tv-class-blocked, .tv-state-destructive-text { color: color-mix(in oklab, var(--destructive-text, var(--destructive)) 44%, var(--foreground)); }
-.tv-class-done, .tv-state-success { color: color-mix(in oklab, var(--success-text, var(--success)) 44%, var(--foreground)); }
-.tv-class-former, .tv-state-muted-foreground { color: color-mix(in oklab, var(--muted-foreground) 55%, var(--foreground)); }
+.tv-state-attention { color: color-mix(in oklab, var(--attention) 45%, var(--foreground)); }
+.tv-state-destructive-text { color: color-mix(in oklab, var(--destructive-text, var(--destructive)) 44%, var(--foreground)); }
+.tv-state-success { color: color-mix(in oklab, var(--success-text, var(--success)) 44%, var(--foreground)); }
+.tv-state-muted-foreground { color: color-mix(in oklab, var(--muted-foreground) 55%, var(--foreground)); }
 .tv-surface-nav { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 12px; }
 .tv-surface-nav .tv-nav-row {
   display: grid;
@@ -96,7 +90,9 @@
   border-radius: inherit; background: currentColor;
 }
 .tv-nav-state { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; }
-.tv-nav-state > .tv-state { font-size: 14px; line-height: 1; }
+.tv-surface-nav .tv-crest-label { gap: 4px; }
+.tv-nav-crest { display: inline-flex; position: relative; flex: none; }
+.tv-nav-crest > .tv-state { position: absolute; inset-inline-end: -2px; inset-block-end: -1px; font-size: 9px; line-height: 1; text-shadow: 0 0 2px var(--sidebar); }
 .tavern :is(.tv-nav-row, .tv-room-row) > .tv-state { font-size: 15px; line-height: 1; }
 .tv-surface-nav .tv-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .tv-surface-nav .tv-nav-keeper { font-weight: 400; color: var(--tavern-muted); }

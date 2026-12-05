@@ -21,6 +21,8 @@ import { registerPages } from "./src/ui/page/page.tsx";
 import { PalettePicker, registerPalette, type PaletteAction } from "./src/ui/page/palette.tsx";
 import { PANEL_PATH } from "./src/ui/page/sidebar.tsx";
 import { motion } from "./src/ui/kit/motion.ts";
+import { TavernHeraldry } from "./src/ui/kit/heraldry.tsx";
+import { iconSheen } from "./src/ui/kit/icon-motion.ts";
 import "./src/ui/kit/tavern.css";
 import "./src/ui/kit/components.css";
 
@@ -84,7 +86,11 @@ export default definePluginApp((app) => {
     </>;
   }
 
-  app.contentScripts?.register({ id: "tavern-motion", mount: () => motion.activate(document) });
+  app.contentScripts?.register({ id: "tavern-motion", mount: () => {
+    const stop = motion.activate(document);
+    const stopSheen = iconSheen.activate(document);
+    return () => { stopSheen(); stop(); };
+  } });
   registerRows(app);
   registerPages(app);
   app.slots.messageDirective({ id: ASK_DIRECTIVE, component: AskDirectiveCard });
@@ -102,6 +108,7 @@ export default definePluginApp((app) => {
   ] });
   app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: () => <TavernSettings /> });
   app.slots.experimental_appOverlay({ id: "journal-client", component: JournalClient });
+  app.slots.experimental_appOverlay({ id: "tavern-heraldry", component: TavernHeraldry });
   for (const [id, title, method] of [
     ["pause-all", "Tavern: Pause all", "pause.pause"],
     ["resume-all", "Tavern: Resume all", "pause.resume"],

@@ -1,6 +1,7 @@
 import type { QuestId } from "./ids.ts";
 
-export type QuestKind = "home" | "quest" | "outpost";
+export const QUEST_KINDS = ["home", "quest", "outpost"] as const;
+export type QuestKind = typeof QUEST_KINDS[number];
 export type QuestState = "open" | "closed";
 
 export interface Quest {

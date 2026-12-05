@@ -2,6 +2,8 @@ import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import type { AskView } from "../../src/core/ask.ts";
 import * as ui from "../../src/ui/ask-card.tsx";
+import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
+import { renderToStaticMarkup } from "./fixture-markup.ts";
 const { AskCard } = ui;
 
 const { mutate, report, rpcError, query, sidebar, pending, update, connection } = vi.hoisted(() => ({
@@ -55,6 +57,17 @@ function wording(node: ReactNode): string {
   const el = node as Element;
   return typeof el.type === "function" ? wording((el.type as (p: Element["props"]) => ReactNode)(el.props)) : wording(el.props.children);
 }
+
+it("shows the quest crest separately from the requester's job in the ask card", () => {
+  for (const job of Object.values(CLASS_ICON).map(({ icon }) => icon)) {
+    const { shape, cutout } = ENAMEL[job];
+    const kind = job === "home-keeper" ? "home" : "outpost";
+    const html = renderToStaticMarkup(AskCard({ ask: { ...plain, identity: { kind, job } } }));
+    expect(html).toContain(kind === "home" ? 'data-crest="chevron"' : 'data-crest="embattled"');
+    expect(html).toContain(`data-icon="${job}"`);
+    expect(html).toContain(`class="tv-enamel-fill" d="${shape + (cutout ?? "")}"`);
+  }
+});
 
 it("renders the projected legacy charter instead of a JSON explanation", () => {
   sidebar.mockReturnValueOnce({ projects: [{ id: "proj_release", name: "Release tools" }] });

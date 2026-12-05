@@ -37,6 +37,7 @@ vi.mock("react", async original => ({
 }));
 
 const context: ThreadContext = {
+  kind: "quest", openAsks: 0, keeperActive: false,
   questId: "qst_fixture", name: "Field report", shortName: "field-report", keeper: { name: "Wren", threadId: "thr_fixture" },
   job: "keeper", state: "On track", paused: false, steps: [], homeCount: 0, workerStep: null, former: false,
   failure: null, holderName: "Wren", takeover: null,

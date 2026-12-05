@@ -7,7 +7,8 @@ import { STATE_MARK } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
-import { ClassTile } from "../kit/class-icon.tsx";
+import { ClassIcon } from "../kit/class-icon.tsx";
+import { QuestCrest } from "../kit/crest.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue } from "../view-state.ts";
@@ -138,8 +139,10 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
     const verified = steps.filter(step => step.status === "verified").length;
     return <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
-      <span className="tv-nav-name" title={row.quest.name}>{row.quest.name}</span>
-      <span className="tv-nav-state"><StateMark state={row.state} /> <StateWord state={row.state} />
+      <span className="tv-crest-label"><span className="tv-nav-crest"><QuestCrest {...row.quest} size={16}
+        change={{ state: JSON.stringify([row.state, row.openAsks, row.oldestAt, row.liveness]) }} /><StateMark state={row.state} /></span>
+        <span className="tv-nav-name" title={row.quest.name}>{row.quest.name}</span></span>
+      <span className="tv-nav-state"><StateWord state={row.state} />
         {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
       </span>
       <NavCount count={row.openAsks} />
@@ -160,7 +163,7 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
         <span className="sr">{needs.count} need you</span></span>}
     </PageLink>
     <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-row tv-nav-top">
-      <ClassTile job="home-keeper" size={16} />
+      <ClassIcon job="home-keeper" size={16} />
       <span className="tv-nav-name">Home Keeper{home && <span className="tv-nav-keeper"> · {home.keeper.name}</span>}</span>
       {home?.state === "Keeper archived" && <span className="tv-nav-state"><StateWord {...home} /></span>}
       {home?.paused && <><span className="sr">{home.state}, paused</span><span className="tv-held" aria-hidden="true">‖</span></>}

@@ -1,25 +1,31 @@
 import { expect, it, vi } from "vitest";
 import type { PluginAppBuilder } from "@get-bb/plugin-sdk/app";
 import { registerRows, rowMark } from "../../src/ui/rows.tsx";
-import { ClassIcon } from "../../src/ui/kit/class-icon.tsx";
-import { PATHS } from "../../src/core/marks.ts";
-import type { ReactElement } from "react";
+import { registerClassIcons, rowIcon } from "../../src/ui/kit/class-icon.tsx";
+import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
+import { renderToStaticMarkup } from "./fixture-markup.ts";
 
-it("keeps both Keeper silhouettes at 16 px and draws state separately", () => {
-  type Shape = ReactElement<{ children: ReactElement | ReactElement[]; d: string; fill?: string }>;
-  for (const job of ["keeper", "home-keeper"] as const) {
+it("registers one flat silhouette per job and draws Keeper state separately", () => {
+  const register = vi.fn();
+  registerClassIcons({ experimental_icons: { register } } as unknown as PluginAppBuilder);
+  const draw = (name: string) => renderToStaticMarkup(register.mock.calls.find(([row]) => row.name === name)![0].component({}));
+  for (const job of Object.values(CLASS_ICON).map(({ icon }) => icon)) {
+    const { shape, cutout, color } = ENAMEL[job];
+    const icon = draw(rowIcon(job));
+    expect(icon).toContain(`data-icon="${job}"`);
+    expect(icon).toContain(`tv-enamel-${color}`);
+    expect(icon).toContain(`class="tv-enamel-fill" d="${shape + (cutout ?? "")}"`);
+    expect(icon).not.toMatch(/url\(#|tv-enamel-band|tv-icon-flare|tv-enamel-detail|tv-enamel-accent/);
+    if (job !== "keeper" && job !== "home-keeper") continue;
     for (const mark of ["needs", "blocked", "paused"] as const) {
-      const icon = ClassIcon({ job, mark, size: 16 });
-      const [shield, badge] = icon.props.children as Shape[];
-      expect(icon.props.width).toBe(16);
-      expect((shield.props.children as Shape[])[0].props.d).toBe(PATHS[job][0].d);
-      expect(badge.props.d).not.toBe(PATHS[job][0].d);
-      expect(badge.props.fill).toBe("currentColor");
+      const marked = draw(rowIcon(job, mark));
+      expect(marked).toContain(`class="tv-enamel-fill" d="${shape + (cutout ?? "")}"`);
+      expect(marked).toContain("tv-enamel-badge");
     }
+    const former = draw(rowIcon(job, "former"));
+    expect(former).toContain(`class="tv-enamel-former" d="${shape + (cutout ?? "")}"`);
+    expect(former).not.toMatch(/tv-enamel-fill|tv-enamel-badge/);
   }
-  const [shield, badge] = ClassIcon({ job: "keeper", mark: "former", size: 16 }).props.children as Shape[];
-  expect((shield.props.children as Shape).props.fill).toBeUndefined();
-  expect(badge).toBeFalsy();
 });
 import type { RowIdentity } from "../../src/core/surfaces-rpc.ts";
 

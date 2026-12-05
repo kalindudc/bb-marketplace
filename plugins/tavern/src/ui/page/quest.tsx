@@ -3,6 +3,7 @@ import { age, STATE_MARK } from "../../core/marks.ts";
 import { plainWords } from "../../core/plain-words.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
+import { QuestCrest } from "../kit/crest.tsx";
 import { useViewValue } from "../view-state.ts";
 import { useMinute } from "../surface-clock.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
@@ -105,7 +106,8 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
         <QuestMenu key={action ?? "default"} view={view} unavailable={unavailable} initialAction={action} />
       </div>
       </div>
-      <h1 title={quest.title}>{quest.name}</h1>
+      <h1 className="tv-crest-label" title={quest.title}><QuestCrest {...quest} size={40}
+        change={{ state: JSON.stringify([state, view.asks.map(ask => ask.id), verified]), ready: motionReady }} /><span>{quest.name}</span></h1>
       {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <ReadMore text={quest.mandate} viewKey="goal" />}
     </header>
     <QuestOutcome view={view} live={motionReady} />

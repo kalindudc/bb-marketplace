@@ -1,0 +1,98 @@
+.tavern .tv-crest-label { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.tv-heraldry-defs { position: absolute; pointer-events: none; }
+.tv-heraldry-defs .tv-glaze-top { stop-opacity: .38; }
+.tv-heraldry-defs .tv-glaze-base { stop-opacity: .2; }
+html.dark .tv-heraldry-defs .tv-glaze-top { stop-opacity: .14; }
+html.dark .tv-heraldry-defs .tv-glaze-base { stop-opacity: .32; }
+
+:is(.tv-class-icon, .tv-quest-crest) {
+  flex: none;
+  display: inline-block;
+  vertical-align: middle;
+  --tv-icon-teal: var(--timeline-accent, var(--primary));
+  --tv-icon-plum: var(--pr-merged, var(--primary));
+  --tv-icon-brass: color-mix(in oklab, var(--attention) 60%, var(--foreground));
+}
+.tv-class-icon {
+  --tv-blue-source: color-mix(in oklab, var(--tv-icon-teal) 85%, var(--tv-icon-plum));
+  --tv-violet-source: color-mix(in oklab, var(--tv-icon-plum) 58%, var(--tv-icon-teal));
+  --tv-enamel-blue: color-mix(in oklab, var(--tv-blue-source) 60%, var(--foreground));
+  --tv-enamel-iron: color-mix(in oklab, var(--foreground) 70%, var(--background));
+  --tv-enamel-teal: color-mix(in oklab, var(--tv-icon-teal) 65%, var(--foreground));
+  --tv-enamel-plum: color-mix(in oklab, var(--tv-icon-plum) 70%, var(--foreground));
+  --tv-enamel-violet: color-mix(in oklab, var(--tv-violet-source) 70%, var(--foreground));
+  --tv-enamel-slate: color-mix(in oklab, var(--foreground) 82%, var(--background));
+  --tv-enamel-success: color-mix(in oklab, var(--success) 56%, var(--foreground));
+  --tv-enamel-bad: var(--destructive-text, var(--destructive));
+}
+html.dark :is(.tv-class-icon, .tv-quest-crest) {
+  --tv-icon-brass: color-mix(in oklab, var(--attention) 72%, var(--foreground));
+}
+@supports (color: oklch(from red l c h)) {
+  html.dark .tv-class-icon {
+    --tv-enamel-blue: oklch(from var(--tv-blue-source) .68 max(c, .10) calc(h + 30));
+    --tv-enamel-iron: oklch(from var(--foreground) .68 .025 h);
+    --tv-enamel-teal: oklch(from var(--tv-icon-teal) .68 max(c, .10) h);
+    --tv-enamel-plum: oklch(from var(--tv-icon-plum) .68 max(c, .12) h);
+    --tv-enamel-violet: oklch(from var(--tv-violet-source) .68 max(c, .10) h);
+    --tv-enamel-slate: oklch(from var(--foreground) .74 .035 h);
+    --tv-enamel-success: oklch(from var(--success) .72 max(c, .13) h);
+    --tv-enamel-bad: oklch(from var(--destructive-text, var(--destructive)) .68 max(c, .13) h);
+  }
+}
+.tv-enamel-blue { --tv-enamel-fill: var(--tv-enamel-blue); }
+.tv-enamel-iron { --tv-enamel-fill: var(--tv-enamel-iron); }
+.tv-enamel-teal { --tv-enamel-fill: var(--tv-enamel-teal); }
+.tv-enamel-plum { --tv-enamel-fill: var(--tv-enamel-plum); }
+.tv-enamel-violet { --tv-enamel-fill: var(--tv-enamel-violet); }
+.tv-enamel-slate { --tv-enamel-fill: var(--tv-enamel-slate); }
+.tv-enamel-success { --tv-enamel-fill: var(--tv-enamel-success); }
+.tv-enamel-bad { --tv-enamel-fill: var(--tv-enamel-bad); }
+.tv-class-icon .tv-enamel-fill { fill: var(--tv-enamel-fill, currentColor); }
+.tv-class-icon .tv-enamel-accent { fill: var(--tv-icon-brass); }
+.tv-class-icon :is(.tv-enamel-line, .tv-enamel-detail) {
+  fill: none; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter;
+}
+.tv-class-icon .tv-enamel-detail { stroke: var(--tv-icon-surface, var(--background)); }
+.tv-class-icon .tv-enamel-line { stroke: var(--tv-icon-brass); }
+.tv-class-icon :is(.tv-enamel-rim, .tv-enamel-former), .tv-quest-crest .tv-crest-rim {
+  fill: none; stroke-width: 1.15px; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+}
+.tv-class-icon .tv-enamel-rim { stroke: var(--tv-icon-brass); }
+.tv-class-icon .tv-enamel-former { stroke: var(--muted-foreground); }
+.tv-class-icon .tv-class-needs { color: color-mix(in oklab, var(--attention) 62%, var(--foreground)); }
+.tv-class-icon .tv-class-blocked { color: var(--tv-enamel-bad); }
+.tv-class-icon .tv-class-done { color: var(--tv-enamel-success); }
+.tv-class-icon .tv-class-former { color: color-mix(in oklab, var(--muted-foreground) 55%, var(--foreground)); }
+
+.tv-quest-crest {
+  --tv-icon-rust: color-mix(in oklab, var(--warning) 65%, var(--tv-icon-plum));
+  --tv-tincture-teal: color-mix(in oklab, var(--tv-icon-teal) 85%, var(--foreground));
+  --tv-tincture-plum: color-mix(in oklab, var(--tv-icon-plum) 85%, var(--foreground));
+  --tv-tincture-rust: color-mix(in oklab, var(--tv-icon-rust) 85%, var(--foreground));
+  --tv-tincture-sable: color-mix(in oklab, var(--foreground) 92%, var(--background));
+  --tv-tincture-or: color-mix(in oklab, var(--attention) 42%, var(--card));
+  --tv-tincture-argent: color-mix(in oklab, var(--foreground) 6%, var(--card));
+}
+html.dark .tv-quest-crest {
+  --tv-tincture-sable: color-mix(in oklab, var(--foreground) 14%, var(--background));
+  --tv-tincture-or: color-mix(in oklab, var(--attention) 70%, var(--foreground));
+  --tv-tincture-argent: color-mix(in oklab, var(--foreground) 88%, var(--background));
+}
+@supports (color: oklch(from red l c h)) {
+  html.dark .tv-quest-crest {
+    --tv-tincture-teal: oklch(from var(--tv-icon-teal) .52 max(c, .09) h);
+    --tv-tincture-plum: oklch(from var(--tv-icon-plum) .52 max(c, .11) h);
+    --tv-tincture-rust: oklch(from var(--tv-icon-rust) .54 max(c, .12) h);
+  }
+}
+.tv-quest-crest .tv-crest-rim { stroke: color-mix(in oklab, var(--foreground) 72%, transparent); }
+:is(.tv-class-icon, .tv-quest-crest) .tv-enamel-band { opacity: 0; pointer-events: none; }
+:is(.tv-class-icon, .tv-quest-crest) .tv-icon-flare {
+  opacity: 0; pointer-events: none; stroke: var(--tv-icon-brass); stroke-width: 2.6; stroke-linejoin: round;
+}
+:is(.tv-class-icon, .tv-quest-crest) .tv-motion-icon-event { animation: tavern-icon-event 360ms ease-out both; }
+@keyframes tavern-icon-event { 0%, 100% { opacity: 0; } 28% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  :is(.tv-class-icon, .tv-quest-crest) :is(.tv-enamel-band, .tv-motion-icon-event) { display: none; }
+}

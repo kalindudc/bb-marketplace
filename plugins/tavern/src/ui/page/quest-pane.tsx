@@ -102,7 +102,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keep
   const [visible, setVisible] = useViewValue<boolean>("quest-details", true, !!ledger);
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId }, enabled: visible });
+  const { data, error, refetch, isFetching } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId }, enabled: visible });
   return <aside className="tv-pane" aria-label="Quest details" id="tv-quest-details">
     <header className="tv-col-head">
       <h2>Details</h2>
@@ -117,7 +117,8 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keep
         {data.workers.length === 0 && <p className="m">No workers yet.</p>}
         <ul className="tv-records">{data.workers.map(worker => <li key={worker.threadId}>
           <button type="button" className="btn ghost tv-identity" onClick={() => navigate.toThread(worker.threadId)}>
-            <ClassIcon job={worker.job} size={16} /><strong>{worker.name}</strong> {JOBS[worker.job].label}
+            <ClassIcon job={worker.job} change={{ identity: worker.threadId,
+              state: JSON.stringify([worker.liveness, worker.verdict?.result, worker.verdict?.commit]), ready: !isFetching && !error }} /><strong>{worker.name}</strong> {JOBS[worker.job].label}
           </button>
           <span className="m">{worker.step !== null ? `Step ${worker.step} · ` : ""}{worker.liveness}</span>
           <WorkerPlacement {...worker} />

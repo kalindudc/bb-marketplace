@@ -2,7 +2,8 @@ import { age } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
-import { ClassTile } from "../kit/class-icon.tsx";
+import { ClassIcon } from "../kit/class-icon.tsx";
+import { QuestCrest } from "../kit/crest.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { ReplaceHomeKeeper } from "./home.tsx";
 import { NeedsPage } from "./needs.tsx";
@@ -24,7 +25,8 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
     return <li key={quest.questId} className="tv-room-row">
       <StateMark state={state} />
       <div className="tv-room-item">
-        <PageLink path={questPath(quest.questId)} className="tv-room-name"><strong>{quest.name}</strong></PageLink>
+        <PageLink path={questPath(quest.questId)} className="tv-room-name"><QuestCrest {...quest} size={16}
+          change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /> <strong>{quest.name}</strong></PageLink>
         <span><StateWord state={state} />{dropped && " · Dropped"} <HeldTag {...row} />
           {openAsks > 0 && ` · ${openAsks} ${openAsks === 1 ? "ask" : "asks"}`}
           {state === "Blocked" && ` · ${blockedReason(row)}`}
@@ -106,7 +108,7 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
         <section className="tv-surface-section">
           <h2 className="tv-col-head">Home Keeper</h2>
           <div className="tv-home-card tv-home-chip">
-            {home && <p className="tv-identity"><ClassTile job="home-keeper" size={18} />
+            {home && <p className="tv-identity"><ClassIcon job="home-keeper" />
               <strong>{home.keeper.name}</strong><Liveness liveness={home.liveness} />
               {(home.paused || home.state === "Keeper archived") && <span><StateWord {...home} /> <HeldTag {...home} /></span>}</p>}
             <PageLink className="btn" path="home">{home ? "Open Home Keeper space" : "Start the home Keeper"}</PageLink>

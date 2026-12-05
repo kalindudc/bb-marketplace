@@ -9,6 +9,7 @@ import { threadRpc } from "../../core/thread-rpc.ts";
 import { HomeStandings, homeQuests } from "../page/home.tsx";
 import { PauseControls } from "../page/pause.tsx";
 import { ClassIcon } from "../kit/class-icon.tsx";
+import { QuestCrest } from "../kit/crest.tsx";
 import { ExpandsMark, Glyph, type GlyphName } from "../kit/glyphs.tsx";
 import { WorkingThreads } from "../kit/live-motion.ts";
 import { Fold, LedgerFold } from "../page/quest-pane.tsx";
@@ -168,7 +169,7 @@ function HomeLedger({ questId }: { questId: QuestId }) {
 }
 
 function ThreadLedger({ threadId }: { threadId: string }) {
-  const { data, error, refetch } = useThreadQuest(threadId);
+  const { data, error, refetch, isFetching } = useThreadQuest(threadId);
   const navigate = useBbNavigate();
   const plugin = experimental_usePluginId();
   const { open, selectedKey, tabs } = experimental_usePanelTabs();
@@ -180,11 +181,13 @@ function ThreadLedger({ threadId }: { threadId: string }) {
     {data === null && <p>This thread is not part of a Tavern quest.</p>}
     {data && <>
       <header className="tv-ledger-heading">
-        <h1>{data.name}</h1>
+        <h1 className="tv-crest-label"><QuestCrest {...data} size={28} change={{ surface: `thread:${threadId}`,
+          state: JSON.stringify([data.state, data.openAsks, data.keeperActive, data.steps.filter(step => step.status === "verified").length]),
+          ready: visible && !isFetching && !error }} /><span>{data.name}</span></h1>
         <p className="tv-ledger-identity">
           <span className={`tv-ledger-standing tv-ledger-${STATE_MARK[data.state].color}`}><StateMark state={data.state} /> <StateWord state={data.state} /></span>
           <HeldTag {...data} />
-          <span className="tv-ledger-keeper"><ClassIcon job={data.job === "home-keeper" && !data.former ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
+          <span className="tv-ledger-keeper"><ClassIcon job={data.kind === "home" ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
         </p>
         {data.former && <p className="m">{data.holderName} no longer leads this quest.</p>}
         {data.takeover && <p className="m">{plainWords(`${data.takeover.line}: ${data.takeover.reason}`)}</p>}

@@ -4,18 +4,18 @@ import { askView } from "./ask.ts";
 import { WORKER_JOBS } from "./jobs.ts";
 import { journalStatuses } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
-import { ASKS_TAG, SURFACES_TAG, surfaceQuestId } from "./surfaces-rpc.ts";
+import { ASKS_TAG, SURFACES_TAG, questKind, surfaceQuestId } from "./surfaces-rpc.ts";
 import { STANDINGS } from "./standing.ts";
 
 const threadId = z.string().min(1);
 const input = z.strictObject({ threadId });
 const keeper = z.object({ threadId, name: z.string() });
 const context = z.object({
-  questId: surfaceQuestId, name: z.string(), shortName: z.string(), keeper,
+  questId: surfaceQuestId, kind: questKind, name: z.string(), shortName: z.string(), keeper,
   job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]),
   holderName: z.string().nullable(), takeover: z.object({ line: z.string(), reason: z.string() }).nullable(),
   former: z.boolean(), failure: z.object({ replacing: z.boolean(), home: keeper.nullable() }).nullable(),
-  state: z.enum(STANDINGS), paused: z.boolean(),
+  state: z.enum(STANDINGS), paused: z.boolean(), openAsks: z.number().int().nonnegative(), keeperActive: z.boolean(),
   steps: z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) })),
   homeCount: z.number().int().nonnegative(), workerStep: z.number().int().positive().nullable(),
 });

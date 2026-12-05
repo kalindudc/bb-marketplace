@@ -12,6 +12,8 @@ import { BatchAskSteps, BatchReceipt, forgetBatchDraft } from "./batch-ask.tsx";
 import { decisionsRpc, type DecisionAction, type DecisionFailure } from "../core/decisions-rpc.ts";
 import { useRpcMutation } from "./rpc-input.ts";
 import { CharterWatches, NoProbes } from "./charter-view.tsx";
+import { QuestCrest } from "./kit/crest.tsx";
+import { ClassIcon } from "./kit/class-icon.tsx";
 import "./ask-card.css";
 
 const stamp = (at: number) => new Date(at).toLocaleString();
@@ -58,9 +60,9 @@ function useDecisionReport(kind: DecisionFailure["kind"], id: string | undefined
   };
 }
 
-function DecisionCard({ id, title, summary, byline, defaultExpanded, children, row, details, anchorThread, panel, focusOnOpen, shortcuts }: {
+function DecisionCard({ id, title, summary, byline, defaultExpanded, children, row, details, anchorThread, panel, focusOnOpen, shortcuts, mark }: {
   id: string; title: string; summary: string; byline: ReactNode; defaultExpanded: boolean;
-  children: ReactNode | ((collapse: () => void) => ReactNode); row?: ReactNode; details?: ReactNode;
+  children: ReactNode | ((collapse: () => void) => ReactNode); row?: ReactNode; details?: ReactNode; mark?: ReactNode;
   anchorThread?: string; panel?: boolean; focusOnOpen?: boolean;
   shortcuts?: { choices: number; pick: (index: number) => void; submit?: () => void };
 }) {
@@ -98,7 +100,7 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
     }}>
     <h3 id={heading}><button ref={toggle} type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
       aria-keyshortcuts={expanded && shortcuts ? `J K ${Array.from({ length: shortcuts.choices }, (_, i) => i + 1).join(" ")}${shortcuts.submit ? " Meta+Enter" : ""}` : "J K"} onClick={() => setChoice(!expanded)}>
-      {!row && <span className="tv-ask-dot" aria-hidden="true" />}
+      {!row && (mark ?? <span className="tv-ask-dot" aria-hidden="true" />)}
       {row ?? <span>{expanded ? title : `Tavern needs you: ${summary}`}</span>}
       <Icon name="ChevronDown" className="tv-ask-chevron" aria-hidden="true" />
     </button></h3>
@@ -261,8 +263,9 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   const scope = production?.scope;
   return <div ref={entry}>
     {!closed && <DecisionCard id={ask.id} title={title} summary={panel ? title : ask.exact ? "review a held act" : "answer an ask"}
-    byline={row ? revision : <>{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
+    byline={row ? revision : <>{ask.identity && <><ClassIcon job={ask.identity.job} size={16} /> </>}{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel} focusOnOpen={focusOnOpen}
+    mark={ask.identity && <QuestCrest questId={ask.questId} kind={ask.identity.kind} />}
     shortcuts={ask.exact || ask.questions || blocked ? undefined : {
       choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index),
       submit: ask.hasEffect ? undefined : submitPlain,

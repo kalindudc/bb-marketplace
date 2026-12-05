@@ -89,7 +89,7 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       if (!owner || owner.job === "descendant") return null;
       const { questId, questKind } = owner;
       const [standing] = await quests.standing(questId);
-      const { quest, keeper, state, paused, keeperFailed } = standing;
+      const { quest, keeper, state, paused, keeperFailed, openAsks, keeperActive } = standing;
       const holder = resolveThreadIdentity(db, threadId);
       const former = holder?.job === "keeper" && holder.state === "fenced";
       const home = readHome(db);
@@ -101,7 +101,7 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const owned = steps.map((step, index) => ({ ...step, index: index + 1 })).filter(step => step.owner === threadId);
       const workerStep = (owned.find(step => step.status === "doing") ?? owned[0])?.index ?? null;
       return {
-        questId, name: quest.name, shortName: quest.shortName, keeper, former, failure, state, paused,
+        questId, kind: questKind, name: quest.name, shortName: quest.shortName, keeper, former, failure, state, paused, openAsks, keeperActive,
         holderName: holder?.job === "keeper" ? holder.name : null,
         takeover: holder?.job === "keeper" ? readKeeperTakeover(db, threadId, former) : null,
         job: owner.job === "keeper" && questKind === "home" ? "home-keeper" : owner.job,

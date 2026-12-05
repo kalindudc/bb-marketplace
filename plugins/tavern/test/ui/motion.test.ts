@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const cues = ["arrival", "settle", "working", "verified", "close", "feedback"] as const;
+const cues = ["arrival", "settle", "working", "verified", "close", "feedback", "icon-event"] as const;
 
 describe.each(cues)("%s", kind => {
   it("plays only paint-layer classes and removes them after the cue", () => {

@@ -1,5 +1,7 @@
 import type { PluginAppBuilder } from "@get-bb/plugin-sdk/app";
-import { CLASS_ICON, PATHS, type ClassName } from "../../core/marks.ts";
+import { CLASS_ICON, ENAMEL, type ClassName, type EnamelName } from "../../core/marks.ts";
+import { IconFlare, SheenBand } from "./heraldry.tsx";
+import type { IconChange } from "./icon-motion.ts";
 
 type Mark = "needs" | "needs-held" | "blocked" | "blocked-held" | "paused" | "former" | "done";
 const badges = {
@@ -9,27 +11,36 @@ const badges = {
   done: { color: "done", path: "m12 17.5 2-2 2.6 2.6 4.6-6.2 2.2 1.6-6.6 9Z" },
 } as const;
 
-export function ClassIcon({ job, size = 18, className, mark }: {
-  job: ClassName; size?: 16 | 18 | 20; className?: string; mark?: Mark;
-}) {
-  const { icon, color } = CLASS_ICON[job];
+type Style = { size?: number; className?: string; mark?: Mark; flat?: boolean; change?: IconChange };
+
+export function EnamelIcon({ icon, size = 20, className, mark, flat, change }: { icon: EnamelName } & Style) {
+  const { shape, cutout, color, detail, fitting, accent } = ENAMEL[icon];
+  const silhouette = shape + (cutout ?? "");
   const state = mark === "needs-held" ? "needs" : mark === "blocked-held" ? "blocked" : mark;
   const badge = state && state !== "former" ? badges[state] : undefined;
-  return <svg className={`tv-class-icon tv-class-${color} ${className ?? ""}`}
-    width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth={1.9} strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
-    <g className={mark === "former" ? "tv-class-former" : undefined} transform={badge ? "translate(-1.5 -1.3) scale(.86)" : undefined}>
-      {mark === "former" ? <path d={PATHS.keeper[0].d} />
-        : PATHS[icon].map((path, i) => <path key={i} {...path} />)}
+  const former = mark === "former";
+  const glazed = !flat && !former && size >= 20;
+  return <svg className={`tv-class-icon tv-enamel-${color}${className ? ` ${className}` : ""}`}
+    data-icon={icon} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <g transform={badge ? "translate(-1.5 -1.3) scale(.86)" : undefined}>
+      {!former && <path className="tv-enamel-fill" d={silhouette} fillRule="evenodd" />}
+      {glazed && <path d={silhouette} fillRule="evenodd" fill="url(#tv-enamel-glaze)" />}
+      {glazed && <SheenBand clip={icon} />}
+      {!flat && !former && <>
+        {detail && <path className="tv-enamel-detail" d={detail} />}
+        {fitting && <path className="tv-enamel-line" d={fitting} />}
+        {accent && <path className={accent.line ? "tv-enamel-line" : "tv-enamel-accent"} d={accent.d} />}
+      </>}
+      <path className={former ? "tv-enamel-former" : "tv-enamel-rim"} d={former ? silhouette : shape} />
+      {change && <IconFlare shape={shape} change={change} />}
     </g>
-    {badge && <path className={`tv-class-${badge.color}`} d={badge.path} fill="currentColor"
-      stroke="var(--sidebar, var(--background))" strokeWidth={2.25} strokeLinejoin="round" paintOrder="stroke fill" />}
+    {badge && <path className={`tv-enamel-badge tv-class-${badge.color}`} d={badge.path} fill="currentColor"
+      stroke="var(--tv-icon-surface, var(--sidebar, var(--background)))" strokeWidth={2.25} strokeLinejoin="round" paintOrder="stroke fill" />}
   </svg>;
 }
 
-/** A class icon on a square tile, the mock's chip treatment: the theme's foreground as the tile, its background as the ink. */
-export function ClassTile({ job, size = 16 }: { job: ClassName; size?: 16 | 18 | 20 }) {
-  return <span className="tv-tile" aria-hidden="true"><ClassIcon job={job} size={size} /></span>;
+export function ClassIcon({ job, ...style }: { job: ClassName } & Style) {
+  return <EnamelIcon icon={CLASS_ICON[job].icon} {...style} />;
 }
 
 export function rowIcon(job: ClassName, mark?: Mark) {
@@ -39,11 +50,11 @@ export function rowIcon(job: ClassName, mark?: Mark) {
 export function registerClassIcons(app: PluginAppBuilder) {
   for (const job of Object.keys(CLASS_ICON) as ClassName[]) {
     app.experimental_icons.register({ name: rowIcon(job), component: ({ className }) =>
-      <ClassIcon job={job} size={16} className={className} /> });
+      <ClassIcon job={job} size={16} className={className} flat /> });
     if (job !== "keeper" && job !== "home-keeper") continue;
     for (const mark of ["needs", "needs-held", "blocked", "blocked-held", "paused", "former", "done"] as const) {
       app.experimental_icons.register({ name: rowIcon(job, mark), component: ({ className }) =>
-        <ClassIcon job={job} mark={mark} size={16} className={className} /> });
+        <ClassIcon job={job} mark={mark} size={16} className={className} flat /> });
     }
   }
 }

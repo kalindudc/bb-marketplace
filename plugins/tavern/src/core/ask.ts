@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { rollbackDetails } from "./work.ts";
 import { HELD_KINDS } from "./held-acts.ts";
+import { WORKER_JOBS } from "./jobs.ts";
+import { QUEST_KINDS } from "./quest.ts";
 import { type PlanChange } from "./plan.ts";
 import { usd } from "./spend.ts";
 import { autoClose, closeClaims } from "./work.ts";
@@ -126,6 +128,7 @@ export const askView = z.object({
   withdrawnReason: z.string().nullable(), replacedBy: askId.nullable(), answer: receipt.nullable(),
   exact: exactCard.nullable(), hasEffect: z.boolean().optional(), effectFailure: z.string().nullable().optional(),
   questions: askQuestions.optional(), slackAnswers: z.array(questionAnswer).optional(), setup: z.literal(true).optional(),
+  identity: z.object({ kind: z.enum(QUEST_KINDS), job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]) }).optional(),
   outpost: z.object({ next: charterPreview, previous: charterPreview.nullable().optional() }).optional(),
 });
 export type AskView = z.output<typeof askView>;

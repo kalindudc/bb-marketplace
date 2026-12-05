@@ -1,19 +1,22 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { CLASS_ICON, CONCEPT_ICONS, PATHS, STATE_MARK } from "../../src/core/marks.ts";
+import { CLASS_ICON, CONCEPT_ICONS, ENAMEL, STATE_MARK } from "../../src/core/marks.ts";
 import { WORKER_JOBS } from "../../src/core/jobs.ts";
 
 it("has one matching SVG per class and concept, with identity and state colors kept separate", () => {
   expect(Object.keys(CLASS_ICON).sort()).toEqual(["home-keeper", "keeper", ...WORKER_JOBS].sort());
   const entries = Object.values(CLASS_ICON);
   expect(new Set(entries.map(({ icon }) => icon)).size).toBe(6);
-  expect(entries.every(({ color }) => ["ink", "teal", "plum"].includes(color))).toBe(true);
+  expect(new Set(entries.map(({ color }) => color))).toEqual(new Set(["blue", "iron", "teal", "plum", "violet"]));
   const identityColors = new Set<string>(entries.map(({ color }) => color));
   expect(Object.values(STATE_MARK).every(({ color }) => !identityColors.has(color))).toBe(true);
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const manifest = JSON.parse(read("package.json")).bb.branding.experimental_icons;
   for (const icon of [...entries.map(entry => entry.icon), ...CONCEPT_ICONS]) {
+    const { shape, cutout, detail, fitting, accent } = ENAMEL[icon];
     expect(manifest[icon]).toBe(`./icons/${icon}.svg`);
-    expect(PATHS[icon].map(({ d }) => d)).toEqual([...read(manifest[icon]).matchAll(/<path[^>]*\sd="([^"]+)"/g)].map(match => match[1]));
+    const paths = [...read(manifest[icon]).matchAll(/<path[^>]*\sd="([^"]+)"/g)].map(match => match[1]);
+    expect(paths).toEqual([shape + (cutout ?? ""), ...(detail ? [detail] : []), ...(fitting ? [fitting] : []),
+      ...(accent ? [accent.d] : []), shape]);
   }
 });

@@ -3,6 +3,8 @@ import { useRpcMutation } from "../rpc-input.ts";
 import { useId, useRef, useState } from "react";
 import { useArrivalRows, useCloseRows } from "../kit/live-motion.ts";
 import { homeRpc } from "../../server/rpc.ts";
+import { QuestCrest } from "../kit/crest.tsx";
+import { EnamelIcon } from "../kit/class-icon.tsx";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
@@ -12,7 +14,6 @@ import { decisionTime } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue } from "../view-state.ts";
 import { KeeperBar, KeeperIdentity } from "./keeper-bar.tsx";
-import { PATHS } from "../../core/marks.ts";
 import { AskRows } from "./needs.tsx";
 import { PauseControls } from "./pause.tsx";
 import { ReadMore } from "./read-more.tsx";
@@ -74,7 +75,8 @@ function StandingTable({ rows, progress, unavailable, showPlan, live = false }: 
       return <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
       <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />
         {progress.get(quest.questId)?.dropped && " · Dropped"}{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
-      <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
+      <th scope="row"><PageLink path={questPath(quest.questId)}><QuestCrest {...quest} size={18}
+        change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /> {quest.name}</PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
       {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
         paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} /></td>}
@@ -200,10 +202,7 @@ export function HomeIntake({ view, intakeId, live = false }: { view: HomeView; i
     <h2 id="tv-home-intake" tabIndex={-1} ref={intakeId ? node => node?.focus() : undefined}>Intake</h2>
     {!view.intake.length && (intakeId ? <p className="m">This intake item is no longer available.</p>
       : <div className="tv-page-stack">
-        <p className="tv-identity"><svg className="tv-class-icon" viewBox="0 0 24 24" width={18} height={18}
-          fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
-          {PATHS.raven.map((path, i) => <path key={i} {...path} />)}
-        </svg><strong>No goals or ravens yet.</strong></p>
+        <p className="tv-identity"><EnamelIcon icon="raven" size={18} /><strong>No goals or ravens yet.</strong></p>
         {view.standing && <p className="m"><PageLink path="home/goal">Message {view.standing.keeper.name}</PageLink>
           {view.ravensEnabled ? ", or send a raven from Slack." : " with a goal or a link."}</p>}
       </div>)}

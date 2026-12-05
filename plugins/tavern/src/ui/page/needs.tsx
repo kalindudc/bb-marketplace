@@ -11,6 +11,8 @@ import { useRetainedAsks } from "../retained-asks.ts";
 import { useArrivalRows } from "../kit/live-motion.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
+import { QuestCrest } from "../kit/crest.tsx";
+import type { QuestKind } from "../../core/quest.ts";
 import { useMinute } from "../surface-clock.ts";
 import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
@@ -78,7 +80,9 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
       const standing = quests.get(item.questId);
       const quest = standing?.quest;
       const heldStep = stepByQuest?.get(item.questId);
-      const row = <AskSummary who={item.asker} questName={quest?.name} job={item.setup ? undefined : quest?.kind === "home" ? "home-keeper" : "keeper"} standing={standing}
+      const questKind = item.identity?.kind ?? quest?.kind;
+      const row = <AskSummary who={item.asker} questName={quest?.name} job={item.identity?.job} standing={standing}
+        crest={questKind && { questId: item.questId, kind: questKind }}
         at={item.createdAt} title={item.exact?.kind === "production" ? item.exact.summary ?? item.exact.target : item.question}
         tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} heldStep={heldStep ?? undefined} />;
       return <AskWithReceipt key={item.id} ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id}
@@ -88,13 +92,14 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
   </div>;
 }
 
-function AskSummary({ who, questName, job, at, title, tag, production, heldStep, standing }: {
+function AskSummary({ who, questName, job, at, title, tag, production, heldStep, standing, crest }: {
   who: string; questName?: string; job?: ClassName; at: number; title: string; tag?: string; production?: boolean; heldStep?: number;
-  standing?: SurfaceStanding;
+  standing?: SurfaceStanding; crest?: { questId: string; kind: QuestKind };
 }) {
   return <span className="tv-decision-row">
     <span className="tv-decision-meta">
       <span className="tv-decision-who">
+        {crest && <QuestCrest {...crest} size={18} />}
         {job && <ClassIcon job={job} size={16} />}
         <span>{who}{questName && ` · ${questName}`}</span>
         {tag && <span className={production ? "tv-act-tag tv-state-destructive-text" : "tv-act-tag"}>{tag}</span>}

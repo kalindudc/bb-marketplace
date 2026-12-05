@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Brass-rimmed enamel icons identify members by job. Quests have round-footed crests that stay the same when a Keeper or name changes. Larger marks catch a soft glint, and live changes flash the rim once. Set the glint interval under Appearance or use 0 to turn it off. Reduced motion keeps both still.
 - Find Tavern commands in BB's command palette. Open the oldest ask, pick a quest or Keeper, or jump to the Common room or Home Keeper.
 - A quiet Common room shows today's closures and answers. Empty Home Keeper intake shows how to send a goal. The sidebar shows verified progress, and you can expand the evidence for any completion check marked met.
 - Member threads start with the Keeper or worker's name followed by the task. Tavern updates its own old titles and follows quest renames without replacing a title you edited yourself.
@@ -45,7 +46,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Keepers and workers get a fresh view of their quest on each local Pi call, even after compaction. Wakes carry a snapshot for remote workers, and approved calls can be recovered by ID without spending a second approval.
 - Give each quest a short name, or let Tavern derive one from the goal. The short name titles the quest page and the goal sits under it, folded to two lines. New Keeper threads start with the short name; the goal stays in the first message.
 - A goal with a Done when section starts its quest with those done-when items. A Keeper whose thread was archived reads Archived instead of Failed.
-- The Tavern page follows its design more closely. Buttons share one size, with filled, bordered and text styles by role. The sidebar has more room, muted group headings, and Settings at the bottom. The quest columns line up. The Common room's ask count is larger, and Keeper chips show a class tile and a liveness square.
+- The Tavern page follows its design more closely. Buttons share one size, with filled, bordered and text styles by role. The sidebar has more room, muted group headings, and Settings at the bottom. The quest columns line up. The Common room's ask count is larger, and Keeper chips show the job mark and the member’s liveness.
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.
 - Give an outpost standing work. Its workers run rounds on ticks and report findings, and optional pinned probes wake the Keeper only when their status changes. Approve its charter before it starts and retire it yourself when it is no longer needed.
 - Watch pull requests and deployments through GitHub, GitLab or pinned command adapters. Forge profiles can advertise guarded recipes for replies, resolves, re-review, merges and queueing.

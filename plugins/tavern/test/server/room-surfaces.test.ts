@@ -157,13 +157,26 @@ it("reads role-specific thread identity and the worker's own brief", async () =>
     ["thr_worker", "smith", questId, false],
     ["thr_home", "home-keeper", home.questId, false],
     ["thr_report", "keeper", questId, true],
-  ]) expect(await call("thread.quest", { threadId })).toMatchObject({ questId: quest, job, former });
+  ]) expect(await call("thread.quest", { threadId })).toMatchObject({ questId: quest, kind: job === "home-keeper" ? "home" : "quest", job, former });
   expect(await call("thread.quest", { threadId: "thr_report" })).toMatchObject({ holderName: "Birch", keeper: { name: slot.name },
     takeover: { line: `${slot.name} took over from Birch`, reason: "Fixture handoff" } });
   expect(await call("thread.quest", { threadId: "thr_current" })).toMatchObject({ holderName: slot.name });
   expect(await call("thread.quest", { threadId: "thr_unrelated" })).toBeNull();
   expect(await call("thread.workerBrief", { threadId: "thr_worker" })).toBe("Read the report.");
   expect(await call("thread.workerBrief", { threadId: "thr_current" })).toBeNull();
+});
+
+it("projects a worker's real job beside the outpost crest in the ask and queue", async () => {
+  const { db, call, addQuest } = fixture();
+  const { questId } = addQuest("beacon", "outpost");
+  const threadId = "thr_warden";
+  insertWorker(db, { threadId, questId, job: "warden", name: "Loam", family: "fixture", brief: "Check the lantern." });
+  const { id } = insertAsk(db, { questId, threadId, asker: "Loam", question: "Retest?", why: "The build changed.",
+    meanwhile: "Checking the notes.", options: [{ label: "Yes", detail: "Retest." }], recommendation: 1,
+    defaultAt: null, heldActId: null, version: 1, createdAt: 10 });
+  const identity = { kind: "outpost", job: "warden" };
+  expect(await call("ask.get", { id })).toMatchObject({ identity });
+  expect(await call("needs.list", {})).toMatchObject({ queue: [{ kind: "ask", item: { id, identity } }] });
 });
 
 it("counts and pages quest work with tracks and states, excluding other quests", async () => {

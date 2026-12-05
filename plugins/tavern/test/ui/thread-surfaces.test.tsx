@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
+import { renderToStaticMarkup } from "./fixture-markup.ts";
 import type { ReactElement, ReactNode } from "react";
 import type { PluginAppBuilder, PluginAppSetup } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
@@ -36,7 +38,7 @@ const markup = (node: ReactNode): string => {
 };
 
 const base = {
-  questId: "qst_sample", name: "Envoy", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
+  questId: "qst_sample", kind: "quest", openAsks: 0, keeperActive: false, name: "Envoy", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
   state: "Needs you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
   homeCount: 4, workerStep: null, former: false, failure: null, holderName: "Birch",
   takeover: { line: "Wren took over from Birch", reason: "Fresh context" },
@@ -72,6 +74,17 @@ it("shows standing, counts and a mini trail only for a current quest Keeper", ()
   for (const text of ["Envoy", "Needs you", "3 asks", "paused", "1/2", "tv-quest-mini-trail"]) expect(html).toContain(text);
   const css = readFileSync(new URL("../../src/ui/thread/thread.css", import.meta.url), "utf8");
   expect(css).toMatch(/@media \(max-width: 480px\)[\s\S]*?\.tv-quest-mini-trail\s*\{\s*display: none/);
+});
+
+it("uses the same job silhouette in the context row, with a separate crest for the quest", () => {
+  for (const job of Object.values(CLASS_ICON).map(({ icon }) => icon)) {
+    const { shape, cutout } = ENAMEL[job];
+    const kind = job === "home-keeper" ? "home" : "quest";
+    const html = renderToStaticMarkup(QuestSegmentLabel({ context: { ...base, job, kind, steps: [] }, askCount: 0 }));
+    expect(html).toContain(`data-icon="${job}"`);
+    expect(html).toContain(`class="tv-enamel-fill" d="${shape + (cutout ?? "")}"`);
+    expect(html).toContain("data-crest=");
+  }
 });
 
 it("gives workers, home and former Keepers their own short labels", () => {

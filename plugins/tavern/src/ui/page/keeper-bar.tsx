@@ -2,7 +2,7 @@ import { experimental_useAppPanel, useBbNavigate } from "@get-bb/plugin-sdk/app"
 import { useEffect, useRef, type ReactNode } from "react";
 import { age } from "../../core/marks.ts";
 import type { SurfaceStanding } from "../../core/surfaces-rpc.ts";
-import { ClassTile } from "../kit/class-icon.tsx";
+import { ClassIcon } from "../kit/class-icon.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
 
@@ -20,7 +20,8 @@ export function KeeperIdentity({ standing: { keeper, quest, liveness }, unavaila
 }) {
   const navigate = useBbNavigate();
   return <span className={`tv-keeper-identity ${className ?? ""}`}>
-    <ClassTile job={quest.kind === "home" ? "home-keeper" : "keeper"} />
+    <ClassIcon job={quest.kind === "home" ? "home-keeper" : "keeper"}
+      change={{ identity: keeper.threadId, state: liveness, ready: !unavailable }} />
     {unavailable ? <strong>{keeper.name}</strong> : <a href={`/threads/${encodeURIComponent(keeper.threadId)}`}
       aria-label={`Open ${keeper.name}’s thread for ${quest.name}`} onClick={event => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -48,7 +49,8 @@ export function KeeperBar({ standing, unavailable, now, focusMessage, homeAction
   const messageControl = <button ref={messageButton} className={home ? "btn pri" : "btn"} type="button"
     disabled={unavailable || liveness === "Archived"} onClick={message}>Message {keeper.name}</button>;
   const bar = <section className="tv-keeper-bar" aria-label="Current Keeper">
-      <ClassTile job={home ? "home-keeper" : "keeper"} size={18} />
+      <ClassIcon job={home ? "home-keeper" : "keeper"} size={24} change={{ identity: keeper.threadId,
+        state: JSON.stringify([liveness, standing.openAsks, standing.oldestAt]), ready: !unavailable }} />
       <div className="tv-keeper-name">
         <span><strong>{keeper.name}</strong> <span className="tv-keeper-role">{home ? "Home Keeper" : "Keeper"}</span></span>
         <Liveness liveness={liveness} detail={elapsed && `${elapsed}${elapsed === "just now" ? "" : " ago"}`} />
