@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
+import { currentHistoryEnd, markHomeQuestStarts } from "../store/home-quests.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readHome } from "../store/quests.ts";
 import { cancelWakes } from "../store/wakes.ts";
@@ -27,6 +28,28 @@ export function observeAssistantText(bb: BbPluginApi, db: Database, now: () => n
     const reply = replies.get(threadId);
     return reply && reply.at < before ? reply.text : null;
   };
+}
+
+export function observeHomeQuestStarts(bb: BbPluginApi, db: Database) {
+  let active: { threadId: ThreadId; through: number } | undefined;
+  const homeOf = (threadId: ThreadId) => {
+    const owner = resolveThreadIdentity(db, threadId);
+    return owner?.job === "keeper" && owner.questKind === "home" && owner.state === "current" ? owner.questId : undefined;
+  };
+  bb.events.on("thread.active", ({ thread: { id } }) => {
+    if (homeOf(id)) active = { threadId: id, through: currentHistoryEnd(db) };
+  });
+  bb.events.on("thread.idle", ({ thread: { id } }) => {
+    if (active?.threadId !== id) return;
+    const home = homeOf(id);
+    if (home) markHomeQuestStarts(db, home, "seen_through", active.through);
+    active = undefined;
+  });
+  for (const event of ["thread.failed", "thread.archived", "thread.deleted"] as const) {
+    bb.events.on(event, ({ thread: { id } }) => {
+      if (active?.threadId === id) active = undefined;
+    });
+  }
 }
 
 export function observeCompactions(bb: BbPluginApi, db: Database) {

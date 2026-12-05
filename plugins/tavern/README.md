@@ -33,7 +33,7 @@ Tavern installs its Pi guard on bb's main host by itself.
 ## Your first quest
 
 1. Start the home Keeper once: `bb tavern home start --project <project-id>`. Run `bb tavern home` to find its thread.
-2. Give it a goal in its thread. It starts a quest with its own Keeper. You can also start one yourself with `bb tavern start "Fix the flaky sync test" --project <project-id>`.
+2. Give it a goal in its thread. It starts a quest with its own Keeper. You can also start one yourself from the new-thread Send menu with **Start as a Tavern quest**, or run `bb tavern start "Fix the flaky sync test" --project <project-id>`.
 3. Talk to the quest's Keeper in its thread. It edits the plan, hires workers and folds their reports.
 4. Open **Tavern → Needs you** to answer asks from all your quests. The first answer wins.
 5. Open a quest from Tavern's sidebar to see its goal, steps and current Keeper. The [surface guide](docs/surfaces.md) explains the thread icons. The CLI equivalent is `bb tavern status`, and Command-Shift-L still opens any thread's journal.

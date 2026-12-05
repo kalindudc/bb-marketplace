@@ -2,9 +2,13 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, expect, it } from "vitest";
 import { registerTavern } from "../../server.ts";
+import { wakeEventBytes } from "../../src/agents/wake.ts";
 import type { QuestId } from "../../src/core/ids.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { resolveThreadIdentity } from "../../src/server/identity.ts";
+import { createStandingAccess } from "../../src/server/live-standing.ts";
+import { sweepOutbox } from "../../src/server/outbox.ts";
+import { setQuestHold } from "../../src/store/pause.ts";
 import { enqueueWake, readDelivery } from "../../src/store/outbox.ts";
 import { readHistory } from "../../src/store/history.ts";
 import { insertAsk } from "../../src/store/asks.ts";
@@ -74,8 +78,96 @@ function setup() {
     await response();
     return response;
   };
-  return { db, harness, start, call, rpc, reload, threads, spawnInputs, sweepUntil, answer, beforeFirstTurn: (fn: () => void) => { atGuard = fn; } };
+  return { db, bb, harness, start, call, rpc, reload, threads, spawnInputs, sweepUntil, answer, beforeFirstTurn: (fn: () => void) => { atGuard = fn; } };
 }
+
+it("shows outside starts on home's next turn and folds them only into a pending home wake", async () => {
+  const { bb, db, harness, rpc, start, call, threads } = setup();
+  const home = (await start()).keeper.threadId;
+  const homeThread = threads.get(home)!;
+  const active = () => harness.behavior.emitThreadEvent("thread.active", { thread: homeThread });
+  const idle = () => harness.behavior.emitThreadEvent("thread.idle", { thread: homeThread, lastAssistantText: "Ready" });
+  const standing = async (threadId = home) => (await rpc("standing.get", {
+    threadId, token: await createStandingAccess(bb.storage.kv).token(threadId),
+  }) as { text: string }).text;
+  const outbox = async () => {
+    const packets: string[] = [];
+    await sweepOutbox(db, async ({ input }) => {
+      if (input[0]?.type === "text") packets.push(input[0].text);
+      return { ok: true, delivery: "sent", messageSequence: 1 };
+    }, TAVERN);
+    return packets;
+  };
+  await active();
+  await idle();
+  await call(home, "start", { goal: "Home's own quest" });
+  expect((await harness.behavior.runCli(["start", "CLI starts this quest", "--project", "proj_sample"])).exitCode).toBe(0);
+  const client = await rpc("quest.start", { goal: "Client starts this quest", projectId: "proj_sample" }) as { quest: { questId: QuestId } };
+  setQuestHold(db, client.quest.questId, true);
+  const composer = makeThreadResponse({ id: "thr_composer", providerId: "pi", projectId: "proj_sample", status: "pending" });
+  const dispatch = harness.inspection.registrations.hooks["message.dispatch"]!;
+  expect(await dispatch(makeMessageDispatchHookContext({
+    thread: composer, input: { text: "Composer starts this quest\nMore detail." },
+    attempt: "start-turn", requestedExecution: { providerId: "pi" }, initiator: "user",
+    origin: "app", originPluginId: null, senderThreadId: null,
+    experimental_submission: { pluginId: TAVERN.pluginId, data: { action: "start-quest" } },
+  }))).toEqual({ action: "proceed" });
+  expect(listQuests(db)[0]).toMatchObject({ mandate: "Composer starts this quest\nMore detail.", name: "Composer starts this quest" });
+  expect(await outbox()).toEqual([]);
+
+  const homeQuest = listQuests(db).find(row => row.kind === "home")!;
+  const fullEvent = "x".repeat(wakeEventBytes(TAVERN, homeQuest.questId, 2_000));
+  enqueueWake(db, { id: "full", questId: homeQuest.questId, kind: "tell", event: fullEvent }, 1);
+  enqueueWake(db, { id: "fixture", questId: homeQuest.questId, kind: "tell", event: "Existing update" }, 1);
+  enqueueWake(db, { id: "second", questId: homeQuest.questId, kind: "tell", event: "Second update" }, 1);
+  const packets = await outbox();
+  expect(packets).toHaveLength(3);
+  expect(packets[0].endsWith(fullEvent)).toBe(true);
+  expect(packets[1]).toContain("Existing update\nquest-started: 3 quests");
+  expect(packets[2]).not.toContain("quest-started");
+  expect(await outbox()).toEqual([]);
+
+  await active();
+  const block = await standing();
+  expect(block).toContain("Open quests: 4 (3 unpaused, 1 paused)");
+  expect(block).toMatch(/CLI starts this quest.*Keeper .*started by the user/);
+  expect(block).toMatch(/Client starts this quest.*Keeper .*started by the user/);
+  expect(block).toMatch(/Composer starts this quest.*Keeper .*started by the user/);
+  expect(block).not.toContain("Home's own quest");
+  expect(await standing(composer.id)).not.toContain("Open quests:");
+  await harness.behavior.emitThreadEvent("thread.failed", { thread: homeThread, error: "Temporary failure" });
+  await active();
+  expect(await standing()).toContain("Composer starts this quest");
+  await rpc("quest.start", { goal: "Starts during the turn", projectId: "proj_sample" });
+  await idle();
+  await active();
+  expect(await standing()).not.toContain("Composer starts this quest");
+  expect(await standing()).toContain("Starts during the turn");
+  await idle();
+  expect(await standing()).not.toContain("Starts during the turn");
+});
+
+it("routes a goal to the available home Keeper, and otherwise refuses", async () => {
+  const { harness, start, rpc, threads } = setup();
+  await expect(rpc("home.sendGoal", { goal: "One goal" })).rejects.toThrow(/Start the home Keeper/);
+  const { keeper } = await start();
+  const sent: object[] = [];
+  harness.sdk.stub("threads.send", async input => {
+    sent.push(input);
+    return { ok: true, delivery: "sent", messageSequence: 1 };
+  });
+  await expect(rpc("home.sendGoal", { goal: " " })).rejects.toThrow();
+  await expect(rpc("home.sendGoal", { goal: "One goal" }, { experimental_caller: { kind: "plugin", pluginId: "other" } }))
+    .rejects.toMatchObject({ code: "forbidden" });
+  const thread = threads.get(keeper.threadId)!;
+  threads.set(keeper.threadId, { ...thread, archivedAt: 1 });
+  await expect(rpc("home.sendGoal", { goal: "One goal" })).rejects.toThrow(/unavailable/);
+  threads.set(keeper.threadId, thread);
+  expect(sent).toEqual([]);
+  await rpc("home.sendGoal", { goal: "One goal\nMore detail." });
+  expect(sent).toEqual([{ threadId: keeper.threadId, mode: "queue-if-active",
+    input: [{ type: "text", text: "One goal\nMore detail.", mentions: [] }] }]);
+});
 
 it("binds one home before its first turn and limits its tools and instructions to orchestration", async () => {
   const { db, start, call, harness, beforeFirstTurn, threads } = setup();

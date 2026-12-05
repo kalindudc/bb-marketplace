@@ -1,8 +1,8 @@
 # The home Keeper
 
-Run `bb tavern home start --project <project-id>` once from your terminal. This starts a Pi thread using your Keeper model and reasoning settings. Run `bb tavern home` to find it. Give it a goal in that thread. You can still start a quest directly with `bb tavern start`.
+Run `bb tavern home start --project <project-id>` once from your terminal. This starts a Pi thread using your Keeper model and reasoning settings. Run `bb tavern home` to find it. Give it a goal in that thread, from the Home Keeper page, or with **Send to the home Keeper** in the new-thread composer's Send menu. The menu action sends text, not attachments or mentions. To start your own quest instead, choose **Start as a Tavern quest** or run `bb tavern start`.
 
-The home Keeper checks quest standings and outpost charters. It can send work to an existing Keeper or start a new quest without asking you. An outpost covers ongoing work and has no finish line. For a new outpost, the home Keeper shows you a proposal. Choose **Open it** to start the outpost with that charter. Declining or answering in your own words does not open it.
+The home Keeper checks quest standings and outpost charters. Its live standing shows how many open quests are paused or unpaused, and lists recent quests that you started since its last turn. These starts never wake home on their own. A notice can ride along on an existing wake if it fits. It can send work to an existing Keeper or start a new quest without asking you. An outpost covers ongoing work and has no finish line. For a new outpost, the home Keeper shows you a proposal. Choose **Open it** to start the outpost with that charter. Declining or answering in your own words does not open it.
 
 The home ledger lists waiting [ravens](ravens.md). A raven is an unverified lead. The home Keeper can route it to an existing quest or start a new quest from its ID. Starting from its ID keeps plain asks in the raven’s chat thread when a reply adapter is configured.
 

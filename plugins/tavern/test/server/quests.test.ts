@@ -183,6 +183,27 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
   }
 });
 
+it("rejects an explicit composer start without a goal or project, on non-Pi, or from an agent", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const dispatch = harness.inspection.registrations.hooks["message.dispatch"]!;
+    const make = (overrides: Parameters<typeof makeMessageDispatchHookContext>[0] = {}) => dispatch(makeMessageDispatchHookContext({
+      thread: { ...keeper, status: "pending" }, requestedExecution: { providerId: "pi" },
+      input: { text: "Choose a goal" }, attempt: "start-turn", origin: "app",
+      initiator: "user", senderThreadId: null,
+      experimental_submission: { pluginId: TAVERN.pluginId, data: { action: "start-quest" } }, ...overrides,
+    }));
+    expect(await make({ input: { text: " " } })).toMatchObject({ action: "reject", message: expect.stringMatching(/Write a goal/) });
+    expect(await make({ project: { kind: "personal" } })).toMatchObject({ action: "reject", message: expect.stringMatching(/Pick a project/) });
+    expect(await make({ requestedExecution: { providerId: "other" } })).toMatchObject({ action: "reject", message: expect.stringMatching(/Pi/) });
+    expect(await make({ initiator: "agent", senderThreadId: "thr_other" })).toMatchObject({ action: "reject" });
+    expect(resolveThreadIdentity(db, keeper.id)).toBeUndefined();
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
 it("adopts only a new user-started Pi thread when the default job is Keeper", async () => {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
   const db = registerTavern(bb, TAVERN);

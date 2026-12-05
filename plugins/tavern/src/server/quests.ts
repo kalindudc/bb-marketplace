@@ -135,6 +135,19 @@ export function createQuestService(
 
   function bindFirstTurn(context: MessageDispatchHookContext) {
     const { thread, experimental_submission: submission } = context;
+    const data = submission?.pluginId === identity.pluginId ? submission.data : null;
+    if (data && typeof data === "object" && !Array.isArray(data) && data.action === "start-quest") {
+      const reject = (message: string) => ({ action: "reject" as const, message });
+      if (context.attempt !== "start-turn" || thread.status !== "pending" || thread.parentThreadId !== null ||
+          context.initiator !== "user" || context.senderThreadId !== null || context.origin !== "app" ||
+          resolveThreadIdentity(db, thread.id)) return reject("Start the quest from a new thread.");
+      if (!thread.projectId || context.project.kind === "personal") return reject("Pick a project first.");
+      if (thread.providerId !== "pi" || context.requestedExecution.providerId !== "pi") return reject("Select Pi to start the quest.");
+      const goal = context.input.text.trim();
+      if (!goal) return reject("Write a goal first.");
+      bind(thread.id, thread.projectId, goal, undefined);
+      return;
+    }
     if (thread.originPluginId !== identity.pluginId || resolveThreadIdentity(db, thread.id)) return;
     const pending = submission?.pluginId === identity.pluginId && typeof submission.data === "string"
       ? starting.get(submission.data) : undefined;

@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Start a Tavern quest or send a goal to the home Keeper from bb's new-thread Send menu. Home sees quests started elsewhere on its next turn without a separate wake.
 - Tavern watches registered pull requests and deployments without an agent turn. The owner gets one wake for a burst of new feedback, and the Keeper hears when a pull request is approved and mergeable. Pause holds the wakes, and review text never grants approval.
 - Track pull requests and deploys by dependency, and see the journals and verified evidence behind quest progress. Tavern records review replies, resolves and re-review requests on its verified PRs, but holds merges. The Keeper asks before closing or dropping a quest unless you set a matching auto-close condition.
 - Tavern opens to the Common room, with one decision queue, quest trails and links to the current Keepers. The Home Keeper space shows intake and routes new goals to its chat. Catch up in Since you looked, or open a quest’s Details to search its ledger and see workers, rules, notes and former Keepers. Not now folds an ask without answering it.

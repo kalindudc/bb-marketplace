@@ -133,6 +133,7 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
 export const homeRpc = defineRpcContract({
     "home.start": { input: z.strictObject({ projectId: z.string().trim().min(1) }), output: z.object(started) },
     "home.status": { input: z.strictObject({}), output: started.keeper.extend({ failed: z.boolean() }).nullable() },
+    "home.sendGoal": { input: z.strictObject({ goal: z.string().trim().min(1) }), output: z.null() },
 });
 
 export function registerHomeRpc(bb: BbPluginApi, home: Home) {
@@ -144,6 +145,19 @@ export function registerHomeRpc(bb: BbPluginApi, home: Home) {
       return home.start(projectId);
     },
     "home.status": () => home.status(),
+    "home.sendGoal": async ({ goal }, { experimental_caller }) => {
+      if (experimental_caller.kind !== "client") throw new experimental_PluginRpcRefusal({
+        code: "forbidden", message: "Use the Tavern client to send a goal to home.",
+      });
+      const keeper = await home.status();
+      if (!keeper) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Start the home Keeper first." });
+      if (keeper.failed || !home.isCurrent(keeper.threadId)) throw new experimental_PluginRpcRefusal({
+        code: "conflict", message: "The home Keeper is unavailable. Open the Home Keeper page to check its status.",
+      });
+      await bb.sdk.threads.send({ threadId: keeper.threadId, mode: "queue-if-active",
+        input: [{ type: "text", text: goal, mentions: [] }] });
+      return null;
+    },
   });
 }
 

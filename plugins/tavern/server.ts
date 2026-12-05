@@ -18,7 +18,7 @@ import { createRavens } from "./src/server/ravens/reader.ts";
 import { ravenCommandKeys, ravenPins } from "./src/server/ravens/pins.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
-import { observeAssistantText, observeCompactions, observeFailures } from "./src/server/events.ts";
+import { observeAssistantText, observeCompactions, observeFailures, observeHomeQuestStarts } from "./src/server/events.ts";
 import { createVerdicts } from "./src/server/verdicts.ts";
 import { observeWorkerTurns, recoverWorkerIdle, sweepLongWorkers } from "./src/server/worker-events.ts";
 import { workerInstructions } from "./src/server/worker-instructions.ts";
@@ -117,6 +117,7 @@ export function registerTavern(
   const workerStanding = standingForWorkerWake(bb, db, standing);
   registerStandingRpc(bb, standing, standingAccess);
   observeCompactions(bb, db);
+  observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
@@ -202,10 +203,10 @@ export function registerTavern(
       return await decide(context);
     } catch (error) {
       bb.log.error(`Tavern dispatch hook failed: ${String(error)}`);
-      // bb fails the message when a hook throws, so only a thread Tavern manages may be stopped by Tavern's own error.
+      // Leave unrelated threads alone, but don't let an attempted Tavern start run unguarded.
       let managed = false;
       try { managed = resolveThreadIdentity(db, context.thread.id) !== undefined; } catch { /* unknown counts as unmanaged */ }
-      if (managed || context.thread.originPluginId === identity.pluginId) throw error;
+      if (managed || context.thread.originPluginId === identity.pluginId || context.experimental_submission?.pluginId === identity.pluginId) throw error;
       return { action: "proceed" as const };
     }
   });

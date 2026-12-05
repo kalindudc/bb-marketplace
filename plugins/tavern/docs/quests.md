@@ -9,13 +9,15 @@
 
 *How a quest works*
 
+In bb's new-thread composer, pick a project, write the goal and choose **Start as a Tavern quest** from the Send menu. Tavern switches the composer to Pi and makes that thread the quest's Keeper. The quest gets a short name from the goal; you can rename it from the quest page. Choose **Send to the home Keeper** instead if you want home to route the goal. Workers are hired by their Keeper, not started from the composer.
+
 Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. Add `--name "Short name"` for the name shown in compact lists. Use plain words, at most 32 characters. Tavern otherwise takes up to 28 characters from the start of the title, which still shows the first line of the goal. In a project context the project flag can be omitted. To give a non-running Pi thread a quest, use `--thread <thread-id>` instead. Tavern will not adopt a thread that already has a role on a quest. In Settings, **Default job for a new thread** can give a new Pi thread its own quest on your first message. The default is None.
 
 The [home Keeper](home.md) can also start quests and propose outposts.
 
 Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement inherits the quest's name.
 
-The **Keeper model** and **Keeper reasoning** [settings](settings.md) control new Keeper threads. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
+The **Keeper model** and **Keeper reasoning** [settings](settings.md) control threads Tavern creates. When you start a quest from the composer, bb uses the Pi model and reasoning selected there. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
 
 The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger has the plan, asks, held acts, workers, verdicts, recent history, wakes, [work items and progress](work.md). The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It requests close with a summary, a verified verdict or merged or deployed work item for each done-when, and any unfinished work. Unverified claims are shown as "not met".
 

@@ -8,6 +8,7 @@ import { renderStanding, type Standing } from "../core/live-standing.ts";
 import { grantDirectory, grantUsed, guardFenced } from "../guard/grants-file.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
+import { homeQuestStanding } from "../store/home-quests.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readStandingAsks } from "../store/ledger.ts";
 import { readPlan } from "../store/plans.ts";
@@ -79,6 +80,7 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
     });
     return renderStanding({ questId, goal: quest.mandate, ledger: `${identity.toolPrefix}ledger`, grant: `${identity.toolPrefix}grant`,
       plan: readPlan(db, questId), ...readStandingAsks(db, questId, isKeeper), held,
+      ...(isKeeper && quest.kind === "home" && { home: homeQuestStanding(db, questId) }),
       ...(isKeeper ? {} : { worker: { brief: workerBrief(db, threadId)!, keeper: keeper.threadId } }),
       now: entries.find(({ status }) => status === "doing" || status === "blocked"),
       next: entries.find(({ status }) => status === "todo"),

@@ -18,12 +18,24 @@ const fixture = (text: string): Standing => ({
 
 it.each([
   ["Keeper", AGENT_BUDGET.roles.questKeeper.standing],
+  ["home Keeper", AGENT_BUDGET.roles.homeKeeper.standing],
   ["worker", AGENT_BUDGET.roles.smith.standing],
 ] as const)("keeps the maximum-load %s block within %i UTF-8 bytes", (name, ceiling) => {
   const data = fixture("🧭".repeat(700));
   if (name === "worker") data.worker = { brief: data.goal, keeper: "thr_fixture" };
+  if (name === "home Keeper") data.home = {
+    unpaused: 500, paused: 400,
+    started: Array.from({ length: 50 }, (_, i) => ({
+      questId: `qst_${i}`, name: data.goal, keeper: "Wren", threadId: "thr_started",
+    })),
+  };
   const text = renderStanding(data);
-  expect(ceiling).toBe(name === "Keeper" ? 2_600 : 1_400);
+  expect(ceiling).toBe(name === "worker" ? 1_400 : 2_600);
+  if (data.home) {
+    expect(text).toContain("Open quests: 900 (500 unpaused, 400 paused)");
+    expect(text).toContain("Keeper Wren (thr_started), started by the user");
+    expect(text).toContain("More in the ledger");
+  }
   expect(text).toMatch(/Now: \[000002\] doing: .*\nNext: \[000003\]/);
   expect(text).toContain("held-0");
   expect(text).toContain("\nNext wake: sample-wake (1970-01-01T00:01:00.000Z)\n");

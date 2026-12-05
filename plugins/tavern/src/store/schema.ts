@@ -442,4 +442,9 @@ export const MIGRATIONS = [
     at INTEGER NOT NULL
   );
   CREATE INDEX transcript_receipts_thread ON transcript_receipts(thread_id, message_id);`,
+  `CREATE TABLE home_quest_visibility (
+    quest_id TEXT PRIMARY KEY NOT NULL REFERENCES quests(quest_id),
+    seen_through INTEGER NOT NULL DEFAULT 0,
+    noted_through INTEGER NOT NULL DEFAULT 0
+  );`,
 ] as const;

@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { ravenRpc } from "./src/core/raven-rpc.ts";
 import { ASK_DIRECTIVE } from "./src/core/ask.ts";
 import { journalRpc } from "./src/server/journal-rpc.ts";
+import { homeRpc } from "./src/server/rpc.ts";
 import { AskDirectiveCard } from "./src/ui/ask-card.tsx";
 import { KeeperBanner, ThreadDecisionBanner } from "./src/ui/thread/ask-pointer.tsx";
 import { askTab } from "./src/ui/thread/ask-tab.tsx";
+import { registerNewQuest } from "./src/ui/thread/new-quest.ts";
 import { ThreadProvenance } from "./src/ui/thread/provenance.tsx";
 import { QuestSegment, QuestSegmentDetails, useQuestSegmentVisible } from "./src/ui/thread/quest-segment.tsx";
 import { questTab } from "./src/ui/thread/quest-tab.tsx";
@@ -20,10 +22,12 @@ import "./src/ui/kit/components.css";
 
 export default definePluginApp((app) => {
   let journalClient: PluginRpcClient<typeof journalRpc> | null = null;
+  let homeClient: PluginRpcClient<typeof homeRpc> | null = null;
   let ravenClient: PluginRpcClient<typeof ravenRpc> | null = null;
   let reportRaven: ((status: string) => void) | undefined;
   function JournalClient() {
     const rpc = useRpc<typeof journalRpc>();
+    const home = useRpc<typeof homeRpc>();
     const raven = useRpc<typeof ravenRpc>();
     const [status, setStatus] = useState("");
     useEffect(() => { journalClient = rpc; return () => { journalClient = null; }; }, [rpc]);
@@ -32,6 +36,7 @@ export default definePluginApp((app) => {
       reportRaven = setStatus;
       return () => { ravenClient = null; reportRaven = undefined; };
     }, [raven]);
+    useEffect(() => { homeClient = home; return () => { homeClient = null; }; }, [home]);
     return status && <div className="tavern-raven-notice">
       <span role="status">{status}</span>
       <button type="button" onClick={() => setStatus("")}>Dismiss</button>
@@ -101,5 +106,9 @@ export default definePluginApp((app) => {
         composer.replace(draft => draft.text.trim() === text ? { ...draft, text: "", mentions: [] } : draft);
       },
     }],
+  });
+  registerNewQuest(app, goal => {
+    if (!homeClient) throw new Error("Tavern is still loading. Try again.");
+    return homeClient.call("home.sendGoal", { goal });
   });
 });

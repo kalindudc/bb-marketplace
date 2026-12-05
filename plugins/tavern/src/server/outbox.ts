@@ -5,11 +5,12 @@ import { DEFAULT_WAKE_BYTES, formatWakePacket, wakeEventBytes } from "../agents/
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
+import { markHomeQuestStarts, unnotedQuestStarts } from "../store/home-quests.ts";
 import { dueDeliveries, readDelivery, reportDeliveryNames } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
 import { finishScheduledWake, tickDeadline } from "../store/wakes.ts";
-import { readQuest } from "../store/quests.ts";
+import { readHome, readQuest } from "../store/quests.ts";
 import { readWork } from "../store/work.ts";
 import { memberFailed } from "./wakes.ts";
 import { ravenWakeMessage } from "./ravens/turns.ts";
@@ -43,6 +44,7 @@ export async function sweepOutbox(
   forgeWorkerLive?: (threadId: ThreadId, signal?: AbortSignal) => Promise<boolean>,
   receiptChanged?: (threadId: ThreadId) => void,
 ): Promise<void> {
+  const home = readHome(db)?.questId;
   async function deliver(id: string) {
     let row = readDelivery(db, id);
     if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
@@ -88,6 +90,7 @@ export async function sweepOutbox(
     let packet: string;
     let sent: Awaited<ReturnType<Send>>;
     let sentAt: number;
+    let homeNoteThrough: number | undefined;
     try {
       if (!threadId) throw new Error("Keeper slot has no holder");
       if (row.kind === "tell" && row.threadId !== null && Buffer.byteLength(event) > wakeEventBytes(identity, row.questId, wakeBytes)) {
@@ -97,9 +100,20 @@ export async function sweepOutbox(
       const deadline = memberWake ? tickDeadline(db, id) : undefined;
       if (deadline !== undefined && (now() > deadline || (readyForTick && !await readyForTick(threadId, signal)) || now() > deadline)) return;
       if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId) || wakeHeld()) return;
+      packet = event;
+      if (row.kind !== "ask-refusal") {
+        let payload = ravenWakeMessage(db, row, event);
+        if (home === row.questId && readSlot(db, row.questId)?.threadId === threadId) {
+          const { count, through } = unnotedQuestStarts(db, row.questId);
+          const note = `\nquest-started: ${count} ${count === 1 ? "quest" : "quests"} started outside home.`;
+          if (count && Buffer.byteLength(payload + note) <= wakeEventBytes(identity, row.questId, wakeBytes)) {
+            payload += note;
+            homeNoteThrough = through;
+          }
+        }
+        packet = formatWakePacket(identity, row.questId, payload, wakeBytes, standing);
+      }
       sentAt = now();
-      packet = row.kind === "ask-refusal" ? event
-        : formatWakePacket(identity, row.questId, ravenWakeMessage(db, row, event), wakeBytes, standing);
       sent = await send({
         threadId, mode: "queue-if-active",
         input: [{ type: "text", text: packet, mentions: [] }],
@@ -133,6 +147,7 @@ export async function sweepOutbox(
       if (label) recordReceipt(db, { key: `delivery:${id}`, threadId, label, at: sentAt, packet,
         seq: sent.delivery === "sent" ? sent.messageSequence : null });
       if (memberWake) finishScheduledWake(db, id, true, now());
+      if (homeNoteThrough !== undefined) markHomeQuestStarts(db, row.questId, "noted_through", homeNoteThrough);
       if (quiet.length) {
         const clear = db.prepare("UPDATE worker_activity SET quiet_at = NULL WHERE thread_id = ? AND quiet_at = ?");
         for (const { threadId, at } of quiet) clear.run(threadId, at);
