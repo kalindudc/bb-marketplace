@@ -5,11 +5,14 @@ import type { Database } from "../store/db.ts";
 
 const fingerprint = (text: string) => createHash("sha256").update(text.trim()).digest("hex");
 
-type Write = Omit<TranscriptReceipt, "messageId" | "key"> & { key: string; threadId: string; messageId?: string; seq?: number | null; packet?: string };
-export function recordReceipt(db: Database, { key, threadId, messageId, seq, packet, label, at }: Write) {
+const hidden = "agent-only:";
+type Write = Omit<TranscriptReceipt, "messageId" | "key"> & {
+  key: string; threadId: string; messageId?: string; seq?: number | null; packet?: string; agentOnly?: boolean;
+};
+export function recordReceipt(db: Database, { key, threadId, messageId, seq, packet, label, at, agentOnly }: Write) {
   return db.prepare(`INSERT INTO transcript_receipts (id, thread_id, message_id, message_seq, packet_hash, label, at)
     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`).run(key, threadId, messageId ?? null, seq ?? null,
-      packet === undefined ? null : fingerprint(packet), label, at).changes === 1;
+      packet === undefined || agentOnly && seq != null ? null : (agentOnly ? hidden : "") + fingerprint(packet), label, at).changes === 1;
 }
 
 export function readReceipts(db: Database, threadId: string) {
@@ -43,7 +46,9 @@ const unresolved = (db: Database, threadId: string) => db.prepare<[string], { id
 
 export function observeReceiptTurns(bb: BbPluginApi, db: Database) {
   bb.events.on("thread.idle", ({ thread }) => {
-    if (unresolved(db, thread.id).length) bb.rpc.experimental_invalidate([transcriptTag(thread.id)]);
+    if (unresolved(db, thread.id).some(row => row.hash !== null || !row.id.startsWith("delivery:"))) {
+      bb.rpc.experimental_invalidate([transcriptTag(thread.id)]);
+    }
   });
 }
 
@@ -51,9 +56,21 @@ export async function resolveDeliveryReceipts(bb: BbPluginApi, db: Database, thr
   const rows = unresolved(db, threadId).flatMap(row => row.hash ? [{ ...row, hash: row.hash }] : []);
   if (!rows.length) return;
   const save = db.prepare("UPDATE transcript_receipts SET message_id = ?, message_seq = ? WHERE id = ? AND message_id IS NULL");
-  const pending = new Map<string, (typeof rows)[number] | null>();
-  for (const row of rows) if (row.seq === null) pending.set(row.hash, pending.has(row.hash) ? null : row);
+  const saveHidden = db.prepare("UPDATE transcript_receipts SET message_seq = ?, packet_hash = NULL WHERE id = ? AND message_seq IS NULL");
+  const pending = new Map<string, (typeof rows)[number][]>();
+  for (const row of rows) if (row.seq === null) {
+    const group = pending.get(row.hash);
+    if (group) group.push(row);
+    else pending.set(row.hash, [row]);
+  }
   const matches = new Map<string, number | null>();
+  function match(hash: string, event: { seq: number; createdAt: number }) {
+    const group = pending.get(hash);
+    if (!group || group.length > 1 && (!hash.startsWith(hidden) || group.some(row => row.at !== group[0].at))) return;
+    for (const row of group) if (event.createdAt >= row.at) {
+      matches.set(row.id, matches.has(row.id) ? null : event.seq);
+    }
+  }
   try {
     if (pending.size) {
       const floor = rows.reduce((oldest, row) => Math.min(oldest, row.at), Infinity);
@@ -62,10 +79,14 @@ export async function resolveDeliveryReceipts(bb: BbPluginApi, db: Database, thr
         const events = await bb.sdk.threads.events.list({ threadId, beforeSeq, order: "desc", types: ["client/turn/requested"] });
         for (const event of events) {
           if (event.type !== "client/turn/requested" || event.createdAt < floor) continue;
-          for (const block of event.data.input) {
-            if (block.type !== "text") continue;
-            const row = pending.get(fingerprint(block.text));
-            if (row && event.createdAt >= row.at) matches.set(row.id, matches.has(row.id) ? null : event.seq);
+          for (const group of event.data.inputGroups ?? [event.data.input]) {
+            if (group.length && group.every(block => block.type === "text" && block.visibility === "agent-only")) {
+              match(hidden + fingerprint(group.map(block => block.type === "text" ? block.text : "").join("\n\n")), event);
+            } else {
+              for (const block of group) if (block.type === "text" && block.visibility !== "agent-only") {
+                match(fingerprint(block.text), event);
+              }
+            }
           }
         }
         const last = events.at(-1);
@@ -76,6 +97,10 @@ export async function resolveDeliveryReceipts(bb: BbPluginApi, db: Database, thr
     for (const row of rows) {
       const seq = row.seq ?? matches.get(row.id);
       if (seq == null) continue;
+      if (row.hash.startsWith(hidden)) {
+        saveHidden.run(seq, row.id);
+        continue;
+      }
       try {
         const { message, after } = await bb.sdk.threads.message({ threadId, seq, after: 20 });
         const found = [message, ...after].filter(message => message.role === "user" && message.messageSeq === seq && fingerprint(message.text) === row.hash);

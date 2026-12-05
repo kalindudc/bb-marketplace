@@ -32,8 +32,8 @@ const sweep = () => sweepOutbox(db, f.bb.sdk.threads.send, TAVERN);
 it("reports a client validation failure without an answer reaching Tavern and coalesces concurrent repeats", async () => {
   const card = await setting();
   await Promise.all([report(card.id), report(card.id)]);
-  expect(sends()).toEqual([{ threadId: requester, mode: "queue-if-active", input: [{
-    type: "text", mentions: [], text: `Your settings card ${card.id} (alwaysAsk): the user's Apply changes failed: Invalid RPC input Try again. Nothing was applied; the card is still pending.`,
+  expect(sends()).toEqual([{ threadId: requester, mode: "steer-if-active", input: [{
+    type: "text", mentions: [], visibility: "agent-only", text: `Your settings card ${card.id} (alwaysAsk): the user's Apply changes failed: Invalid RPC input Try again. Nothing was applied; the card is still pending.`,
   }] }]);
   expect(await call("settings.pending", {})).toMatchObject([card]);
   expect(JSON.parse((await cli(["get", "alwaysAsk"])).stdout!)).not.toBe("merge");
@@ -125,7 +125,7 @@ it("notifies a non-member of a settings apply, decline and stale answer without 
     `The user declined your settings card ${declined.id}: alwaysAsk. Nothing was applied.`,
     `The user's Apply changes for your settings card ${stale.id} (alwaysAsk) failed: ${refusal} The card is no longer pending.`,
     `The user applied your settings card ${applied.id}: alwaysAsk.`,
-  ].map(text => ({ threadId: requester, mode: "queue-if-active", input: [{ type: "text", text, mentions: [] }] })));
+  ].map(text => ({ threadId: requester, mode: "steer-if-active", input: [{ type: "text", text, mentions: [], visibility: "agent-only" }] })));
   expect(JSON.parse((await cli(["get", "alwaysAsk"])).stdout!)).toBe("merge");
 });
 
@@ -136,8 +136,8 @@ it("notifies the acting setup thread once on a decline, even without a quest", a
   const input = { id, threadId: requester, approve: false };
   await expect(call("setup.answerHold", input)).resolves.toEqual({ approved: false });
   await expect(call("setup.answerHold", input)).rejects.toThrow(/no longer open/);
-  expect(sends()).toEqual([{ threadId: requester, mode: "queue-if-active", input: [{
-    type: "text", mentions: [], text: `The user declined your setup hold ${id}. Leave the original act stopped.`,
+  expect(sends()).toEqual([{ threadId: requester, mode: "steer-if-active", input: [{
+    type: "text", mentions: [], visibility: "agent-only", text: `The user declined your setup hold ${id}. Leave the original act stopped.`,
   }] }]);
 });
 

@@ -1,6 +1,6 @@
 # Wakes and ticks
 
-A Keeper, home Keeper or worker can use `tavern_wake` to leave itself a reminder without starting an external timer. Tavern delivers it as a plugin message through the quest outbox. A wake is your own note. It does not approve an act or grant new permissions.
+A Keeper, home Keeper or worker can use `tavern_wake` to leave itself a reminder without starting an external timer. Tavern delivers it through the quest outbox as an update only the agent can see. A wake is your own note. It does not approve an act or grant new permissions.
 
 ## Schedule a wake
 
@@ -19,11 +19,13 @@ The condition interface also accepts `{"kind":"work-item","is":"merged","item":"
 
 ## How delivery works
 
+Tavern sends its own updates silently. A delivery joins the current turn when the agent is working, or starts a turn from idle. If bb is waiting for you to answer an interaction, the delivery waits too. Updates due together for one thread go in order in one message, unless they exceed the configured wake packet limit. Each row keeps its delivery receipt. Remote workers still get one copy of their separately budgeted standing snapshot.
+
 Wakes survive a restart. A Keeper's schedule belongs to the quest's slot, so a new holder picks it up; a worker's schedule belongs to its own thread. Releasing or finally failing a worker cancels its wakes. Closing a quest or retiring an outpost cancels all its wakes. A failed Keeper's pending wakes wait for a replacement or recovery unless their tick deadlines pass.
 
 Pause all and per-quest Pause hold delivery. On Resume, Tavern sends at most one overdue tick per schedule rather than replaying every missed interval. A tick waits for the previous delivery and for the member to be idle. Its next interval starts after delivery, and only deliveries count against `count`. A tick that misses its deadline expires; one-time and condition wakes that fall due during a pause are delivered on Resume. If a target thread is archived, deleted or gone, Tavern holds the delivery and records why in the quest history. The quest's current Keeper, if archived, shows **Keeper archived**. A replacement Keeper picks up held deliveries. Closing or dropping the quest cancels its waiting deliveries. Other failures retry with increasing delays up to **Delivery retry ceiling (minutes)** in Events settings, initially 30 minutes. On startup, Tavern checks old retries for unavailable targets without waiting for their next attempt.
 
-Once bb accepts a worker report or forge wake, Tavern drops the outbox copy of its message text. It keeps the delivery ID and receipt, and the report or observation stays in the ledger. Pending retries keep their text. Closed quests keep their history; separately, [journal undo](journal.md) keeps the last 50 changes per thread and drops them on archive. From the plugin directory, run `npm run test:load` to measure a three-week synthetic workload against 50 MB, including SQLite's write-ahead log and shared-memory file before vacuuming.
+Once bb accepts a worker report or forge wake, Tavern drops the outbox copy of its message text. It keeps the delivery ID and receipt, and the report or observation stays in the ledger. Open the quest’s history to see what happened when there is no chat bubble for the delivery. Pending retries keep their text. Closed quests keep their history; separately, [journal undo](journal.md) keeps the last 50 changes per thread and drops them on archive. From the plugin directory, run `npm run test:load` to measure a three-week synthetic workload against 50 MB, including SQLite's write-ahead log and shared-memory file before vacuuming.
 
 ## List or cancel
 

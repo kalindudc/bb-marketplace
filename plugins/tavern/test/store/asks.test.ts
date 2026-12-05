@@ -117,10 +117,10 @@ it("applies the timed default once after restart and voids it on answer, withdra
   asks.answer(answered.id, 1, { action: "option", option: 2 });
   asks.revise(keeper, revised.id, 1, "Different question.", draft);
   const restarted = f.create();
-  const sent: string[] = [];
+  const sent: Parameters<typeof f.host.bb.sdk.threads.send>[0][] = [];
   const send = async (input: Parameters<typeof f.host.bb.sdk.threads.send>[0]) => {
-    sent.push(JSON.stringify(input.input));
-    return {} as Awaited<ReturnType<typeof f.host.bb.sdk.threads.send>>;
+    sent.push(input);
+    return { ok: true, delivery: "sent", messageSequence: 1 } as const;
   };
   const sweep = () => sweepOutbox(f.db, send, TAVERN, () => 1100);
   f.time(1099);
@@ -139,5 +139,9 @@ it("applies the timed default once after restart and voids it on answer, withdra
   expect(restarted.get(withdrawn.id)?.answer).toBeNull();
   expect(restarted.get(answered.id)?.answer?.option).toBe(2);
   expect(restarted.get(revised.id)?.answer).toBeNull();
-  expect(sent).toHaveLength(2);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].input).toMatchObject([
+    { text: expect.stringContaining("Beta"), visibility: "agent-only" },
+    { text: expect.stringContaining("Alpha"), visibility: "agent-only" },
+  ]);
 });

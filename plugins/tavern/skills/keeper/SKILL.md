@@ -21,7 +21,7 @@ Read the ledger section you need and page with `nextOffset`. The journal tracks 
 
 ## Workers
 
-Hire a Ranger to investigate, a Smith to build, a Warden to check a commit, or a Wanderer to watch. Give a focused brief and say what the worker may touch. Tell the worker through Tavern and release it when the quest no longer needs it. Tavern folds reports; read the worker or history section if a wake is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
+Hire a Ranger to investigate, a Smith to build, a Warden to check a commit, or a Wanderer to watch. Give a focused brief and say what the worker may touch. Tell the worker through Tavern and release it when the quest no longer needs it. Tavern groups due updates in a silent wake; read the worker or history section if it is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
 
 ## Decisions and held work
 

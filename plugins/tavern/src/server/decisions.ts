@@ -9,6 +9,7 @@ import type { Database } from "../store/db.ts";
 import { readHeld } from "../store/held-acts.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readQuest } from "../store/quests.ts";
+import { sendAgentMessage } from "./agent-message.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { staleSettingsReason } from "./settings/store.ts";
 
@@ -60,7 +61,8 @@ export function registerDecisionNotices(bb: BbPluginApi, db: Database, settings:
   }
 
   async function send(threadId: string, text: string) {
-    await bb.sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text, mentions: [] }] });
+    await sendAgentMessage((input) => bb.sdk.threads.send(input), threadId, [text],
+      () => bb.log.warn(`Tavern is trying the queue for a decision notice to ${threadId} because bb refused to steer it.`));
   }
 
   async function outcome(id: string, threadId: string, text: string) {

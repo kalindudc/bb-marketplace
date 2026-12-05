@@ -46,6 +46,26 @@ it("binds both immediate and queued deliveries to realized message IDs using the
   ]);
 });
 
+it("records one realized sequence for all queued hidden receipts without looking for a visible anchor", async () => {
+  const packet = "First piece\n\nSecond piece";
+  for (const id of ["first", "second"]) {
+    recordReceipt(db, { key: "delivery:" + id, threadId: "thr_a", seq: null, label: id, at: 1, packet, agentOnly: true });
+  }
+  host.harness.sdk.stub("threads.events.list", async ({ beforeSeq }: { beforeSeq?: string }) => beforeSeq ? [] : [
+    { type: "client/turn/requested", seq: 11, createdAt: 5, data: {
+      input: [], inputGroups: [[
+        { type: "text", text: "First piece", visibility: "agent-only" },
+        { type: "text", text: "Second piece", visibility: "agent-only" },
+      ], [{ type: "text", text: "Visible text" }]],
+    } },
+  ]);
+  await resolveDeliveryReceipts(host.bb, db, "thr_a");
+  expect(db.prepare("SELECT message_id AS id, message_seq AS seq FROM transcript_receipts ORDER BY rowid").all())
+    .toEqual([{ id: null, seq: 11 }, { id: null, seq: 11 }]);
+  expect(readReceipts(db, "thr_a")).toEqual([]);
+  expect(host.harness.inspection.sdk.callsTo("threads.message")).toEqual([]);
+});
+
 it("labels a successful raven relay on the verified final message only", async () => {
   host.harness.sdk.stub("threads.timeline", async () => ({ rows: [
     { id: "echo", kind: "conversation", role: "user", text: "The exact reply", turnId: "t", sourceSeqEnd: 5 },

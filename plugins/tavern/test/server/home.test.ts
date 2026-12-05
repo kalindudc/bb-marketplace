@@ -130,9 +130,9 @@ it("shows outside starts on home's next turn and folds them only into a pending 
     threadId, token: await createStandingAccess(bb.storage.kv).token(threadId),
   }) as { text: string }).text;
   const outbox = async () => {
-    const packets: string[] = [];
+    const packets: string[][] = [];
     await sweepOutbox(db, async ({ input }) => {
-      if (input[0]?.type === "text") packets.push(input[0].text);
+      packets.push(input.flatMap(block => block.type === "text" ? [block.text] : []));
       return { ok: true, delivery: "sent", messageSequence: 1 };
     }, TAVERN);
     return packets;
@@ -160,10 +160,10 @@ it("shows outside starts on home's next turn and folds them only into a pending 
   enqueueWake(db, { id: "fixture", questId: homeQuest.questId, kind: "tell", event: "Existing update" }, 1);
   enqueueWake(db, { id: "second", questId: homeQuest.questId, kind: "tell", event: "Second update" }, 1);
   const packets = await outbox();
-  expect(packets).toHaveLength(3);
-  expect(packets[0].startsWith(fullEvent + "\n\n")).toBe(true);
-  expect(packets[1]).toContain("Existing update\nquest-started: 3 quests");
-  expect(packets[2]).not.toContain("quest-started");
+  expect(packets.map(parts => parts.length)).toEqual([1, 2]);
+  expect(packets[0][0].startsWith(fullEvent + "\n\n")).toBe(true);
+  expect(packets[1][0]).toContain("Existing update\nquest-started: 3 quests");
+  expect(packets[1][1]).not.toContain("quest-started");
   expect(await outbox()).toEqual([]);
 
   await active();
@@ -186,10 +186,11 @@ it("shows outside starts on home's next turn and folds them only into a pending 
   expect(await standing()).not.toContain("Starts during the turn");
 });
 
-it("routes a goal to the available home Keeper, and otherwise refuses", async () => {
+it.each([true, false])("keeps a typed Home goal visible and follows the Enter steering preference (%s)", async steerActiveThreadOnEnter => {
   const { harness, start, rpc, threads } = setup();
   await expect(rpc("home.sendGoal", { goal: "One goal" })).rejects.toThrow(/Start the home Keeper/);
   const { keeper } = await start();
+  harness.sdk.stub("system.config", async () => ({ generalSettings: { steerActiveThreadOnEnter } }));
   const sent: object[] = [];
   harness.sdk.stub("threads.send", async input => {
     sent.push(input);
@@ -204,7 +205,7 @@ it("routes a goal to the available home Keeper, and otherwise refuses", async ()
   threads.set(keeper.threadId, thread);
   expect(sent).toEqual([]);
   await rpc("home.sendGoal", { goal: "One goal\nMore detail." });
-  expect(sent).toEqual([{ threadId: keeper.threadId, mode: "queue-if-active",
+  expect(sent).toEqual([{ threadId: keeper.threadId, mode: steerActiveThreadOnEnter ? "steer-if-active" : "queue-if-active",
     input: [{ type: "text", text: "One goal\nMore detail.", mentions: [] }] }]);
 });
 

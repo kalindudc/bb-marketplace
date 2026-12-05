@@ -217,7 +217,7 @@ it("writes normalized conditions, folds untrusted text, and follows a released w
   replaceKeeper(f.db, f.questId, readSlot(f.db, f.questId)!.revision, "thr_next", "test", f.now());
   const send = vi.fn().mockResolvedValue({ ok: true, delivery: "sent", messageSequence: 1 });
   await sweepOutbox(f.db, send, TAVERN, f.now);
-  expect(send.mock.calls[0][0]).toMatchObject({ threadId: "thr_next", mode: "queue-if-active" });
+  expect(send.mock.calls[0][0]).toMatchObject({ threadId: "thr_next", mode: "steer-if-active" });
   expect(f.db.prepare("SELECT label FROM transcript_receipts WHERE thread_id = 'thr_next'").pluck().all())
     .toEqual([`Tavern delivered 2 forge events on W1 · review by @${"é".repeat(30)}… · unverified`]);
   expect(send.mock.calls[0][0].input[0].text).toContain("unverified");

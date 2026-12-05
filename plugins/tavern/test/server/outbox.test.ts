@@ -36,6 +36,48 @@ beforeEach(() => {
 });
 afterEach(() => host.harness.lifecycle.dispose());
 
+it.each(["sent", "queued"] as const)("sends one hidden burst with a receipt and history for each %s row", async delivery => {
+  if (delivery === "queued") send.mockResolvedValue({ ok: true, delivery, queuedMessage: makeQueueEntry() });
+  enqueue("first", { kind: "report", event: "The first result is ready." });
+  enqueue("second", { kind: "answer", event: "The second answer is ready." });
+  await sweep();
+  expect(send.mock.calls).toEqual([[{ threadId: "thr_a", mode: "steer-if-active", input: [
+    { type: "text", text: expect.stringMatching(/^The first result is ready\./), mentions: [], visibility: "agent-only" },
+    { type: "text", text: expect.stringMatching(/^The second answer is ready\./), mentions: [], visibility: "agent-only" },
+  ] }]]);
+  expect(db.prepare("SELECT id, message_seq AS seq FROM transcript_receipts ORDER BY rowid").all())
+    .toEqual(["first", "second"].map(id => ({ id: "delivery:" + id, seq: delivery === "sent" ? 1 : null })));
+  expect(db.prepare("SELECT id, state FROM outbox ORDER BY rowid").all()).toEqual(["first", "second"].map(id => ({ id, state: "sent" })));
+  expect(readHistory(db, quest.questId, 10)).toMatchObject([
+    { kind: "delivery-sent", detail: { ids: ["first", "second"], delivery } },
+  ]);
+});
+
+it("splits a burst at the UTF-8 wake limit without dropping either due row", async () => {
+  const limit = 512;
+  for (const [i, character] of ["é", "ñ", "ç"].entries()) enqueue(String(i), { event: character.repeat(85) });
+  await sweepOutbox(db, send, TAVERN, () => now, undefined, undefined, limit);
+  expect(packets()).toHaveLength(3);
+  for (const [i, character] of ["é", "ñ", "ç"].entries()) {
+    expect(packets()[i]).toContain(character.repeat(85));
+    expect(Buffer.byteLength(packets()[i])).toBeLessThanOrEqual(limit);
+  }
+});
+
+it("falls back once only on an explicit unsupported steer, keeping the input hidden", async () => {
+  send.mockRejectedValueOnce(Object.assign(new Error("Provider does not support steering"), { status: 409, code: "steer_unsupported" }));
+  enqueue("fallback");
+  await sweep();
+  const [initial, fallback] = send.mock.calls.map(([params]) => params);
+  expect(initial.mode).toBe("steer-if-active");
+  expect(fallback).toEqual({ ...initial, mode: "queue-if-active" });
+  expect(fallback.input[0]).toMatchObject({ visibility: "agent-only" });
+  expect(readDelivery(db, "fallback")).toMatchObject({ state: "sent", attempts: 1 });
+  expect(readHistory(db, quest.questId, 10)).toContainEqual(expect.objectContaining({
+    kind: "delivery-steer-fallback", detail: expect.objectContaining({ id: "fallback" }),
+  }));
+});
+
 it("sweeps immediately at startup, waits before the next sweep and stops on abort", async () => {
   vi.useFakeTimers();
   const controller = new AbortController();
@@ -64,7 +106,8 @@ it("resolves slot holders at send time and only re-addresses the old holder's pe
   expect(targets()).toEqual([]);
   replaceKeeper(db, quest.questId, 1, "thr_b", "replacement", ++now);
   await sweep();
-  expect(targets()).toEqual(["thr_b", "thr_b", "thr_worker"]);
+  expect(targets()).toEqual(["thr_b", "thr_worker"]);
+  expect(send.mock.calls[0][0].input).toHaveLength(2);
 });
 
 it("does not mark a wake sent if the Keeper changes during its SDK send", async () => {
@@ -148,7 +191,7 @@ it("records a terminal send failure atomically and keeps delivering other rows",
   await sweep();
   expect(send).toHaveBeenCalledTimes(2);
   expect(readDelivery(db, "invalid")).toMatchObject({ attempts: 1, state: "failed" });
-  expect(readHistory(db, quest.questId, 10)).toMatchObject([
+  expect(readHistory(db, quest.questId, 10).filter(({ kind }) => kind === "delivery-failed")).toMatchObject([
     { kind: "delivery-failed", detail: { id: "invalid", threadId: "thr_missing", error: "payload rejected" } },
   ]);
 });
@@ -185,10 +228,10 @@ it("holds globally, resumes in order, and leaves another quest's hold in place",
   expect(packets()).toEqual([]);
   setGlobalPause(db, false);
   await sweep();
-  expect(packets().map((packet) => packet.split("\n\n")[0])).toEqual(["first", "last"]);
+  expect(send.mock.calls[0][0].input.map(block => block.type === "text" && block.text.split("\n\n")[0])).toEqual(["first", "last"]);
   setQuestHold(db, other.questId, false);
   await sweep();
-  expect(targets()).toEqual(["thr_a", "thr_a", "thr_c"]);
+  expect(targets()).toEqual(["thr_a", "thr_c"]);
 });
 
 it("honors a hold set while another row is in flight", async () => {
@@ -197,7 +240,7 @@ it("honors a hold set while another row is in flight", async () => {
     return accepted;
   });
   enqueue("first");
-  enqueue("second");
+  enqueue("second", { threadId: "thr_other" });
   await sweep();
   expect(readDelivery(db, "first")?.state).toBe("sent");
   expect(readDelivery(db, "second")?.state).toBe("pending");
@@ -238,7 +281,7 @@ it("holds a 409 archived send once, not a temporary unwritable conflict", async 
   now += 5_000;
   await sweepOutbox(db, sdk.send, TAVERN, () => now);
   expect(targets()).toEqual(["thr_worker", "thr_a", "thr_a"]);
-  expect(readHistory(db, quest.questId, 10)).toMatchObject([{ kind: "delivery-held", detail: { id: "archived", threadId: "thr_worker" } }]);
+  expect(readHistory(db, quest.questId, 10).filter(({ kind }) => kind === "delivery-held")).toMatchObject([{ kind: "delivery-held", detail: { id: "archived", threadId: "thr_worker" } }]);
   replaceKeeper(db, quest.questId, 1, "thr_b", "replacement", now);
   await sweepOutbox(db, sdk.send, TAVERN, () => now);
   expect(targets().at(-1)).toBe("thr_b");

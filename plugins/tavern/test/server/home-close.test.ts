@@ -91,12 +91,39 @@ it("uses one card for a batch and leaves only the unsafe quest open, reporting i
   await f.sweep();
   await f.sweep();
   expect([f.state(busy), f.state(paused), f.workerState("thr_busy")]).toEqual(["open", "closed", "active"]);
-  expect(f.wake("quest-closed")).toEqual([expect.stringContaining("Paused test")]);
-  expect(f.wake("decision-notice")).toEqual([expect.stringMatching(/Busy test.*still running/)]);
+  expect(f.wake("quest-closed")).toEqual([expect.stringMatching(/Dropped 1 quest.*Paused test[\s\S]*Busy test.*still running/)]);
   expect(await f.harness.behavior.callRpc("ask.get", { id: card.id })).toMatchObject({ effectFailure: expect.stringContaining("Busy test") });
-  expect(f.harness.inspection.sdk.callsTo("threads.send")).toContainEqual([expect.objectContaining({ threadId: homeThread,
-    input: [expect.objectContaining({ text: expect.stringMatching(/Busy test.*still running/) })],
-  })]);
+  expect(f.harness.inspection.sdk.callsTo("threads.send")).toEqual([[expect.objectContaining({ threadId: homeThread,
+    input: [expect.objectContaining({ text: expect.stringContaining("Answer to"), visibility: "agent-only" }),
+      expect.objectContaining({ text: expect.stringMatching(/Busy test.*still running/), visibility: "agent-only" })],
+  })]]);
+}));
+
+it("sends the answer and the outcome of three drops as one hidden message to Home", () => fixture(async f => {
+  const targets = ["One", "Two", "Three"].map((title, i) => f.quest(title, `thr_archived_${i}`));
+  await f.call("close", { ...drop, questIds: targets });
+  const [card] = await f.cards();
+  await f.answer(card, 1);
+  const effectId = "ask-effect:" + card.id;
+  f.db.prepare("UPDATE outbox SET not_before = ? WHERE id = ?").run(Date.now() + 60_000, effectId);
+  await f.sweep();
+  expect(f.harness.inspection.sdk.callsTo("threads.send")).toEqual([]);
+  f.db.prepare("UPDATE outbox SET not_before = ? WHERE id = ?").run(Date.now(), effectId);
+  await f.sweep();
+  expect(targets.map(f.state)).toEqual(["closed", "closed", "closed"]);
+  expect(f.wake("quest-closed")).toEqual([expect.stringMatching(/^Dropped 3 quests on card “Drop 3 quests\?”/)]);
+  const sends = f.harness.inspection.sdk.callsTo("threads.send");
+  expect(sends).toHaveLength(1);
+  const [send] = sends[0] as [Parameters<ReturnType<typeof createFakePluginHost>["bb"]["sdk"]["threads"]["send"]>[0]];
+  expect(send).toMatchObject({ threadId: homeThread, mode: "steer-if-active" });
+  expect(send.input).toHaveLength(2);
+  const body = send.input.map(block => {
+    expect(block.visibility).toBe("agent-only");
+    return block.type === "text" ? block.text : "";
+  }).join("\n");
+  expect(body).toContain("Answer to “Drop 3 quests?”: Drop");
+  expect(body).toMatch(/Dropped 3 quests[\s\S]*One[\s\S]*Two[\s\S]*Three/);
+  expect(body.match(/Remove old tests/g)).toHaveLength(1);
 }));
 
 it("keeps disjoint proposals open and reuses the same card for an unchanged selection", () => fixture(async f => {
@@ -119,8 +146,7 @@ it("does not apply a Home closure to a quest already closed on a different decis
   await f.answer(card, 1);
   await f.sweep();
   expect(f.state(target)).toBe("closed");
-  expect(f.wake("quest-closed")).toHaveLength(1);
-  expect(f.wake("decision-notice")).toEqual([expect.stringMatching(/Old test.*stale/i)]);
+  expect(f.wake("quest-closed")).toEqual([expect.stringContaining("Closed directly"), expect.stringMatching(/Old test.*stale/i)]);
 }));
 
 it("leaves quests open on decline and wakes Home with the answer", () => fixture(async f => {
@@ -170,5 +196,5 @@ it("shows each quest's verified or missing evidence and skips a close whose evid
   await f.answer(card, 1);
   await f.sweep();
   expect([f.state(shipped), f.state(unchecked)]).toEqual(["open", "closed"]);
-  expect(f.wake("decision-notice")).toEqual([expect.stringMatching(/Shipped test.*stale/i)]);
+  expect(f.wake("quest-closed")).toEqual([expect.stringMatching(/Closed 1 quest.*Unchecked test[\s\S]*Shipped test.*stale/i)]);
 }));

@@ -81,9 +81,10 @@ it("holds both pauses and coalesces a tick without spending counts on missed int
   expect(send).not.toHaveBeenCalled();
   setQuestHold(db, questId, false);
   await sweep();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0].input).toHaveLength(2);
   await sweep();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
   expect(wakes.list("thr_keeper").items).toMatchObject([{ remaining: 2, nextAt: now + min }]);
   now += min;
   await sweep();
@@ -91,7 +92,7 @@ it("holds both pauses and coalesces a tick without spending counts on missed int
   await sweep();
   now += min;
   await sweep();
-  expect(send).toHaveBeenCalledTimes(4);
+  expect(send).toHaveBeenCalledTimes(3);
   expect(wakes.list("thr_keeper").items).toEqual([]);
 });
 
@@ -228,10 +229,11 @@ it("matches only new facts in its quest and falls back to the deadline just once
   recordWakeFact(db, questId, { kind: "work-item", is: "merged", item: "W1" }, now);
   await sweep();
   await sweep();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0].input).toHaveLength(2);
   now += 2 * min;
   await sweep();
   await sweep();
-  expect(send).toHaveBeenCalledTimes(3);
-  expect(send.mock.calls[2][0].input).toMatchObject([{ text: expect.stringContaining("deadline reached") }]);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1][0].input).toMatchObject([{ text: expect.stringContaining("deadline reached"), visibility: "agent-only" }]);
 });

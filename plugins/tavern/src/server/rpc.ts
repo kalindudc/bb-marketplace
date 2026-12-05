@@ -193,10 +193,12 @@ export function registerHomeRpc(bb: BbPluginApi, home: Home) {
       });
       const keeper = await home.status();
       if (!keeper) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Start the home Keeper first." });
+      const { generalSettings } = await bb.sdk.system.config();
       if (keeper.failed || !home.isCurrent(keeper.threadId)) throw new experimental_PluginRpcRefusal({
         code: "conflict", message: "The home Keeper is unavailable. Open the Home Keeper page to check its status.",
       });
-      await bb.sdk.threads.send({ threadId: keeper.threadId, mode: "queue-if-active",
+      await bb.sdk.threads.send({ threadId: keeper.threadId,
+        mode: generalSettings.steerActiveThreadOnEnter ? "steer-if-active" : "queue-if-active",
         input: [{ type: "text", text: goal, mentions: [] }] });
       return null;
     },

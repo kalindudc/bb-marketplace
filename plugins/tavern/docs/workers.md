@@ -1,6 +1,6 @@
 # Workers and verdicts
 
-A quest Keeper can hire, tell and release workers. The hire sets the job and initial brief, including the scope of the work. The brief can be up to 8,000 UTF-8 bytes. A tell that would exceed the configured wake limit is refused, including the bytes used by the ledger pointer. A worker's job is fixed. Releasing a worker stops its work, cancels unsent Tavern messages to it and keeps its thread.
+A quest Keeper can hire, tell and release workers. The hire sets the job and initial brief, including the scope of the work. The brief can be up to 8,000 UTF-8 bytes. A tell joins the worker’s current turn, or starts one if the worker is idle. Tavern’s tell is visible only to the worker. A tell that would exceed the configured wake limit is refused, including the bytes used by the ledger pointer. A worker's job is fixed. Releasing a worker stops its work, cancels unsent Tavern messages to it and keeps its thread.
 
 Each job draws from its own list under [Settings → Names](settings.md#member-names). All four lists start with the same neutral word names. Unless the Keeper supplies a name, Tavern picks one from that job’s list that no worker on this quest, including released workers, has used. It adds a number if that list runs out. Removing an entry stops Tavern from generating it, including as a numbered name. Existing workers keep their names. An explicit hire name must differ from every current, former or pending worker name in the quest, ignoring case. The name `Keeper` is reserved.
 

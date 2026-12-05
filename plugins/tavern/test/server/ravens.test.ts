@@ -89,14 +89,15 @@ function fixture() {
   });
   const answer = (id: string, line: string, patch: Partial<Wire> = {}) => wire(id, { kind: "answer", at: clock() + 1, line, ...patch });
   const ids = () => db.prepare<[], string>("SELECT raven_id FROM ravens ORDER BY rowid").pluck().all();
-  function request(threadId: string, input: Input) {
+  function request(threadId: string, input: Input, steeredTurn?: string) {
     const seq = events.length + 1, requestId = `request-${seq}`, providerThreadId = "fixture";
     const common = { id: requestId, threadId, createdAt: clock() };
-    const scope = { kind: "turn" as const, turnId: `turn-${seq}` };
+    const scope = { kind: "turn" as const, turnId: steeredTurn ?? `turn-${seq}` };
     events.push(
       { ...common, seq, type: "client/turn/requested", scope: { kind: "thread" }, data: {
         requestId, input, direction: "outbound", source: "tell", initiator: "agent", senderThreadId: null,
-        target: { kind: "new-turn" }, request: { method: "turn/start", params: {} },
+        target: steeredTurn ? { kind: "steer", expectedTurnId: steeredTurn } : { kind: "new-turn" },
+        request: { method: "turn/start", params: {} },
         execution: { model: "fixture", permissionMode: "auto", reasoningLevel: "low", serviceTier: "default", source: "client/turn/requested" },
       } },
       { ...common, seq: seq + 1, type: "turn/input/accepted", scope, data: { clientRequestId: requestId, providerThreadId } },
@@ -104,9 +105,10 @@ function fixture() {
     return { common, scope, providerThreadId };
   }
   async function idle(threadId: string, lastAssistantText: string | null, input?: Input,
-    assistantText = lastAssistantText, parentToolCallId?: string, nextInput?: Input) {
+    assistantText = lastAssistantText, parentToolCallId?: string, nextInput?: Input, originalInput?: Input) {
     if (input) {
-      const { common, scope, providerThreadId } = request(threadId, input), { length } = events;
+      const original = originalInput && request(threadId, originalInput);
+      const { common, scope, providerThreadId } = request(threadId, input, original && original.scope.turnId), { length } = events;
       events.push(
         { ...common, seq: length + 1, type: "item/completed", scope, data: { providerThreadId,
           item: { id: "reply", type: "agentMessage", text: assistantText ?? "", parentToolCallId } } },
@@ -441,13 +443,14 @@ it.each([
 
 it("answers a natural selection and relays the woken Keeper's final text only to its raven", async () => {
   const id = await routedRaven();
+  await f.wakes(); // Deliver the route before the later answer so this is a raven-only turn.
   const ask = f.asks.create("thr_quest", longDraft);
   await f.poll();
   f.page([f.answer("natural", "Leya go with tavern keeper readme discovery one", { ravenIds: [id] })]);
   await f.poll();
   expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 1, text: longDraft.options[0].label, surface: "slack" });
   expect(f.output()).toContainEqual(expect.objectContaining({ target: sourceThread, body: `Card 1 answered: ${longDraft.options[0].label}.` }));
-  const [, wake] = await f.wakes();
+  const [wake] = await f.wakes();
   await f.idle(wake.threadId, "I selected the discovery fixture.", wake.input, undefined, undefined,
     [{ type: "text", text: "The next queued BB turn has already started", mentions: [] }]);
   await f.idle(wake.threadId, "I selected the discovery fixture.");
@@ -455,6 +458,21 @@ it("answers a natural selection and relays the woken Keeper's final text only to
   expect(f.output().filter(row => row.body?.includes("selected the discovery fixture")))
     .toEqual([expect.objectContaining({ target: sourceThread, ravenId: id })]);
   expect(f.output().some(row => row.body?.includes("Unrelated bb reply"))).toBe(false);
+});
+
+it.each([true, false])("keeps unrelated input and assistant output in bb when a raven shares the turn (raven steer: %s)", async ravenSteers => {
+  const id = await routedRaven();
+  await f.wakes();
+  f.page([f.answer("note", "Please check again", { ravenIds: [id] })]);
+  await f.poll();
+  const [wake] = await f.wakes();
+  const typed: Input = [{ type: "text", text: "My private bb note", mentions: [] }];
+  await f.idle(wake.threadId, "Private bb reply", ravenSteers ? wake.input : typed, undefined, undefined,
+    undefined, ravenSteers ? typed : wake.input);
+  expect(f.output().filter(row => row.body?.includes("Private bb reply"))).toEqual([]);
+  expect(f.output()).toContainEqual(expect.objectContaining({
+    ravenId: id, target: sourceThread, body: "Your Keeper finished this turn in bb. Open the thread for details.",
+  }));
 });
 
 it("clarifies a shared label without answering or waking a Keeper", async () => {
@@ -805,16 +823,14 @@ it("wakes a replacement Keeper with context, acknowledging each reply link only 
   // Even after the reader forgets an item, the outbox must not enqueue or acknowledge it twice.
   f.db.prepare("DELETE FROM raven_seen WHERE item_id IN ('unbound', 'outside')").run();
   await f.poll();
-  const sent: [string, string][] = [];
-  await sweepOutbox(f.db, async ({ threadId, input }) => {
-    sent.push([threadId, JSON.stringify(input)]);
-    return {} as never;
-  }, TAVERN, f.clock);
-  expect(sent).toHaveLength(3);
-  expect(sent.every(([threadId]) => threadId === "thr_replacement")).toBe(true);
-  expect(sent[1][1]).toContain("approves nothing");
-  expect(sent[1][1]).toContain(`${oldName}, please read this`);
-  expect(sent[2][1]).toContain("more context");
+  const sent = await f.wakes();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ threadId: "thr_replacement", input: [
+    { type: "text", visibility: "agent-only" },
+    { text: expect.stringContaining(`${oldName}, please read this`), visibility: "agent-only" },
+    { text: expect.stringContaining("more context"), visibility: "agent-only" },
+  ] });
+  expect(JSON.stringify(sent[0].input[1])).toContain("approves nothing");
   expect(f.db.prepare("SELECT count(*) FROM consent_uses").pluck().get()).toBe(0);
   expect(f.output().filter(row => row.ack)).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }, { ack: id, link: outside }]);
 });

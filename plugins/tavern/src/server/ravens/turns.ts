@@ -84,28 +84,50 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       // Another queued turn can start before the idle handler reads the transcript.
       const [completed] = await list({ ...scope, limit: "1", types: ["turn/completed"] });
       if (completed?.type !== "turn/completed" || completed.data.status !== "completed" || completed.scope.kind !== "turn") return;
-      const [accepted, request] = await list({ ...scope, beforeSeq: String(completed.seq), limit: "2",
-        types: ["turn/input/accepted", "client/turn/requested"] });
-      if (accepted?.type !== "turn/input/accepted" || request?.type !== "client/turn/requested" ||
-          accepted.scope.kind !== "turn" || completed.scope.turnId !== accepted.scope.turnId ||
-          request.data.requestId !== accepted.data.clientRequestId) return;
-
-      const byRaven = new Map<string, { raven: NonNullable<ReturnType<typeof wakeRaven>>; id: string }>();
-      let mixed = false;
-      for (const block of request.data.input) {
-        const id = block.type === "text" ? deliveryId(identity, owner.questId, block.text) : "";
+      const turnId = completed.scope.turnId;
+      type Request = Extract<Awaited<ReturnType<typeof list>>[number], { type: "client/turn/requested" }>;
+      const accepted = new Map<string, number>();
+      const requests: Request[] = [];
+      let beforeSeq = String(completed.seq);
+      let hasStart = false;
+      // A steer can join ordinary work, and an ordinary follow-up can steer into a raven turn.
+      // Only relay the raw reply if every accepted input belongs to one raven.
+      seek: for (;;) {
+        const events = await list({ ...scope, beforeSeq, types: ["turn/input/accepted", "client/turn/requested", "turn/completed"] });
+        for (const event of events) {
+          if (event.type === "turn/completed" || event.createdAt < cutoff) break seek;
+          if (event.type === "turn/input/accepted" && event.scope.kind === "turn" && event.scope.turnId === turnId) {
+            accepted.set(event.data.clientRequestId, event.seq);
+          }
+          if (event.type === "client/turn/requested" && accepted.has(event.data.requestId)) {
+            requests.push(event);
+            if (event.data.target.kind === "new-turn" || event.data.target.kind === "thread-start") {
+              hasStart = true;
+              break seek;
+            }
+          }
+        }
+        const last = events.at(-1);
+        if (!last || String(last.seq) === beforeSeq) break;
+        beforeSeq = String(last.seq);
+      }
+      const byRaven = new Map<string, { raven: NonNullable<ReturnType<typeof wakeRaven>>; id: string; startedAt: number }>();
+      let mixed = !hasStart || accepted.size !== requests.length;
+      for (const request of requests) for (const block of request.data.input) {
+        const id = block.type === "text" && block.visibility === "agent-only"
+          ? deliveryId(identity, owner.questId, block.text) : "";
         const row = id ? readDelivery(db, id) : undefined;
         const raven = row && row.questId === owner.questId && row.notBefore > cutoff &&
           (row.state === "sent" || row.state === "pending") && wakeRaven(db, row);
         if (!raven || !raven.thread || raven.origin !== "reader" || raven.source !== source()) { mixed = true; continue; }
-        if (!byRaven.has(raven.id)) byRaven.set(raven.id, { raven, id });
+        if (!byRaven.has(raven.id)) byRaven.set(raven.id, { raven, id, startedAt: request.createdAt });
       }
       if (!byRaven.size) return;
 
       let body = "", threadUrl: string | null = null, messageSeq: number | undefined;
       if (!mixed && byRaven.size === 1 && lastAssistantText) {
-        const items = await list({ ...scope, types: ["item/completed"], afterSeq: String(accepted.seq), beforeSeq: String(completed.seq) });
-        const turnId = completed.scope.turnId;
+        const afterSeq = requests.reduce((latest, request) => Math.max(latest, accepted.get(request.data.requestId)!), 0);
+        const items = await list({ ...scope, types: ["item/completed"], afterSeq: String(afterSeq), beforeSeq: String(completed.seq) });
         const final = items.find(row => row.type === "item/completed" && row.scope.kind === "turn" &&
           row.scope.turnId === turnId && row.data.item.type === "agentMessage" && !row.data.item.parentToolCallId && row.data.item.text.trim());
         if (final?.type === "item/completed" && final.data.item.type === "agentMessage" &&
@@ -120,8 +142,8 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       }
       const slot = readSlot(db, owner.questId);
       if (slot?.threadId !== thread.id || deliveryHeld(db, owner.questId) || !settings().ravenReply) return;
-      for (const { raven, id } of byRaven.values()) {
-        if (raven.source !== source() || !replies.claimKeeperReply(raven, { id, startedAt: request.createdAt })) continue;
+      for (const { raven, id, startedAt } of byRaven.values()) {
+        if (raven.source !== source() || !replies.claimKeeperReply(raven, { id, startedAt })) continue;
         try {
           const { sent } = await replies.reply(raven.id, raven, body, { bounded: true, keeper: { name: slot.name, threadUrl }, sender: thread.id });
           if (sent && messageSeq !== undefined && lastAssistantText) {

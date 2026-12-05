@@ -4,7 +4,7 @@ Give a goal to a Keeper. It plans the quest, hires workers and asks you only for
 
 Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history, which together are the quest's ledger. A quest has exactly one Keeper. One home Keeper takes your goals, starts quests, replaces a Keeper that failed, and asks you before opening an outpost or replacing a healthy Keeper. Replace the home Keeper directly in Tavern. If no home Keeper is available, the Common room links to the project picker. A replacement gets a fresh name and takes over the whole quest, workers included. The ledger shows who took over and why.
 
-Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, a Warden checks another maker's commit from a clean checkout, and a Wanderer does side work. Keepers wake on delivered events and can schedule their own wakes or ticks. A durable outbox holds deliveries while work is paused or a recipient is unavailable. A replacement Keeper picks up held deliveries.
+Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, a Warden checks another maker's commit from a clean checkout, and a Wanderer does side work. Due updates go to the agent in one silent message. Keepers can schedule wakes and ticks. A durable outbox holds deliveries while work is paused or a recipient is unavailable. A replacement Keeper picks up held deliveries.
 
 [Outposts](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/docs/outposts.md) hold ongoing duties. Workers do standing rounds on ticks. Optional approved probes run outside the Pi hold and wake the Keeper only on a status change. Only you can retire an outpost.
 

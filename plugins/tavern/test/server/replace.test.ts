@@ -91,7 +91,11 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
       expect(await dispatch(undefined, spawn.mock.calls[0][0].prompt)).toEqual({ action: "proceed" });
       await harness.behavior.emitThreadEvent("thread.active", { thread: next });
       await sweepOutbox(db, send, TAVERN);
-      expect(send).toHaveBeenCalledTimes(2);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].input).toMatchObject([
+        { text: expect.stringContaining("Due delivery"), visibility: "agent-only" },
+        { text: expect.stringContaining("Careful"), visibility: "agent-only" },
+      ]);
     } finally {
       controller.abort();
       await running;

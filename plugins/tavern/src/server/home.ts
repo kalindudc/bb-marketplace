@@ -221,20 +221,26 @@ export function createHome(
             openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
         } else if (effect.kind === "home-quest-close") {
           target = ask.questId;
-          const failures = await quests.applyHomeClose(ask, effect);
-          if (failures.length) {
-            const at = now();
-            const failed = db.transaction(() => {
-              if (!failAskEffect(db, ask, failures.map(({ message }) => message).join("\n"), at)) return false;
-              for (const { questId, message } of failures) {
-                enqueueWake(db, { id: `home-close-failure:${ask.id}:${questId}`, questId: ask.questId,
-                  kind: "decision-notice", event: `${message} Ask ${ask.id}.` }, at);
-              }
-              return true;
-            }).immediate();
-            if (failed) asks.refresh(ask.id);
-            continue;
-          }
+          const { closed, failures } = await quests.applyHomeClose(ask, effect);
+          const at = now();
+          const failed = db.transaction(() => {
+            if (failures.length) {
+              if (!failAskEffect(db, ask, failures.join("\n"), at)) return false;
+            } else {
+              if (!db.prepare("UPDATE outbox SET state = 'sent' WHERE id = ? AND state = 'pending'").run(id).changes) return false;
+              appendHistory(db, { questId: row.questId, at, kind: "ask-effect-applied",
+                detail: { askId: ask.id, effect: effect.kind, target } });
+            }
+            const verb = effect.dropped ? "Dropped" : "Closed";
+            const event = [
+              `${verb} ${closed.length} ${closed.length === 1 ? "quest" : "quests"} on card “${ask.question}”${closed.length ? ": " + closed.join(", ") : ""}.`,
+              closed.length ? effect.targets[0]?.claims.summary : undefined, ...failures,
+            ].filter(Boolean).join("\n");
+            enqueueWake(db, { id: `home-close-result:${ask.id}`, questId: ask.questId, kind: "quest-closed", event }, at);
+            return failures.length > 0;
+          }).immediate();
+          if (failed) asks.refresh(ask.id);
+          continue;
         } else if (effect.kind === "quest-close" || effect.kind === "auto-close" || effect.kind === "auto-close-criteria" || effect.kind === "outpost-charter") {
           target = ask.questId;
           applied = await quests.applyQuestEffect(ask);

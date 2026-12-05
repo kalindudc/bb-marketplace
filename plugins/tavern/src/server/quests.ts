@@ -438,7 +438,8 @@ export function createQuestService(
   }
 
   async function applyHomeClose(ask: StoredAsk, effect: Extract<AskEffect, { kind: "home-quest-close" }>) {
-    const failures: { questId: QuestId; message: string }[] = [];
+    const closed: string[] = [];
+    const failures: string[] = [];
     const action = effect.dropped ? "Drop" : "Close";
     for (const target of effect.targets) {
       const questId = target.questId as QuestId;
@@ -447,14 +448,19 @@ export function createQuestService(
       try {
         const result = await close(questId, target.claims, { source: "ask", askId: ask.id, revision: target.revision,
           plan: target.plan, dropped: effect.dropped, byHome: true });
-        if (result) continue;
+        if (result) {
+          closed.push(name);
+          continue;
+        }
         reason = "The decision is stale because the quest, its Keeper, or its evidence changed. Review it before asking again.";
       } catch (error) {
+        if (db.prepare(`SELECT 1 FROM history WHERE quest_id = ? AND kind = 'quest-closed'
+          AND json_extract(detail, '$.approval.askId') = ?`).get(questId, ask.id)) closed.push(name);
         reason = error instanceof Error ? error.message : String(error);
       }
-      failures.push({ questId, message: `${action} did not finish for ${name}: ${reason}` });
+      failures.push(`${action} did not finish for ${name}: ${reason}`);
     }
-    return failures;
+    return { closed, failures };
   }
 
   function saveEvidence(questId: QuestId, claims: CloseClaims) {
@@ -573,8 +579,8 @@ export function createQuestService(
       } });
       notifyOutpost(quest.outpostId, questId, quest.name, "closed", at);
       const home = readHome(db);
-      if (home) enqueueWake(db, { id: randomUUID(), questId: home.questId, kind: "quest-closed",
-        event: `Quest ${questId} (${byHome ? quest.name : quest.title}) ${dropped ? "dropped" : "closed"}${byHome ? ` on your ask ${approval.askId}` : ""}. ${claims.summary}` }, at);
+      if (home && !byHome) enqueueWake(db, { id: randomUUID(), questId: home.questId, kind: "quest-closed",
+        event: `Quest ${questId} (${quest.title}) ${dropped ? "dropped" : "closed"}. ${claims.summary}` }, at);
       return { result: { questId, state }, openAsks, workers, closed: true, summary: claims.summary };
     }).immediate();
     if (!closing) return;
