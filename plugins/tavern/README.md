@@ -1,0 +1,146 @@
+# Tavern
+
+Tavern lets me hand a goal to one lead agent, a Keeper, and keep the decisions that matter. The Keeper plans the quest, hires workers for scouting, building and checking, and asks me only when a decision is mine. A small guard holds the few acts that are risky on their own, like sending as me or writing to production, until the right person approves that exact act once.
+
+Tavern 0.5.0 is a ground-up rebuild of 0.4.0, and it isn't released yet. [CHANGELOG.md](CHANGELOG.md) has what changed under Unreleased.
+
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/architecture-narrow-dark.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/architecture-narrow-light.svg">
+  <img alt="Tavern 0.5.0 architecture. You give goals to the home Keeper, which starts quests. Each quest has one Keeper and workers by job: Ranger scouts, Smith builds, Warden checks, Wanderer does side work. Every Keeper and worker is a Pi thread in bb, and every bb thread has a journal. Tavern's database keeps one ledger per quest, an outbox that wakes Keepers on events, the journals and the settings. Between the agents and everything outside Tavern, the guard holds four kinds of act: sends as you, production and Terraform writes, shared-branch merges and credential reads. Approval goes one level up, from a worker to its Keeper, from a Keeper to the home Keeper, and from the home Keeper to you. Ravens carry notes and your answers in from your chat inbox, and replies and plain asks go back out. Outposts, machines, forge adapters and the first-run setup are coming." src="docs/assets/architecture-light.svg" width="900">
+</picture>
+
+## Install
+
+```sh
+bb marketplace add git:github.com/kalindudc/bb-marketplace@main
+bb plugin install tavern@kalindudc
+```
+
+Until 0.5.0 is tagged, the marketplace installs 0.4.0. To try 0.5.0 now, install `plugins/tavern` from a checkout of this repository's `main` with `bb plugin install <path>`.
+
+0.5.0 starts with a fresh store. If you have 0.4.0, run `bb tavern backup save --with-data` and `bb tavern settings export > tavern.toml` in it first, then remove it. Quests, asks and journals don't carry over. Settings that still exist do, through a TOML import: the preview lists the retired keys to remove before you apply it (see [Tavern settings](docs/settings.md)).
+
+You need:
+
+- bb 0.50.1 or newer.
+- The Pi provider. Keepers and workers are Pi threads.
+- Git, and bb's git worktree environment provider. Smiths and Wardens get their own worktree by default.
+
+Tavern installs its Pi guard on bb's main host by itself.
+
+## Your first quest
+
+1. Start the home Keeper once: `bb tavern home start --project <project-id>`. Run `bb tavern home` to find its thread.
+2. Give it a goal in its thread. It starts a quest with its own Keeper. You can also start one yourself with `bb tavern start "Fix the flaky sync test" --project <project-id>`.
+3. Talk to the quest's Keeper in its thread. It edits the plan, hires workers and folds their reports.
+4. Answer asks on their cards. The first answer wins.
+5. Follow along with `bb tavern status`, or open any thread's journal with Command-Shift-L.
+6. The Keeper closes the quest with evidence for each done-when, and says what wasn't done. Write in its thread to reopen it.
+
+## How it works
+
+### Quests and Keepers
+
+Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history. Together they are the quest's ledger. A quest has exactly one Keeper. The Keeper can do small work itself, but its own checks count as author evidence, not independent checks. If a Keeper fails or runs out of room, replace it with `bb tavern replace <quest-id> --reason "..."`. The new Keeper gets the plan, the asks, the workers and the history, so the quest stays whole. See [Quests and Keepers](docs/quests.md).
+
+### The home Keeper
+
+The home Keeper is the chief. It takes your goals and every raven, starts quests, and replaces a Keeper that failed. It asks you before it opens an outpost or replaces a healthy Keeper. If the home Keeper itself fails, Tavern tells you, and you replace it with `bb tavern home replace`. See [The home Keeper](docs/home.md).
+
+### Workers
+
+A Keeper hires workers in four jobs, and a worker's job never changes:
+
+| Job | Does |
+| --- | --- |
+| Ranger | Scouts and investigates without changing files |
+| Smith | Makes, tests and commits changes in its own worktree |
+| Warden | Checks another maker's commit from a clean, separate checkout |
+| Wanderer | Watches for changes and does side work |
+
+Workers report done, blocked or a question, and Tavern folds their reports into one wake for the Keeper. A Warden's verdict is bound to the full commit it checked. See [Workers and verdicts](docs/workers.md).
+
+### Events, not timers
+
+Keepers wake when something is delivered to them: your message, a report, an answer, a raven. They never wake on a timer. Deliveries wait in a durable outbox, follow a replaced Keeper, and wait while work is paused.
+
+### Asks
+
+A Keeper asks when a decision is yours. Every ask has the same shape: a question, a few options, a recommendation, and room for your own words. The first answer wins, and the card shows what was accepted, where and when. `bb tavern asks` lists the open ones. See [Asks](docs/asks.md).
+
+### The journal
+
+Every bb thread gets a journal, a checklist of steps, blockers and evidence, including threads outside Tavern. Open it from the thread's context card or with Command-Shift-L, tick or reopen entries, and add one from a message or the composer without sending a turn. See [Journal](docs/journal.md).
+
+### Pause
+
+`bb tavern pause` pauses all of Tavern and `bb tavern pause --quest <quest-id>` pauses one quest. Tavern stops its turns and holds their messages. `bb tavern resume` picks up again, and Resume all leaves each quest's own pause in place. See [Pause Tavern work](docs/pause.md).
+
+## Safety
+
+On local Pi threads, the guard holds four kinds of act before they run. Everything else runs and is recorded.
+
+| Held | For example |
+| --- | --- |
+| Sends as you | Slack and mail sends, PR comments and reviews, requesting reviewers, marking a PR ready |
+| Production and Terraform writes | Production Kubernetes writes, including dry runs, and Terraform, OpenTofu or Terragrunt state writes anywhere |
+| Shared-branch merges | A push or merge into the default branch or a protected branch |
+| Credential reads | SSH private keys, cloud and Kubernetes credential files, keychain passwords |
+
+Who approves a held act:
+
+- If you asked for that exact send, merge or credential read in your own typed words, your words approve it once. No card needed.
+- Otherwise approval goes one level up: a worker's act to its Keeper, a quest Keeper's own act to the home Keeper, and the home Keeper's own act to you.
+- Production and Terraform writes always come to you as an exact-act card. Press **Run it once** or **Decline**, or reply `yes` or `no` in that thread.
+- **Always ask me** sends the kinds you list straight to you. It starts with production and credentials.
+- A grant is one use, for the one thread that asked, and it expires. No agent approves its own act.
+
+A few things are refused outright, like a Terraform plan that would take a lock or an agent writing to Tavern's own data. [Command matcher](docs/command-matcher.md) has the full rules and what the guard can't see.
+
+## Settings
+
+Tavern's settings live in **Settings → Installed plugins → Tavern**, in sections you can search by label, help or key. **Settings history** shows who changed what and when.
+
+```sh
+bb tavern settings list
+bb tavern settings set workersPerQuest=8
+bb tavern settings export --file /absolute/path/tavern.toml
+bb tavern settings import --file /absolute/path/tavern.toml --apply
+```
+
+Export and import keep your settings in your dotfiles. Agents can tune settings from their threads too. A change to a trust key waits until you choose **Apply changes** on the Tavern decision card. The trust keys are Always ask me, the raven reader command and the raven reply command. See [Tavern settings](docs/settings.md).
+
+## Ravens
+
+A raven is a short note from outside, delivered to the home Keeper as an unverified lead. Send one with **Send to Tavern** on any message, with `bb tavern raven "..."`, or from a reader command you set up, for example one that reads a Slack DM to yourself. The home Keeper routes it to a quest, starts a new quest, replies, or sets it aside. Replies and plain asks go back through a reply command, and you can answer a plain ask in that chat thread. A raven never approves an act. See [Ravens](docs/ravens.md).
+
+## Limits
+
+- Keepers and workers run as Pi threads.
+- The guard covers Pi threads on bb's main host. A remote machine's own policy applies there.
+- The guard classifies the literal command. It can't see a command hidden in a script that runs later, or one built at runtime.
+- bb labels a button press and a direct local API call alike, and it records an unscoped command line tell like a message you typed. Tavern trusts local clients rather than trying to tell them apart.
+
+## Coming
+
+These are in progress, not shipped:
+
+- Outposts with standing workers and rounds on events. Today the home Keeper can propose an outpost, and it opens when you choose **Open it**.
+- Forge adapters for GitHub, GitLab and any other git server through a command adapter.
+- Placing workers on other machines through bb's environment providers.
+- A first-run setup interview that previews your settings as TOML.
+
+## Docs
+
+- [Quests and Keepers](docs/quests.md): starting, replacing and closing quests, and quest standings.
+- [The home Keeper](docs/home.md): routing goals and ravens, outposts, and replacing the home.
+- [Workers and verdicts](docs/workers.md): the four jobs, hiring, reports and Warden verdicts.
+- [Asks](docs/asks.md): answering decisions and exact-act cards.
+- [Journal](docs/journal.md): the checklist on every thread.
+- [Pause Tavern work](docs/pause.md): pausing and resuming all work or one quest.
+- [Command matcher](docs/command-matcher.md): what the guard holds, grants, and what it can't see.
+- [Tavern settings](docs/settings.md): the settings catalog, TOML export and import, and adding a setting.
+- [Ravens](docs/ravens.md): reader, reply and acknowledgement commands, and answering from chat.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release.

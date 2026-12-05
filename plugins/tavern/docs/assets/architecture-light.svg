@@ -1,0 +1,259 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1070" width="900" height="1070" role="img" aria-labelledby="t d">
+<title id="t">Tavern 0.5.0 architecture</title>
+<desc id="d">You give goals to the home Keeper, which starts quests. Each quest has one Keeper and workers by job: Ranger scouts, Smith builds, Warden checks, Wanderer does side work. Every Keeper and worker is a Pi thread in bb, and every bb thread has a journal. Tavern's database keeps one ledger per quest (plan, asks, held acts, workers, verdicts and history), an outbox that wakes Keepers on events, the journals, and settings with TOML export and trust keys that wait for your confirmation. Between the agents and everything outside Tavern, the guard holds four kinds of act on local Pi threads: sends as you to chat and mail, production and Terraform state writes, shared-branch merges, and credential reads. Approval goes one level up: a worker's act to its Keeper, a Keeper's to the home Keeper, the home Keeper's to you. Production and Terraform writes always come to you as an exact-act card, your typed words approve named sends and merges, and a grant is one use for one thread and expires. Ravens bring notes and your answers in from your chat inbox through a reader command; Keeper replies and plain asks go back through a reply command. Outposts, forge adapters and placement on machines are coming.</desc>
+<defs><symbol id="i-keeper" viewBox="0 0 24 24"><path d="M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5Z" fill="currentColor"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5ZM8 11.42 8 14.08 12 10.58 16 14.08 16 11.42 12 7.92Z" fill="currentColor" fill-rule="evenodd" stroke="none"/><path d="M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5Z"/></symbol><symbol id="i-ranger" viewBox="0 0 24 24"><path d="M5 21.5V2.5M5 3.5h14l-3.5 5 3.5 5H5"/></symbol><symbol id="i-smith" viewBox="0 0 24 24"><path d="M5 3.5h2V7h4V3.5h2V7h4V3.5h2v5l-2.5 2.5V18h2.5v3H5v-3h2.5v-7L5 8.5Z"/></symbol><symbol id="i-warden" viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12ZM12 9.25 14.75 12 12 14.75 9.25 12Z"/></symbol><symbol id="i-wanderer" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM7 12c1.7-2.3 3.3-2.3 5 0s3.3 2.3 5 0"/></symbol><symbol id="i-raven" viewBox="0 0 24 24"><path d="M5 15L2 21l7-3h3l4-4V9l3-2-3-1-2-3h-3L9 5v4l-4 6Zm4 0 3-3m0-6h.01M16 9h6v6h-6m1-5 2 2 2-2M9 18v3m4-4v4m-6 0h8"/></symbol><symbol id="i-journal" viewBox="0 0 24 24"><path d="M3.5 5.5 5.5 7.5 9 4M12.5 6h8M3.5 11.5 5.5 13.5 9 10M12.5 12h8M4 16h4v4H4ZM12.5 18h8"/></symbol><marker id="a-edge" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" class="f-edge"/></marker><marker id="a-wax" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" class="f-wax"/></marker><marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" class="f-teal"/></marker><marker id="a-held" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" class="f-held"/></marker><marker id="a-you" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" class="f-you"/></marker><style>
+text{font-family:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace;font-size:12.5px}
+.paper{fill:#e5ded2}.f-paper{fill:#e5ded2}.s-paper{stroke:#e5ded2}.c-paper{color:#e5ded2}
+.ink{fill:#282828}.f-ink{fill:#282828}.s-ink{stroke:#282828}.c-ink{color:#282828}
+.card{fill:#edeae1}.f-card{fill:#edeae1}.s-card{stroke:#edeae1}.c-card{color:#edeae1}
+.muted{fill:#3f3a37}.f-muted{fill:#3f3a37}.s-muted{stroke:#3f3a37}.c-muted{color:#3f3a37}
+.teal{fill:#0b5f6e}.f-teal{fill:#0b5f6e}.s-teal{stroke:#0b5f6e}.c-teal{color:#0b5f6e}
+.plum{fill:#7c3863}.f-plum{fill:#7c3863}.s-plum{stroke:#7c3863}.c-plum{color:#7c3863}
+.wax{fill:#73450f}.f-wax{fill:#73450f}.s-wax{stroke:#73450f}.c-wax{color:#73450f}
+.you{fill:#754f11}.f-you{fill:#754f11}.s-you{stroke:#754f11}.c-you{color:#754f11}
+.youFill{fill:#dfd7c8}.f-youFill{fill:#dfd7c8}.s-youFill{stroke:#dfd7c8}.c-youFill{color:#dfd7c8}
+.held{fill:#9b3300}.f-held{fill:#9b3300}.s-held{stroke:#9b3300}.c-held{color:#9b3300}
+.ok{fill:#5d5800}.f-ok{fill:#5d5800}.s-ok{stroke:#5d5800}.c-ok{color:#5d5800}
+.recess{fill:#e3ded2}.f-recess{fill:#e3ded2}.s-recess{stroke:#e3ded2}.c-recess{color:#e3ded2}
+.rule{fill:#d4cec3}.f-rule{fill:#d4cec3}.s-rule{stroke:#d4cec3}.c-rule{color:#d4cec3}
+.spine{fill:#bbb6ad}.f-spine{fill:#bbb6ad}.s-spine{stroke:#bbb6ad}.c-spine{color:#bbb6ad}
+.margin{fill:#c0ae8f}.f-margin{fill:#c0ae8f}.s-margin{stroke:#c0ae8f}.c-margin{color:#c0ae8f}
+.edge{fill:#6b6453}.f-edge{fill:#6b6453}.s-edge{stroke:#6b6453}.c-edge{color:#6b6453}
+.iron{fill:#43413c}.f-iron{fill:#43413c}.s-iron{stroke:#43413c}.c-iron{color:#43413c}
+.band{fill:#d8d1c6}.f-band{fill:#d8d1c6}.s-band{stroke:#d8d1c6}.c-band{color:#d8d1c6}
+.heldFill{fill:#e5d8cb}.f-heldFill{fill:#e5d8cb}.s-heldFill{stroke:#e5d8cb}.c-heldFill{color:#e5d8cb}
+.glow{fill:#e5ded2}.f-glow{fill:#e5ded2}.s-glow{stroke:#e5ded2}.c-glow{color:#e5ded2}
+.f-none{fill:none}.ln{fill:none;stroke-linecap:square}.dash{stroke-dasharray:5 4}
+use{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:square;stroke-linejoin:miter}</style></defs>
+<rect width="900" height="1070" class="f-paper"/>
+<path d="M5 0V1070" class="ln s-spine" stroke-width="2" stroke-dasharray="5 5"/>
+<rect x="36" y="26" width="262" height="96" class="f-youFill s-you" stroke-width="1.25"/>
+<text x="48" y="50" class="you" font-size="15" font-weight="700">You</text>
+<text x="48" y="72" class="muted" font-size="12">give goals, answer asks,</text>
+<text x="48" y="89" class="muted" font-size="12">approve exact acts, write</text>
+<text x="48" y="106" class="muted" font-size="12">in any Keeper's thread</text>
+<circle cx="167" cy="26" r="3.2" class="f-wax"/>
+<rect x="614" y="26" width="262" height="96" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-raven" x="624" y="36" width="20" height="20" class="c-ink"/>
+<text x="652" y="50" class="ink" font-size="15" font-weight="700">Your chat inbox</text>
+<text x="626" y="72" class="muted" font-size="12">such as a Slack DM to yourself</text>
+<text x="626" y="89" class="muted" font-size="12">read and answered through</text>
+<text x="626" y="106" class="muted" font-size="12">commands you set</text>
+<circle cx="745" cy="26" r="3.2" class="f-wax"/>
+<rect x="36" y="146" width="840" height="542" class="f-paper s-edge" stroke-width="1.25"/>
+<rect x="46" y="136" width="136" height="16" class="f-paper"/>
+<text x="52" y="150" class="muted" font-size="11.5" font-weight="700">TAVERN, INSIDE BB</text>
+<text x="52" y="676" class="muted" font-size="12">every Keeper and worker is a Pi thread</text>
+<path d="M360 122L360 184" class="ln s-you" stroke-width="1.5" marker-end="url(#a-you)"/>
+<text x="368" y="140" class="you" font-size="12">goals</text>
+<path d="M680 122L680 158L540 158L540 184" class="ln s-teal" stroke-width="1.5" marker-end="url(#a-teal)"/>
+<text x="500" y="140" class="teal" font-size="12">ravens and your answers</text>
+<path d="M560 186L560 172L720 172L720 124" class="ln s-teal" stroke-width="1.5" marker-end="url(#a-teal)"/>
+<text x="590" y="188" class="teal" font-size="12">replies and plain asks</text>
+<rect x="330" y="186" width="250" height="84" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-home" x="340" y="197" width="20" height="20" class="c-ink"/>
+<text x="368" y="206" class="ink" font-weight="700">Home Keeper</text>
+<text x="368" y="224" class="muted" font-size="12">starts quests, replaces</text>
+<text x="368" y="240" class="muted" font-size="12">failed Keepers, asks you</text>
+<text x="368" y="256" class="muted" font-size="12">before opening an outpost</text>
+<use href="#i-journal" x="563" y="190" width="13" height="13" class="c-muted"/>
+<rect x="52" y="192" width="170" height="74" class="f-paper s-edge dash" stroke-width="1.25"/>
+<text x="64" y="216" class="ink" font-size="15" font-weight="700">Outpost</text>
+<text x="212" y="214" class="wax" font-size="11.5" font-weight="700" text-anchor="end">COMING</text>
+<text x="64" y="238" class="muted" font-size="12">standing duty,</text>
+<text x="64" y="255" class="muted" font-size="12">rounds on events</text>
+<path d="M328 228L224 228" class="ln s-edge dash" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<path d="M360 270L360 284L44 284L44 491" class="ln s-edge" stroke-width="1.5"/>
+<path d="M44 369L50 369" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<path d="M44 491L50 491" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="52" y="298" width="528" height="142" class="f-paper s-edge" stroke-width="1.25"/>
+<text x="64" y="318" class="muted" font-size="11.5" font-weight="700">QUEST</text>
+<text x="118" y="318" class="muted" font-size="12">one Keeper, its workers by job</text>
+<rect x="64" y="326" width="200" height="46" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-keeper" x="74" y="337" width="20" height="20" class="c-ink"/>
+<text x="102" y="346" class="ink" font-weight="700">Keeper</text>
+<text x="102" y="362" class="muted" font-size="12">leads one quest</text>
+<use href="#i-journal" x="247" y="330" width="13" height="13" class="c-muted"/>
+<path d="M164 372L164 378" class="ln s-edge" stroke-width="1.5"/>
+<path d="M125 378L506 378" class="ln s-edge" stroke-width="1.5"/>
+<path d="M125 378L125 384" class="ln s-edge" stroke-width="1.5"/>
+<rect x="64" y="384" width="123" height="44" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-ranger" x="74" y="395" width="20" height="20" class="c-teal"/>
+<text x="102" y="404" class="ink" font-weight="700">Ranger</text>
+<text x="102" y="420" class="muted" font-size="12">scouts</text>
+<use href="#i-journal" x="170" y="388" width="13" height="13" class="c-muted"/>
+<path d="M252 378L252 384" class="ln s-edge" stroke-width="1.5"/>
+<rect x="191" y="384" width="123" height="44" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-smith" x="201" y="395" width="20" height="20" class="c-ink"/>
+<text x="229" y="404" class="ink" font-weight="700">Smith</text>
+<text x="229" y="420" class="muted" font-size="12">builds</text>
+<use href="#i-journal" x="297" y="388" width="13" height="13" class="c-muted"/>
+<path d="M379 378L379 384" class="ln s-edge" stroke-width="1.5"/>
+<rect x="318" y="384" width="123" height="44" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-warden" x="328" y="395" width="20" height="20" class="c-plum"/>
+<text x="356" y="404" class="ink" font-weight="700">Warden</text>
+<text x="356" y="420" class="muted" font-size="12">checks</text>
+<use href="#i-journal" x="424" y="388" width="13" height="13" class="c-muted"/>
+<path d="M506 378L506 384" class="ln s-edge" stroke-width="1.5"/>
+<rect x="445" y="384" width="123" height="44" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-wanderer" x="455" y="395" width="20" height="20" class="c-teal"/>
+<text x="483" y="404" class="ink" font-weight="700">Wanderer</text>
+<text x="483" y="420" class="muted" font-size="12">side work</text>
+<use href="#i-journal" x="551" y="388" width="13" height="13" class="c-muted"/>
+<path d="M580 318L606 318" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="52" y="454" width="528" height="74" class="f-paper s-edge" stroke-width="1.25"/>
+<text x="64" y="474" class="muted" font-size="11.5" font-weight="700">QUEST</text>
+<text x="118" y="474" class="muted" font-size="12">another quest, its own Keeper</text>
+<path d="M264 500L440 500" class="ln s-edge" stroke-width="1.5"/>
+<rect x="64" y="480" width="200" height="40" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-keeper" x="74" y="490" width="20" height="20" class="c-ink"/>
+<text x="102" y="505" class="ink" font-weight="700">Keeper</text>
+<use href="#i-journal" x="247" y="484" width="13" height="13" class="c-muted"/>
+<rect x="290" y="480" width="140" height="40" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-smith" x="300" y="490" width="20" height="20" class="c-ink"/>
+<text x="328" y="505" class="ink" font-weight="700">Smith</text>
+<use href="#i-journal" x="413" y="484" width="13" height="13" class="c-muted"/>
+<rect x="440" y="480" width="128" height="40" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-warden" x="450" y="490" width="20" height="20" class="c-plum"/>
+<text x="478" y="505" class="ink" font-weight="700">Warden</text>
+<use href="#i-journal" x="551" y="484" width="13" height="13" class="c-muted"/>
+<rect x="52" y="542" width="528" height="112" class="f-card s-edge" stroke-width="1.25"/>
+<circle cx="316" cy="542" r="3.2" class="f-wax"/>
+<text x="64" y="562" class="muted" font-size="11.5" font-weight="700">WHO APPROVES A HELD ACT</text>
+<text x="64" y="586" class="ink" font-weight="700">worker</text>
+<path d="M120 582L146 582" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<use href="#i-keeper" x="154" y="572" width="16" height="16" class="c-ink"/>
+<text x="174" y="586" class="ink" font-weight="700">its Keeper</text>
+<path d="M260 582L286 582" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<use href="#i-home" x="294" y="572" width="16" height="16" class="c-ink"/>
+<text x="314" y="586" class="ink" font-weight="700">home Keeper</text>
+<path d="M408 582L434 582" class="ln s-you" stroke-width="1.5" marker-end="url(#a-you)"/>
+<text x="442" y="586" class="you" font-weight="700">you</text>
+<text x="64" y="610" class="muted" font-size="12">production and Terraform: always your exact-act card</text>
+<text x="64" y="626" class="muted" font-size="12">your typed words approve named sends and merges</text>
+<text x="64" y="642" class="muted" font-size="12">a grant is one use, for one thread, and expires</text>
+<rect x="596" y="206" width="264" height="446" class="f-recess s-edge" stroke-width="1.25"/>
+<text x="608" y="226" class="muted" font-size="11.5" font-weight="700">TAVERN'S DATABASE</text>
+<rect x="608" y="236" width="240" height="132" class="f-paper s-edge" stroke-width="1.25"/>
+<path d="M613 239V365" class="ln s-spine" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="624" y="258" class="ink" font-size="15" font-weight="700">Quest ledger</text>
+<text x="624" y="276" class="muted" font-size="12">one per quest, read first</text>
+<text x="624" y="291" class="muted" font-size="12">by a new Keeper</text>
+<path d="M618 320H840" class="ln s-rule" stroke-width="1"/>
+<rect x="624" y="305" width="9" height="9" class="f-paper s-muted" stroke-width="1.2"/>
+<text x="637" y="314" class="ink" font-size="12">plan</text>
+<path d="M618 320H840" class="ln s-rule" stroke-width="1"/>
+<rect x="732" y="305" width="9" height="9" class="f-paper s-muted" stroke-width="1.2"/>
+<text x="745" y="314" class="ink" font-size="12">asks</text>
+<path d="M618 340H840" class="ln s-rule" stroke-width="1"/>
+<rect x="624" y="325" width="9" height="9" class="f-paper s-muted" stroke-width="1.2"/>
+<text x="637" y="334" class="ink" font-size="12">held acts</text>
+<path d="M618 340H840" class="ln s-rule" stroke-width="1"/>
+<rect x="732" y="325" width="9" height="9" class="f-paper s-muted" stroke-width="1.2"/>
+<text x="745" y="334" class="ink" font-size="12">workers</text>
+<path d="M618 360H840" class="ln s-rule" stroke-width="1"/>
+<rect x="624" y="345" width="9" height="9" class="f-paper s-muted" stroke-width="1.2"/>
+<text x="637" y="354" class="ink" font-size="12">verdicts</text>
+<path d="M618 360H840" class="ln s-rule" stroke-width="1"/>
+<rect x="732" y="345" width="9" height="9" class="f-paper s-muted" stroke-width="1.2"/>
+<text x="745" y="354" class="ink" font-size="12">history</text>
+<circle cx="728" cy="236" r="3.2" class="f-wax"/>
+<rect x="608" y="378" width="240" height="75" class="f-card s-edge" stroke-width="1.25"/>
+<text x="620" y="402" class="ink" font-size="15" font-weight="700">Outbox</text>
+<text x="620" y="424" class="muted" font-size="12">wakes Keepers on events,</text>
+<text x="620" y="441" class="muted" font-size="12">never on a timer</text>
+<circle cx="728" cy="378" r="3.2" class="f-wax"/>
+<rect x="608" y="463" width="240" height="75" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-journal" x="618" y="473" width="20" height="20" class="c-ink"/>
+<text x="646" y="487" class="ink" font-size="15" font-weight="700">Journals</text>
+<text x="620" y="509" class="muted" font-size="12">one on every bb thread:</text>
+<text x="620" y="526" class="muted" font-size="12">steps, blockers, evidence</text>
+<circle cx="728" cy="463" r="3.2" class="f-wax"/>
+<rect x="608" y="548" width="240" height="92" class="f-card s-edge" stroke-width="1.25"/>
+<text x="620" y="572" class="ink" font-size="15" font-weight="700">Settings</text>
+<text x="620" y="594" class="muted" font-size="12">sections, search, history,</text>
+<text x="620" y="611" class="muted" font-size="12">TOML export and import,</text>
+<text x="620" y="628" class="muted" font-size="12">trust keys wait for you</text>
+<circle cx="728" cy="548" r="3.2" class="f-wax"/>
+<rect x="12" y="708" width="876" height="108" class="f-band"/>
+<path d="M12 708H888" class="ln s-iron" stroke-width="3"/>
+<path d="M12 816H888" class="ln s-iron" stroke-width="3"/>
+<circle cx="24" cy="708" r="2.4" class="f-iron"/>
+<circle cx="201" cy="708" r="2.4" class="f-iron"/>
+<circle cx="371" cy="708" r="2.4" class="f-iron"/>
+<circle cx="541" cy="708" r="2.4" class="f-iron"/>
+<circle cx="711" cy="708" r="2.4" class="f-iron"/>
+<circle cx="876" cy="708" r="2.4" class="f-iron"/>
+<circle cx="24" cy="816" r="2.4" class="f-iron"/>
+<circle cx="201" cy="816" r="2.4" class="f-iron"/>
+<circle cx="371" cy="816" r="2.4" class="f-iron"/>
+<circle cx="541" cy="816" r="2.4" class="f-iron"/>
+<circle cx="711" cy="816" r="2.4" class="f-iron"/>
+<circle cx="876" cy="816" r="2.4" class="f-iron"/>
+<text x="36" y="738" class="ink" font-size="11.5" font-weight="700">THE GUARD</text>
+<text x="36" y="756" class="muted" font-size="12">holds four kinds of</text>
+<text x="36" y="771" class="muted" font-size="12">act on local Pi</text>
+<text x="36" y="786" class="muted" font-size="12">threads; the rest</text>
+<text x="36" y="801" class="muted" font-size="12">runs and is recorded</text>
+<path d="M286 688L286 730" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="206" y="730" width="160" height="56" class="f-heldFill s-held" stroke-width="1.5"/>
+<text x="216" y="746" class="held" font-size="11.5" font-weight="700">HELD</text>
+<text x="216" y="763" class="ink" font-weight="700">Sends as you</text>
+<path d="M286 788L286 834" class="ln s-edge dash" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="206" y="836" width="160" height="92" class="f-card s-edge" stroke-width="1.25"/>
+<text x="218" y="860" class="ink" font-size="15" font-weight="700">Sent as you</text>
+<text x="218" y="882" class="muted" font-size="12">Slack, mail, PR</text>
+<text x="218" y="899" class="muted" font-size="12">comments, reviews</text>
+<path d="M456 688L456 730" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="376" y="730" width="160" height="56" class="f-heldFill s-held" stroke-width="1.5"/>
+<text x="386" y="746" class="held" font-size="11.5" font-weight="700">HELD</text>
+<text x="386" y="763" class="ink" font-weight="700">Production and</text>
+<text x="386" y="778" class="ink" font-weight="700">Terraform writes</text>
+<path d="M456 788L456 834" class="ln s-edge dash" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="376" y="836" width="160" height="92" class="f-card s-edge" stroke-width="1.25"/>
+<text x="388" y="860" class="ink" font-size="15" font-weight="700">Clusters</text>
+<text x="388" y="882" class="muted" font-size="12">production writes,</text>
+<text x="388" y="899" class="muted" font-size="12">Terraform state</text>
+<path d="M626 688L626 730" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="546" y="730" width="160" height="56" class="f-heldFill s-held" stroke-width="1.5"/>
+<text x="556" y="746" class="held" font-size="11.5" font-weight="700">HELD</text>
+<text x="556" y="763" class="ink" font-weight="700">Shared-branch</text>
+<text x="556" y="778" class="ink" font-weight="700">merges</text>
+<path d="M626 788L626 834" class="ln s-edge dash" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="546" y="836" width="160" height="92" class="f-card s-edge" stroke-width="1.25"/>
+<text x="558" y="860" class="ink" font-size="15" font-weight="700">Git servers</text>
+<text x="558" y="882" class="muted" font-size="12">default and</text>
+<text x="558" y="899" class="muted" font-size="12">protected branches</text>
+<path d="M796 688L796 730" class="ln s-edge" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="716" y="730" width="160" height="56" class="f-heldFill s-held" stroke-width="1.5"/>
+<text x="726" y="746" class="held" font-size="11.5" font-weight="700">HELD</text>
+<text x="726" y="763" class="ink" font-weight="700">Credential</text>
+<text x="726" y="778" class="ink" font-weight="700">reads</text>
+<path d="M796 788L796 834" class="ln s-edge dash" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<rect x="716" y="836" width="160" height="92" class="f-card s-edge" stroke-width="1.25"/>
+<text x="728" y="860" class="ink" font-size="15" font-weight="700">Secrets</text>
+<text x="728" y="882" class="muted" font-size="12">SSH keys, cloud</text>
+<text x="728" y="899" class="muted" font-size="12">and kube files</text>
+<text x="36" y="856" class="muted" font-size="11.5" font-weight="700">OUTSIDE</text>
+<text x="36" y="874" class="muted" font-size="12">what your agents</text>
+<text x="36" y="889" class="muted" font-size="12">act on</text>
+<text x="36" y="968" class="wax" font-size="11.5" font-weight="700">COMING</text>
+<text x="36" y="986" class="muted" font-size="12">not shipped yet</text>
+<rect x="206" y="948" width="216" height="75" class="f-paper s-edge dash" stroke-width="1.25"/>
+<text x="218" y="972" class="ink" font-size="15" font-weight="700">Machines</text>
+<text x="412" y="970" class="wax" font-size="11.5" font-weight="700" text-anchor="end">COMING</text>
+<text x="218" y="994" class="muted" font-size="12">placement through</text>
+<text x="218" y="1011" class="muted" font-size="12">bb's providers</text>
+<rect x="433" y="948" width="216" height="75" class="f-paper s-edge dash" stroke-width="1.25"/>
+<text x="445" y="972" class="ink" font-size="15" font-weight="700">Setup</text>
+<text x="639" y="970" class="wax" font-size="11.5" font-weight="700" text-anchor="end">COMING</text>
+<text x="445" y="994" class="muted" font-size="12">a first-run interview</text>
+<text x="445" y="1011" class="muted" font-size="12">that previews TOML</text>
+<rect x="660" y="948" width="216" height="75" class="f-paper s-edge dash" stroke-width="1.25"/>
+<text x="672" y="972" class="ink" font-size="15" font-weight="700">Forge adapters</text>
+<text x="866" y="970" class="wax" font-size="11.5" font-weight="700" text-anchor="end">COMING</text>
+<text x="672" y="994" class="muted" font-size="12">GitHub, GitLab and</text>
+<text x="672" y="1011" class="muted" font-size="12">a command adapter</text>
+<path d="M683 946L683 930" class="ln s-edge dash" stroke-width="1.5" marker-end="url(#a-edge)"/>
+<text x="36" y="1052" class="muted" font-size="12">The guard covers Pi threads on bb's main host. A remote machine's own policy applies there.</text>
+</svg>
