@@ -44,6 +44,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- A Warden's verdict on a remote machine is recorded when that machine's git lacks `config --name-only`, `status --ignore-submodules` or the reflog, provided the checkout has no submodules. A re-committed maker tree is also found from HEAD before walking the history.
 - **Answer ask** above the composer always opens the full decision card there, so you don't scroll back to its message. This includes trust-setting reviews in threads outside Tavern.
 - Tavern returns to the last page, quest, open sections and scroll position in that window. Links still open their target, and a remembered quest that is no longer open falls back to the Common room.
 - Keeper archived is a separate standing, counted after live work instead of as blocked. Start a new Keeper or drop the quest from its row or page, without needing the archived Keeper. Step captions separate their counts and icons.
