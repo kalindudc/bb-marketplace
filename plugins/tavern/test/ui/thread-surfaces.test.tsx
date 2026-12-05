@@ -6,7 +6,7 @@ import { OpenAsks, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/q
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 import { NoteRow } from "../../src/ui/thread/member-notes.tsx";
 import { HeldTag } from "../../src/ui/page/sidebar.tsx";
-import { DecisionBanner, focusThreadAsk } from "../../src/ui/thread/ask-pointer.tsx";
+import { DecisionBanner } from "../../src/ui/thread/ask-pointer.tsx";
 import { decisionsAt, ThreadProvenance } from "../../src/ui/thread/provenance.tsx";
 
 const hooks = vi.hoisted(() => ({
@@ -167,17 +167,6 @@ function markupComponents(node: ReactNode): string[] {
   return (typeof element.type === "function" ? [element.type.name] : []).concat(markupComponents(element.props.children));
 }
 
-it("jumps to and focuses a rendered ask, opening a collapsed card before scrolling", () => {
-  const button = { getAttribute: () => "false", click: vi.fn(), focus: vi.fn() };
-  const card = { dataset: { tavernThread: "thr_keeper", tavernAsk: "id" }, querySelector: () => button, scrollIntoView: vi.fn() };
-  const container = { querySelectorAll: () => [card] } as unknown as Document;
-  expect(focusThreadAsk(container, "thr_other", "id")).toBe(false);
-  expect(focusThreadAsk(container, "thr_keeper", "id")).toBe(true);
-  expect(button.click).toHaveBeenCalledOnce();
-  expect(button.focus).toHaveBeenCalledWith({ preventScroll: true });
-  expect(card.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
-});
-
 it("points to the oldest decision, including held and settings asks", () => {
   const exact = { id: "hold", threadId: "thr_keeper", questId: "qst_sample", status: "open", createdAt: 60_000,
     exact: { summary: "Run the production check?", canReply: true } };
@@ -215,18 +204,20 @@ it.each([
   ["settings requested by a worker", "settings", "thr_worker"],
   ["a held act", "ask", "thr_keeper"],
   ["a plain ask", "ask", "thr_keeper"],
-] as const)("opens the full card from Answer ask for %s when the source message is not mounted", (_, kind, issuer) => {
+] as const)("opens the full card above the composer from Answer ask for %s, even when its message card is on screen", (_, kind, issuer) => {
   const threadId = issuer === "thr_worker" ? "thr_keeper" : issuer;
   const item = { id: "decision", threadId: issuer, questId: "qst_sample", status: "open", createdAt: 60_000, question: "Choose" };
   const decision = { kind, item, messageId: issuer === threadId ? "not-loaded" : null };
   hooks.query.mockReturnValue({ data: [decision] });
   let selected: unknown;
   hooks.state.mockImplementation(value => [selected ?? value, (next: unknown) => { selected = next; }]);
-  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  const rendered = { dataset: { tavernThread: threadId, tavernAsk: "decision" }, querySelector: () => ({ getAttribute: () => "false", click: vi.fn(), focus: vi.fn() }), scrollIntoView: vi.fn() };
+  vi.stubGlobal("document", { querySelectorAll: () => [rendered] });
   try {
     const pointer = DecisionBanner({ threadId })!;
     pointer.props.children[0].props.children[1].props.children[1].props.onClick();
-    expect(findComponent(DecisionBanner({ threadId }), "Decision")?.props).toMatchObject({ decision, focusOnOpen: true });
+    expect(findComponent(DecisionBanner({ threadId }), "Decision")?.props).toMatchObject({ decision, focusOnOpen: true, panel: true });
+    expect(rendered.scrollIntoView).not.toHaveBeenCalled();
   } finally {
     hooks.state.mockReset().mockImplementation(value => [value, vi.fn()]);
     vi.unstubAllGlobals();

@@ -7,17 +7,6 @@ import { PANEL_PATH, questPath } from "../page/sidebar.tsx";
 import { Decision, decisionsAt, openDecisions, useThreadDecisions } from "./provenance.tsx";
 import { useThreadQuest } from "./quest-segment.tsx";
 
-export function focusThreadAsk(document: Document, threadId: string, id: string): boolean {
-  const card = Array.from(document.querySelectorAll<HTMLElement>("[data-tavern-ask]")).find(element =>
-    element.dataset.tavernAsk === id && element.dataset.tavernThread === threadId);
-  const toggle = card?.querySelector<HTMLButtonElement>(".tv-ask-toggle");
-  if (!card || !toggle) return false;
-  if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
-  toggle.focus({ preventScroll: true });
-  card.scrollIntoView({ block: "nearest", inline: "nearest" });
-  return true;
-}
-
 export function ThreadDecisionBanner() {
   const { scope } = useComposer();
   return scope.kind === "thread" ? <div key={scope.threadId}>
@@ -39,10 +28,7 @@ export function DecisionBanner({ threadId }: { threadId: string }) {
   const canReply = oldest.kind === "ask" && oldest.item.threadId === threadId && oldest.item.exact?.canReply;
   const shown = open.find(row => row.item.id === selected && !docked.includes(row));
   const expanded = shown?.item.id === item.id;
-  const answer = () => {
-    if (!expanded && item.threadId === threadId && focusThreadAsk(document, threadId, item.id)) return;
-    setSelected(expanded ? undefined : item.id);
-  };
+  const answer = () => setSelected(expanded ? undefined : item.id);
   return <div className="tavern tv-composer-decisions">
     {!docked.includes(oldest) && <div className="tv-ask-pointer rounded-xl" aria-label="Oldest open Tavern ask">
       <span className="tv-pointer-title" title={question}><span aria-hidden="true">◆</span> {question}</span>

@@ -44,7 +44,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
-- Answer ask opens the existing decision card above the composer when its transcript message is unavailable, including trust-setting reviews in threads outside Tavern. The composer pointer uses the theme's border.
+- **Answer ask** above the composer always opens the full decision card there, so you don't scroll back to its message. This includes trust-setting reviews in threads outside Tavern.
 - Tavern returns to the last page, quest, open sections and scroll position in that window. Links still open their target, and a remembered quest that is no longer open falls back to the Common room.
 - Keeper archived is a separate standing, counted after live work instead of as blocked. Start a new Keeper or drop the quest from its row or page, without needing the archived Keeper. Step captions separate their counts and icons.
 - Tavern queues one settings confirmation at a time, including user drafts and pin reviews. An agent can withdraw one of its cards or replace all older requests from its own thread. A request from another thread waits for the current card to be applied or declined.
