@@ -1,0 +1,27 @@
+{
+  "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "at": "2026-11-10T10:00:00Z",
+  "command": "https://forge.example/team/app/changes/42",
+  "github": {
+    "state": "OPEN", "isDraft": false, "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "updatedAt": "2026-11-10T10:00:00Z", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED",
+    "reviews": {"nodes": [{"id": "r1", "author": {"login": "reader"}, "state": "APPROVED", "body": "Approved for review only."}]},
+    "comments": {"nodes": [{"id": "c1", "author": {"login": "reader"}, "body": "Top-level note"}]},
+    "reviewThreads": {"nodes": [{"id": "t1", "isResolved": true, "comments": {"nodes": [{"id": "c2", "databaseId": 17, "author": {"login": "reader"}, "body": "Inline note"}]}}]},
+    "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS", "contexts": {"nodes": [{"id": "k1", "name": "CI", "status": "COMPLETED", "conclusion": "SUCCESS"}]}}}}]},
+    "mergeQueueEntry": {"id": "q1", "state": "QUEUED"}
+  },
+  "gitlab": {
+    "projects/team%2Fapp/merge_requests/42": {
+      "web_url": "https://gitlab.com/team/app/-/merge_requests/42", "state": "opened", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "updated_at": "2026-11-10T10:00:00Z", "head_pipeline": {"id": 1, "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "status": "failed"},
+      "detailed_merge_status": "mergeable"
+    },
+    "projects/team%2Fapp/merge_requests/42/approvals": {"approved": true, "approved_by": [{"user": {"id": 1, "username": "reader"}}]},
+    "projects/team%2Fapp/merge_requests/42/approval_state": {"rules": [{"approved": true}]},
+    "projects/team%2Fapp/merge_requests/42/discussions?per_page=100": [{"id": "t1", "notes": [{"id": 17, "resolvable": true, "resolved": true, "author": {"username": "reader"}, "body": "Inline note"}]}],
+    "projects/team%2Fapp/pipelines/1/jobs?per_page=100": [{"id": 1, "name": "CI", "status": "failed"}],
+    "projects/team%2Fapp/merge_trains/merge_requests/42": {"id": 1, "status": "fresh"},
+    "projects/team%2Fapp/deployments?sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&per_page=100": [{"id": 1, "environment": {"name": "preview"}, "status": "success", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "updated_at": "2026-11-10T10:00:00Z"}]
+  }
+}

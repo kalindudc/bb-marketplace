@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, openSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 const [, , binary, ...argv] = process.argv;
@@ -9,6 +9,11 @@ const sameArgs = (args) => args.length === argv.length + 1 && basename(args[0]) 
   && argv.every((arg, index) => args[index + 1] === arg);
 
 try {
+  const watchState = process.env.TAVERN_FORGE_FIXTURE_DIR ?? import.meta.dirname;
+  if (existsSync(join(watchState, "timeline.json"))) {
+    const { watchFixture } = await import("./forge-watch.mjs");
+    if (watchFixture(watchState, program, argv)) process.exit(0);
+  }
   const privateForge = process.env.FIXTURE_FORGE_CLI;
   if (process.env.FIXTURE_FORGES && ["gh", "glab", "forgecli", privateForge].includes(program)) {
     if (argv[0] === "repo" && argv[1] === "view") {

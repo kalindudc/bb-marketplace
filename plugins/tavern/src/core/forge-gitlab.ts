@@ -1,6 +1,8 @@
 import { flagsMatch, option, positionals } from "./argv.ts";
 import { githubApiMethod, githubApiPath } from "./forge-github.ts";
-import { probe, targetOf, type ForgeAdapter, type ForgeLookup } from "./forges.ts";
+import { probe, targetOf, type ForgeAdapter, type ForgeLookup, type RunForgeAsync } from "./forges.ts";
+import { checkState, deployState, forgeDigest, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
+import { byRepository, eventsFor, foundChange } from "./forge-observations.ts";
 
 const repoFlags = ["-R", "--repo"];
 const bodyFlags = ["-m", "--message"];
@@ -64,6 +66,14 @@ export const gitlab: ForgeAdapter = {
       || group === "issue" && ["note", "comment"].includes(verb)) return { kind: "send", target };
     if (group === "mr" && verb === "create" && args.some(arg => /^--(?:draft|wip)(?:=true)?$/.test(arg))) return { kind: "draft", target: "draft merge request" };
   },
+  capabilities: ["watch", "reply", "resolve", "rereview", "merge", "deploys"],
+  recipes: [
+    { capability: "reply", argv: ["glab", "api", "--hostname", "{host}", "-X", "POST", "projects/{project}/merge_requests/{number}/discussions/{thread}/notes", "-f", "body={body}"] },
+    { capability: "resolve", argv: ["glab", "api", "--hostname", "{host}", "-X", "PUT", "projects/{project}/merge_requests/{number}/discussions/{thread}", "-F", "resolved=true"] },
+    { capability: "rereview", argv: ["glab", "mr", "update", "{number}", "--repo", "{repositoryUrl}", "--reviewer", "{reviewer}"] },
+    { capability: "merge", argv: ["glab", "mr", "merge", "{number}", "--repo", "{repositoryUrl}"] },
+  ],
+  watch: gitlabWatch, deploys: gitlabDeploys, find: gitlabFind,
   consentShape(args) {
     const [group, verb, ...rest] = args;
     const tail = ["note", "comment"].includes(verb) && rest[0] === "create" ? rest.slice(1) : rest;
@@ -114,3 +124,98 @@ export const gitlab: ForgeAdapter = {
   },
   probe: (run, cwd) => probe(run, cwd, "glab", [refs.defaultHost]),
 };
+
+const readApi = (run: RunForgeAsync, cwd: string, host: string) => async (path: string) =>
+  parseView(await run("glab", cwd, ["api", "--hostname", host, path]));
+function requiredArray(value: unknown, resource: string): any[] {
+  if (!Array.isArray(value)) throw new Error(`GitLab did not return ${resource}.`);
+  return value;
+}
+async function gitlabWatch(...[run, { cwd, changes, textBytes }]: Parameters<NonNullable<ForgeAdapter["watch"]>>) {
+  const events: ForgeEvent[] = [];
+  for (const group of byRepository(changes, refs.path)) {
+    for (const ref of group) {
+      const api = readApi(run, cwd, ref.host), project = `projects/${encodeURIComponent(ref.path)}`;
+      const mr = `${project}/merge_requests/${ref.selector}`;
+      const row = await api(mr);
+      if (row?.web_url?.toLowerCase() !== ref.change.toLowerCase()) throw new Error("GitLab did not return a watched change.");
+      const head = row.sha ?? row.diff_refs?.head_sha, pipeline = row.head_pipeline;
+      const [discussionRows, approval, rules, jobRows, train] = await Promise.all([
+        api(`${mr}/discussions?per_page=100`), api(`${mr}/approvals`), api(`${mr}/approval_state`),
+        pipeline?.id && pipeline.sha === head ? api(`${project}/pipelines/${pipeline.id}/jobs?per_page=100`) : undefined,
+        api(`${project}/merge_trains/merge_requests/${ref.selector}`),
+      ]);
+      const add = eventsFor(ref.change, head, forgeTime(row.updated_at), textBytes);
+      const state = row.state === "opened" ? row.draft || row.work_in_progress ? "draft" : "open" : row.state;
+      add.add("state", [head, row.merge_commit_sha ?? row.squash_commit_sha], { state,
+        mergeCommit: row.merge_commit_sha ?? row.squash_commit_sha ?? undefined, at: forgeTime(row.merged_at, row.closed_at, row.updated_at) });
+      const status = row.detailed_merge_status ?? row.merge_status;
+      const mergeable = ["mergeable", "can_be_merged"].includes(status) ? "mergeable"
+        : row.has_conflicts === true || status === "conflict" ? "conflicting" : "unknown";
+      const approved = approval?.approved === true || Array.isArray(rules?.rules) && rules.rules.length > 0 && rules.rules.every((rule: any) => rule.approved === true);
+      const decision = approved ? "approved" : status === "requested_changes" ? "changes-requested"
+        : status === "not_approved" || approval?.approved === false ? "review-required" : undefined;
+      add.add("merge-state", head, { state: mergeable, decision });
+      for (const review of approval?.approved_by ?? []) {
+        if (review?.user?.id) add.add("review", [head, review.user.id], { state: "approved", actor: review.user.username,
+          at: forgeTime(review.approved_at, row.updated_at) });
+      }
+      if (status === "requested_changes") add.add("review", [head, status], { state: "changes-requested" });
+      for (const discussion of requiredArray(discussionRows, "discussions")) {
+        if (!discussion?.id) continue;
+        const notes = requiredArray(discussion.notes, "discussion notes").filter(note => !note?.system);
+        const note = notes.find(note => note?.resolvable);
+        if (!discussion.individual_note && note) add.add("thread", discussion.id, { thread: discussion.id,
+          state: note.resolved ? "resolved" : note.resolved_by ? "reopened" : "opened", actor: note.author?.username,
+          at: forgeTime(note.resolved_at, note.created_at, row.updated_at) });
+        for (const entry of notes) {
+          if (!entry?.id) continue;
+          add.add("comment", [entry.id, entry.updated_at], { comment: String(entry.id), thread: discussion.individual_note ? undefined : discussion.id,
+            actor: entry.author?.username, text: entry.body, at: forgeTime(entry.updated_at, entry.created_at, row.updated_at) });
+        }
+      }
+      if (pipeline?.id && pipeline.sha === head) {
+        const jobs = requiredArray(jobRows, "head pipeline jobs");
+        for (const job of jobs) {
+          if (!job?.id) continue;
+          add.add("check", [head, job.id], { state: checkState(job.status), check: job.name, url: job.web_url,
+            at: forgeTime(job.finished_at, job.started_at, job.created_at, row.updated_at) });
+        }
+        add.rollup(jobs.length === 100 || pipeline.status !== "success");
+      }
+      if (train?.id) {
+        const state = ({ idle: "queued", stale: "queued", fresh: "queued", merging: "merging", merged: "removed",
+          complete: "removed", skip: "removed", failed: "failed" } as Record<string, string>)[train.status];
+        add.add("queue", train.id, { state, at: forgeTime(train.updated_at, train.created_at, row.updated_at) });
+      }
+      events.push(...add.events);
+    }
+  }
+  return snapshot(events);
+}
+
+async function gitlabDeploys(...[run, { cwd, commits, textBytes }]: Parameters<NonNullable<ForgeAdapter["deploys"]>>) {
+  const events: ForgeDeploy[] = [];
+  for (const commit of commits) {
+    const repo = forgeRepository(commit.repository, refs.defaultHost);
+    const api = readApi(run, cwd, repo.host);
+    const rows = requiredArray(await api(`projects/${encodeURIComponent(repo.path)}/deployments?sha=${encodeURIComponent(commit.sha)}&per_page=100`), "deployments");
+    for (const row of rows) {
+      if (!row?.id || row.sha !== commit.sha) continue;
+      const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", repo.url, row.id, row.status), sha: row.sha,
+        environment: row.environment?.name, state: deployState(row.status), change: commit.change,
+        url: row.deployable?.web_url ?? undefined, at: forgeTime(row.updated_at, row.created_at) }, textBytes);
+      if (event) events.push(event);
+    }
+  }
+  return snapshot(events);
+}
+
+async function gitlabFind(...[run, { cwd, repository, head }]: Parameters<NonNullable<ForgeAdapter["find"]>>) {
+  const repo = forgeRepository(repository, refs.defaultHost);
+  const rows = requiredArray(parseView(await run("glab", cwd, ["mr", "list", "--repo", repo.url,
+    `--source-branch=${head}`, "--output", "json"])), "a list of changes");
+  const matches = rows.filter(row => row?.state === "opened" && row.source_branch === head &&
+    Number.isSafeInteger(row.source_project_id) && row.source_project_id === row.target_project_id);
+  if (matches.length === 1) return foundChange(matches[0].web_url, refs.path, repo);
+}

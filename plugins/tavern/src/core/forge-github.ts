@@ -1,8 +1,10 @@
 import { flagsMatch, option, positionals } from "./argv.ts";
-import type { ForgeEffect, ForgeLookup, ForgeShape, ForgeState, RunForge, RunForgeAsync } from "./forges.ts";
+import type { ForgeAdapter, ForgeEffect, ForgeLookup, ForgeShape, ForgeState, RunForge, RunForgeAsync } from "./forges.ts";
+import { checkState, deployState, forgeDigest, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
+import { byRepository, eventsFor, foundChange } from "./forge-observations.ts";
 
 export function githubApiPath(args: readonly string[]): string | undefined {
-  return positionals(args, ["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header", "-q", "--jq", "-t", "--template"])[0];
+  return positionals(args, ["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header", "-q", "--jq", "-t", "--template", "--hostname"])[0];
 }
 
 export function githubApiMethod(args: readonly string[]): string {
@@ -77,7 +79,7 @@ export function githubSend(args: readonly string[]): string | undefined {
     if (match) return `${match[1]}#${match[2] ?? match[3]}`;
     const comment = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/comments\/([^/?]+)(?:\?|$)/.exec(endpoint ?? "");
     if (comment) return `${comment[1]} comment ${comment[2]}`;
-    if (endpoint === "graphql" && args.some((arg) => /\bmutation\b[\s\S]*\b(?:addComment|updateIssueComment|addPullRequestReview|submitPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThreadReply|resolveReviewThread|requestReviews|markPullRequestReadyForReview)\b/.test(arg))) return "GitHub GraphQL";
+    if (endpoint?.replace(/^\//, "") === "graphql" && args.some((arg) => /\bmutation\b[\s\S]*\b(?:addComment|updateIssueComment|addPullRequestReview|submitPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThreadReply|resolveReviewThread|unresolveReviewThread|requestReviews|markPullRequestReadyForReview)\b/.test(arg))) return "GitHub GraphQL";
   }
 
 }
@@ -94,7 +96,7 @@ export function githubMerge(args: readonly string[]): ForgeEffect | undefined {
   if (selector) {
     const repo = api?.[1] ?? repository;
     return { kind: "merge", target: githubTarget(repo, selector), repository: repo, selector,
-      forceHold: args.some((arg) => arg === "--admin" || arg === "--admin=true") };
+      forceHold: args.some((arg) => /^--(?:admin|auto)(?:=true)?$/.test(arg)) };
   }
   if (endpoint === "graphql" && apiMethod === "POST" && apiArgs.some((arg) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/.test(arg))) {
     return { kind: "merge", target: "GitHub GraphQL" };
@@ -173,3 +175,109 @@ export async function githubState(run: RunForgeAsync, query: ForgeLookup): Promi
     : row?.state === "CLOSED" ? "closed" : row?.state === "MERGED" ? "merged" : undefined;
   if (state) return { state, head: row.headRefOid };
 }
+
+const prFields = `url state isDraft headRefOid updatedAt closedAt mergedAt mergeCommit { oid } mergeable reviewDecision
+  reviews(last: 100) { nodes { id author { login } state body url submittedAt } }
+  comments(last: 100) { nodes { id author { login } body url updatedAt createdAt } }
+  reviewThreads(last: 50) { nodes { id isResolved comments(last: 25) { nodes { id databaseId author { login } body url updatedAt createdAt } } } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { pageInfo { hasNextPage } nodes {
+    ... on CheckRun { id name status conclusion startedAt completedAt detailsUrl }
+    ... on StatusContext { id context state createdAt targetUrl }
+  } } } } } }
+  mergeQueueEntry { id state enqueuedAt }`;
+
+export const githubWatch: NonNullable<ForgeAdapter["watch"]> = async (run, { cwd, changes, textBytes }) => {
+  const events: ForgeEvent[] = [];
+  for (const group of byRepository(changes, githubRefs.path)) {
+    const { host, path } = group[0], [owner, repo, ...nested] = path.split("/");
+    if (nested.length) throw new Error("A GitHub repository needs an owner and name.");
+    for (let i = 0; i < group.length; i += 50) {
+      const batch = group.slice(i, i + 50);
+      const query = `query { repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { ${batch.map(ref =>
+        `p${ref.selector}: pullRequest(number: ${ref.selector}) { ${prFields} }`).join("\n")} } }`;
+      const wire = parseView(await run("gh", cwd, ["api", "graphql", "--hostname", host, "-f", `query=${query}`]));
+      if (wire?.errors?.length || !wire?.data?.repository) throw new Error("GitHub did not return the requested changes.");
+      for (const ref of batch) {
+        const row = wire.data.repository[`p${ref.selector}`];
+        if (!row || row.url?.toLowerCase() !== ref.change.toLowerCase()) throw new Error("GitHub did not return a watched change.");
+        const head = row.headRefOid;
+        const add = eventsFor(ref.change, head, forgeTime(row.updatedAt), textBytes);
+        const state = row.state === "OPEN" && row.isDraft ? "draft" : row.state?.toLowerCase();
+        add.add("state", [head, row.mergeCommit?.oid], { state, mergeCommit: row.mergeCommit?.oid,
+          at: forgeTime(row.mergedAt, row.closedAt, row.updatedAt) });
+        const decision = row.reviewDecision?.toLowerCase().replaceAll("_", "-");
+        add.add("merge-state", head, { state: (row.mergeable ?? "UNKNOWN").toLowerCase(), decision });
+        for (const review of row.reviews?.nodes ?? []) {
+          if (!review?.id) continue;
+          add.add("review", review.id, { state: review.state?.toLowerCase().replaceAll("_", "-"), actor: review.author?.login,
+            text: review.body, url: review.url, at: forgeTime(review.submittedAt, row.updatedAt) });
+        }
+        const comment = (note: any, thread?: string) => {
+          if (!note?.id) return;
+          add.add("comment", [note.id, note.updatedAt], { thread, comment: note.databaseId ? String(note.databaseId) : undefined,
+            actor: note.author?.login, text: note.body, url: note.url, at: forgeTime(note.updatedAt, note.createdAt, row.updatedAt) });
+        };
+        for (const note of row.comments?.nodes ?? []) comment(note);
+        for (const thread of row.reviewThreads?.nodes ?? []) {
+          if (!thread?.id) continue;
+          const notes = thread.comments?.nodes ?? [];
+          add.add("thread", thread.id, { thread: thread.id, state: thread.isResolved ? "resolved" : "opened",
+            actor: notes[0]?.author?.login, at: forgeTime(notes[0]?.createdAt, row.updatedAt) });
+          for (const note of notes) comment(note, thread.id);
+        }
+        const rollup = row.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+        for (const check of rollup?.contexts?.nodes ?? []) {
+          if (!check?.id) continue;
+          add.add("check", [head, check.id], { state: checkState(check.state ?? check.status, check.conclusion),
+            check: check.name ?? check.context, url: check.detailsUrl ?? check.targetUrl ?? undefined,
+            at: forgeTime(check.completedAt, check.startedAt, check.createdAt, row.updatedAt) });
+        }
+        add.rollup(rollup?.state !== "SUCCESS" || rollup?.contexts?.pageInfo?.hasNextPage === true);
+        const queue = row.mergeQueueEntry;
+        if (queue?.id) add.add("queue", queue.id, { state: queue.state === "LOCKED" ? "merging" : queue.state === "UNMERGEABLE" ? "failed" : "queued",
+          at: forgeTime(queue.enqueuedAt, row.updatedAt) });
+        events.push(...add.events);
+      }
+    }
+  }
+  return snapshot(events);
+};
+
+export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, { cwd, commits, textBytes }) => {
+  const events: ForgeDeploy[] = [];
+  for (const commit of commits) {
+    const { host, path } = forgeRepository(commit.repository, githubRefs.defaultHost);
+    if (path.split("/").length !== 2) throw new Error("A GitHub repository needs an owner and name.");
+    const api = async (path: string) => {
+      const result = parseView(await run("gh", cwd, ["api", "--hostname", host, path]));
+      if (!Array.isArray(result)) throw new Error("GitHub did not return deployment data.");
+      return result;
+    };
+    for (const row of await api(`repos/${path}/deployments?sha=${encodeURIComponent(commit.sha)}&per_page=100`)) {
+      if (!Number.isSafeInteger(row?.id) || row.sha !== commit.sha) continue;
+      const statuses = await api(`repos/${path}/deployments/${row.id}/statuses?per_page=100`);
+      for (const status of statuses) {
+        const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", host, path, row.id, status?.id),
+          sha: row.sha, environment: status?.environment || row.environment, state: deployState(status?.state),
+          change: commit.change, url: status?.environment_url || status?.log_url || undefined,
+          at: forgeTime(status?.created_at, row.created_at) }, textBytes);
+        if (event) events.push(event);
+      }
+      if (!statuses.length) {
+        const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", host, path, row.id), sha: row.sha,
+          environment: row.environment, state: "pending", change: commit.change, at: forgeTime(row.created_at) }, textBytes);
+        if (event) events.push(event);
+      }
+    }
+  }
+  return snapshot(events);
+};
+
+export const githubFind: NonNullable<ForgeAdapter["find"]> = async (run, { cwd, repository, head }) => {
+  const repo = forgeRepository(repository, githubRefs.defaultHost);
+  const rows = parseView(await run("gh", cwd, ["pr", "list", "--repo", `${repo.host}/${repo.path}`, "--state", "open",
+    `--head=${head}`, "--json", "url,headRefName,isCrossRepository"]));
+  if (!Array.isArray(rows)) throw new Error("GitHub did not return a list of changes.");
+  const matches = rows.filter(row => row?.headRefName === head && row.isCrossRepository === false);
+  if (matches.length === 1) return foundChange(matches[0].url, githubRefs.path, repo);
+};

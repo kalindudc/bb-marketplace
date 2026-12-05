@@ -33,6 +33,19 @@ Optional `state` and `open` values name one absolute executable each, outside pr
 
 From your terminal, `bb tavern forges check example https://forge.example/team/repo/changes/42` reads a change without merging, posting or printing a token. Use the adapter's id and a qualified HTTPS URL.
 
+Use [forge watch and deployments](forge-events.md) to read reviews, comments, review threads, checks, mergeability and deployments without sending anything. Adapters also provide argv templates for their supported write capabilities. GitHub provides reply, resolve, re-review, merge and queue recipes. GitLab provides reply, resolve, re-review and merge recipes, and reads merge trains where available. Command profiles can advertise the capabilities that their CLI supports:
+
+```toml
+[forges.profiles.recipes]
+reply = "change reply {change} --thread {thread} --body {body}"
+resolve = "change resolve {change} --thread {thread}"
+rereview = "change edit {change} --reviewer {reviewer}"
+merge = "change merge {change}"
+queue = "change queue {change}"
+```
+
+Recipes substitute `{change}` (a qualified change URL), `{thread}`, `{comment}`, `{reviewer}` and `{body}` as argv values, not shell code. Tavern adds each recipe's literal command prefix to the corresponding guard rules. Advertising a recipe never authorizes it or makes Tavern execute it automatically.
+
 ## Other send tools
 
 Built-in Slack and mail tool names work with any `mcp__<server>__` prefix. Use **Send command rules** and **Send tool rules** in **Approvals** to add other tools:

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Json, ToolInput } from "./act.ts";
 import { flagsMatch, option, positionals } from "./argv.ts";
-import { argvPrefix, cliFlag, escapeRegex } from "./forges.ts";
+import { argvPrefix, cliFlag, escapeRegex } from "./forge-profile.ts";
 
 export const sendCommandsSchema = z.array(z.strictObject({
   prefix: argvPrefix, kind: z.enum(["send", "merge"]).optional(),

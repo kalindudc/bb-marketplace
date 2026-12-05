@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_WAKE_BYTES } from "../agents/wake.ts";
 import { guardLimits } from "../guard/limits.ts";
-import { forgeProfiles } from "./forges.ts";
+import { forgeProfiles } from "./forge-profile.ts";
 import { sendCommandsSchema, sendToolsSchema } from "./send-tools.ts";
 import { DEFAULT_ASK_TEXT_BYTES } from "./ask.ts";
 import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
@@ -67,6 +67,7 @@ export const SETTINGS_CATALOG = {
     [], sendToolsSchema, { multiline: true }),
   forgeProfiles: field("forges", "Forge profiles", "JSON list of command adapters and built-in overrides. GitHub and GitLab lookups are on by default.",
     [], forgeProfiles, { multiline: true }),
+  forgeEventTextBytes: number("forges", "Forge event text bytes", "Maximum UTF-8 bytes per text field read from forge events.", 8192),
   placementRules: field("forges", "Placement rules", "Ordered list matching worker jobs and project IDs to BB providers. Do not put credentials in inputs.",
     [], placementRulesSchema, { multiline: true }),
   keeperModel: text("quests", "Keeper model", "Pi model ID, or blank for the Pi default.", ""),

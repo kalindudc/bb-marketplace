@@ -1,7 +1,9 @@
-import { z } from "zod";
+import { escapeRegex, profilesSchema, recipePrefixes, recipeSlot, writeCapabilities, type CommandForge, type WriteCapability } from "./forge-profile.ts";
+export type { WriteCapability } from "./forge-profile.ts";
 import { flagsMatch, option, positionals } from "./argv.ts";
-import { githubBase, githubDefault, githubMerge, githubRefs, githubSend, githubShape, githubState } from "./forge-github.ts";
+import { githubBase, githubDefault, githubDeploys, githubFind, githubMerge, githubRefs, githubSend, githubShape, githubState, githubWatch } from "./forge-github.ts";
 import { gitlab } from "./forge-gitlab.ts";
+import { forgeChange, type FindChange, type ForgeDeploy, type ForgeEvent, type ForgePage, type WatchedChange, type WatchedCommit } from "./forge-events.ts";
 
 export type ForgeEffect = { kind: "send" | "merge" | "draft" | "credential"; target: string; destination?: string;
   selector?: string; repository?: string; forceHold?: boolean };
@@ -13,12 +15,21 @@ export type RunForge = (program: string, cwd: string, args: readonly string[]) =
 export type RunForgeAsync = (program: string, cwd: string, args: readonly string[]) => Promise<string | undefined>;
 export type DraftRequest = { cwd: string; remote: string; base: string; head: string; title: string; body: string };
 
+export type ForgeCapability = "watch" | "deploys" | WriteCapability;
+export type ForgeRecipe = { capability: WriteCapability; argv: readonly string[] };
+type ReadBatch<K extends string, T> = { cwd: string; cursor: string; textBytes: number } & Record<K, readonly T[]>;
+
 export interface ForgeAdapter {
   id: string;
   kind: "github" | "gitlab" | "command";
   program: string;
   enabled: boolean;
   refs: ForgeRefs;
+  capabilities: readonly ForgeCapability[];
+  recipes: readonly ForgeRecipe[];
+  watch?(run: RunForgeAsync, query: ReadBatch<"changes", WatchedChange>): Promise<ForgePage<ForgeEvent>>;
+  deploys?(run: RunForgeAsync, query: ReadBatch<"commits", WatchedCommit>): Promise<ForgePage<ForgeDeploy>>;
+  find?(run: RunForgeAsync, query: FindChange): Promise<string | undefined>;
   credentialFiles?: readonly string[];
   profile?: CommandForge;
   invalid?: true;
@@ -33,32 +44,18 @@ export interface ForgeAdapter {
 
 type ForgeProbe = { installed: boolean; version?: string; hosts: { host: string; authed: boolean | "unknown" }[] };
 
-const program = z.string().regex(/^[\w][\w.+-]*$/);
-export const argvPrefix = z.string().regex(/^[\w./-]+(?: [\w./-]+)*$/);
-export const cliFlag = z.string().regex(/^--?[\w-]+$/);
-const prefixes = z.array(argvPrefix).optional();
-const flags = z.array(cliFlag).optional();
-const texts = z.array(z.string().min(1)).optional();
-
-const commandForge = z.strictObject({
-  id: program, kind: z.literal("command"), program, enabled: z.boolean().optional(),
-  like: z.literal("github").optional(), remotes: texts,
-  sends: prefixes, merges: prefixes, drafts: prefixes, tokens: prefixes, comments: prefixes,
-  draftToSend: flags, mergeComments: texts, repositoryFlags: flags, bodyFlags: flags, changeNouns: texts,
-  refPath: z.string().regex(/^\/(?:[\w.-]+\/)+$/).optional(),
-  open: z.string().regex(/^\/[^\r\n\0]+$/).optional(), state: z.string().regex(/^\/[^\r\n\0]+$/).optional(),
-}).refine(p => !["github", "gitlab"].includes(p.id) && !["gh", "glab"].includes(p.program), "Use a distinct id and CLI for a command adapter.")
-  .refine(p => [p.sends, p.merges, p.drafts, p.tokens].some(items => items?.length), "Declare at least one held or recorded argv prefix.");
-type CommandForge = z.output<typeof commandForge>;
-const builtinProfile = z.strictObject({ id: z.enum(["github", "gitlab"]), enabled: z.boolean() });
-const profilesSchema = z.union([commandForge, builtinProfile]);
-export const forgeProfiles = z.array(profilesSchema).refine(profiles =>
-  new Set(profiles.map(p => p.id)).size === profiles.length &&
-  new Set(profiles.flatMap(p => "program" in p ? [p.program] : [])).size === profiles.filter(p => "program" in p).length,
-  "Forge ids and command adapter programs must be unique.");
-
 const builtinGithub: ForgeAdapter = {
   id: "github", kind: "github", program: "gh", enabled: true, refs: githubRefs, credentialFiles: [".config/gh/hosts.yml"],
+  capabilities: ["watch", "reply", "resolve", "rereview", "merge", "queue", "deploys"],
+  recipes: [
+    { capability: "reply", argv: ["gh", "api", "--hostname", "{host}", "-X", "POST", "repos/{repository}/pulls/{number}/comments/{comment}/replies", "-f", "body={body}"] },
+    { capability: "resolve", argv: ["gh", "api", "graphql", "--hostname", "{host}", "-f",
+      "query=mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }", "-f", "thread={thread}"] },
+    { capability: "rereview", argv: ["gh", "pr", "edit", "{change}", "--add-reviewer", "{reviewer}"] },
+    { capability: "merge", argv: ["gh", "pr", "merge", "{change}"] },
+    { capability: "queue", argv: ["gh", "pr", "merge", "{change}", "--auto"] },
+  ],
+  watch: githubWatch, deploys: githubDeploys, find: githubFind,
   classify(args) {
     const merge = githubMerge(args);
     if (merge) return merge;
@@ -77,6 +74,25 @@ const builtinGithub: ForgeAdapter = {
   },
   probe: (run, cwd) => probe(run, cwd, "gh", [githubRefs.defaultHost]),
 };
+
+export function renderForgeRecipe(adapter: ForgeAdapter, capability: WriteCapability,
+  input: { change: string; thread?: string; comment?: string; reviewer?: string; body?: string }): string[] {
+  const recipe = adapter.recipes.find(item => item.capability === capability);
+  if (!recipe) throw new Error(`This forge does not advertise ${capability}.`);
+  const ref = forgeChange(input.change, adapter.refs.path);
+  const command = adapter.kind === "command";
+  const values: Record<string, string | undefined> = {
+    ...input, change: ref.change, host: ref.host, repository: ref.path, repositoryUrl: ref.url,
+    project: encodeURIComponent(ref.path), number: ref.selector,
+  };
+  return recipe.argv.map(arg => arg.replace(command ? recipeSlot : /\{(\w+)\}/g, (_, name: string) => {
+    const value = values[name];
+    if (!value || value.includes("\0") || value.startsWith("-") && name !== "body" ||
+      ["thread", "comment"].includes(name) && !/^[\w.+=:-]+$/.test(value) ||
+      name === "reviewer" && !/^@?[\w.-]+(?:\/[\w.-]+)?$/.test(value)) throw new Error(`Invalid or missing forge recipe slot: ${name}.`);
+    return !command && adapter.kind === "gitlab" && name === "thread" ? encodeURIComponent(value) : value;
+  }));
+}
 
 export function probe(run: RunForge, cwd: string, program: string, knownHosts: Iterable<string>, auth = true): ForgeProbe {
   const version = run(program, cwd, ["--version"]);
@@ -123,11 +139,16 @@ function commandAdapter(profile: CommandForge): ForgeAdapter {
     return { repository, selector, target: targetOf(repository, selector, refs) };
   };
   const comment = (args: readonly string[]) => prefixLength(args, profile.comments) || (like ? prefixLength(args, ["pr comment"]) : 0);
+  const sends = [...(profile.sends ?? []), ...recipePrefixes(profile, "reply", "resolve", "rereview")];
+  const merges = [...(profile.merges ?? []), ...recipePrefixes(profile, "merge", "queue")];
+  const recipes = writeCapabilities.flatMap(capability => profile.recipes?.[capability]
+    ? [{ capability, argv: [profile.program, ...profile.recipes[capability].split(" ")] }] : []);
   return {
-    id: profile.id, program: profile.program, kind: "command", refs, enabled: profile.enabled !== false, profile,
+    id: profile.id, program: profile.program, kind: "command", refs, enabled: profile.enabled !== false, profile, recipes,
+    capabilities: [...(profile.events ? ["watch" as const] : []), ...(profile.deploys ? ["deploys" as const] : []), ...recipes.map(r => r.capability)],
     classify(original) {
       const args = split(original);
-      const merge = prefixLength(args, profile.merges), send = prefixLength(args, profile.sends);
+      const merge = prefixLength(args, merges), send = prefixLength(args, sends);
       const draft = prefixLength(args, profile.drafts), token = prefixLength(args, profile.tokens);
       if (token) return { kind: "credential", target: `${profile.id} authentication token` };
       const commenting = comment(args);
@@ -175,7 +196,7 @@ export function forgeAdapters(profiles: readonly unknown[] = []): ForgeAdapter[]
     if (commands.some(other => other !== adapter && (other.id === adapter.id || other.program === adapter.program))) invalidIds.add(adapter.program);
   }
   const invalid = [...invalidIds].map((program): ForgeAdapter => ({
-    id: program, program, kind: "command", enabled: true, invalid: true, refs: githubRefs,
+    id: program, program, kind: "command", enabled: true, invalid: true, refs: githubRefs, capabilities: [], recipes: [],
     classify: () => ({ kind: "send", target: `${program}: invalid forge profile` }), consentShape: () => undefined,
     probe: () => ({ installed: false, hosts: [] }),
   }));
@@ -183,7 +204,6 @@ export function forgeAdapters(profiles: readonly unknown[] = []): ForgeAdapter[]
     all.findIndex(item => item.program === adapter.program) === i);
 }
 
-export const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const repoWord = "[\\w.-]+(?:/[\\w.-]+)*";
 export function forgeReferences(text: string, refs: ForgeRefs, qualifiedOnly = false): string[] {
   const sep = escapeRegex(refs.separator);

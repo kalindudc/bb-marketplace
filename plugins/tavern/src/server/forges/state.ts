@@ -3,6 +3,9 @@ import { homedir } from "node:os";
 import { cliCommand, PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { AskView } from "../../core/ask.ts";
 import { forgeAdapters, type DraftRequest, type ForgeAdapter, type ForgeLookup, type ForgeState, type RunForgeAsync } from "../../core/forges.ts";
+import { forgeChange, forgeCursor, forgeOid, forgeRepository, normalizeDeploy, normalizeEvent, parseForgePage,
+  type FindChange, type WatchedChange, type WatchedCommit } from "../../core/forge-events.ts";
+import { foundChange } from "../../core/forge-observations.ts";
 import type { SettingChange, Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk } from "../../store/asks.ts";
@@ -10,32 +13,39 @@ import { readHeld } from "../../store/held-acts.ts";
 import { inspectProgram, programRoots, runProgram } from "../ravens/program.ts";
 import { SettingsRefusal } from "../settings/store.ts";
 
-const commands = ["open", "state"] as const;
+const commands = ["open", "state", "events", "deploys"] as const;
+const versioned = (command: Script) => command === "events" || command === "deploys";
+const jsonLines = (rows: readonly object[]) => rows.map(row => JSON.stringify(row) + "\n").join("");
 type Script = typeof commands[number];
 type Pin = ReturnType<typeof inspectProgram> & { path: string };
 const samePin = (a: Pin, b: Omit<Pin, "path">) => a.sha256 === b.sha256 && a.mode === b.mode;
-const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const states = new Set(["draft", "open", "merged", "closed"]);
 const limits = (settings: Readonly<Settings>) => ({
   commandTimeoutMs: settings.prLookupTimeoutMs, outputBytes: settings.ravenOutputBytes, stderrBytes: settings.ravenStderrBytes,
 });
 
 function urlParts(adapter: ForgeAdapter, source: string) {
-  const url = new URL(source);
-  const [repo, number, ...tail] = url.pathname.split(adapter.refs.path);
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
-    tail.length || !/^\/(?:[\w.-]+\/)+[\w.-]+$/.test(repo) || !/^\d+$/.test(number ?? "")) {
-    throw new Error("Use a qualified HTTPS change URL for this forge.");
-  }
+  const ref = forgeChange(source, adapter.refs.path);
+  assertRemote(adapter, ref);
+  return { url: ref.change, number: ref.selector, repository: ref.url };
+}
+
+function assertRemote(adapter: ForgeAdapter, ref: { host: string; path: string }) {
   if (adapter.profile?.remotes?.length) {
-    const route = (url.host + repo).toLowerCase();
+    const route = `${ref.host}/${ref.path}`.toLowerCase();
     const serves = adapter.profile.remotes.some(remote => {
       const pattern = remote.replace(/^https?:\/\//, "").toLowerCase();
       return pattern.endsWith("/*") ? route.startsWith(pattern.slice(0, -1)) : route === pattern;
     });
     if (!serves) throw new Error("That URL is outside the forge profile’s remotes.");
   }
-  return { url: url.href, number };
+}
+
+function repositoryFor(adapter: ForgeAdapter, source: string) {
+  if (!adapter.refs.defaultHost && !source.startsWith("https://")) throw new Error("Use a qualified HTTPS repository URL for this forge.");
+  const repo = forgeRepository(source, adapter.refs.defaultHost ?? "invalid.example");
+  assertRemote(adapter, repo);
+  return repo;
 }
 
 export function forgeCheckLabel(head: string | undefined, checked: readonly string[]) {
@@ -59,7 +69,9 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       const roots = scripts.length ? await programRoots(bb) : [];
       const pending = await Promise.all(scripts.map(async ({ id, command, path }) => {
         const pin = { path, ...inspectProgram(path, roots) };
-        await runProgram(path, limits(next), { namespace: "FORGE_", help: true });
+        const help = await runProgram(path, limits(next), { namespace: "FORGE_", help: true });
+        const marker = `tavern-forge-${command}: 1`;
+        if (versioned(command) && !help.split(/\r?\n/).includes(marker)) throw new Error(`Forge command help must include ${marker}.`);
         if (!samePin(pin, inspectProgram(path, roots))) throw new Error("Forge command changed during its help check.");
         return { id, command, pin };
       }));
@@ -119,7 +131,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       result = await adapter.state?.(runner(current, signal), query);
     }
     if (!result) throw new Error("The enabled forge did not return a change state.");
-    return { state: result.state, ...(typeof result.head === "string" && oid.test(result.head) ? { head: result.head.toLowerCase() } : {}) };
+    return { state: result.state, ...(typeof result.head === "string" && forgeOid.test(result.head) ? { head: result.head.toLowerCase() } : {}) };
   }
 
   async function openDraft(id: string, query: DraftRequest, settings: () => Readonly<Settings>, signal?: AbortSignal) {
@@ -131,6 +143,69 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     const url = output?.match(/https:\/\/[^\s<>"']+/g)?.at(-1)?.replace(/[.,;:!?)\]}]+$/, "");
     if (!url) throw new Error("The enabled forge did not return a draft change URL.");
     return { url: urlParts(adapter, url).url };
+  }
+
+  async function watch(id: string, cwd: string, changes: readonly WatchedChange[], cursor: string | undefined,
+    settings: () => Readonly<Settings>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const current = settings(), adapter = adapterFor(id, current), textBytes = current.forgeEventTextBytes;
+    const watched = changes.map(({ url, head }) => {
+      if (head !== undefined && !forgeOid.test(head)) throw new Error("Use a full head commit id.");
+      return { url: urlParts(adapter, url).url, head };
+    });
+    cursor = forgeCursor(cursor);
+    if (adapter.profile?.events) {
+      const urls = new Set(watched.map(item => item.url));
+      const output = await runPinned(adapter, "events", settings, cwd, { CONTRACT: "1", CURSOR: cursor }, jsonLines(watched), signal);
+      return parseForgePage(output, row => {
+        const event = normalizeEvent(row, textBytes);
+        return event && urls.has(event.change) ? event : undefined;
+      });
+    }
+    if (adapter.watch) return adapter.watch(runner(current, signal), { cwd, changes: watched, cursor, textBytes });
+    throw new Error("This forge does not advertise watch.");
+  }
+
+  async function deploys(id: string, cwd: string, commits: readonly WatchedCommit[], cursor: string | undefined,
+    settings: () => Readonly<Settings>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const current = settings(), adapter = adapterFor(id, current), textBytes = current.forgeEventTextBytes;
+    const watched = commits.map(commit => {
+      const { url: repository } = repositoryFor(adapter, commit.repository);
+      if (!forgeOid.test(commit.sha)) throw new Error("Use a full deployment commit id.");
+      const ref = commit.change ? urlParts(adapter, commit.change) : undefined;
+      if (ref && ref.repository !== repository) throw new Error("The change and deployment must belong to the same repository.");
+      return { repository, sha: commit.sha.toLowerCase(), change: ref?.url };
+    });
+    cursor = forgeCursor(cursor);
+    if (adapter.profile?.deploys) {
+      const output = await runPinned(adapter, "deploys", settings, cwd, { CONTRACT: "1", CURSOR: cursor }, jsonLines(watched), signal);
+      return parseForgePage(output, row => {
+        const event = normalizeDeploy(row, textBytes);
+        return event && watched.some(item => item.sha === event.sha && (!event.change || item.change === event.change)) ? event : undefined;
+      });
+    }
+    if (adapter.deploys) return adapter.deploys(runner(current, signal), { cwd, commits: watched, cursor, textBytes });
+    throw new Error("This forge does not advertise deploys.");
+  }
+
+  async function find(id: string, query: FindChange, settings: () => Readonly<Settings>, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (!query.head || query.head.startsWith("-") || /[\x00-\x20\x7f]/.test(query.head)) throw new Error("Use a branch name to find an open change.");
+    const current = settings(), adapter = adapterFor(id, current), repository = repositoryFor(adapter, query.repository);
+    if (adapter.profile?.events) {
+      const output = await runPinned(adapter, "events", settings, query.cwd,
+        { CONTRACT: "1", CURSOR: "", OPERATION: "find" }, jsonLines([{ url: repository.url, head: query.head }]), signal);
+      const { events } = parseForgePage(output, row => {
+        const event = normalizeEvent(row, current.forgeEventTextBytes);
+        if (event?.kind === "state" && (event.state === "draft" || event.state === "open")) {
+          return foundChange(event.change, adapter.refs.path, repository);
+        }
+      });
+      const urls = [...new Set(events)];
+      return urls.length === 1 ? urls[0] : undefined;
+    }
+    return adapter.find?.(runner(current, signal), { ...query, repository: repository.url });
   }
 
   async function showCheck(view: AskView | null, settings: () => Readonly<Settings>): Promise<AskView | null> {
@@ -149,6 +224,48 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
   }
 
   const commandsFor = (settings: () => Readonly<Settings>) => ({
+    "forges watch": cliCommand({
+      summary: "Read reviews, threads, checks and merge events for one change",
+      positionals: [{ name: "forge", description: "Forge adapter id", required: true },
+        { name: "url", description: "Qualified HTTPS change URL", required: true }],
+      async run({ positionals: { forge, url } }, { cwd, signal, threadId }) {
+        if (threadId) throw new PluginCliError("Run this forge check outside an agent thread.");
+        try {
+          return { exitCode: 0, stdout: JSON.stringify(await watch(forge, cwd ?? homedir(), [{ url }], undefined, settings, signal)) };
+        } catch (error) {
+          throw new PluginCliError(error instanceof Error ? error.message : "Could not watch this change.");
+        }
+      },
+    }),
+    "forges deploys": cliCommand({
+      summary: "Read deployments for a change or for a commit on the current origin",
+      positionals: [{ name: "forge", description: "Forge adapter id", required: true },
+        { name: "ref", description: "Qualified HTTPS change URL or full commit id", required: true }],
+      async run({ positionals: { forge, ref } }, { cwd = homedir(), signal, threadId }) {
+        if (threadId) throw new PluginCliError("Run this forge check outside an agent thread.");
+        try {
+          const adapter = adapterFor(forge, settings());
+          let commit: WatchedCommit;
+          if (forgeOid.test(ref)) {
+            const remote = await runner(settings(), signal)("git", cwd, ["config", "--get", "remote.origin.url"]);
+            if (!remote) throw new Error("A bare commit id needs a forge repository at remote.origin.url.");
+            const repository = remote.replace(/^git@([^:]+):/, "https://$1/").replace(/^ssh:\/\/(?:git@)?/, "https://").replace(/\.git$/, "");
+            commit = { repository, sha: ref };
+          } else {
+            const { url, repository } = urlParts(adapter, ref);
+            const page = await watch(forge, cwd, [{ url }], undefined, settings, signal);
+            const state = page.events.filter(event => event.kind === "state").at(-1);
+            if (state?.kind !== "state") throw new Error("This forge did not return the change's commit id.");
+            const sha = state.state === "merged" ? state.mergeCommit : state.head;
+            if (!sha) throw new Error("This forge did not return the change's commit id.");
+            commit = { repository, sha, change: url };
+          }
+          return { exitCode: 0, stdout: JSON.stringify(await deploys(forge, cwd, [commit], undefined, settings, signal)) };
+        } catch (error) {
+          throw new PluginCliError(error instanceof Error ? error.message : "Could not read deployments.");
+        }
+      },
+    }),
     "forges check": cliCommand({
       summary: "Read one change’s state and head from an enabled forge",
       positionals: [{ name: "forge", description: "Forge adapter id", required: true },
@@ -165,7 +282,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       },
     }),
   });
-  return { prepare, state, openDraft, showCheck, commandsFor };
+  return { prepare, state, openDraft, watch, deploys, find, showCheck, commandsFor };
 }
 
 export type ForgeService = ReturnType<typeof createForgeService>;
