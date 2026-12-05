@@ -4,11 +4,13 @@ import { keeperTakeoverLine } from "../../core/slot.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { JOBS } from "../../core/jobs.ts";
-import { LEDGER_FILTERS, surfacesRpc, type LedgerFilter, type QuestView } from "../../core/surfaces-rpc.ts";
+import { LEDGER_FILTERS, surfacesRpc, type LedgerFilter, type QuestView, type WorkerDetails } from "../../core/surfaces-rpc.ts";
 import { decisionTime } from "../ask-card.tsx";
 import { PageLink, questPath } from "./sidebar.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
 import { ClassIcon } from "../kit/class-icon.tsx";
+import { OutpostCharter } from "./outpost.tsx";
+import { WorkFold } from "./work.tsx";
 
 const labels = { all: "All", open: "Open", answered: "Answered", alone: "Decided alone", withdrawn: "Withdrawn" };
 const statuses = { open: "Open", answered: "Answered", alone: "Decided alone", withdrawn: "Withdrawn" };
@@ -82,8 +84,18 @@ export function RulesAndNotes({ plan }: { plan: QuestView["plan"] }) {
   </>;
 }
 
-export function QuestPane({ questId, plan, ledger, ledgerQuery }: {
+export function WorkerPlacement({ placement, verdict }: Pick<WorkerDetails, "placement" | "verdict">) {
+  return <>
+    <span className={!placement ? "m" : undefined} data-content>{placement?.label ?? "Checkout not available"} · {placement?.forge ?? "Forge not identified"}</span>
+    {placement?.remote && <span className="m">held by the machine’s own policy</span>}
+    {verdict && <span className="m tv-verdict-ids">{verdict.result === "verified" ? "Verified" : "Rejected"}
+      {" · commit "}<code>{verdict.commit}</code>{" · tree "}<code>{verdict.tree}</code></span>}
+  </>;
+}
+
+export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keeperThreadId, outpost }: {
   questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerQuery?: string;
+  workCounts?: QuestView["workCounts"]; keeperThreadId?: string; outpost?: QuestView["outpost"];
 }) {
   const [visible, setVisible] = useState(true);
   const panel = experimental_useAppPanel();
@@ -95,6 +107,8 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery }: {
       <button type="button" className="btn ghost" aria-expanded={visible} onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show details"}</button>
     </header>
     {visible && <div className="tv-pane-content">
+      {outpost && <OutpostCharter outpost={outpost} />}
+      {workCounts && keeperThreadId && <WorkFold questId={questId} counts={workCounts} keeperThreadId={keeperThreadId} />}
       {error && <p role="alert">{error.message} <button type="button" className="btn" onClick={refetch}>Retry</button></p>}
       {!data && !error && <p role="status">Loading quest details…</p>}
       {data && <Fold title="Workers" count={data.workers.length}>
@@ -104,6 +118,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery }: {
             <ClassIcon job={worker.job} size={16} /><strong>{worker.name}</strong> {JOBS[worker.job].label}
           </button>
           <span className="m">{worker.step !== null ? `Step ${worker.step} · ` : ""}{worker.liveness}</span>
+          <WorkerPlacement {...worker} />
         </li>)}</ul>
       </Fold>}
       <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerQuery={ledgerQuery} />

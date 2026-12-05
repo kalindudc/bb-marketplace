@@ -10,6 +10,8 @@ import { replaceKeeper } from "../../src/store/slots.ts";
 import { createJournalStore } from "../../src/store/journal.ts";
 import { insertWorker } from "../../src/store/workers.ts";
 import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
+import { recordProbe, writeCharter } from "../../src/store/probes.ts";
+import { insertVerdict } from "../../src/store/verdicts.ts";
 
 function fixture() {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: { threads: {
@@ -17,7 +19,7 @@ function fixture() {
   } } });
   disposals.push(() => harness.lifecycle.dispose());
   const db = registerTavern(bb, TAVERN);
-  const addQuest = (id: string, kind: "quest" | "home" = "quest") => createQuest(db, { kind,
+  const addQuest = (id: string, kind: "quest" | "home" | "outpost" = "quest") => createQuest(db, { kind,
     shortName: id, title: id, mandate: "Check the report", keeper: { threadId: `thr_${id}`, name: "Birch" } }, 1);
   const { questId } = addQuest("report");
   const insert = (question: string, at: number) => insertAsk(db, { questId, threadId: "thr_report",
@@ -123,21 +125,63 @@ it("counts and pages quest work with tracks and states, excluding other quests",
   work.run(other, "not-shared", "Other quest", 100);
   for (let i = 0; i <= LEDGER_PAGE_SIZE; i++) work.run(questId, `work-${i}`, `Work item ${i}`, i);
   insert("One decision", 1);
-  expect(await call("quest.view", { questId })).toMatchObject({ workCount: LEDGER_PAGE_SIZE + 1, ledgerCount: 1 });
-  const page = await call("quest.work", { questId, offset: 0 }) as { items: unknown[]; nextOffset: number };
+  insertWorker(db, { threadId: "thr_worker", questId, job: "smith", name: "Flint", family: "fixture", brief: "Work on the report" });
+  db.prepare("UPDATE work_items SET state = 'approved', owner_thread_id = 'thr_worker' WHERE quest_id = ? AND id = 'work-0'").run(questId);
+  expect(await call("quest.view", { questId })).toMatchObject({ workCounts: [
+    { state: "approved", count: 1 }, { state: "planned", count: LEDGER_PAGE_SIZE },
+  ], prsNeedKeeper: 1, ledgerCount: 1 });
+  const page = await call("work.list", { questId }) as { items: unknown[]; nextOffset: number };
   expect(page.items).toHaveLength(LEDGER_PAGE_SIZE);
-  expect(page.items[0]).toEqual({ id: `work-${LEDGER_PAGE_SIZE}`, title: `Work item ${LEDGER_PAGE_SIZE}`, track: "Report", state: "planned" });
+  expect(page.items[0]).toMatchObject({ id: "work-0", state: "approved", owner: "thr_worker", needsKeeper: true, track: "Report" });
   expect(page.nextOffset).toBe(LEDGER_PAGE_SIZE);
-  expect(await call("quest.work", { questId, offset: page.nextOffset })).toEqual({
-    items: [{ id: "work-0", title: "Work item 0", track: "Report", state: "planned" }], nextOffset: null,
+  expect(await call("work.list", { questId, offset: page.nextOffset })).toMatchObject({
+    items: [{ id: "work-1", track: "Report", state: "planned" }], nextOffset: null,
   });
+  expect(await call("work.list", { questId, query: "report", state: "approved" })).toMatchObject({ items: [{ id: "work-0" }], nextOffset: null });
+  expect(await call("work.list", { questId, query: "other quest" })).toEqual({ items: [], nextOffset: null });
+});
+
+it("reads the last probe status change, worker verdict and standing rounds without treating rounds as findings", async () => {
+  const { db, call, addQuest } = fixture();
+  const { questId } = addQuest("harbour", "outpost");
+  const path = "/tmp/demo/probe";
+  writeCharter(db, questId, { instructions: "Watch the preview", probes: [path, "/tmp/demo/not-run"], paths: ["preview/**"], links: [], projects: [] });
+  recordProbe(db, questId, path, 2, "ok", "Working", 2);
+  recordProbe(db, questId, path, 3, "warn", "Slow", 2);
+  recordProbe(db, questId, path, 4, "warn", "Still slow", 2);
+  insertWorker(db, { threadId: "thr_warden", questId, job: "warden", name: "Reef", family: "fixture", brief: "Check preview", roundIntervalMs: 60_000 });
+  insertVerdict(db, { id: "verdict-1", questId, result: "verified", checker: "thr_warden", maker: "thr_harbour",
+    commit: "a".repeat(40), tree: "b".repeat(40), checkerFamily: "fixture", makerFamily: "maker", evidence: "Test passed", makerConfirmed: true });
+  appendHistory(db, { questId, at: 5, kind: "worker-round-done", detail: { threadId: "thr_warden" } });
+  appendHistory(db, { questId, at: 6, kind: "worker-report", detail: { threadId: "thr_warden", summary: "Discovered a stale check" } });
+  expect(await call("quest.view", { questId })).toMatchObject({ outpost: {
+    instructions: "Watch the preview", paths: ["preview/**"],
+    probes: [{ path, status: "warn", changedAt: 3, summary: "Still slow" }, { status: null, changedAt: null }],
+    rounds: [{ name: "Reef", at: 5 }],
+  } });
+  expect(await call("quest.details", { questId })).toMatchObject({ workers: [{ verdict: { result: "verified", commit: "a".repeat(40), tree: "b".repeat(40) } }] });
+  expect(await call("since.list", { questId })).toMatchObject({ count: 1, rows: [{ label: "Outpost finding", text: "Discovered a stale check" }] });
+});
+
+it("reports merges, deploy failures, unblocked tracks and spend holds as distinct catch-up records", async () => {
+  const { db, call, questId } = fixture();
+  const askId = "914ecb1e-834b-45c8-99ad-aa3e637a0812";
+  for (const [kind, detail] of [
+    ["work-state", { id: "W1", to: "merged" }], ["forge-event", { id: "W2", event: "deploy-failed" }],
+    ["work-unblocked", { dependency: "W1", items: [{ id: "W3", track: "Webhook" }, { id: "W4", track: "Webhook" }] }],
+    ["spend-held", { usd: 25, cap: 25, askId }], ["work-state", { id: "W5", to: "in-review" }],
+  ] as const) appendHistory(db, { questId, kind, detail, at: 1 });
+  expect(await call("since.list", { questId })).toMatchObject({ count: 4, rows: [
+    { label: "Spend held", askId }, { label: "Tracks unblocked", text: "Webhook (W3, W4)" },
+    { label: "Deploy failed", text: "W2" }, { label: "Merged", text: "W1" },
+  ] });
 });
 
 it("refuses non-client access to the new page reads and writes", async () => {
   const { call, questId } = fixture();
   for (const [method, input] of [
     ["home.view", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
-    ["ledger.search", { questId }], ["quest.work", { questId, offset: 0 }], ["thread.workerBrief", { threadId: "thr_worker" }],
+    ["ledger.search", { questId }], ["work.list", { questId, offset: 0 }], ["wakes.list", { threadId: "thr_worker" }], ["quest.retire", { questId }], ["thread.workerBrief", { threadId: "thr_worker" }],
     ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
   ] as const) await expect(call(method, input, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/Tavern client/);
 });

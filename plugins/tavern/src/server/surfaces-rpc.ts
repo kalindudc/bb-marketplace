@@ -1,11 +1,10 @@
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId } from "../core/ids.ts";
-import { ledgerPage, LEDGER_PAGE_SIZE } from "../core/ledger.ts";
-import type { WorkState } from "../core/work.ts";
+import { LEDGER_PAGE_SIZE } from "../core/ledger.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import { journalOrder } from "../core/journal.ts";
 import { compareAsks, projectNeeds } from "../core/needs.ts";
-import { LOOKED_TAG, surfacesRpc, type RowIdentity, type SinceRow, type HomeView } from "../core/surfaces-rpc.ts";
+import { LOOKED_TAG, surfacesRpc, type RowIdentity, type SinceRow, type HomeView, type WorkerDetails } from "../core/surfaces-rpc.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readGlobalPause } from "../store/pause.ts";
@@ -23,6 +22,8 @@ import { resolveThreadIdentity } from "./identity.ts";
 import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
 import type { SettingsStore } from "./settings/store.ts";
+import { listWakes } from "../store/wakes.ts";
+import { outpostView, sourceLink, surfaceWorkPage, workCounts, workerPlacement } from "./surface-data.ts";
 
 function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRow {
   const detail = JSON.parse(row.detail) as Record<string, unknown>;
@@ -62,10 +63,37 @@ function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRo
     }
     case "worker-report": {
       const verdict = detail.verdict as { result?: string } | undefined;
-      return { ...source, label: verdict?.result === "verified" ? "Warden verified" : "Warden rejected", text: word("summary") ?? row.title };
+      return { ...source, label: verdict ? verdict.result === "verified" ? "Warden verified" : "Warden rejected" : "Outpost finding",
+        text: word("summary") ?? row.title };
     }
     case "plan-changed":
       return { ...source, label: "Plan changed", text: word("reason") ?? row.title };
+    case "work-state":
+    case "forge-event": {
+      const merged = row.kind === "work-state";
+      const link = sourceLink(merged ? row.workUrl : row.deployUrl);
+      return { ...source, label: merged ? "Merged" : "Deploy failed", text: word("id") ?? row.title, ...(link && { link }) };
+    }
+    case "work-unblocked": {
+      const items = Array.isArray(detail.items) ? detail.items as { id: string; track: string }[] : [];
+      const tracks = new Map<string, string[]>();
+      for (const { id, track } of items) {
+        const ids = tracks.get(track) ?? [];
+        ids.push(id);
+        tracks.set(track, ids);
+      }
+      return { ...source, label: "Tracks unblocked", text: [...tracks].map(([track, ids]) => `${track} (${ids.join(", ")})`).join(" · ") || row.title };
+    }
+    case "spend-held": {
+      const askId = word("askId");
+      return { ...source, label: "Spend held", text: `Spend $${detail.usd} of $${detail.cap}`, ...(askId && { askId }) };
+    }
+    case "outpost-retired":
+      return { ...source, threadId: null, label: "Outpost retired", text: row.title };
+    case "outpost-quest-started":
+    case "outpost-quest-closed":
+      return { ...source, questId: (word("questId") ?? row.questId) as QuestId,
+        label: row.kind === "outpost-quest-started" ? "Outpost quest started" : "Outpost quest closed", text: row.childName ?? row.title };
     default:
       return { ...source, label: "Started", text: row.title };
   }
@@ -87,10 +115,9 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
   const close = db.prepare<[QuestId], { at: number; dropped: number }>(`
     SELECT at, COALESCE(json_extract(detail, '$.dropped'), 0) AS dropped
     FROM history WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`);
-  const workCount = db.prepare<[QuestId], number>("SELECT COUNT(*) FROM work_items WHERE quest_id = ?").pluck();
-  const workRows = db.prepare<[QuestId, number, number], { id: string; title: string; track: string; state: WorkState }>(`
-    SELECT id, title, track, state FROM work_items WHERE quest_id = ?
-    ORDER BY state IN ('changes-requested', 'approved', 'deploy-failed') DESC, updated_at DESC, rowid DESC LIMIT ? OFFSET ?
+  const workerVerdicts = db.prepare<[QuestId], NonNullable<WorkerDetails["verdict"]> & { threadId: string }>(`
+    SELECT checker_thread_id AS threadId, result, commit_sha AS "commit", tree_sha AS tree FROM verdicts
+    WHERE rowid IN (SELECT MAX(rowid) FROM verdicts WHERE quest_id = ? GROUP BY checker_thread_id)
   `);
   const orderedSteps = (threadId: string) => journalOrder(journal.read(threadId));
 
@@ -148,10 +175,13 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       for (const [i, { owner, status }] of orderedSteps(readSlot(db, questId)!.threadId).entries()) {
         if (owner && (status === "doing" || !steps.has(owner))) steps.set(owner, i + 1);
       }
+      const placements = workerPlacement(bb, settings.read().forgeProfiles);
+      const verdicts = new Map(workerVerdicts.all(questId).map(({ threadId, ...verdict }) => [threadId, verdict]));
       const workers = await Promise.all(rows.map(async ({ state, ...row }) => {
         const { threadId } = row;
         const step = steps.get(threadId) ?? null;
-        if (state === "released") return { ...row, step, liveness: "Released" };
+        const verdict = verdicts.get(threadId);
+        if (state === "released") return { ...row, step, liveness: "Released", ...(verdict && { verdict }) };
         const thread = await bb.sdk.threads.get({ threadId }).catch((error: unknown) => {
           if (!retiredThread(error)) throw error;
           return undefined;
@@ -161,7 +191,8 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
           : thread.archivedAt !== null || thread.deletedAt !== null ? "Unavailable"
           : display === "active" || display === "starting" || display === "provisioning" ? "Working"
           : display === "stopping" ? "Stopping" : display === "pending" ? "Waiting" : "Idle";
-        return { ...row, step, liveness };
+        const placement = thread && await placements(thread);
+        return { ...row, step, liveness, ...(verdict && { verdict }), ...(placement && { placement }) };
       }));
       const former = db.prepare<[QuestId], { threadId: string; name: string; successorName: string | null; endedAt: number; reason: string | null }>(`
         SELECT h.thread_id AS threadId, h.name, NULLIF(next.name, h.name) AS successorName, h.ended_at AS endedAt, h.reason
@@ -188,17 +219,29 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       bb.rpc.experimental_invalidate([LOOKED_TAG]);
       return {};
     },
-    "quest.work"({ questId, offset }, { experimental_caller }) {
+    "work.list"(input, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
-      requireQuest(questId);
-      return ledgerPage(workRows.all(questId, LEDGER_PAGE_SIZE + 1, offset), offset, LEDGER_PAGE_SIZE);
+      requireQuest(input.questId);
+      return surfaceWorkPage(db, input);
+    },
+    "wakes.list"({ questId, threadId, offset }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      if (!threadId) return listWakes(db, { questId }, offset, LEDGER_PAGE_SIZE);
+      const owner = resolveThreadIdentity(db, threadId);
+      if (!owner || owner.job === "descendant" || owner.state === "fenced" || (questId && owner.questId !== questId))
+        return { items: [], nextOffset: null };
+      return listWakes(db, { questId: owner.questId, ownerThreadId: owner.job === "keeper" ? null : threadId, memberOnly: true }, offset, LEDGER_PAGE_SIZE);
     },
     async "quest.view"({ questId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
+      const quest = requireQuest(questId);
       const [standing] = await quests.standing(questId);
+      const counts = workCounts(db, questId);
       return {
         standing, spend: await spend.view(questId), plan: readPlan(db, questId), progress: questProgress(db, journal, questId),
-        ledgerCount: ledgerCounts(db, questId).all, workCount: workCount.get(questId)!,
+        ledgerCount: ledgerCounts(db, questId).all, workCounts: counts,
+        prsNeedKeeper: counts.reduce((sum, row) => sum + row.prsNeedKeeper, 0),
+        ...(quest.kind === "outpost" && { outpost: outpostView(db, questId) }),
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, evidence }) =>
           ({ id, text, parent, status, evidence: [...evidence] })),
         asks: asks.list(questId).sort(compareAsks),

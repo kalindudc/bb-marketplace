@@ -1,14 +1,13 @@
 import { experimental_useRpcQuery, useBbContext, useBbNavigate,
   type ExperimentalTabRegistration, type ExperimentalThreadTabProps, type PluginAppBuilder } from "@get-bb/plugin-sdk/app";
-import { useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
-import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc } from "../../core/surfaces-rpc.ts";
 import { threadRpc } from "../../core/thread-rpc.ts";
 import { HomeStandings, homeQuests } from "../page/home.tsx";
 import { PauseControls } from "../page/pause.tsx";
 import { Fold, LedgerFold, RulesAndNotes } from "../page/quest-pane.tsx";
 import { DoneWhen, QuestProgress } from "../page/quest.tsx";
+import { WorkFold } from "../page/work.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/sidebar.tsx";
 import { OpenAsks, useThreadQuest } from "./quest-segment.tsx";
 import { QUEST_TAB } from "./tabs.ts";
@@ -24,22 +23,6 @@ function WorkerBrief({ threadId }: { threadId: string }) {
     : data ? <p className="tv-thread-brief" data-content>{data}</p> : <p className="m">No brief recorded.</p>;
 }
 
-function WorkItems({ questId }: { questId: QuestId }) {
-  const [offset, setOffset] = useState(0);
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.work", input: { questId, offset } });
-  if (error) return <ReadError message={error.message} retry={refetch} />;
-  if (!data) return <p role="status">Loading work items…</p>;
-  return <>
-    {!data.items.length && <p className="m">No work items on this page.</p>}
-    <ul className="tv-records">{data.items.map(({ id, title, track, state }) => <li key={id}>
-      <strong data-content>{title}</strong><span className="m" data-content>{track} · {state.replaceAll("-", " ")}</span>
-    </li>)}</ul>
-    <div className="tv-inline-actions">
-      {offset > 0 && <button type="button" className="btn" onClick={() => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE))}>Previous items</button>}
-      {data.nextOffset !== null && <button type="button" className="btn" onClick={() => setOffset(data.nextOffset!)}>More items</button>}
-    </div>
-  </>;
-}
 
 function QuestLedger({ questId }: { questId: QuestId }) {
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.view", input: { questId } });
@@ -48,16 +31,14 @@ function QuestLedger({ questId }: { questId: QuestId }) {
     {error && <ReadError message={error.message} retry={refetch} />}
     {!data && !error && <p role="status">Loading quest ledger…</p>}
     {data && <>
-      <p className="m">{data.spend.line}</p>
+      <p className="m">{data.prsNeedKeeper > 0 && <>{data.prsNeedKeeper} {data.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper · </>}{data.spend.line}</p>
       <Fold title="Plan and progress" count={data.steps.length + data.plan.deliverables.length}>
         <p className="tv-thread-brief" data-content>{data.standing.quest.mandate}</p>
         <QuestProgress {...data} />
       </Fold>
       <Fold title="Done when" count={data.plan.doneWhen.length}><div className="tv-done-when"><DoneWhen {...data} /></div></Fold>
       <RulesAndNotes plan={data.plan} />
-      <Fold title="Work items" count={data.workCount}>
-        {data.workCount ? <WorkItems questId={questId} /> : <p className="m">No work items yet.</p>}
-      </Fold>
+      <WorkFold questId={questId} counts={data.workCounts} keeperThreadId={data.standing.keeper.threadId} />
       <LedgerFold title="Decision history" questId={questId} count={data.ledgerCount} />
     </>}
   </section>;

@@ -203,6 +203,8 @@ it("routes the tool and the client list through their real authorization checks"
     const { id } = JSON.parse(await call({ action: "schedule", inMinutes: 2 }) as string);
     expect(JSON.parse(await call({ action: "list" }) as string).items).toMatchObject([{ id }]);
     await expect(harness.behavior.callRpc("wakes.list", { questId })).resolves.toMatchObject({ items: [{ id }] });
+    await expect(harness.behavior.callRpc("wakes.list", { threadId: "thr_keeper" })).resolves.toMatchObject({ items: [{ id }] });
+    await expect(harness.behavior.callRpc("wakes.list", { threadId: "thr_unrelated" })).resolves.toEqual({ items: [], nextOffset: null });
     await expect(harness.behavior.callRpc("wakes.list", { questId },
       { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/client/);
     expect(await call({ action: "cancel", id })).toBe("Wake cancelled.");

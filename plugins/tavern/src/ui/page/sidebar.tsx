@@ -142,7 +142,7 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
     </PageLink>
     <h2>Quests</h2>
     {rows(quests.filter(row => !row.closed))}
-    {outposts.length > 0 && <><h2>Outposts</h2>{rows(outposts)}</>}
+    {outposts.length > 0 && <><h2 className="tv-identity"><Glyph name="standing" size={14} /> Outposts</h2>{rows(outposts)}</>}
     {done.length > 0 && <details className="tv-nav-done">
       <summary className="tv-nav-row"><span className="tv-state tv-state-success" aria-hidden="true">✓</span>
         <span className="tv-nav-name">Done</span><span className="tv-nav-count">{done.length}</span></summary>

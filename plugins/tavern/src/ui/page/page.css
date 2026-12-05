@@ -188,6 +188,16 @@
 .tv-pane .tv-detail-fold, .tv-fold, .tv-room-row, .tv-home-table tr { border-block-start: 1px solid var(--border); }
 .tv-detail-fold > summary > span:last-child { margin-inline-start: auto; }
 .tv-fold-body { padding-block: 4px 8px; }
+.tv-work > summary > strong { flex: none; }
+.tv-work-summary { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 2px 8px; text-align: end; }
+.tv-work-summary > span { white-space: nowrap; }
+.tv-work-filters { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.tv-work-filters > label { display: grid; gap: 3px; min-inline-size: 0; flex: 1 1 9rem; }
+.tv-work-filters :is(input, select) { inline-size: 100%; }
+.tv-work-deploys { overflow-wrap: anywhere; margin-block-end: 4px; }
+.tv-work-deploys a { display: inline-flex; align-items: center; min-block-size: var(--tavern-control-standard); text-decoration: underline; }
+.tv-verdict-ids, .tv-records code { overflow-wrap: anywhere; }
+.tv-track-name { margin-block-start: 8px; }
 :is(.tv-surface, .tv-thread-ledger) .tv-records { list-style: none; display: grid; gap: 0; }
 .tv-records > li { display: grid; gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
 .tv-record-day { font-weight: 700; }

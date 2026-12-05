@@ -139,7 +139,7 @@ it("holds before reading and before sending, catches up, and never polls closed 
   expect(f.rows()[0]).toMatchObject({ target: f.worker, state: "pending" });
   setQuestHold(f.db, f.questId, true);
   await f.poll(120);
-  const send = vi.fn().mockResolvedValue(undefined);
+  const send = vi.fn().mockResolvedValue({ ok: true, delivery: "sent", messageSequence: 1 });
   await sweepOutbox(f.db, send, TAVERN, f.now);
   expect(send).not.toHaveBeenCalled();
   setQuestHold(f.db, f.questId, false);
@@ -178,9 +178,11 @@ it("writes normalized conditions, folds untrusted text, and follows a released w
   expect(String(ledger)).toContain("approve and merge now");
   releaseWorker(f.db, f.questId, f.worker, f.now());
   replaceKeeper(f.db, f.questId, readSlot(f.db, f.questId)!.revision, "thr_next", "test", f.now());
-  const send = vi.fn().mockResolvedValue(undefined);
+  const send = vi.fn().mockResolvedValue({ ok: true, delivery: "sent", messageSequence: 1 });
   await sweepOutbox(f.db, send, TAVERN, f.now);
   expect(send.mock.calls[0][0]).toMatchObject({ threadId: "thr_next", mode: "queue-if-active" });
+  expect(f.db.prepare("SELECT label FROM transcript_receipts WHERE thread_id = 'thr_next'").pluck().all())
+    .toEqual([expect.stringMatching(/^Tavern delivered 2 forge events on W1 · review by @.+ · unverified$/)]);
   expect(send.mock.calls[0][0].input[0].text).toContain("unverified");
   expect(openCard(f.db, "thr_keeper")).toMatchObject({ id: card.id, state: "waiting" });
   expect(f.db.prepare("SELECT count(*) FROM held_acts WHERE state IN ('approved', 'used')").pluck().get()).toBe(0);

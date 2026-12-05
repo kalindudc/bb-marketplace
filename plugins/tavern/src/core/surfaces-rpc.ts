@@ -41,6 +41,15 @@ const needs = z.object({
   ])),
   more: z.array(z.object({ questId: z.string(), name: z.string(), first: askId, count: z.number() })),
 });
+const counts = z.array(z.object({ state: z.enum(workStates), count: z.number().int().nonnegative() }));
+const webUrl = z.url({ protocol: /^https?$/ });
+const outpostView = z.object({
+  instructions: z.string(), paths: z.array(z.string()), projects: z.array(z.string()), links: z.array(webUrl),
+  probes: z.array(z.object({ path: z.string(), status: z.enum(["ok", "warn", "fail"]).nullable(),
+    changedAt: z.number().nullable(), summary: z.string().nullable() })),
+  rounds: z.array(z.object({ threadId, name: z.string(), at: z.number().nullable() })),
+});
+export type OutpostView = z.output<typeof outpostView>;
 const questView = z.object({
   standing, spend: spendView,
   plan: z.object({
@@ -53,7 +62,9 @@ const questView = z.object({
   })),
   asks: z.array(askView),
   ledgerCount: z.number().int().nonnegative(),
-  workCount: z.number().int().nonnegative(),
+  workCounts: counts,
+  prsNeedKeeper: z.number().int().nonnegative(),
+  outpost: outpostView.optional(),
   progress: z.object({
     doneWhen: z.array(item.extend({ backing: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("verdict"), id: z.string(), commit: z.string() }),
@@ -96,12 +107,16 @@ const homeView = z.object({
   next: pageIndex.nullable(),
 });
 const detailsView = z.object({
-  workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable() })),
+  workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable(),
+    placement: z.object({ label: z.string(), remote: z.boolean(), forge: z.string().nullable() }).optional(),
+    verdict: z.object({ result: z.enum(["verified", "rejected"]), commit: z.string(), tree: z.string() }).optional(),
+  })),
   former: z.array(z.object({ threadId, name: z.string(), successorName: z.string().nullable(), endedAt: z.number(), reason: z.string().nullable() })),
   ledgerCount: pageIndex, dropped: z.boolean(),
 });
 export type HomeView = z.output<typeof homeView>;
 export type QuestDetails = z.output<typeof detailsView>;
+export type WorkerDetails = QuestDetails["workers"][number];
 
 const tags = () => [ASKS_TAG, SURFACES_TAG, settingsTag];
 export const surfacesRpc = defineRpcContract({
@@ -134,9 +149,19 @@ export const surfacesRpc = defineRpcContract({
     input: z.strictObject({ questId, filter: ledgerFilter.default("all"), query: z.string().trim().default(""), offset: pageIndex.default(0) }),
     output: z.object({ rows: z.array(ledgerRow), next: pageIndex.nullable(), counts: z.record(ledgerFilter, pageIndex) }), tags,
   },
-  "quest.work": {
-    input: z.strictObject({ questId, offset: pageIndex }),
-    output: z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), track: z.string(), state: z.enum(workStates) })), nextOffset: pageIndex.nullable() }), tags,
+  "work.list": {
+    input: z.strictObject({ questId, offset: pageIndex.default(0), query: z.string().trim().default(""), state: z.enum(workStates).optional() }),
+    output: z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), track: z.string(), state: z.enum(workStates),
+      needsKeeper: z.boolean(), kind: z.enum(["pr", "deploy", "rollback"]), owner: threadId.nullable(), url: webUrl.nullable(),
+      deploys: z.array(z.object({ id: pageIndex, environment: z.string(), state: z.string(), url: webUrl.nullable() })),
+    })), nextOffset: pageIndex.nullable() }), tags,
+  },
+  "wakes.list": {
+    input: z.strictObject({ ...scope, threadId: threadId.optional(), offset: pageIndex.default(0) }),
+    output: z.object({ items: z.array(z.object({ id: z.string(), kind: z.enum(["once", "tick", "condition"]),
+      nextAt: z.number(), intervalMs: z.number().nullable(), deadline: z.number().nullable(), note: z.string(),
+      condition: z.object({ is: z.string(), item: z.string().optional() }).nullable(),
+    })), nextOffset: pageIndex.nullable() }), tags,
   },
   "quest.view": {
     input: z.strictObject({ questId }), output: questView, tags,

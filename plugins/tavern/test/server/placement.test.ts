@@ -62,6 +62,16 @@ it("previews without spawning, then binds a new-machine worker before execution 
     const detail = f.db.prepare("SELECT detail FROM history WHERE kind = 'worker-hired'").pluck().get();
     expect(detail).toMatch(/placed by rule fixture.*held by the machine's own policy/);
     expect(f.hostRpc).not.toHaveBeenCalled();
+    f.hostRpc.mockResolvedValue({ head: "a".repeat(40), origin: "git@github.com:example/preview.git" } as never);
+    f.harness.sdk.stub("environments.get", async () => ({
+      path: "/fixture", projectId: "proj_test", hostId: "host_remote", isGitRepo: true, branchName: null,
+      environmentProviderSelection: { machine: { type: "new", machineProviderId: "fixture-machine" } },
+    }) as never);
+    f.harness.sdk.stub("hosts.experimental_listProviders", async () => [{ id: "fixture-machine", displayName: "Preview machine" }] as never);
+    expect(await f.harness.behavior.callRpc("quest.details", { questId: f.questId })).toMatchObject({
+      workers: [{ placement: { label: "checkout at aaaaaaa · Preview machine", remote: true, forge: "GitHub" } }],
+    });
+    expect(f.hostRpc).toHaveBeenCalledWith(expect.objectContaining({ method: "checkoutInfo", hostId: "host_remote" }));
     await expect(f.call("hire", { job: "smith", name: "Fen!", brief: "Repeated branch" })).rejects.toThrow(/already used this branch/);
     expect(f.spawn).toHaveBeenCalledOnce();
   } finally { await f.dispose(); }

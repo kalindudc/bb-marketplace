@@ -68,7 +68,7 @@ it("does not mount search until the ledger is open, and fills the source query o
 });
 
 it("offers the quest menu only on open individual quests", () => {
-  const view = { standing, plan, steps: [], asks: [], ledgerCount: 0, workCount: 0,
+  const view = { standing, plan, steps: [], asks: [], ledgerCount: 0, workCounts: [], prsNeedKeeper: 0,
     spend: { usd: null, cap: null, held: false, line: "spend unknown; cap not enforced" } };
   expect(nodes(QuestMenu({ view, unavailable: false })).some(node => node.props["aria-label"] === "More quest actions")).toBe(true);
   expect(QuestMenu({ view: { ...view, standing: { ...standing, closed: true } }, unavailable: false })).toBeNull();

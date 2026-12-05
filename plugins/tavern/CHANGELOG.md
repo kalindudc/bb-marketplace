@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- See outposts and probe results, worker placement, and work by track on the existing quest surfaces. The journal card shows scheduled wakes, and the thread keeps receipts for forge deliveries, wakes and recorded replies on the quest's own PR.
 - Re-check pins in Settings to review changed probe, raven and forge executables. An approval pins only the fingerprints and modes shown on its card; if a file changes again, Tavern refreshes the card without applying it.
 - Set the charter size and consecutive probe failures under Outposts, and the setup reuse window under Setup.
 - Probe ticks no longer use the outpost Keeper's personal wake allowance. Tavern logs a probe's first skipped run after it loses approval and shows why an approved outpost change couldn't apply.

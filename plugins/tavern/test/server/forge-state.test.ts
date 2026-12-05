@@ -9,10 +9,10 @@ import { TAVERN } from "../../src/plugin-id.ts";
 
 const a = "a".repeat(40), b = "b".repeat(40);
 it("reports a matched check, a changed head, or no check without granting anything", () => {
-  expect(forgeCheckLabel(a, [a])).toBe("Current head checked.");
-  expect(forgeCheckLabel(b, [a])).toBe("Head changed since the recorded check.");
-  expect(forgeCheckLabel(a, [])).toBe("Current head not checked.");
-  expect(forgeCheckLabel(undefined, [a])).toBe("Current forge head could not be read.");
+  expect(forgeCheckLabel(a, [a])).toEqual({ state: "checked", sha: a.slice(0, 6) });
+  expect(forgeCheckLabel(b, [a])).toEqual({ state: "changed" });
+  expect(forgeCheckLabel(a, [])).toEqual({ state: "unchecked" });
+  expect(forgeCheckLabel(undefined, [a])).toEqual({ state: "unavailable" });
 });
 
 it("reads state through a pinned program and refuses a changed program", async () => {

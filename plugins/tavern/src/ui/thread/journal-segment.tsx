@@ -7,6 +7,7 @@ import { QueryState, SkBlock, SkGlyph, SkLine, Skeleton, useSkeletonDelay } from
 import { readRemembered, writeRemembered, useRememberedWidth } from "../kit/remember.ts";
 import { JOURNAL_TAB } from "./tabs.ts";
 import { useCardShown, useCardShownRef } from "./card-shown.ts";
+import { Scheduled } from "./scheduled.tsx";
 import "./journal-segment.css";
 
 type JournalEntry = Pick<JournalNotebookEntry, "id" | "text" | "status">;
@@ -107,7 +108,8 @@ export function JournalCardSection({ threadId }: ExperimentalThreadContextCardPr
   const { openJournal, tick, tickLabel, pending, error } = useJournalActions(threadId);
   const ref = useCardShownRef(threadId);
   const progress = journal.data;
-  if (!progress || progress.total === 0) return journal.error ? <div className="tavern"><QueryState error={journal.error} /></div> : null;
+  if (!progress || progress.total === 0) return journal.error ? <div className="tavern"><QueryState error={journal.error} /></div>
+    : <Scheduled threadId={threadId} />;
   const label = journalSummaryLabel(progress);
   return <div ref={ref} className="jseg-card">
     <CardRow icon="tavern/journal" label={`${progress.done} of ${progress.total} done${progress.blocked ? ` · ${progress.blocked} blocked` : ""}`} title={`${label}. Open the journal`} trailing={<span className="tavern jseg-card-bar"><ProgressBar progress={progress} /></span>} onClick={() => openJournal()} />
@@ -116,5 +118,6 @@ export function JournalCardSection({ threadId }: ExperimentalThreadContextCardPr
         action={<button type="button" className="tavern jseg-tick" disabled={pending || progress.readOnly} aria-label={tickLabel(e)} title={tickLabel(e)} onClick={() => tick(e)}><Glyph name="check" size={13} /></button>} />
     ))}
     {!!(error ?? journal.error) && <div className="tavern"><QueryState error={error ?? journal.error} /></div>}
+    <Scheduled threadId={threadId} />
   </div>;
 }

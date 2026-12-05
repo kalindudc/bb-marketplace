@@ -29,8 +29,8 @@ function Rows({ rows, previous, room }: {
 }) {
   return <ul className="tv-records">{rows.map((row, i) => {
     const day = historyDayBreak(i > 0 ? rows[i - 1].at : previous, row.at);
-    const tone = /Failed|rejected/.test(row.label) ? "destructive-text"
-      : /Closed|verified|Answered/.test(row.label) ? "success" : "attention";
+    const tone = /failed|rejected/i.test(row.label) ? "destructive-text"
+      : /Closed|verified|Answered|Merged/.test(row.label) ? "success" : "attention";
     return <li key={row.id}>
       {day && <span className="tv-record-day">{day}</span>}
       <span className="tv-record-meta"><strong className={`tv-state-${tone}`}>{row.label}</strong>

@@ -53,15 +53,30 @@ function urlParts(adapter: ForgeAdapter, source: string) {
   return { url: ref.change, number: ref.selector, repository: ref.url };
 }
 
+function servesRemote(adapter: ForgeAdapter, { host, path }: { host: string; path: string }) {
+  const route = `${host}/${path}`.toLowerCase();
+  return adapter.profile?.remotes?.some(remote => {
+    const pattern = remote.replace(/^https?:\/\//, "").toLowerCase();
+    return pattern.endsWith("/*") ? route.startsWith(pattern.slice(0, -1)) : route === pattern;
+  });
+}
+
 function assertRemote(adapter: ForgeAdapter, ref: { host: string; path: string }) {
-  if (adapter.profile?.remotes?.length) {
-    const route = `${ref.host}/${ref.path}`.toLowerCase();
-    const serves = adapter.profile.remotes.some(remote => {
-      const pattern = remote.replace(/^https?:\/\//, "").toLowerCase();
-      return pattern.endsWith("/*") ? route.startsWith(pattern.slice(0, -1)) : route === pattern;
-    });
-    if (!serves) throw new Error("That URL is outside the forge profile’s remotes.");
-  }
+  if (adapter.profile?.remotes?.length && !servesRemote(adapter, ref))
+    throw new Error("That URL is outside the forge profile’s remotes.");
+}
+
+export function checkoutForge(origin: string | null, profiles: readonly unknown[]) {
+  if (!origin) return null;
+  const ssh = /^[^@/]+@([\w.-]+):(.+)$/.exec(origin);
+  const parsed = URL.parse(ssh ? `ssh://${ssh[1]}/${ssh[2]}` : origin);
+  if (!parsed?.hostname) return null;
+  const host = parsed.hostname;
+  const path = parsed.pathname.slice(1).replace(/\.git\/?$/, "").replace(/\/$/, "");
+  const adapters = forgeAdapters(profiles).filter(row => row.enabled && !row.invalid);
+  const found = adapters.find(row => servesRemote(row, { host, path })) ??
+    adapters.find(row => !row.profile?.remotes?.length && row.refs.defaultHost === host);
+  return found?.kind === "github" ? "GitHub" : found?.kind === "gitlab" ? "GitLab" : found?.id ?? null;
 }
 
 function repositoryFor(adapter: ForgeAdapter, source: string) {
@@ -72,9 +87,9 @@ function repositoryFor(adapter: ForgeAdapter, source: string) {
 }
 
 export function forgeCheckLabel(head: string | undefined, checked: readonly string[]) {
-  if (!head) return "Current forge head could not be read.";
-  if (!checked.length) return "Current head not checked.";
-  return checked.includes(head) ? "Current head checked." : "Head changed since the recorded check.";
+  if (!checked.length) return { state: "unchecked" } as const;
+  if (!head) return { state: "unavailable" } as const;
+  return checked.includes(head.toLowerCase()) ? { state: "checked", sha: head.slice(0, 6) } as const : { state: "changed" } as const;
 }
 
 export function createForgeService(bb: BbPluginApi, db: Database) {
@@ -314,8 +329,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     let head: string | undefined;
     try { if (checked.length) head = (await state(query.id, { ...query, cwd: view.exact.cwd }, settings)).head; }
     catch { /* a failed read must not claim a checked head */ }
-    const detail = checked.length ? forgeCheckLabel(head, checked) : "Current head not checked.";
-    return { ...view, why: `${view.why} ${detail}` };
+    return { ...view, exact: { ...view.exact, headCheck: forgeCheckLabel(head, checked) } };
   }
 
   const commandsFor = (settings: () => Readonly<Settings>) => ({

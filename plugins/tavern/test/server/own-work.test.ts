@@ -84,7 +84,10 @@ it.each([
     }
     expect(db.prepare("SELECT own FROM work_items WHERE quest_id = ? AND id = 'W1'").pluck().get(questId)).toBe(own);
     const review = ["gh", "pr", "edit", url, "--add-reviewer", "reviewer"];
-    expect(await harness.behavior.callRpc("work.guard", { threadId: actor, token, argv: review })).toEqual({ allowed });
+    const receiptId = "914ecb1e-834b-45c8-99ad-aa3e637a0812";
+    expect(await harness.behavior.callRpc("work.guard", { threadId: actor, token, argv: review, receiptId })).toEqual({ allowed });
+    expect(db.prepare("SELECT label FROM transcript_receipts WHERE thread_id = ?").pluck().all(actor))
+      .toEqual(allowed ? ["Recorded, not held: the quest's own PR"] : []);
     expect(db.prepare("SELECT COUNT(*) FROM history WHERE kind = 'work-review-recorded'").pluck().get()).toBe(0);
   } finally {
     fakeExec.run.mockReset();

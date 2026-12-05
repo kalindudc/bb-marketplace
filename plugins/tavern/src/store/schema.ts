@@ -552,4 +552,5 @@ export const MIGRATIONS = [
     path TEXT NOT NULL,
     PRIMARY KEY (quest_id, path)
   );`,
+  `ALTER TABLE outbox ADD COLUMN forge_reviewer TEXT;`,
 ] as const;

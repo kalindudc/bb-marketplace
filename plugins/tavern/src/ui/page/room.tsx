@@ -50,6 +50,7 @@ export function Room({ view, progress, unavailable, ask }: { view: NeedsView; pr
   const home = standings.find(row => row.quest.kind === "home");
   const quests = standings.filter(row => row.quest.kind === "quest");
   const open = quests.filter(row => !row.closed);
+  const outposts = standings.filter(row => row.quest.kind === "outpost" && !row.closed);
   const done = quests.filter(row => row.closed);
   const byQuest = new Map(progress.map(row => [row.questId, row]));
   const steps = new Map(progress.map(row => [row.questId, heldStepNumber(row.steps)]));
@@ -88,6 +89,10 @@ export function Room({ view, progress, unavailable, ask }: { view: NeedsView; pr
             </details>}
           </details>}
         </section>
+        {outposts.length > 0 && <section className="tv-surface-section" aria-label="Outposts">
+          <h2 className="tv-col-head"><span className="tv-identity"><Glyph name="standing" size={16} /> Outposts <span className="tv-col-note">{outposts.length}</span></span></h2>
+          <QuestRows rows={outposts} progress={byQuest} unavailable={unavailable} />
+        </section>}
       </div>
       <aside className="tv-page-stack" aria-label="Home Keeper and recent changes">
         <section className="tv-surface-section">

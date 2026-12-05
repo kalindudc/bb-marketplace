@@ -87,13 +87,13 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     });
   }
   const drafts = new Map<string, { argv: string[]; record: GuardRecord; limit: number }>();
-  async function workReceipt(argv: string[], draftUrl?: string, timeout = guardLimits.prLookupTimeoutMs) {
+  async function workReceipt(argv: string[], draftUrl?: string, timeout = guardLimits.prLookupTimeoutMs, receiptId?: string) {
     if (!token || !env.BB_SERVER_URL || !env.BB_THREAD_ID) return false;
     try {
       const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/work.guard`, env.BB_SERVER_URL);
       const response = await fetch(url, {
         method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
-        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token, argv, draftUrl }), signal: AbortSignal.timeout(timeout),
+        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token, argv, draftUrl, receiptId }), signal: AbortSignal.timeout(timeout),
       });
       return response.ok && (await response.json())?.result?.allowed === true;
     } catch { return false; }
@@ -164,7 +164,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
         : `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
     };
     if (match.kind === "send" && match.effects.length === 1 && argv && !paused() && ownReview(argv, adapters)) {
-      return workReceipt(argv, undefined, timeout).then(allowed => {
+      return workReceipt(argv, undefined, timeout, randomUUID()).then(allowed => {
         if (!allowed || paused()) return hold();
         recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
       });

@@ -17,9 +17,19 @@ export function readReceipts(db: Database, threadId: string) {
     WHERE thread_id = ? AND message_id IS NOT NULL ORDER BY at, rowid`).all(threadId);
 }
 
-export function formatDeliveryReceipt(kind: string, note: string, reporters: string[]) {
+const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+export function formatForgeReceipt(actors: readonly (string | null)[], item?: string) {
+  const reviewers = [...new Set(actors.flatMap(actor => actor ? [`@${actor.replace(/^@/, "")}`] : []))];
+  const count = actors.length;
+  return `Tavern delivered ${count} forge ${count === 1 ? "event" : "events"}${item ? ` on ${item}` : ""}` +
+    `${reviewers.length ? ` · review by ${reviewers.join(", ")}` : ""} · unverified`;
+}
+
+export function formatDeliveryReceipt(kind: string, note: string, reporters: string[], scheduledAt?: number) {
   if (kind === "answer") return "Tavern delivered your answer";
-  if (kind === "wake") return note ? `Woke for: ${note}` : "Tavern delivered a scheduled wake";
+  if (kind === "wake") return scheduledAt !== undefined ? `Your wake from ${clock(scheduledAt)}`
+    : note ? `Woke for: ${note}` : "Tavern delivered a scheduled wake";
   if (kind === "report") {
     const title = reporters.length > 1 ? `Tavern folded ${reporters.length} reports into this wake` : "Tavern delivered a report";
     const names = [...new Set(reporters.filter(Boolean))];
@@ -79,14 +89,13 @@ export async function resolveDeliveryReceipts(bb: BbPluginApi, db: Database, thr
 }
 
 export function formatActReceipt(kind: string, consent: "words" | "reply" | "card" | "keeper", approvedAt: number, usedAt: number) {
-  const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const approval = consent === "words" ? "your message" : consent === "reply" ? "your reply" : consent === "card" ? "your decision" : "the Keeper";
   const title = kind === "send" ? "Tavern let this send run once" : "Tavern let this command run once";
-  return `${title} · approved by ${approval} at ${time(approvedAt)} · used ${time(usedAt)}`;
+  return `${title} · approved by ${approval} at ${clock(approvedAt)} · used ${clock(usedAt)}`;
 }
 
 export async function resolveActReceipts(db: Database, threadId: string, anchors: (times: number[]) => Promise<Map<number, string>>) {
-  const rows = unresolved(db, threadId).filter(row => row.id.startsWith("act:"));
+  const rows = unresolved(db, threadId).filter(row => row.id.startsWith("act:") || row.id.startsWith("own:"));
   if (!rows.length) return;
   const ids = await anchors(rows.map(row => row.at));
   const save = db.prepare("UPDATE transcript_receipts SET message_id = ? WHERE id = ? AND message_id IS NULL");

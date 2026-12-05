@@ -50,6 +50,10 @@ export const exactCard = z.object({
   actor: z.string(), check: z.string().nullable(), canReply: z.boolean(),
   state: z.enum(["waiting", "approved", "declined", "escalated", "used", "expired"]),
   expiresAt: z.number().nullable(), rollback: rollbackDetails.optional(),
+  headCheck: z.discriminatedUnion("state", [
+    z.object({ state: z.literal("checked"), sha: z.string() }),
+    z.object({ state: z.enum(["unchecked", "changed", "unavailable"]) }),
+  ]).optional(),
 });
 export const askView = z.object({
   id: askId, questId: z.string(), threadId: z.string(), asker: z.string(), createdAt: z.number(),

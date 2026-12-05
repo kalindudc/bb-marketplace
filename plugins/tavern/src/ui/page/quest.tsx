@@ -55,8 +55,12 @@ export function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress"
   const evidence = new Map(progress?.doneWhen.map(({ id, backing }) => [id, backing]));
   return <ul data-content>{plan.doneWhen.map(({ id, text }) => {
     const backing = evidence.get(id);
-    return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict" ? `Verified verdict ${backing.id}`
-      : backing?.kind === "work" ? `${backing.id} ${backing.state}` : "Not met"}</span></li>;
+    const url = backing?.kind === "work" && backing.url && /^https?:\/\//i.test(backing.url) ? backing.url : null;
+    return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict"
+      ? <>Verified verdict at <code title={backing.commit}>{backing.commit.slice(0, 7)}</code></>
+      : backing?.kind === "work" ? url
+        ? <a href={url} target="_blank" rel="noreferrer">{backing.id} {backing.state}</a>
+        : `${backing.id} ${backing.state}` : "Not met"}</span></li>;
   })}</ul>;
 }
 
@@ -119,6 +123,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
           <span aria-hidden="true">{verified}✓ {claimed}○ of {view.steps.length} {view.steps.length === 1 ? "step" : "steps"}</span>
           <span className="sr">{verified} seen done, {claimed} Keeper says done, {view.steps.length} total</span>
         </> : "No steps yet"}</span>
+        {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
         <span>{view.spend.line}</span>
       </p>
       <div className="tv-quest-tools">
@@ -127,7 +132,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       </div>
       </div>
       <h1 title={quest.title}>{quest.name}</h1>
-      <QuestGoal text={quest.mandate} />
+      {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <QuestGoal text={quest.mandate} />}
       {quest.kind === "quest" && <div className="tv-done-when">
         <strong>Done when</strong>
         <DoneWhen {...view} />
@@ -145,7 +150,8 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
           <section className="tv-surface-section"><h2>Progress</h2><QuestProgress {...view} /></section>}
         <Since questId={quest.questId} />
       </div>
-      <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery} />
+      <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery}
+        workCounts={view.workCounts} keeperThreadId={view.standing.keeper.threadId} outpost={view.outpost} />
     </div>
   </>;
 }

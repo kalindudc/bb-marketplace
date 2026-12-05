@@ -36,7 +36,7 @@ import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { createProbes } from "./src/server/probes.ts";
@@ -50,7 +50,7 @@ import { observeHistory } from "./src/store/history.ts";
 import { SURFACES_TAG } from "./src/core/surfaces-rpc.ts";
 import { registerSurfacesRpc } from "./src/server/surfaces-rpc.ts";
 import { registerThreadRpc } from "./src/server/thread-surfaces.ts";
-import { observeReceiptTurns } from "./src/server/receipts.ts";
+import { observeReceiptTurns, recordReceipt } from "./src/server/receipts.ts";
 import { transcriptTag } from "./src/core/thread-rpc.ts";
 import { setupHoldTag } from "./src/core/setup-rpc.ts";
 import { mayNotify } from "./src/core/notifications.ts";
@@ -135,7 +135,10 @@ export function registerTavern(
     if (resolveThreadIdentity(db, threadId)) invalidateSurfaces();
   });
   const work = createWork(bb, db, journal, forges, settings.read, dataDir);
-  registerWorkGuardRpc(bb, work, standingAccess);
+  registerWorkGuardRpc(bb, work, standingAccess, (threadId, receiptId, at) => {
+    if (recordReceipt(db, { key: `own:${threadId}:${receiptId}`, threadId, at, label: "Recorded, not held: the quest's own PR" }))
+      bb.rpc.experimental_invalidate([transcriptTag(threadId)]);
+  });
   const standing = liveStanding(db, journal, identity, dataDir);
   const workerStanding = standingForWorkerWake(bb, db, standing);
   registerStandingRpc(bb, standing, standingAccess);
@@ -161,7 +164,6 @@ export function registerTavern(
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
   const readyForTick = threadReadyForTick(bb);
   const wakes = createWakes(db, settings.read, readyForTick, Date.now, probes, warn);
-  registerWakesRpc(bb, wakes);
   const forgePoller = createForgePoller(db, forges, settings.read);
   bb.background.service("forge-events", { start: signal => runOutbox(async () => {
     try { await forgePoller.poll(signal); } catch (error) {

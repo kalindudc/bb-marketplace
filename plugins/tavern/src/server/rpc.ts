@@ -18,7 +18,6 @@ import type { PauseControl } from "./guard/pause.ts";
 import { ravenRpc } from "../core/raven-rpc.ts";
 import type { Ravens } from "./ravens/reader.ts";
 import type { Work } from "./work.ts";
-import type { Wakes } from "./wakes.ts";
 import type { Spend } from "./spend.ts";
 import { setupRpc } from "../core/setup-rpc.ts";
 import type { Setup } from "./setup.ts";
@@ -60,21 +59,6 @@ const standingRpc = defineRpcContract({
   },
 });
 
-export function registerWakesRpc(bb: BbPluginApi, wakes: Wakes) {
-  const contract = defineRpcContract({
-    "wakes.list": { input: z.object({ questId: z.string().startsWith("qst_").optional(), offset: z.int().nonnegative().optional() }),
-      output: z.object({ items: z.array(z.json()), nextOffset: z.number().nullable() }) },
-  });
-  bb.rpc.register(contract, {
-    "wakes.list": ({ questId, offset }, { experimental_caller }) => {
-      if (experimental_caller.kind !== "client") {
-        throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Read wakes from the Tavern client." });
-      }
-      return wakes.page(questId as QuestId | undefined, offset);
-    },
-  });
-}
-
 export function registerStandingRpc(bb: BbPluginApi, standing: ReturnType<typeof liveStanding>, access: ReturnType<typeof createStandingAccess>) {
   bb.rpc.register(standingRpc, {
     async "standing.get"({ threadId, token }, { experimental_caller }) {
@@ -85,21 +69,30 @@ export function registerStandingRpc(bb: BbPluginApi, standing: ReturnType<typeof
   });
 }
 
-export function registerWorkGuardRpc(bb: BbPluginApi, work: Work, access: ReturnType<typeof createStandingAccess>) {
+export function registerWorkGuardRpc(bb: BbPluginApi, work: Work, access: ReturnType<typeof createStandingAccess>,
+  ownReceipt: (threadId: string, receiptId: string, at: number) => void,
+) {
   const contract = defineRpcContract({
     "work.guard": {
       input: z.strictObject({ threadId: z.string(), token: z.string().regex(/^[0-9a-f]{64}$/),
-        argv: z.array(z.string()), draftUrl: z.string().optional() }),
+        argv: z.array(z.string()), draftUrl: z.string().optional(), receiptId: z.uuid().optional() }),
       output: z.strictObject({ allowed: z.boolean() }),
     },
   });
   bb.rpc.register(contract, {
-    async "work.guard"({ threadId, token, argv, draftUrl }, { experimental_caller }) {
+    async "work.guard"({ threadId, token, argv, draftUrl, receiptId }, { experimental_caller }) {
       if (experimental_caller.kind !== "client" || !await access.permits(threadId, token)) return { allowed: false };
+      let allowed: boolean;
+      const at = Date.now();
       try {
-        const allowed = draftUrl ? await work.registerDraftReceipt(threadId, argv, draftUrl) : await work.reviewAllowed(threadId, argv);
-        return { allowed };
+        allowed = draftUrl ? await work.registerDraftReceipt(threadId, argv, draftUrl) : await work.reviewAllowed(threadId, argv);
       } catch { return { allowed: false }; }
+      if (allowed && !draftUrl && receiptId) {
+        try {
+          ownReceipt(threadId, receiptId, at);
+        } catch { bb.log.warn(`Tavern could not record the own-PR receipt in ${threadId}.`); }
+      }
+      return { allowed };
     },
   });
 }

@@ -6,7 +6,7 @@ import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { markHomeQuestStarts, unnotedQuestStarts } from "../store/home-quests.ts";
-import { dueDeliveries, readDelivery, reportDeliveryNames } from "../store/outbox.ts";
+import { dueDeliveries, forgeDeliveryReviewers, readDelivery, reportDeliveryNames } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
 import { readSpendHold } from "../store/spend.ts";
@@ -15,7 +15,7 @@ import { readHome, readQuest } from "../store/quests.ts";
 import { readWork } from "../store/work.ts";
 import { memberFailed } from "./wakes.ts";
 import { ravenWakeMessage } from "./ravens/turns.ts";
-import { formatDeliveryReceipt, recordReceipt } from "./receipts.ts";
+import { formatDeliveryReceipt, formatForgeReceipt, recordReceipt } from "./receipts.ts";
 
 export const SWEEP_MS = 5_000;
 
@@ -88,8 +88,9 @@ export async function sweepOutbox(
     const event = item ? `Forge event on ${item.id} (${item.url}), unverified, approves nothing:\n` +
       `Full text: ${identity.toolPrefix}ledger (section: "forge", query: "${item.id}").\n${row.event}`
       : looseEnds ? `${looseEnds}\n${row.event}` : row.event;
-    const note = memberWake ? db.prepare<[string], string>("SELECT note FROM wakes WHERE delivery_id = ?").pluck().get(id) : undefined;
-    const label = formatDeliveryReceipt(row.kind, note ?? "", row.kind === "report" ? reportDeliveryNames(db, id, row.questId) : []);
+    const wake = memberWake ? db.prepare<[string], { note: string; at: number }>("SELECT note, created_at AS at FROM wakes WHERE delivery_id = ?").get(id) : undefined;
+    const label = forge ? formatForgeReceipt(forgeDeliveryReviewers(db, id), item?.id)
+      : formatDeliveryReceipt(row.kind, wake?.note ?? "", row.kind === "report" ? reportDeliveryNames(db, id, row.questId) : [], wake?.at);
     let packet: string;
     let sent: Awaited<ReturnType<Send>>;
     let sentAt: number;

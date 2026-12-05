@@ -115,6 +115,7 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
         ].filter(Boolean).join("\n");
         enqueueWake(db, { id: `forge:${forgeDigest(questId, id, event.id)}`, questId, kind: "forge", foldKey: id, foldMs: settings.forgeFoldSeconds * 1_000,
           threadId: wakeKind === "merge-ready" ? undefined : slotOwner(db, item),
+          ...(event.kind === "review" && actor && { forgeReviewer: actor }),
           event: `${label}${information ? "\n" + quote(information) : ""}` }, at);
         woke = true;
       }
@@ -197,7 +198,7 @@ export async function intakeDeploys(db: Database, forge: string, repository: str
         const summary = line(event.environment, settings.forgeWakeTextBytes);
         insert.run(item.questId, item.id, "deployment:" + deployment, label, at, eventAt, summary,
           withinBytes(quote(event.environment), settings.forgeEventTextBytes), Number(wake));
-        appendHistory(db, { questId: item.questId, at, kind: "forge-event", detail: { id: item.id, event: label, woke: wake } });
+        appendHistory(db, { questId: item.questId, at, kind: "forge-event", detail: { id: item.id, event: label, woke: wake, deployment } });
         if (!wake) continue;
         recordWakeFact(db, item.questId, { kind: "forge", item: item.id, is: label }, at);
         if (latestDeploy(db, item.questId, item.id)?.id === deployment) {

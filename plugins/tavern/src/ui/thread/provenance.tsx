@@ -1,6 +1,6 @@
 import { experimental_useRpcQuery, experimental_useSidebarThreads, type ExperimentalMessageMetadataProps } from "@get-bb/plugin-sdk/app";
 import { useState } from "react";
-import { threadRpc, type ThreadDecision } from "../../core/thread-rpc.ts";
+import { threadRpc, type ThreadDecision, type TranscriptReceipt } from "../../core/thread-rpc.ts";
 import { AskCard, SettingsAsk, SettingsReceipt, decisionTime } from "../ask-card.tsx";
 
 export const useThreadDecisions = (threadId: string, enabled = true) => experimental_useRpcQuery({
@@ -31,6 +31,12 @@ function SettingsDecisionCard({ decision, unavailable, threadId, panel, expanded
   </div>;
 }
 
+export function ReceiptLines({ lines }: { lines: readonly TranscriptReceipt[] }) {
+  return <>{lines.map(({ label, at }, index) => <p className="tv-provenance" key={`${label}:${at}:${index}`}>
+    {label} · <time dateTime={new Date(at).toISOString()}>{decisionTime(at)}</time>
+  </p>)}</>;
+}
+
 export function ThreadProvenance({ message }: ExperimentalMessageMetadataProps) {
   const { id, threadId } = message;
   const receipts = experimental_useRpcQuery({ contract: threadRpc, method: "thread.receipts", input: { threadId } });
@@ -39,7 +45,7 @@ export function ThreadProvenance({ message }: ExperimentalMessageMetadataProps) 
   const lines = receipts.data?.filter(row => row.messageId === id) ?? [];
   if (!rows.length && !lines.length) return null;
   return <div className="tavern tv-thread-metadata">
-    {lines.map(({ label, at }) => <p className="tv-provenance" key={`${label}:${at}`}>{label} · <time dateTime={new Date(at).toISOString()}>{decisionTime(at)}</time></p>)}
+    <ReceiptLines lines={lines} />
     {rows.map(decision => <Decision key={decision.item.id} decision={decision} unavailable={!!decisions.error} threadId={threadId} />)}
   </div>;
 }

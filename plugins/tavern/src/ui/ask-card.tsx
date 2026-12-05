@@ -106,9 +106,12 @@ function receipt(ask: AskView) {
     {ask.effectFailure && <> · Not applied: {ask.effectFailure}</>}</>;
 }
 
-function MergeWhy({ ask }: { ask: AskView }) {
+function MergeHead({ ask }: { ask: AskView }) {
   const { data, error } = experimental_useRpcQuery({ contract: askRpc, method: "ask.get", input: { id: ask.id } });
-  return <p>{data?.why ?? ask.why}{error && " Could not read the current forge check."}</p>;
+  const head = data?.exact?.headCheck ?? ask.exact?.headCheck;
+  return <p className="m" role="status">Merge head: {error || head?.state === "unavailable" ? "Could not read the current head"
+    : head?.state === "checked" ? `Checked ${head.sha}` : head?.state === "changed" ? "Head changed since check"
+    : data || head ? "Not checked" : "Reading check…"}</p>;
 }
 
 export function AskCard({ ask, unavailable = false, defaultExpanded = true, row, onResolved, heldStep, anchorThread, panel, via }: {
@@ -155,7 +158,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   return <DecisionCard id={ask.id} title={title} summary={panel ? title : ask.exact ? "review a held act" : "answer an ask"}
     byline={row ? revision : <>{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel}
-    details={row && ask.exact?.kind === "merge" ? <MergeWhy ask={ask} /> : <p>{ask.why}</p>}
+    details={<><p>{ask.why}</p>{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}
     onKeyDown={(event) => {
       if (ask.exact || blocked || !(event.metaKey || event.ctrlKey) || event.key !== "Enter") return;
       event.preventDefault();

@@ -9,6 +9,14 @@ const flags = ["-c", "core.fsmonitor=false", "-c", "core.attributesFile=/dev/nul
 const options = (cwd: string) => ({ cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", LC_ALL: "C" } });
 const git = (cwd: string, args: string[]) => run("git", [...flags, ...args], options(cwd));
 
+export async function checkoutInfo(path: string) {
+  const [head, origin] = await Promise.all([
+    git(path, ["rev-parse", "--verify", "HEAD"]).then(result => result.stdout.trim(), () => null),
+    git(path, ["config", "--get", "remote.origin.url"]).then(result => result.stdout.trim(), () => null),
+  ]);
+  return { head, origin };
+}
+
 type Checkout = { status: "clean"; tree: string } | { status: "dirty" } | { status: "moved" };
 
 export async function checkCheckout(path: string, commit?: string): Promise<Checkout> {

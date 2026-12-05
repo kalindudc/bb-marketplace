@@ -30,6 +30,9 @@
 .tavern.jseg-tick { display: inline-flex; align-items: center; justify-content: center; flex: none; width: var(--tavern-control-compact); min-height: var(--tavern-control-compact); border: 0; border-radius: var(--radius); background: transparent; color: var(--foreground); cursor: pointer; }
 .tavern.jseg-tick:hover:not(:disabled) { background: var(--tavern-hover); }
 .tavern.jseg-tick:disabled { cursor: default; opacity: .6; }
+.tavern.journal-scheduled { margin-block: 6px; padding-inline: 8px; overflow-wrap: anywhere; }
+.tavern.journal-scheduled :is(h3, ul) { margin: 0; }
+.tavern.journal-scheduled ul { list-style: none; padding: 0; }
 @media (pointer: coarse), (max-width: 560px) {
   .tavern.jseg-tick { min-width: 44px; min-height: 44px; }
 }

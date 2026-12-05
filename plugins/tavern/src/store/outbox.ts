@@ -12,6 +12,7 @@ export type Wake = {
   notBefore?: number;
   foldKey?: string;
   foldMs?: number;
+  forgeReviewer?: string;
 };
 
 type Delivery = {
@@ -41,9 +42,10 @@ export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
       ORDER BY rowid LIMIT 1
     `).get(questId, threadId, kind, foldKey, now);
     const inserted = db.prepare(`
-      INSERT INTO outbox (id, quest_id, target_thread_id, kind, payload, not_before, fold_key, state, fold_until, fold_parent_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
-    `).run(id, questId, threadId, kind, batch ? "" : event, notBefore, foldKey, batch ? "folded" : "pending", foldUntil, batch?.id ?? null);
+      INSERT INTO outbox (id, quest_id, target_thread_id, kind, payload, not_before, fold_key, state, fold_until, fold_parent_id, forge_reviewer)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
+    `).run(id, questId, threadId, kind, batch ? "" : event, notBefore, foldKey, batch ? "folded" : "pending", foldUntil,
+      batch?.id ?? null, wake.forgeReviewer ?? null);
     if (!inserted.changes) return false;
     if (batch) {
       db.prepare("UPDATE outbox SET payload = payload || char(10) || ?, not_before = MAX(not_before, ?) WHERE id = ?")
@@ -68,6 +70,12 @@ export function reportDeliveryNames(db: Database, id: string, questId: QuestId):
     LEFT JOIN workers w ON w.thread_id = json_extract(h.detail, '$.threadId')
     WHERE o.id = ? OR o.fold_parent_id = ? ORDER BY o.rowid
   `).pluck().all(questId, id, id);
+}
+
+export function forgeDeliveryReviewers(db: Database, id: string) {
+  return db.prepare<[string, string], string | null>(`
+    SELECT forge_reviewer FROM outbox WHERE id = ? OR fold_parent_id = ? ORDER BY rowid
+  `).pluck().all(id, id);
 }
 
 export function dueDeliveries(db: Database, now: number, kind?: "ask-default" | "ask-effect"): string[] {

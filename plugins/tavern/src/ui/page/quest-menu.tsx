@@ -25,7 +25,7 @@ export function QuestMenu({ view, unavailable }: { view: QuestView; unavailable:
     <div id={id} hidden={!open}>
       {open && (action ? <QuestAction key={action} action={action} view={view} dismiss={dismiss} unavailable={unavailable} />
         : <div className="tv-quest-menu-list" role="group" aria-label={quest.kind === "outpost" ? "Outpost actions" : "Quest actions"}>
-          {choices.map(name => <button key={name} type="button" className="btn" disabled={unavailable} onClick={() => setAction(name)}>{name}</button>)}
+          {choices.map(name => <button key={name} type="button" className="btn" disabled={unavailable} onClick={() => setAction(name)}>{name === "Retire" ? "Retire outpost" : name}</button>)}
         </div>)}
     </div>
   </div>;
