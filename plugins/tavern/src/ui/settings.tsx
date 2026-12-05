@@ -2,8 +2,10 @@ import { experimental_copyToClipboard, experimental_useRpcMutation, experimental
 import { useId, useRef, useState, type FormEvent } from "react";
 import { filterSettings, SETTINGS_SECTIONS, type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
 import { settingsRpc } from "../core/settings-rpc.ts";
-import { SettingChanges, SettingsAsks, showSetting } from "./settings-card.tsx";
+import { SettingsAsks } from "./ask-card.tsx";
 import "./settings.css";
+
+const showSetting = (value: SettingValue) => JSON.stringify(value);
 
 function SettingEditor({ row, onSaved }: { row: SettingRow; onSaved: (value: SettingValue) => void }) {
   const id = useId();
@@ -142,7 +144,9 @@ function TomlControls() {
       </div>
       {preview && <div className="tv-setting-preview">
         <p role="status">{preview.changed.length} changed · {preview.unchanged.length} unchanged · {preview.unknown.length} unknown · {preview.invalid.length} invalid</p>
-        <SettingChanges changes={preview.changed} />
+        <ul className="tv-setting-changes">{preview.changed.map(({ key, before, after }) => <li key={key}>
+          <code>{key}</code><span>From <code>{showSetting(before)}</code> to <code>{showSetting(after)}</code></span>
+        </li>)}</ul>
         {!!preview.unchanged.length && <p className="m">Unchanged: {preview.unchanged.join(", ")}</p>}
         {!!preview.unknown.length && <p>Unknown: {preview.unknown.join(", ")}</p>}
         {!!preview.invalid.length && <ul>{preview.invalid.map(({ key, message }) => <li key={key}>{key ? `${key}: ` : ""}{message}</li>)}</ul>}
@@ -187,8 +191,8 @@ export function TavernSettings() {
   const rows = filterSettings(query.data ?? [], search, changedOnly);
   const clear = () => { setSearch(""); searchBox.current?.focus(); };
   return <div className="tavern tv-settings">
-    <p className="m">Find a setting, make a change, or take your settings with you.</p>
     <SettingsAsks />
+    <p className="m">Find a setting, make a change, or take your settings with you.</p>
     <div className="tv-setting-tools" role="search" aria-label="Tavern settings">
       <label htmlFor={`${id}-search`}>Search settings</label>
       <div className="tv-setting-actions">

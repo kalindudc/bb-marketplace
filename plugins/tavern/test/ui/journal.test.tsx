@@ -9,7 +9,7 @@ import { diffJournal, journalSnapshot } from "../../src/ui/kit/journal-cues.ts";
 import { tallyMarks } from "../../src/ui/kit/journal-marks.tsx";
 import { JournalSegmentSummary } from "../../src/ui/thread/journal-segment.tsx";
 import { JournalTab } from "../../src/ui/thread/journal.tsx";
-import { SettingsAsks } from "../../src/ui/settings-card.tsx";
+import { SettingsAsks } from "../../src/ui/ask-card.tsx";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(), mutate: vi.fn().mockResolvedValue({ historyId: 42 }), openTab: vi.fn(), call: vi.fn().mockResolvedValue(true),
@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: unknown) => ({ setup }),
   experimental_useRpcQuery: mocks.query,
+  experimental_useSidebarThreads: () => ({ threads: [] }),
   experimental_useRpcMutation: () => ({ mutate: mocks.mutate, isPending: false }),
   experimental_useAppPanel: () => ({ openTab: mocks.openTab }),
   useRpc: () => ({ call: mocks.call }),
@@ -154,10 +155,10 @@ it("registers the tab, shortcut, card, and segment beside Shuttle and before git
   expect(commands.register).toHaveBeenCalledWith(expect.objectContaining({ id: "open-journal", defaultShortcut: { key: "l", mod: true, shift: true } }));
 });
 
-it("registers one grouped settings surface and a settings confirmation row", () => {
+it("registers one grouped settings surface and one decision row", () => {
   const { slots } = registrations();
   expect(slots.settingsSection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tavern-settings", title: "Tavern settings" }));
-  expect(slots.experimental_threadHeaderRow).toHaveBeenCalledWith(expect.objectContaining({ id: "settings-confirmation" }));
+  expect(slots.experimental_threadHeaderRow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "decisions" }));
 });
 
 it("omits absent scope keys from the settings card's RPC input", () => {

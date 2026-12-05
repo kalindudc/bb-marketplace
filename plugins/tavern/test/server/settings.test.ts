@@ -1,7 +1,7 @@
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { registerTavern } from "../../server.ts";
@@ -124,6 +124,16 @@ it("holds the whole agent batch on one card, accepts only the client answer and 
   expect(await rpc("pending", {})).toEqual([]);
   expect(await rpc("history", {})).toMatchObject({ rows: [{ threadId: actor.threadId, confirmed: true }, { threadId: actor.threadId, confirmed: true }] });
   await expect(rpc("answer", answer)).rejects.toThrow(/no longer pending/);
+});
+
+it("provides a matching home prefix for settings display without changing saved values", async () => {
+  const path = join(homedir(), "fixture-raven");
+  await h.behavior.runCli(["settings", "set", `ravenSource=${path}`], actor);
+  expect(await rpc("pending", {})).toMatchObject([{
+    homeDir: homedir().endsWith(sep) ? homedir() : homedir() + sep,
+    changes: [{ key: "ravenSource", before: "", after: path }],
+  }]);
+  expect(await get("ravenSource")).toBe("");
 });
 
 it("declines or refuses a stale confirmation without applying, and applies the user's trust change at once", async () => {

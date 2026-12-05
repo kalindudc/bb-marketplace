@@ -1,12 +1,24 @@
 import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import type { AskView } from "../../src/core/ask.ts";
-import { AskCard } from "../../src/ui/ask-card.tsx";
+import * as ui from "../../src/ui/ask-card.tsx";
+const { AskCard } = ui;
 
-const mutate = vi.hoisted(() => vi.fn().mockResolvedValue({ exact: null }));
-vi.mock("react", () => ({ useState: (value: unknown) => [value, vi.fn()], useId: () => "fixture" }));
+const { mutate, query, sidebar, pending } = vi.hoisted(() => ({
+  mutate: vi.fn().mockResolvedValue({ exact: null, status: "answered" }), query: vi.fn(), sidebar: vi.fn(), pending: vi.fn(() => false),
+}));
+vi.mock("react", async (original) => ({
+  ...await original<typeof import("react")>(),
+  useState: (value: unknown) => [value, vi.fn()], useId: () => "fixture",
+  useRef: (value: unknown) => ({ current: value }), useEffect: () => {},
+}));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
-  experimental_useRpcMutation: () => ({ mutate, isPending: false }),
+  experimental_Icon: () => null,
+  experimental_DetailRow: ({ label, children }: { label: ReactNode; children: ReactNode }) => <div><dt>{label}</dt><dd>{children}</dd></div>,
+  experimental_useRpcMutation: () => ({ mutate, isPending: pending() }),
+  experimental_useRpcQuery: query,
+  experimental_useSidebarThreads: sidebar,
+  useBbNavigate: () => ({ toThread: vi.fn() }),
 }));
 
 const plain: AskView = {
@@ -21,7 +33,8 @@ const exact: AskView = { ...plain, recommendation: null, exact: {
   actor: "thr_actor", check: null, canReply: true, state: "waiting", expiresAt: null,
 } };
 
-type Element = ReactElement<{ children?: ReactNode; checked?: boolean; onClick?: () => void; role?: string }>;
+type Element = ReactElement<{ children?: ReactNode; checked?: boolean; onClick?: () => void; href?: string; role?: string;
+  className?: string; disabled?: boolean; title?: string; open?: boolean; "aria-expanded"?: boolean } >;
 function elements(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!node || typeof node !== "object" || !("props" in node)) return [];
@@ -32,7 +45,9 @@ function elements(node: ReactNode): Element[] {
 function wording(node: ReactNode): string {
   if (Array.isArray(node)) return node.map(wording).join("");
   if (typeof node === "string" || typeof node === "number") return String(node);
-  return node && typeof node === "object" && "props" in node ? wording((node as Element).props.children) : "";
+  if (!node || typeof node !== "object" || !("props" in node)) return "";
+  const el = node as Element;
+  return typeof el.type === "function" ? wording((el.type as (p: Element["props"]) => ReactNode)(el.props)) : wording(el.props.children);
 }
 
 it("preselects the recommendation, keeps own words available and names the outcome", () => {
@@ -50,6 +65,70 @@ it("offers a named button without preselecting an exact act", () => {
   nodes.find(el => el.type === "button" && wording(el) === "Run it once")?.props.onClick?.();
   expect(mutate).toHaveBeenLastCalledWith({ id: plain.id, version: 1, answer: { action: "approve" } });
   expect(nodes.some(el => el.type === "button" && wording(el).includes("approves nothing"))).toBe(true);
+});
+
+const confirmation = {
+  ...plain, threadId: "thr_settings", asker: "thr_settings", homeDir: "/home/fixture/",
+  changes: [
+    { key: "ravenSource", before: "", after: "/home/fixture/bin/raven" },
+    { key: "ravenReply", before: "", after: "/home/fixture/bin/raven" },
+  ],
+};
+
+it("renders a settings confirmation in the same expandable card as both kinds of asks", () => {
+  sidebar.mockReturnValue({ threads: [{ id: "thr_settings", title: "Raven setup", projectId: "fixture" }] });
+  query.mockReturnValue({ data: [confirmation] });
+  const nodes = elements(ui.SettingsAsks({}));
+  for (const card of [nodes, elements(AskCard({ ask: plain })), elements(AskCard({ ask: exact }))]) {
+    expect(card.some(el => el.type === "section" && el.props.className?.includes("tv-ask-card"))).toBe(true);
+    expect(card.some(el => el.type === "button" && el.props["aria-expanded"] === true)).toBe(true);
+  }
+  expect(nodes.find(el => el.type === "h3" && wording(el) === "Apply 2 Tavern settings?")).toBeDefined();
+  expect(nodes.find(el => el.type === "a" && wording(el) === "Raven setup")?.props.href).toBe("/projects/fixture/threads/thr_settings");
+  expect(nodes.find(el => el.type === "time")?.props.title).toBe(new Date(1).toLocaleString());
+  const words = nodes.filter(el => el.type === "dt" || el.type === "dd").map(wording).join(" ");
+  expect(words).toContain("Read command (Ravens)");
+  expect(words).toContain("Reply command (Ravens)");
+  expect(words.match(/trust setting/g)).toHaveLength(2);
+  expect(words.match(/blank/g)).toHaveLength(2);
+  expect(words.match(/~\/bin\/raven/g)).toHaveLength(1);
+  expect(words).not.toMatch(/ravenSource|ravenReply|\/home\/fixture/);
+  for (const [label, action] of [["Apply changes", "approve"], ["Decline", "decline"]]) {
+    nodes.find(el => el.type === "button" && wording(el) === label)?.props.onClick?.();
+    expect(mutate).toHaveBeenLastCalledWith({ id: confirmation.id, version: 1, answer: { action } });
+  }
+});
+
+it("starts collapsed when several decisions are waiting and falls back to the requester ID", () => {
+  sidebar.mockReturnValue({ threads: [] });
+  query.mockReturnValue({ data: [confirmation, { ...confirmation, id: exact.id + "2" }] });
+  const cards = elements(ui.SettingsAsks({}));
+  const toggles = cards.filter(el => el.type === "button" && wording(el).includes("Tavern needs you: apply 2 settings"));
+  expect(toggles.map(el => el.props["aria-expanded"])).toEqual([false, false]);
+  expect(cards.find(el => el.type === "a" && wording(el) === "thr_settings")?.props.href).toBe("/threads/thr_settings");
+});
+
+it("starts both header decisions collapsed when a held act and settings change are waiting together", () => {
+  sidebar.mockReturnValue({ threads: [] });
+  query.mockImplementation(({ method }) => ({ data: method === "ask.get" ? exact : [confirmation] }));
+  const nodes = elements(ui.ThreadAskCards({ threadId: confirmation.threadId, projectId: "fixture", environment: null }));
+  expect(nodes.filter(el => el.type === "button" && wording(el).startsWith("Tavern needs you:"))
+    .map(el => [wording(el), el.props["aria-expanded"]])).toEqual([
+    ["Tavern needs you: review a held act", false], ["Tavern needs you: apply 2 settings", false],
+  ]);
+});
+
+it("lists different new values individually and disables settings actions while pending", () => {
+  sidebar.mockReturnValue({ threads: [] });
+  query.mockReturnValue({ data: [{ ...confirmation, changes: [
+    ...confirmation.changes.slice(0, 1), { key: "ravenReply", before: "", after: "/home/fixture-other/bin/reply" },
+  ] }] });
+  pending.mockReturnValueOnce(true);
+  const nodes = elements(ui.SettingsAsks({}));
+  const values = nodes.filter(el => el.type === "dd").map(wording);
+  expect(values).toEqual(["From blank to ~/bin/raven", "From blank to /home/fixture-other/bin/reply"]);
+  expect(nodes.find(el => el.type === "button" && wording(el) === "Apply changes")?.props.disabled).toBe(true);
+  expect(nodes.find(el => el.type === "button" && wording(el) === "Decline")?.props.disabled).toBe(true);
 });
 
 it("replaces an answered or withdrawn card with a receipt", () => {

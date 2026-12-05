@@ -16,7 +16,7 @@ Export prints stable TOML to stdout unless you pass `--file`. It includes only o
 
 Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown and invalid entries. Unknown or invalid entries stop the entire import; remove or correct them, preview again, then pass `--apply`. Missing keys are not reset. **TOML export and import** in the Settings tab gives the same workflow with download, copy, paste or file upload.
 
-Any agent can change settings from its thread. If its batch changes **Always ask me**, nothing in the batch applies until you choose **Confirm change** in the thread or in Tavern Settings. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. User edits apply immediately.
+Any agent can change settings from its thread. If its batch changes a trust setting, nothing in the batch applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. User edits apply immediately.
 
 ## Adding a setting
 

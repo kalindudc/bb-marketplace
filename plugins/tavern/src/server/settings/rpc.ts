@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { sep } from "node:path";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { listSettings } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
@@ -15,13 +17,12 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     "settings.history": ({ before }) => store.history(before),
     "settings.pending": ({ threadId }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
+      const home = homedir();
+      const homeDir = home.endsWith(sep) ? home : home + sep;
+      const isHomePath = (value: unknown) => typeof value === "string" && (value === home || value.startsWith(homeDir));
       return store.pending(threadId).map(({ id, version, threadId, at, changes }) => ({
-        id, version, threadId, createdAt: at, asker: threadId, changes,
-        question: "Apply this Tavern settings change?",
-        options: [
-          { label: "Confirm change", detail: "Apply the values shown." },
-          { label: "Decline", detail: "Leave settings unchanged." },
-        ],
+        id, version, threadId, createdAt: at, changes,
+        ...(changes.some(({ before, after }) => isHomePath(before) || isHomePath(after)) && { homeDir }),
       }));
     },
     "settings.write": ({ key, value, before }, { experimental_caller }) => {

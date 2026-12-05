@@ -13,9 +13,8 @@ export const historyRow = settingChange.extend({
 const decision = z.strictObject({ action: z.enum(["approve", "decline"]) });
 const previewInput = z.strictObject({ toml: z.string() });
 export const pendingSettingsCard = askView.pick({
-  id: true, version: true, threadId: true, asker: true, createdAt: true, question: true,
-  options: true,
-}).extend({ changes: z.array(settingChange) });
+  id: true, version: true, threadId: true, createdAt: true,
+}).extend({ changes: z.array(settingChange), homeDir: z.string().optional() });
 
 export const settingsRpc = defineRpcContract({
   "settings.list": { input: z.strictObject({}), output: z.array(settingRow), tags: () => [settingsTag] },

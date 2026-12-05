@@ -1,11 +1,10 @@
-.tavern.tv-settings, .tavern.tv-settings-asks {
+.tavern.tv-settings {
   min-width: 0;
   display: grid;
   gap: 12px;
   overflow-wrap: anywhere;
   container-type: inline-size;
 }
-.tavern.tv-settings-asks:empty { display: none; }
 .tavern .tv-setting-tools,
 .tavern .tv-setting-edit,
 .tavern .tv-setting-fold-body,
@@ -46,9 +45,7 @@
 .tavern .tv-setting-changes { display: grid; gap: 6px; }
 .tavern .tv-setting-changes li { display: grid; gap: 2px; padding: 6px 8px; background: var(--tavern-recessed); }
 .tavern .tv-setting-preview { padding-top: 6px; }
-.tavern .tv-setting-ask { display: grid; gap: 8px; padding: 12px; border-color: var(--tavern-you, var(--border)); }
-.tavern .tv-setting-ask > h3 { padding: 0; }
-.tavern:is(.tv-settings, .tv-settings-asks) [role="alert"] { color: var(--tavern-bad); }
+.tavern.tv-settings [role="alert"]:not(.tv-ask-result) { color: var(--tavern-bad); }
 
 @container (max-width: 540px) {
   .tavern .tv-setting-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }

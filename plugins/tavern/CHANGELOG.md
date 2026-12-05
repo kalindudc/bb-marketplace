@@ -14,6 +14,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Tavern uses the same collapsible decision card for asks, held acts and settings confirmations. Settings confirmations link to the requesting thread and show readable setting labels and values.
 - The command guard recognizes production writes inside common shell wrappers and loops, and more ways to send through Slack, mail, and GitHub. It covers child threads too.
 - A typed request cannot approve a conditional merge, a merge that bypasses branch protection, or a review request with unnamed reviewers. New approval cards notify you through BB when notifications are available.
 - Pause protects held calls before their turns stop. You can resume after a timeout if BB cannot confirm a stop.
