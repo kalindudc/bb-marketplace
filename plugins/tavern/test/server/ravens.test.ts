@@ -21,7 +21,7 @@ import { readRaven, routeRaven } from "../../src/store/ravens.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { readSlot, replaceKeeper } from "../../src/store/slots.ts";
 import { sweepOutbox } from "../../src/server/outbox.ts";
-import { setGlobalPause } from "../../src/store/pause.ts";
+import { setGlobalPause, setQuestHold } from "../../src/store/pause.ts";
 
 const sourceThread = "https://chat.example/notes/42";
 const draft = {
@@ -44,9 +44,10 @@ function fixture() {
     (!types || types.includes(row.type)) && (!afterSeq || row.seq > Number(afterSeq)) && (!beforeSeq || row.seq < Number(beforeSeq)))
     .reverse().slice(0, limit ? Number(limit) : events.length);
   const appUrl = "https://bb.example";
+  const threadFacts = new Map<string, Partial<ReturnType<typeof makeThreadResponse>>>();
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, appUrl, dataDir: root, sdk: {
     projects: { list: async () => [] }, environments: { list: async () => [] },
-    threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture" }), events: { list } },
+    threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture", ...threadFacts.get(threadId) }), events: { list } },
   } });
   const db = registerTavern(bb, TAVERN);
   let spawns = 0;
@@ -132,7 +133,15 @@ function fixture() {
     expect(result.exitCode, result.stderr).toBe(0);
   };
   return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer,
-    ids, output, reader, clock, idle, wakes, call, startFrom, configure, writer, appUrl };
+    ids, output, reader, clock, idle, wakes, call, startFrom, configure, writer, appUrl, threadFacts,
+    async failed(threadId: string, input: Input) {
+      const { common, scope } = request(threadId, input);
+      await harness.behavior.emitThreadEvent("turn.failed", {
+        threadId, requestId: common.id, turnId: scope.turnId, originPluginId: TAVERN.pluginId, attemptNumber: 1,
+        inputAccepted: true, rateLimits: null, errorInfo: { category: "rate-limit", httpStatusCode: 429, providerCode: null },
+      });
+    },
+  };
 }
 
 let f: ReturnType<typeof fixture>;
@@ -171,6 +180,80 @@ it("baselines, rejects overfull pages, persists dedupe, waits for home and folds
   f.page([f.wire("b")]);
   await f.poll(15_000);
   expect(f.ids()).toHaveLength(3);
+});
+
+it("delivers a reader raven at the configured fold deadline, not before", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  expect(f.settings.read().ravenFoldSeconds).toBe(120);
+  await f.settings.write({ ravenFoldSeconds: 5 }, null);
+  f.page([]); await f.poll();
+  f.page([f.wire("one")]); await f.poll();
+  const first = f.ids()[0];
+  expect(readDelivery(f.db, `raven-in:${first}`)?.notBefore).toBe(f.clock() + 5_000);
+  await f.poll(4_999);
+  expect(await f.wakes()).toEqual([]);
+  await f.poll(1);
+  expect(await f.wakes()).toMatchObject([{ threadId: "thr_home", input: [{ text: expect.stringContaining(`Raven ${first}`) }] }]);
+});
+
+it.each(["busy", "paused", "global pause", "missing", "failed"] as const)(
+  "waits for the fold plus notice threshold and posts one %s notice", async state => {
+    const home = state === "missing" ? undefined : f.makeQuest("home", "thr_home");
+    await f.load();
+    await f.settings.write({ ravenFoldSeconds: 5, ravenWaitNoticeSeconds: 2 }, null);
+    if (state === "busy") f.threadFacts.set("thr_home", { status: "active" });
+    if (state === "paused") setQuestHold(f.db, home!, true);
+    if (state === "failed") f.threadFacts.set("thr_home", { status: "error" });
+    f.page([]); await f.poll();
+    f.page([f.wire("one")]); await f.poll();
+    if (state === "global pause") setGlobalPause(f.db, true);
+    await f.poll(6_999);
+    expect(f.output().filter(row => row.body)).toEqual([]);
+    await f.poll(1);
+    await f.poll(60_000);
+    const notice = f.output().filter(row => row.body);
+    expect(notice).toHaveLength(1);
+    expect(notice[0].target).toBe(sourceThread);
+    expect(notice[0].body).toMatch(state === "busy" ? /busy/ : state === "missing" ? /unavailable.*Start Home Keeper/
+      : state === "failed" ? /unavailable.*failed.*Replace Home Keeper/ : /paused/);
+    if (state === "busy") {
+      f.threadFacts.set("thr_home", { status: "error" });
+      await f.poll(); await f.poll();
+      expect(f.output().filter(row => row.body).map(row => row.body)).toEqual([
+        expect.stringMatching(/busy/), expect.stringMatching(/unavailable.*failed/),
+      ]);
+    }
+  });
+
+it("posts failed turn feedback once to each raven in the failed fold, not to another waiting raven", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  await f.settings.write({ ravenFoldSeconds: 5 }, null);
+  f.page([]); await f.poll();
+  f.page([f.wire("one"), f.wire("two")]); await f.poll();
+  f.page([]); await f.poll(5_000);
+  const [sent] = await f.wakes();
+  f.page([f.wire("three")]); await f.poll();
+  await f.failed("thr_home", [{ type: "text", text: "Unrelated user turn", mentions: [] }]);
+  await f.failed("thr_home", sent.input);
+  await f.failed("thr_home", sent.input);
+  expect(f.output().filter(row => row.body).map(row => [row.ravenId, row.body])).toEqual(
+    f.ids().slice(0, 2).map(id => [id, expect.stringMatching(/couldn.t process.*rate limit/)]));
+});
+
+it("tells chat why routing failed once and still lets the home Keeper route it", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("one")]); await f.poll();
+  const [id] = f.ids();
+  for (let i = 0; i < 2; i++) await expect(f.ravens.act("thr_home", { id, action: "route", quest: "missing" }))
+    .rejects.toThrow("Choose an open quest or outpost.");
+  await f.ravens.act("thr_home", { id, action: "route", quest: f.quest });
+  expect(f.output().filter(row => row.body).map(row => row.body)).toEqual([
+    expect.stringMatching(/couldn.t route.*not open or no longer exists/i), expect.stringMatching(/Routed to/),
+  ]);
 });
 
 it("requires confirmation to pin agent-edited commands, refuses changed bytes, and stops under pause", async () => {
@@ -226,8 +309,8 @@ it("sends each version once, refuses stale, untyped, pre-send and duplicate answ
   await f.poll();
   expect(f.asks.get(current.id)?.answer).toMatchObject({ text: "Beta", option: 2, surface: "slack" });
   expect(readDelivery(f.db, `ask-default:${current.id}`)).toBeUndefined();
-  expect(f.output().some(row => row.text?.includes("Already answered: Beta"))).toBe(true);
-  expect(f.output().some(row => row.text?.includes("Answered from Slack: Beta"))).toBe(true);
+  expect(f.output().some(row => row.body === "Card 2 is already answered: Beta.")).toBe(true);
+  expect(f.output().some(row => row.body === "Card 2 answered: Beta.")).toBe(true);
 });
 
 async function routedRaven() {
@@ -273,7 +356,7 @@ it("posts a quest start, report and actual close only to the founding raven thre
   expect(posts).toEqual([
     expect.objectContaining({ body: `Routed to ${keeper.name} (quest "Story titles").` }),
     expect.objectContaining({ body: expect.stringMatching(/^Five titles are ready\..+…$/) }),
-    expect.objectContaining({ body: close.summary }),
+    expect.objectContaining({ body: `Closed: Suggest five titles. ${close.summary}` }),
   ]);
   for (const post of posts) {
     expect(post).toMatchObject({ target: sourceThread, quest: { title: "Story titles", url: questUrl } });
@@ -342,7 +425,6 @@ it.each([
   { text: "Both suites, please", handles: [1, 2], open: 2 },
   { text: "Both suites, please", handles: [1], open: 1 },
   { text: "pr42 looks good", handles: [1], open: 1 },
-  { text: "3", handles: [1], open: 1 },
 ])("keeps $text as context with handles $handles and $open open asks", async ({ text, handles, open }) => {
   const id = await routedRaven();
   const asks = Array.from({ length: open }, () => f.asks.create("thr_quest", draft));
@@ -364,7 +446,7 @@ it("answers a natural selection and relays the woken Keeper's final text only to
   f.page([f.answer("natural", "Leya go with tavern keeper readme discovery one", { ravenIds: [id] })]);
   await f.poll();
   expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 1, text: longDraft.options[0].label, surface: "slack" });
-  expect(f.output()).toContainEqual(expect.objectContaining({ target: sourceThread, body: `Answered from Slack: ${longDraft.options[0].label}` }));
+  expect(f.output()).toContainEqual(expect.objectContaining({ target: sourceThread, body: `Card 1 answered: ${longDraft.options[0].label}.` }));
   const [, wake] = await f.wakes();
   await f.idle(wake.threadId, "I selected the discovery fixture.", wake.input, undefined, undefined,
     [{ type: "text", text: "The next queued BB turn has already started", mentions: [] }]);
@@ -569,6 +651,52 @@ it("counts an open ask that only fit as a link to bb", async () => {
   expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: expect.stringContaining(`${id}.<ask number> <option>`) });
 });
 
+it("replays a choice, an early reply, and a close without forwarding the duplicate numbers", async () => {
+  const { quest, keeper } = await (async () => {
+    f.makeQuest("home", "thr_home");
+    await f.load();
+    f.page([]); await f.poll();
+    f.page([f.wire("founding")]); await f.poll();
+    await f.configure(`ravenSource=${f.reader}`, `ravenReply=${f.writer}`);
+    return f.startFrom(f.ids()[0]);
+  })();
+  const id = f.ids()[0], threadId = keeper.threadId;
+  const title = "Suggest five titles";
+  const first = f.asks.create(threadId, { ...draft, question: "Keep or skip the note?", options: [
+    { label: "Keep", detail: "Keep the note." }, { label: "Skip", detail: "Do not save it." },
+  ] });
+  const numbered = (idempotency: string, value: string, at = f.clock() + 1) =>
+    f.answer(idempotency, value, { ravenIds: [id], at });
+  await f.poll();
+  f.page([numbered("choose", "1")]); await f.poll();
+  expect(f.asks.get(first.id)?.answer?.text).toBe("Keep");
+  const unknown = "572146d8-9a49-4deb-9fa6-8e2a7b5fb599";
+  const early = numbered("early", "2");
+  const summary = `Finished \`${quest.questId}\` with \`${threadId}\` (ask \`${first.id}\` v1). Reference ${unknown}.\n::tavern-ask{id="${first.id}"}`;
+  await f.call(threadId, "close", { summary, notDone: "None.", doneWhen: [] });
+  f.page([]); await f.poll();
+  const close = f.asks.list(quest.questId).find(ask => ask.question === "Close this quest?")!;
+  const offered = f.output().flatMap(row => row.asks ?? []).find(ask => ask.handle === 2);
+  expect(offered).toMatchObject({ question: "Close this quest?", options: [{ recommended: true }, { recommended: false }] });
+  expect(offered.why).toBe(`Finished ${title} with ${keeper.name} (card 1). Reference ${unknown}.`);
+  f.page([early]); await f.poll();
+  expect(f.output().at(-1).body).toBe(`Your "2" came before card 2 was sent, so I didn't use it. Reply again to answer card 2.`);
+
+  f.page([numbered("close", "1")]); await f.poll();
+  expect(f.asks.get(close.id)?.answer?.text).toBe("Close");
+  const closeAnswer = (await f.wakes()).find(({ input }) =>
+    input?.some(row => row.type === "text" && row.text.includes("Answer to “Close this quest?”")));
+  await f.harness.behavior.callRpc("quest.close", { questId: quest.questId, summary, notDone: "None.", doneWhen: [] });
+  if (closeAnswer) await f.idle(threadId, `Quest ${quest.questId} is now closed (ask ${close.id} v1)`, closeAnswer.input);
+  f.page([numbered("again", "2")]); await f.poll();
+  expect(f.output().at(-1).body).toBe("Card 2 is already answered: Close.");
+  expect(f.output().filter(row => row.body?.startsWith("Closed:"))).toEqual([
+    expect.objectContaining({ body: `Closed: ${title}. Finished ${title} with ${keeper.name} (card 1). Reference ${unknown}.` }),
+  ]);
+  expect(f.output().filter(row => row.body === "Card 2 answered: Close.")).toHaveLength(1);
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
+});
+
 it("prefers the sole open offer over a previously answered offer", async () => {
   const id = await routedRaven();
   const first = f.asks.create("thr_quest", draft), second = f.asks.create("thr_quest", draft);
@@ -595,16 +723,16 @@ it.each([false, true])("refuses a second bare answer across polls: %s", async ac
   await f.poll();
 
   expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 2, text: "Beta", surface: "slack" });
-  expect(f.output().filter(row => row.text?.includes("Already answered: Beta"))).toHaveLength(1);
+  expect(f.output().filter(row => row.body === "Card 1 is already answered: Beta.")).toHaveLength(1);
   expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
 });
 
 it.each([
-  { state: "answered", refusal: "Already answered: Beta" },
-  { state: "withdrawn", refusal: "This ask was withdrawn" },
-  { state: "closed", refusal: "The quest closed." },
+  { state: "answered", refusal: "Card 1 is already answered: Beta." },
+  { state: "withdrawn", refusal: "Card 1 was withdrawn:" },
+  { state: "closed", refusal: "This quest is closed, so the card can't take another answer." },
   { state: "disabled", refusal: "Raven questions are turned off." },
-  { state: "early", refusal: "That reply does not name a current offer sent before it." },
+  { state: "early", refusal: 'Your "1" came before card 1 was sent' },
 ])("uses the existing refusal for a bare reply to a $state offer", async ({ state, refusal }) => {
   const id = await routedRaven();
   const ask = f.asks.create("thr_quest", draft);
@@ -620,6 +748,30 @@ it.each([
 
   expect(f.asks.get(ask.id)?.answer).toEqual(state === "answered" ? expect.objectContaining({ option: 2, surface: "card" }) : null);
   expect(f.output().filter(row => row.text?.includes(refusal))).toHaveLength(1);
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
+});
+
+it("does not post an otherwise empty reply containing only a card directive", async () => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", draft);
+  await f.poll();
+  const count = f.output().length;
+  const response = await f.ravens.act("thr_home", { id, action: "reply", text: `::tavern-ask{id="${ask.id}"}` });
+  expect(response).toEqual({ sent: false });
+  expect(f.output()).toHaveLength(count);
+});
+
+it("explains unknown card and option numbers without recording an answer", async () => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", draft);
+  await f.poll();
+  f.page([f.answer("unknown-card", `raven@tavern ${id}.3 1`), f.answer("unknown-option", "3", { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.output().slice(-2).map(row => row.body)).toEqual([
+    "I can't find card 3 in this chat. Check the card number and try again.",
+    "Card 1 has no option 3. Reply with one of the numbers on the card.",
+  ]);
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
   expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
 });
 
@@ -734,7 +886,7 @@ it("requires a numbered reply when a close and held send card are open in the sa
   await f.poll();
   const send = heldAsk("send");
   await f.poll();
-  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: "This card needs you in bb." });
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: "Open the card in bb to decide." });
 
   f.page([f.answer("bare", "1", { ravenIds: [id] })]);
   await f.poll();
@@ -764,7 +916,7 @@ it("never publishes production cards, and lets no exact act be answered from Sla
   f.page([f.answer("held", "bEtA", { ravenIds: [id], ravenAskHandles: [] }),
     f.answer("held-loose", "Please go with Beta", { ravenIds: [id], ravenAskHandles: [] })]);
   await f.poll();
-  expect(f.output().filter(row => row.body === "This ask needs you in bb.")).toHaveLength(2);
+  expect(f.output().filter(row => row.body === "This card needs you in bb.")).toHaveLength(2);
   expect(f.asks.get(send.id)?.answer).toBeNull();
   expect(f.db.prepare("SELECT state FROM held_acts WHERE id = 'send'").pluck().get()).toBe("waiting");
   expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind IN ('answer', 'raven-context')").pluck().get()).toBe(0);

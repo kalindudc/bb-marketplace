@@ -149,8 +149,14 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     expect(await call("close", closure)).toContain("::tavern-ask");
     const closed = () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(quest.questId);
     expect(closed()).toBe("open");
+    for (const state of ["pending", "held"]) {
+      db.prepare(`INSERT INTO outbox (id, quest_id, kind, payload, not_before, state)
+        VALUES (?, ?, 'tell', 'The fixture can stay in the closed quest.', 0, ?)`).run(`prepared-${state}`, quest.questId, state);
+    }
     await harness.behavior.callRpc("quest.close", { questId: quest.questId, ...closure });
     expect(closed()).toBe("closed");
+    expect(db.prepare("SELECT state FROM outbox WHERE id LIKE 'prepared-%' ORDER BY id").pluck().all())
+      .toEqual(["cancelled", "cancelled"]);
     await expect(call("plan", { ...setCheck, basedOn: 1, text: "Change a closed quest" })).rejects.toThrow(/new message/);
     const again = await harness.behavior.callRpc("quest.close", { questId: quest.questId, ...closure });
     expect(again).toEqual({ questId: quest.questId, state: "closed" });

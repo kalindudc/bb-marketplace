@@ -263,7 +263,7 @@ export function createHome(
           continue;
         }
         db.prepare("UPDATE outbox SET attempts = attempts + 1, not_before = ? WHERE id = ? AND state = 'pending'")
-          .run(now() + SWEEP_MS * (row.attempts + 1), id);
+          .run(now() + Math.min(settings().deliveryRetryCeilingMinutes * 60_000, SWEEP_MS * (row.attempts + 1)), id);
         bb.log.warn(`Tavern could not apply ask ${ask.id}: ${String(error)}`);
       }
     }

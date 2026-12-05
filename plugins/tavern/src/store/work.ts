@@ -43,12 +43,12 @@ export function setDependencies(db: Database, questId: QuestId, id: string, inpu
   }).immediate();
 }
 
-export function applyWorkFact(db: Database, questId: QuestId, id: string, state: WorkState, at: number, notify: boolean): void {
+export function applyWorkFact(db: Database, questId: QuestId, id: string, state: WorkState, at: number, foldMs: number | null): void {
   db.transaction(() => {
     const old = readWork(db, questId, id);
     if (!old || old.state === "reverted" || old.state === state) return;
     if (state === "merged" && old.kind === "pr" && old.reverts) {
-      applyWorkFact(db, questId, old.reverts, "reverted", at, notify);
+      applyWorkFact(db, questId, old.reverts, "reverted", at, foldMs);
     }
     const nextReady = db.prepare<[QuestId, string], { id: string; track: string }>(`
       SELECT w.id, w.track FROM work_items w JOIN work_deps d
@@ -64,7 +64,7 @@ export function applyWorkFact(db: Database, questId: QuestId, id: string, state:
     const unblocked = nextReady.all(questId, id).filter(row => !ready.has(row.id));
     if (!unblocked.length) return;
     appendHistory(db, { questId, at, kind: "work-unblocked", detail: { dependency: id, items: unblocked } });
-    if (notify) enqueueWake(db, { id: randomUUID(), questId, kind: "work-unblocked",
+    if (foldMs !== null) enqueueWake(db, { id: randomUUID(), questId, kind: "work-unblocked", foldMs,
       event: `Dependencies met:\n${unblocked.map(row => `${row.id} on track ${row.track}`).join("\n")}` }, at);
   }).immediate();
 }

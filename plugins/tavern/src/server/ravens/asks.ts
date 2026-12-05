@@ -3,13 +3,18 @@ import type { Settings } from "../../core/settings.ts";
 import { ravenBareChoice, ravenChoice, ravenNegation, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk, readOpenAsks, requireOpenAsk } from "../../store/asks.ts";
-import { offeredRavenAsks, ravenAsk, reserveRavenAsk, threadRavenAsks } from "../../store/raven-asks.ts";
+import { offeredRavenAsks, ravenAsk, reserveRavenAsk, threadRavenAsks, type RavenAsk } from "../../store/raven-asks.ts";
 import { newestRaven, readRaven, type Raven } from "../../store/ravens.ts";
 import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
 import { readSlot } from "../../store/slots.ts";
 import type { Asks } from "../asks.ts";
 import type { RavenReplies } from "./reply.ts";
+
+function cardAnswer(handle: number, text: string, state: string) {
+  const choice = text.replace(/\s+/g, " ").trim();
+  return `Card ${handle}${state}: ${choice}${/[.?!]$/.test(choice) ? "" : "."}`;
+}
 
 function offer(ask: AskView, id: string, handle: number): RavenOffer {
   return {
@@ -27,17 +32,30 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     reply.assertRunning();
     const row = ravenAsk(db, raven.id, handle);
     if (!typed || sender !== raven.author) throw new AskRefusal("Only your own typed reply can answer an ask.");
-    if (raven.source !== source() || !row || row.sentAt === null || (thread && row.thread !== thread) || at <= row.sentAt)
-      throw new AskRefusal("That reply does not name a current offer sent before it. Check the latest number.");
+    if (raven.source !== source() || !row || (thread && row.thread !== thread))
+      throw new AskRefusal(`I can't find card ${handle} in this chat. Check the card number and try again.`);
+    const stored = readAsk(db, row.askId);
+    if (!stored || stored.questId !== raven.questId) throw new AskRefusal(`Card ${handle} is no longer available. Check the latest card.`);
+    if (stored.heldActId) throw new AskRefusal("This card needs you in bb.");
+    if (row.sentAt === null || at <= row.sentAt) {
+      const value = /^\d+$/.test(text.trim()) ? `Your "${text.trim()}"` : "Your reply";
+      throw new AskRefusal(`${value} came before card ${handle} was sent, so I didn't use it. Reply again to answer card ${handle}.`);
+    }
+    if (stored.answer) throw new AskRefusal(cardAnswer(handle, stored.answer.text, " is already answered"));
+    if (stored.replacedBy || stored.version !== row.version)
+      throw new AskRefusal(`Card ${handle} was replaced. Answer the latest card instead.`);
+    if (stored.withdrawnReason) throw new AskRefusal(`Card ${handle} was withdrawn: ${stored.withdrawnReason}`);
     const ask = requireOpenAsk(db, row.askId, row.version);
-    if (ask.heldActId || ask.questId !== raven.questId) throw new AskRefusal("This ask needs you in bb.");
-    if (row.closed) throw new AskRefusal("That offer is closed. Check the latest number.");
-    if (readQuest(db, ask.questId)?.state !== "open") throw new AskRefusal("The quest closed.");
+    if (row.closed) throw new AskRefusal(`Card ${handle} is closed. Check the latest card.`);
+    if (readQuest(db, ask.questId)?.state !== "open") throw new AskRefusal("This quest is closed, so the card can't take another answer.");
     if (settings().ravenPushAsks === "off") throw new AskRefusal("Raven questions are turned off. Answer in bb.");
     if (!text.trim()) throw new AskRefusal("Write an option or answer in your own words after the number.");
     if (Buffer.byteLength(text) > settings().askTextBytes) throw new AskRefusal("Shorten the answer or use bb.");
     if (ravenNegation(text)) throw new AskRefusal("Which option did you mean? Reply with the number.");
-    return asks.answer(ask.id, ask.version, choice ?? ravenChoice(text, ask.options), "slack");
+    const selected = choice ?? ravenChoice(text, ask.options);
+    if (selected.action === "words" && /^\d+$/.test(text.trim()))
+      throw new AskRefusal(`Card ${handle} has no option ${text.trim()}. Reply with one of the numbers on the card.`);
+    return asks.answer(ask.id, ask.version, selected, "slack");
   }
 
   function bareChoice(raven: Raven, thread: string | undefined, text: string, at: number) {
@@ -49,16 +67,19 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       const ask = open.get(row.askId);
       return ask?.version === row.version ? [{ row, ask }] : [];
     });
+    const number = /^\d+$/.test(text.trim());
     if (candidates.length > 1) {
-      if (settings().ravenPushAsks === "off" || !candidates.some(({ ask }) => ravenBareChoice(text, ask.options, !!ask.effect))) return;
-      return { kind: "clarification" as const, text: `More than one question is open. Reply with raven@tavern ${raven.id}.<ask number> <option>.` };
+      if (settings().ravenPushAsks === "off" || !number && !candidates.some(({ ask }) => ravenBareChoice(text, ask.options, !!ask.effect))) return;
+      return { kind: "clarification" as const, text: `More than one card is open. Say which card and option, like raven@tavern ${raven.id}.<ask number> <option>.` };
     }
     const sent = candidates.length ? [] : offers.filter(row => row.sentAt !== null);
-    // Keep a sole settled offer identifiable for the existing refusal.
-    const row = candidates[0]?.row ?? (sent.length === 1 ? sent[0] : undefined);
-    if (!row || row.sentAt === null) return;
+    const latest = sent.reduce<RavenAsk | undefined>((last, row) => !last || row.handle > last.handle ? row : last, undefined);
+    const row = candidates[0]?.row ?? (sent.length === 1 || number ? latest : undefined);
+    if (!row) return;
     const ask = candidates[0]?.ask ?? readAsk(db, row.askId);
     if (!ask) return;
+    if (number) return { kind: "selection" as const, handle: row.handle };
+    if (row.sentAt === null) return;
     const choice = ravenBareChoice(text, ask.options, !!ask.effect);
     if (!choice) return;
     // Pass held cards through the refusal path, never through option application.
@@ -74,17 +95,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (!ready()) return;
     for (const row of offeredRavenAsks(db)) {
       if (!ready()) return;
-      const ask = readAsk(db, row.askId), raven = readRaven(db, row.ravenId);
-      if (!ask || !raven || raven.source !== source() || deliveryHeld(db, ask.questId)) continue;
-      const ending = ask.replacedBy ? "" : ask.withdrawnReason ? "This question was withdrawn."
-        : ask.answer ? `Answered from ${ask.answer.surface === "slack" ? "Slack" : ask.answer.surface}: ${ask.answer.text}`
-        : readQuest(db, ask.questId)?.state === "closed" ? "This quest closed." : undefined;
-      if (ending === undefined) continue;
-      db.prepare("UPDATE raven_asks SET closed = 1 WHERE ask_id = ?").run(row.askId);
-      if (ending) {
-        try { await reply.reply(raven.id, raven, ending, { push: "updated", thread: row.thread, bounded: true }); }
-        catch (error) { warn(error instanceof Error ? error.message : "Could not send a Raven answer update."); }
-      }
+      await settle(row);
     }
     for (const ask of asks.list()) {
       if (!ready()) return;
@@ -104,7 +115,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
         const handle = reserveRavenAsk(db, raven.id, ask.id, ask.version, raven.thread, plain);
         if (handle === undefined) continue;
         const listing = plain ? [offer(ask, raven.id, handle)] : [];
-        const body = plain ? "Tavern needs your answer." : "This card needs you in bb.";
+        const body = plain ? `Card ${handle} needs your answer.` : "Open the card in bb to decide.";
         const fits = ravenReply(raven.id, keeper, body, cardUrl, listing).text.length <= settings().ravenReplyChars;
         const result = await reply.reply(raven.id, raven, fits ? body : "Open the question in bb.", {
           cardUrl, asks: fits ? listing : [], push: ask.version > 1 ? "updated" : "new", keeper,
@@ -116,5 +127,17 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     }
   }
 
-  return { answer, bareChoice, sweep };
+  async function settle(row: RavenAsk) {
+    const ask = readAsk(db, row.askId), raven = readRaven(db, row.ravenId);
+    if (!ask || !raven || raven.source !== source() || deliveryHeld(db, ask.questId) || !settings().ravenReply) return;
+    const ending = ask.replacedBy ? "" : ask.withdrawnReason ? `Card ${row.handle} was withdrawn.`
+      : ask.answer ? cardAnswer(row.handle, ask.answer.text, " answered")
+      : readQuest(db, ask.questId)?.state === "closed" ? `Card ${row.handle} closed with the quest.` : undefined;
+    if (ending === undefined || !db.prepare("UPDATE raven_asks SET closed = 1 WHERE ask_id = ? AND closed = 0").run(row.askId).changes) return;
+    if (ending) {
+      try { await reply.reply(raven.id, raven, ending, { push: "updated", thread: row.thread, bounded: true }); }
+      catch (error) { warn(error instanceof Error ? error.message : "Could not send a Raven answer update."); }
+    }
+  }
+  return { answer, bareChoice, sweep, settle };
 }

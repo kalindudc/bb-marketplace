@@ -1,8 +1,6 @@
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
 
-const FOLD_WINDOW_MS = 120_000;
-
 export type Wake = {
   id: string;
   questId: QuestId;
@@ -23,15 +21,15 @@ type Delivery = {
   foldKey: string | null;
   event: string;
   notBefore: number;
-  state: "pending" | "folded" | "sent" | "failed" | "cancelled";
+  state: "pending" | "held" | "folded" | "sent" | "failed" | "cancelled";
   attempts: number;
 };
 
 export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
   const { id, questId, kind, event } = wake;
   const threadId = wake.threadId ?? null;
-  const foldKey = kind === "report" || kind === "raven" || kind === "work-unblocked" || kind === "forge" ? wake.foldKey ?? kind : null;
-  const foldUntil = foldKey === null ? null : now + (wake.foldMs ?? FOLD_WINDOW_MS);
+  const foldKey = wake.foldMs === undefined ? null : wake.foldKey ?? kind;
+  const foldUntil = wake.foldMs === undefined ? null : now + wake.foldMs;
   const notBefore = Math.max(wake.notBefore ?? now, foldUntil ?? now);
   return db.transaction(() => {
     const batch = foldKey === null ? undefined : db.prepare<

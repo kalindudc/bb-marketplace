@@ -32,6 +32,19 @@ export function pendingRavens(db: Database, offset: number, size: number) {
   return db.prepare<[number, number], Row>(`SELECT ${columns} FROM ravens WHERE ${pending} ORDER BY rowid LIMIT ? OFFSET ?`).all(size, offset).map(decode);
 }
 
+const overdueReader = `source = ? AND arrived_at <= ? AND (outcome IS NULL OR outcome = 'waiting')
+  AND json_extract(facts, '$.thread') IS NOT NULL`;
+
+export function hasOverdueReaderRavens(db: Database, source: string, at: number) {
+  return db.prepare(`SELECT 1 FROM ravens WHERE ${overdueReader} LIMIT 1`).get(source, at) !== undefined;
+}
+
+export function readerRavensWaitingSince(db: Database, source: string, at: number, state: string) {
+  return db.prepare<[string, number, string], Row>(`SELECT ${columns} FROM ravens WHERE ${overdueReader}
+    AND NOT EXISTS (SELECT 1 FROM raven_notices WHERE raven_id = ravens.raven_id AND state = ?)
+    ORDER BY arrived_at`).all(source, at, state).map(decode);
+}
+
 export function countPendingRavens(db: Database) {
   return db.prepare<[], number>(`SELECT count(*) FROM ravens WHERE ${pending}`).pluck().get()!;
 }

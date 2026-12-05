@@ -380,17 +380,21 @@ export function createQuestService(
         return close(questId, claims, { source: "auto-close", revision, plan: readPlan(db, questId).changeCount });
       }
     }
-    const { lines, ready } = closeReview(questId, evidence, dropped);
+    const { lines, ready } = closeReview(questId, evidence, dropped, claims.notDone);
     return asks.create(threadId, {
       question: dropped ? "Drop this quest?" : "Close this quest?",
-      why: [claims.summary, ...lines, `Not done: ${claims.notDone}`].join("\n\n"),
+      why: [claims.summary, ...lines, ...closeRemaining(claims.notDone)].join("\n\n"),
       options: [{ label: "Close", detail: dropped ? "Drop the quest and release its workers." : "Close the quest and release its workers." },
         { label: "Keep open", detail: "Leave the quest running." }],
       recommendation: ready ? 1 : 2, meanwhile: "The quest stays open until you choose.",
     }, { kind: "quest-close", revision, plan: readPlan(db, questId).changeCount, claims, dropped });
   }
 
-  function closeReview(questId: QuestId, evidence: ReturnType<typeof doneWhenProgress>, dropped: boolean) {
+  function closeRemaining(notDone?: string) {
+    return notDone && !/^(?:none|nothing)[.!]?$/i.test(notDone) ? [`Not done: ${notDone}`] : [];
+  }
+
+  function closeReview(questId: QuestId, evidence: ReturnType<typeof doneWhenProgress>, dropped: boolean, notDone?: string) {
     const lines = evidence.map(({ id, text, backing }) => {
       const fact = backing?.kind === "verdict" ? `met, verified Warden verdict ${backing.id} (${backing.commit})`
         : backing ? `met, ${backing.state} work item ${backing.id}${backing.url ? ` (${backing.url})` : ""}` : "not met";
@@ -398,7 +402,7 @@ export function createQuestService(
     });
     const unfinished = db.prepare(`SELECT 1 FROM work_items WHERE quest_id = ?
       AND state NOT IN ('merged', 'deployed', 'closed', 'reverted') LIMIT 1`).get(questId);
-    const ready = !dropped && evidence.length > 0 && evidence.every(row => row.backing) && !unfinished;
+    const ready = !dropped && !closeRemaining(notDone).length && evidence.every(row => row.backing) && !unfinished;
     return { lines, ready };
   }
 
@@ -415,7 +419,7 @@ export function createQuestService(
         summary: input.summary, notDone: input.notDone ?? "See the done-when evidence.",
         doneWhen: doneWhenProgress(db, questId).map(({ id, backing }) => ({ id, evidence: backing?.id ?? "not met" })),
       }, limits);
-      const { lines, ready } = closeReview(questId, evidence, dropped);
+      const { lines, ready } = closeReview(questId, evidence, dropped, input.notDone);
       const status = liveness === "Failed" ? "Keeper failed" : state;
       const standingLabel = paused && state !== "Paused" ? `${status}, paused` : status;
       return { target: { questId, revision: readSlot(db, questId)!.revision, plan: readPlan(db, questId).changeCount, claims },
@@ -425,7 +429,7 @@ export function createQuestService(
     const selected = targets.length === 1 ? "this quest" : `${targets.length} quests`;
     return asks.create(threadId, {
       question: `${verb} ${selected}?`,
-      why: [input.summary, ...targets.map(row => row.details), `Not done: ${targets[0].target.claims.notDone}`].join("\n\n"),
+      why: [input.summary, ...targets.map(row => row.details), ...closeRemaining(input.notDone)].join("\n\n"),
       options: [{ label: verb, detail: `${verb} ${selected} and release ${targets.length === 1 ? "its" : "their"} workers.` },
         { label: "Keep open", detail: "Leave the selected work as it is." }],
       recommendation: targets.every(row => row.ready) ? 1 : 2, meanwhile: "Nothing changes until you choose.",
@@ -548,12 +552,19 @@ export function createQuestService(
         if (!ask.heldActId) withdrawAsk(db, ask, dropped ? "The quest was dropped" : "The quest closed", at);
       }
       cancelWakes(db, { questId }, "quest closed", at);
-      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND kind IN ('work-unblocked', 'forge') AND state = 'pending'").run(questId);
+      // The running close effect is settled separately once the close returns.
+      const closingEffect = approval.source === "ask" ? `ask-effect:${approval.askId}` : "";
+      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state IN ('held', 'pending') AND id <> ?")
+        .run(questId, closingEffect);
       const workers = db.prepare<[QuestId], ThreadId>(
         "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'",
       ).pluck().all(questId);
       for (const worker of workers) releaseWorker(db, questId, worker, at);
       db.prepare("UPDATE quests SET state = ?, auto_close = NULL WHERE quest_id = ?").run(state, questId);
+      if (approval.source === "ask" && approval.askId && readAsk(db, approval.askId)?.questId === questId) {
+        enqueueWake(db, { id: `close-result:${approval.askId}`, questId, kind: "decision-notice",
+          event: `Tavern ${dropped ? "dropped" : "closed"} “${quest.title}” after the user answered your card. The quest history has the summary.` }, at);
+      }
       appendHistory(db, { questId, at, kind: "quest-closed", detail: {
         claims, observed: observedCloseFacts(db, questId), approval, ...(dropped && { dropped }),
         ...(approval.source === "auto-close" && { reason: "all-done-when" }),
@@ -577,7 +588,7 @@ export function createQuestService(
     for (const ask of openAsks) askChanged?.(ask.id);
     if (closed) {
       const origin = approval.source === "ask" && approval.askId ? readAsk(db, approval.askId) : undefined;
-      await ravens.result(questId, summary, origin?.threadId, origin?.createdAt);
+      await ravens.result(questId, summary, origin?.threadId, origin?.createdAt, { askId: origin?.id });
     }
     for (const threadId of workers) {
       if (placed.has(threadId)) continue;
@@ -615,7 +626,7 @@ export function createQuestService(
         const ask = readAsk(db, id);
         return ask && failAskEffect(db, ask, "The outpost retired before the decision could apply.", at);
       });
-      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state = 'pending'").run(questId);
+      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state IN ('held', 'pending')").run(questId);
       const workers = db.prepare<[QuestId], ThreadId>("SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'").pluck().all(questId);
       for (const threadId of workers) releaseWorker(db, questId, threadId, at);
       appendHistory(db, { questId, at, kind: "outpost-retired", detail: { threadId: keeper.threadId, workers } });

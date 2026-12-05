@@ -75,7 +75,7 @@ Workers report done, blocked or a question, and Tavern folds their reports into 
 
 ### Events and scheduled wakes
 
-Keepers wake when something is delivered to them: your message, a report, an answer, a raven or a wake they scheduled. Deliveries wait in a durable outbox, follow a replaced Keeper and wait while work is paused. See [Wakes and ticks](docs/wakes.md).
+Keepers wake when something is delivered to them: your message, a report, an answer, a raven or a wake they scheduled. Deliveries wait in a durable outbox while work is paused or a target is gone. A new Keeper picks up held deliveries; closing or dropping the quest cancels them. See [Wakes and ticks](docs/wakes.md).
 
 ### Asks
 

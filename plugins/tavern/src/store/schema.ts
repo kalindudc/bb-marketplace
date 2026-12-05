@@ -594,4 +594,11 @@ export const MIGRATIONS = [
   );
   CREATE INDEX decision_failure_reports_at ON decision_failure_reports(at);`,
   `ALTER TABLE forge_events ADD COLUMN summary_bytes INTEGER;`,
+  `CREATE TABLE raven_notices (
+    raven_id TEXT NOT NULL REFERENCES ravens(raven_id),
+    state TEXT NOT NULL,
+    PRIMARY KEY (raven_id, state)
+  );
+  CREATE INDEX raven_waiting_since ON ravens(source, arrived_at) WHERE outcome IS NULL OR outcome = 'waiting';
+  CREATE INDEX outbox_fold_members ON outbox(fold_parent_id) WHERE fold_parent_id IS NOT NULL;`,
 ] as const;

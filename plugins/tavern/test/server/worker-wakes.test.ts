@@ -74,9 +74,9 @@ it("carries quiet on the next folded report, without a second Keeper wake", asyn
   await idle(a);
   expect(kinds()).toEqual([]);
   markWorkerReported(db, b.id);
-  enqueueWake(db, { id: "report1", questId, kind: "report", event: "First report" }, now);
+  enqueueWake(db, { id: "report1", questId, kind: "report", foldMs: 120_000, event: "First report" }, now);
   now += 10;
-  enqueueWake(db, { id: "report2", questId, kind: "report", event: "Second report" }, now);
+  enqueueWake(db, { id: "report2", questId, kind: "report", foldMs: 120_000, event: "Second report" }, now);
   await idle(b);
   expect(kinds()).toEqual(["report", "report"]);
   now += 120_000;

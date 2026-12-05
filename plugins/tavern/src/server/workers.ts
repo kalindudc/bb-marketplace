@@ -251,7 +251,7 @@ export function createWorkers(
       return owner;
     }
     const owner = canReport();
-    const { reportSummaryBytes, reportEvidenceBytes } = await settings();
+    const { reportSummaryBytes, reportEvidenceBytes, reportFoldSeconds } = await settings();
     requireBytes("Report summary", input.summary, reportSummaryBytes);
     requireBytes("Report evidence", input.evidence, reportEvidenceBytes);
     if (input.verdict && owner.job !== "warden") throw new Error("Only a Warden can give a verdict.");
@@ -270,7 +270,7 @@ export function createWorkers(
       if (!author) {
         markWorkerReported(db, threadId);
         const outcome = verdict ? ` ${verdict.result} ${verdict.commit} (${verdict.independence}).` : "";
-        enqueueWake(db, { id, questId, kind: "report",
+        enqueueWake(db, { id, questId, kind: "report", foldMs: reportFoldSeconds * 1_000,
           event: `${threadId} reported ${status}.${outcome} ${withinBytes(summary, 500)}` }, at);
       }
       return { id, status, verdict, ...(author && { label: "author evidence, not independent" }) };

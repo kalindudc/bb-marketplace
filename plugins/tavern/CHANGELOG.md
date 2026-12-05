@@ -9,6 +9,9 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Added
 
 - Ask the home Keeper to drop or close quests in one card, even when their Keepers are archived or the quests are paused. Tavern releases workers as usual and reports any quest it could not finish without stopping the rest.
+- Tavern tells you in chat when a raven is waiting on a busy, paused or unavailable home Keeper, or when handling it failed. Tune the raven, report and work-unblocked fold windows, the raven wait notice and the delivery retry ceiling in Settings.
+- Undeliverable messages stop retrying to an archived or deleted thread. Its quest history says why, a new Keeper picks the messages up, and closing or dropping the quest cancels them. Tavern also checks old retries at startup.
+- Raven replies use names and numbered cards instead of internal IDs. Late or duplicate card answers say what happened without becoming a note to the Keeper. Closing a raven quest posts one close summary.
 - Keepers and workers can save notes in Markdown, find them in the Quest tab, and sync them through an optional command you approve. A folder change requested by an agent also needs your confirmation. Notes follow the quest when its Keeper changes. If a sync fails, the note stays local and you can re-send it yourself.
 - See outposts and probe results, worker placement, and work by track on the existing quest surfaces. The journal card shows scheduled wakes, and the thread keeps receipts for forge deliveries, wakes and recorded replies on the quest's own PR.
 - Re-check pins in Settings to review changed probe, raven and forge executables. An approval pins only the fingerprints and modes shown on its card; if a file changes again, Tavern refreshes the card without applying it.

@@ -143,6 +143,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     const cwd = await checkout(actor, signal);
     const info = await forges.state(forge, { cwd, selector: change }, settings, signal);
     const state = info.state === "open" ? "in-review" : info.state;
+    const config = settings();
     return db.transaction(() => {
       if (!active(threadId, questId) || !active(actor, questId)) throw new Error("The Keeper or work owner changed.");
       const current = readWorkUrl(db, questId, forge, change);
@@ -160,7 +161,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
       db.prepare(`UPDATE work_items SET forge = ?, url = ?, checkout = ?, own = ?, updated_at = ? WHERE quest_id = ? AND id = ?`)
         .run(forge, change, cwd, own, now(), questId, id);
       if (item.dependsOn) setDependencies(db, questId, id, item.dependsOn);
-      applyWorkFact(db, questId, id, state, now(), settings().trackUnblockWakes);
+      applyWorkFact(db, questId, id, state, now(), config.trackUnblockWakes ? config.workUnblockedFoldSeconds * 1_000 : null);
       audit(questId, "work-registered", { id, forge, url: change, own: !!own, source: proof ?? "tracking" });
       return readWork(db, questId, id)!;
     }).immediate();
@@ -198,7 +199,9 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     if (item.kind === "pr") {
       const { state } = await forges.state(item.forge, { cwd, selector: item.url }, settings, signal);
       if (state !== "merged" || item.state !== "deployed" && item.state !== "deploy-failed") {
-        applyWorkFact(db, questId, id, state === "open" ? "in-review" : state, now(), settings().trackUnblockWakes);
+        const config = settings();
+        applyWorkFact(db, questId, id, state === "open" ? "in-review" : state, now(),
+          config.trackUnblockWakes ? config.workUnblockedFoldSeconds * 1_000 : null);
       }
     } else if (item.kind === "deploy") {
       const url = item.url;

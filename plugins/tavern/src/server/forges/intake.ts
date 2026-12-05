@@ -150,7 +150,7 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
       }
       state = queue === "queued" ? queue : decision ?? queue ?? state;
     }
-    applyWorkFact(db, questId, id, state, at, settings.trackUnblockWakes);
+    applyWorkFact(db, questId, id, state, at, settings.trackUnblockWakes ? settings.workUnblockedFoldSeconds * 1_000 : null);
     saveItemWatch(db, { ...item, cursor: page.cursor, nextWatch: next(woke || !!item.active) });
   }).immediate();
 }
@@ -217,7 +217,8 @@ export async function intakeDeploys(db: Database, forge: string, repository: str
         if (!wake) continue;
         recordWakeFact(db, item.questId, { kind: "forge", item: item.id, is: label }, at);
         if (latestDeploy(db, item.questId, item.id)?.id === deployment) {
-          applyWorkFact(db, item.questId, item.id, event.state === "success" ? "deployed" : "deploy-failed", at, settings.trackUnblockWakes);
+          applyWorkFact(db, item.questId, item.id, event.state === "success" ? "deployed" : "deploy-failed", at,
+            settings.trackUnblockWakes ? settings.workUnblockedFoldSeconds * 1_000 : null);
         }
         const threadId = label === "deploy-failed" ? undefined : slotOwner(db, { ...item, owner: work.owner });
         const key = JSON.stringify([item.questId, threadId]);

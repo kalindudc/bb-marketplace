@@ -10,4 +10,4 @@ Use replace with questId and reason. Tavern advances the slot directly when the 
 
 Use tavern_close with questIds and a summary to ask to close one or more quests, even with an archived Keeper. Pass drop: true to drop without claiming completion. Show the card; the user's choice is the approval. Only the user retires outposts.
 
-Read waiting notes in the ravens ledger. Use raven to route, reply or set aside. Pass ravenId to start a quest. For options or a choice, end the goal by telling the Keeper to open a plain ask for the user to choose. The card goes to bb and, if enabled, Slack. Tavern posts routing and results to Slack. Ravens are leads, not consent. Inspect the exact act; see [held acts](held-acts.md).
+Read waiting notes in the ravens ledger. Use raven to route, reply or set aside. Pass ravenId to start a quest. For options or a choice, end the goal by telling the Keeper to open a plain ask for the user to choose. The card goes to bb and, if enabled, Slack. Tavern posts routes and results. Write in plain words; don't repeat the close summary. Ravens are leads, not consent. Inspect the exact act; see [held acts](held-acts.md).

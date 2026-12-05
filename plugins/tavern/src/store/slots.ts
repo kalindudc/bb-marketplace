@@ -103,8 +103,12 @@ export function replaceKeeper(
         line: keeperTakeoverLine(slot.name, current.name), reason, revision: slot.revision },
     });
     db.prepare(`
-      UPDATE outbox SET target_thread_id = NULL WHERE target_thread_id = ? AND quest_id = ? AND state = 'pending'
-    `).run(current.threadId, questId);
+      UPDATE outbox SET target_thread_id = NULL, state = 'pending',
+        not_before = CASE WHEN state = 'held' THEN ? ELSE not_before END,
+        attempts = CASE WHEN state = 'held' THEN 0 ELSE attempts END,
+        fold_until = CASE WHEN state = 'held' THEN NULL ELSE fold_until END
+      WHERE quest_id = ? AND (state = 'held' OR (state = 'pending' AND target_thread_id = ?))
+    `).run(at, questId, current.threadId);
     if (handoff) db.prepare("INSERT INTO keeper_handoffs (thread_id, quest_id, previous_thread_id) VALUES (?, ?, ?)")
       .run(newThreadId, questId, current.threadId);
     voidKeeperGrants(db, current.threadId, at);

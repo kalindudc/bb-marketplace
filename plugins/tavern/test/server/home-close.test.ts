@@ -50,6 +50,9 @@ async function fixture(run: (f: ReturnType<typeof setup>) => Promise<void>) {
 
 it("drops an archived Keeper's quest only after the user answers Home and releases its workers normally", () => fixture(async f => {
   const target = f.quest("Old test", "thr_archived");
+  for (const state of ["held", "pending"]) f.db.prepare(
+    "INSERT INTO outbox (id, quest_id, kind, payload, not_before, state) VALUES (?, ?, 'tell', ?, ?, ?)",
+  ).run(`before-drop-${state}`, target, state, Date.now() + 60_000, state);
   f.worker(target, "thr_smith");
   expect(await f.call("close", { ...drop, questIds: [target] })).toContain("::tavern-ask");
   const [card] = await f.cards();
@@ -62,6 +65,8 @@ it("drops an archived Keeper's quest only after the user answers Home and releas
   expect(f.wake("answer")).toEqual([expect.stringContaining("Answer to “Drop this quest?”: Drop")]);
   await f.sweep();
   expect(f.state(target)).toBe("closed");
+  expect(f.db.prepare("SELECT state FROM outbox WHERE id LIKE 'before-drop-%' ORDER BY id").pluck().all())
+    .toEqual(["cancelled", "cancelled"]);
   expect(f.workerState("thr_smith")).toBe("released");
   expect(f.harness.inspection.sdk.callsTo("threads.stop")).toContainEqual([{ threadId: "thr_smith" }]);
   expect(f.wake("quest-closed")).toEqual([expect.stringContaining("Old test")]);
@@ -155,13 +160,13 @@ it("shows each quest's verified or missing evidence and skips a close whose evid
   }
   await f.call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }] }, "thr_shipped");
   await f.call("work", { action: "back", id: "ship", value: "W1" }, "thr_shipped");
-  applyWorkFact(f.db, shipped, "W1", "merged", Date.now(), false);
+  applyWorkFact(f.db, shipped, "W1", "merged", Date.now(), null);
   await f.call("close", { summary: "Finish these tests", notDone: "One piece is still unverified", questIds: [shipped, unchecked] });
   const [card] = await f.cards();
   expect(card).toMatchObject({ question: "Close 2 quests?", recommendation: 2 });
   expect(card.why).toContain("Ship confirmed — met, merged work item W1");
   expect(card.why).toContain("Check still needed — not met");
-  applyWorkFact(f.db, shipped, "W1", "reverted", Date.now(), false);
+  applyWorkFact(f.db, shipped, "W1", "reverted", Date.now(), null);
   await f.answer(card, 1);
   await f.sweep();
   expect([f.state(shipped), f.state(unchecked)]).toEqual(["open", "closed"]);

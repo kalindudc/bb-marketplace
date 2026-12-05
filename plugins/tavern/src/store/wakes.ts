@@ -156,7 +156,7 @@ export function finishScheduledWake(db: Database, deliveryId: string, delivered:
 
 function discard(db: Database, sql: string, args: (string | number | null)[], state: "cancelled" | "expired", at: number, reason: string) {
   return db.transaction(() => {
-    db.prepare(`UPDATE outbox SET state = 'cancelled' WHERE state = 'pending'
+    db.prepare(`UPDATE outbox SET state = 'cancelled' WHERE state IN ('held', 'pending')
       AND id IN (SELECT delivery_id FROM wakes WHERE ${sql})`).run(...args);
     const changes = db.prepare<(string | number | null)[], { id: string; questId: QuestId }>(`
       UPDATE wakes SET state = ? WHERE ${sql} RETURNING id, quest_id AS questId

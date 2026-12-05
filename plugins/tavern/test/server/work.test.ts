@@ -46,10 +46,10 @@ it("unblocks and matches a structured wake exactly once in a 200-item quest", ()
   const later = JSON.parse(String(await call("ledger", { section: "work", track: "B", offset: page.nextOffset })));
   expect(later.items[0].id).not.toBe(page.items[0].id);
   const unblocked = () => db.prepare("SELECT count(*) FROM history WHERE kind = 'work-unblocked'").pluck().get();
-  applyWorkFact(db, questId, "W0", "merged", Date.now(), true);
+  applyWorkFact(db, questId, "W0", "merged", Date.now(), 5_000);
   expect(unblocked()).toBe(0);
-  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
-  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), 5_000);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), 5_000);
   expect(unblocked()).toBe(1);
   expect(db.prepare("SELECT matched_at FROM wakes").pluck().get()).toBeGreaterThan(0);
   await expect(call("work", { action: "update", items: [{ id: "W0", dependsOn: ["W199"] }] })).rejects.toThrow(/cycle/i);
@@ -70,8 +70,8 @@ it("shows each evidence kind, keeps one open card and closes only for Close", ()
   ];
   for (const [basedOn, { id }] of criteria.entries()) await call("plan", { basedOn, section: "doneWhen", id, text: `Criterion ${id}` });
   await call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }, { id: "W2", title: "Deploy", track: "A", kind: "deploy" }] });
-  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
-  applyWorkFact(db, questId, "W2", "deployed", Date.now(), true);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), 5_000);
+  applyWorkFact(db, questId, "W2", "deployed", Date.now(), 5_000);
   db.prepare(`INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha, checker_model_family,
     maker_model_family, result, evidence, maker_confirmed)
     VALUES ('verdict', ?, 'thr_warden', 'thr_smith', ?, 'other', 'test', 'verified', '[]', 1)`).run(questId, "a".repeat(40));
@@ -93,7 +93,7 @@ it.each([
   { name: "all backed and reverted work is finished", hasCriterion: true, unfinished: false, drop: false, recommendation: 1, reverted: true },
   { name: "reverted work is not evidence", hasCriterion: true, unfinished: false, drop: false, recommendation: 2, reverted: true, evidence: "W3" },
   { name: "unfinished work", hasCriterion: true, unfinished: true, drop: false, recommendation: 2 },
-  { name: "no criteria", hasCriterion: false, unfinished: false, drop: false, recommendation: 2 },
+  { name: "no criteria", hasCriterion: false, unfinished: false, drop: false, recommendation: 1 },
   { name: "drop", hasCriterion: true, unfinished: false, drop: true, recommendation: 2 },
 ])("recommends $recommendation for $name", ({ hasCriterion, unfinished, drop, recommendation, reverted, evidence }) => fixture(async ({ db, questId, call, rpc }) => {
   if (hasCriterion) await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship it" });
@@ -101,8 +101,8 @@ it.each([
     { id: "W1", title: "Ship", track: "A" }, ...(unfinished ? [{ id: "W2", title: "Pending", track: "B" }] : []),
     ...(reverted ? [{ id: "W3", title: "Reverted change", track: "C" }] : []),
   ] });
-  applyWorkFact(db, questId, "W1", "merged", Date.now(), false);
-  if (reverted) applyWorkFact(db, questId, "W3", "reverted", Date.now(), false);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), null);
+  if (reverted) applyWorkFact(db, questId, "W3", "reverted", Date.now(), null);
   await call("close", { drop, summary: "Fixture", notDone: "None", doneWhen: hasCriterion ? [{ id: "ship", evidence: evidence ?? "W1" }] : [] });
   expect(await rpc("ask.list", { questId })).toMatchObject([{ recommendation }]);
 }));
@@ -123,7 +123,7 @@ it("will not revise the auto-close criteria until the owner sees and confirms th
   expect(proposal.why).toMatch(/Current[\s\S]*Ship the whole feature, tested[\s\S]*Proposed[\s\S]*W9 is merged/);
   expect(db.prepare("SELECT done_when FROM plans WHERE quest_id = ?").pluck().get(questId)).toContain("Ship the whole feature, tested");
   await call("work", { action: "plan", items: [{ id: "W9", title: "Typo fix", track: "Z" }] });
-  applyWorkFact(db, questId, "W9", "merged", Date.now(), true);
+  applyWorkFact(db, questId, "W9", "merged", Date.now(), 5_000);
   await sweep();
   expect(state()).toBe("open");
   await answer(proposal, 2);
@@ -186,7 +186,7 @@ it("auto-closes only after a user confirms the condition and records why", () =>
   await rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
   await sweep();
   expect(state()).toBe("open");
-  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), 5_000);
   await sweep();
   expect(state()).toBe("closed");
   expect(db.prepare("SELECT json_extract(detail,'$.reason') FROM history WHERE kind = 'quest-closed'").pluck().get()).toBe("all-done-when");
@@ -222,10 +222,10 @@ it("reads Keeper and worker progress directly from their current journals", () =
 it("does not honor an ask after its supporting fact stops qualifying", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {
   await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship it" });
   await call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }] });
-  applyWorkFact(db, questId, "W1", "merged", Date.now(), false);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), null);
   await call("close", { summary: "Done", notDone: "Nothing", doneWhen: [{ id: "ship", evidence: "W1" }] });
   const [ask] = await rpc("ask.list", { questId }) as { id: string; version: number }[];
-  applyWorkFact(db, questId, "W1", "reverted", Date.now(), false);
+  applyWorkFact(db, questId, "W1", "reverted", Date.now(), null);
   await rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
   await sweep();
   expect(state()).toBe("open");

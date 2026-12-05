@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Settings } from "../../core/settings.ts";
+import { formatChatText } from "../../core/chat-text.ts";
 import { cleanRavenText, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import { grantDirectory, readGuardRecords } from "../../guard/grants-file.ts";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { isHeld, type HeldMatch } from "../../core/held-acts.ts";
 import { exact } from "../guard/card-reply.ts";
 import type { Database } from "../../store/db.ts";
+import { readAsk } from "../../store/asks.ts";
+import { ravenOfferForAsk } from "../../store/raven-asks.ts";
+import { readQuest } from "../../store/quests.ts";
+import { resolveThreadIdentity } from "../identity.ts";
 import { readGlobalPause } from "../../store/pause.ts";
 import type { Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
@@ -51,23 +56,40 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     const project = thread.projectId ? `/projects/${encodeURIComponent(thread.projectId)}` : "";
     return new URL(`${project}/threads/${encodeURIComponent(threadId)}${fragment}`, base).href;
   }
+  const claimNotice = db.prepare("INSERT INTO raven_notices VALUES (?, ?) ON CONFLICT DO NOTHING");
+  const threadName = db.prepare<[ThreadId, ThreadId], string>(`
+    SELECT name FROM slot_holders WHERE thread_id = ? UNION ALL SELECT name FROM workers WHERE thread_id = ?
+  `).pluck();
+  function chatText(raw: string, thread?: string | null) {
+    return formatChatText(raw, id => {
+      if (id.startsWith("qst_")) return readQuest(db, id as QuestId)?.title;
+      if (id.startsWith("thr_")) return threadName.get(id, id);
+      const ask = readAsk(db, id);
+      if (!ask) return;
+      const offer = ravenOfferForAsk(db, id);
+      return offer && offer.handle > 0 && offer.thread === thread ? `card ${offer.handle}` : ask.question;
+    });
+  }
   async function reply(id: string, raven: Raven | undefined, body: string, options: {
     thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
-    bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId;
+    bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId; notice?: string;
   } = {}) {
-    assertRunning();
+    if (!options.notice) assertRunning();
     const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
-    const clean = relayFilter(raven?.questId, options.sender);
+    const senderQuest = options.sender ? resolveThreadIdentity(db, options.sender)?.questId : undefined;
+    const filter = relayFilter(raven?.questId ?? senderQuest, options.sender);
+    const clean = (text: string) => filter(chatText(filter(text), options.thread ?? raven?.thread));
     const origin = options.keeper ?? { name: slot?.name ?? "Tavern", threadUrl: null };
-    const keeper = { name: clean(origin.name), threadUrl: origin.threadUrl && clean(origin.threadUrl) };
+    const keeper = { name: clean(origin.name), threadUrl: origin.threadUrl && filter(origin.threadUrl) };
     const asks = options.asks?.map(ask => ({
       ...ask, question: clean(ask.question), why: clean(ask.why),
       options: ask.options.map(option => ({ ...option, label: clean(option.label), detail: clean(option.detail) })),
     }));
-    const cardUrl = options.cardUrl ? clean(options.cardUrl) : keeper.threadUrl;
-    const quest = options.quest && { title: clean(options.quest.title), url: clean(options.quest.url) };
+    const cardUrl = options.cardUrl ? filter(options.cardUrl) : keeper.threadUrl;
+    const quest = options.quest && { title: clean(options.quest.title), url: filter(options.quest.url) };
     const format = (text: string) => ravenReply(id, keeper, text, cardUrl, asks, options.push, quest);
     const text = clean(body);
+    if (!text && !asks?.length) return { sent: false };
     const bounded = (limit: number) => {
       const room = limit - format("").text.length;
       if (!options.bounded || text.length <= room) return format(text);
@@ -77,8 +99,9 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     const thread = options.thread ?? raven?.thread;
     try {
       if (!settings().ravenReply || (raven && raven.origin !== "reader")) return { sent: false };
+      if (options.notice && (!raven || !thread || !claimNotice.run(raven.id, options.notice).changes)) return { sent: false };
       await pins.run("ravenReply", settings, (pin, current) => {
-        assertRunning();
+        if (!options.notice) assertRunning();
         if (options.bounded) payload = bounded(current.ravenReplyChars);
         if (payload.text.length > current.ravenReplyChars) throw new Error("Raven reply exceeds the adapter’s text limit.");
         return runProgram(pin.path, limits(current), {
@@ -87,7 +110,7 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
       });
       return { sent: true };
     } finally {
-      if (raven?.questId) appendHistory(db, { questId: raven.questId, at: now(), kind: "raven-reply", detail: { id, body: payload.body, push: options.push } });
+      if (raven?.questId && !options.notice) appendHistory(db, { questId: raven.questId, at: now(), kind: "raven-reply", detail: { id, body: payload.body, push: options.push } });
     }
   }
   const hasExplicit = db.prepare(`SELECT 1 FROM raven_seen

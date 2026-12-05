@@ -35,7 +35,7 @@ import { pinnedProgramPaths, programKeys, reviewPrograms } from "./src/server/se
 import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
-import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
+import { createOutboxPacer, runOutbox, sweepOutbox, sweepStuckDeliveries } from "./src/server/outbox.ts";
 import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
 import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
@@ -156,7 +156,8 @@ export function registerTavern(
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
-  const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read);
+  const outboxPacer = createOutboxPacer();
+  const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read, Date.now, Math.random, outboxPacer.wakeAt);
   const notes = createNotes(bb, db, dataDir, settings.read, noteCommand, questId => bb.rpc.experimental_invalidate([notesTag(questId)]));
   registerNotesRpc(bb, notes);
   const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose);
@@ -288,6 +289,10 @@ export function registerTavern(
     async start(signal) {
       try { await recoverWorkerIdle(bb, db, Date.now(), signal); }
       catch (error) { warn(`Tavern could not recover idle workers (${(error as Error)?.name ?? "error"})`); }
+      const get = (input: Parameters<typeof bb.sdk.threads.get>[0]) => bb.sdk.threads.get(input);
+      const retryCeilingMs = () => settings.read().deliveryRetryCeilingMinutes * 60_000;
+      try { await sweepStuckDeliveries(db, get, Date.now(), retryCeilingMs(), signal, warn); }
+      catch (error) { warn(`Tavern could not recover old deliveries (${(error as Error)?.name ?? "error"})`); }
       return runOutbox(async () => {
           const steps = [
           ["pause", () => pause.sweep(signal)],
@@ -304,11 +309,7 @@ export function registerTavern(
           ["wakes", () => wakes.sweep(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
             settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick,
-            async (threadId, signal) => {
-              const thread = await bb.sdk.threads.get({ threadId, signal });
-              return thread.archivedAt === null && thread.deletedAt === null;
-            },
-            threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]))],
+            { get, retryCeilingMs: retryCeilingMs(), receiptChanged: threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]) })],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;
@@ -316,7 +317,7 @@ export function registerTavern(
             warn(`Tavern could not sweep ${name} (${(error as Error)?.name ?? "error"})`);
           }
         }
-      }, signal);
+      }, signal, outboxPacer);
     },
   });
   bb.rpc.register(rpc, {

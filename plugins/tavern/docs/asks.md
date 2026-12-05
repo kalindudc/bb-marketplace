@@ -1,6 +1,6 @@
 # Asks
 
-A current plain ask from a [raven quest](ravens.md) can also be answered in its Slack thread. The receipt shows that source. Exact-act approvals stay in bb, and production cards are never sent to Slack.
+A current plain ask from a [raven quest](ravens.md) can also be answered in its chat thread. Tavern names the accepted choice in the card update. A later numeric reply to an answered card gets that choice back rather than waking a Keeper. On a close card, Tavern recommends **Close** if every listed criterion is met and no tracked work is unfinished, even if the quest has no done-when list. Exact-act approvals stay in bb, and production cards are never sent to chat.
 
 A Keeper asks when you need to make a decision. Each ask shows the quest and Keeper it belongs to, why it needs you, the options and recommendation, and what keeps going while it waits.
 

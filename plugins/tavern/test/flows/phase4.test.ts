@@ -120,7 +120,7 @@ it("opens an outpost only after a yes, passes a raven through a linked quest, an
     await sweep(24 * 60 * 60_000);
     expect(sends).toHaveBeenCalledTimes(before);
     expect(db.prepare("SELECT DISTINCT kind FROM outbox WHERE state = 'sent' ORDER BY kind").pluck().all())
-      .toEqual(["answer", "ask-effect", "failure", "outpost-quest", "quest-closed", "raven-immediate", "report", "tell"]);
+      .toEqual(["answer", "ask-effect", "decision-notice", "failure", "outpost-quest", "quest-closed", "raven-immediate", "report", "tell"]);
   } finally {
     await harness.lifecycle.dispose();
     vi.useRealTimers();

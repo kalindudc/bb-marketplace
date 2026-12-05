@@ -35,7 +35,7 @@ writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inb
 writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s"}\\n' "$TAVERN_RAVEN_ID" >> "${log}"; else cat >> "${log}"; printf '\\n' >> "${log}"; fi\n`, { mode: 0o700 });
 writeFileSync(log, "");
 page();
-type Reply = { ack?: string; text?: string; asks?: { handle: number; question: string }[] };
+type Reply = { ack?: string; text?: string; body?: string; asks?: { handle: number; question: string }[] };
 const posts = (): Reply[] => readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
 
 async function rpc<T>(method: string, input: unknown): Promise<T> {
@@ -61,11 +61,22 @@ try {
   assert.equal((await scratch.list()).find(({ id }) => id === labId)?.status, "running");
   await assert.rejects(bb(labId, "raven", "before home"), error => /home start/.test(String((error as { stderr?: string }).stderr)));
   await settings("keeperModel=tavern-fixture/scripted", `ravenSource=${reader}`, `ravenReply=${writer}`, `ravenAck=${writer}`,
-    "ravenIntervalMs=100", "ravenJitterMs=0", "ravenBackoffMinMs=100");
-  const home = JSON.parse(await bb(labId, "home", "start", "--project", project, "--json"));
-  const homeThread = home.keeper.threadId as string;
+    "ravenIntervalMs=100", "ravenJitterMs=0", "ravenBackoffMinMs=100", "ravenFoldSeconds=5", "ravenWaitNoticeSeconds=1");
   using db = new DatabaseSync(join(scratch.labDataDir, "data.db"), { readOnly: true });
   await until("reader baseline", async () => (await status()).lastGoodRead);
+  page(wire("missing"));
+  const missing = await until("missing home acknowledgement", async () => posts().find(row => row.ack)?.ack);
+  const missingNotice = () => posts().filter(row => row.body?.includes("unavailable") && row.body?.includes("Start Home Keeper")).length;
+  await until("missing home reply", async () => missingNotice() === 1);
+  await setTimeout(5_500);
+  assert.equal(missingNotice(), 1);
+  console.log("PASS: missing home produced exactly one unavailable notice.");
+
+  const home = JSON.parse(await bb(labId, "home", "start", "--project", project, "--json"));
+  const homeThread = home.keeper.threadId as string;
+  await tell(homeThread, `fixture-raven ${JSON.stringify({ id: missing, action: "aside", text: "Fixture handled" })}`);
+  await until("fixture raven resolved", async () => db.prepare("SELECT outcome FROM ravens WHERE raven_id = ?").get(missing)?.outcome === "set aside");
+  writeFileSync(log, "");
   const direct = await rpc<{ id: string }>("raven.send", { text: "fixture from bb", threadId: homeThread, messageSeq: 1 });
   const cli = await bb(labId, "raven", "fixture from CLI");
   assert.match(cli, /Sent raven \w{4}/);
@@ -84,7 +95,10 @@ try {
   await until("one folded home wake", async () => {
     const rows = (await timeline(homeThread)).rows.filter(row => row.kind === "conversation" && row.role === "user" && row.text?.includes(`Raven ${id}`));
     return rows.length === 1 && rows[0].text?.includes(`Raven ${other}`);
-  }, 145_000);
+  }, 12_000);
+  const delay = Date.now() - Number(db.prepare("SELECT arrived_at FROM ravens WHERE raven_id = ?").get(id)?.arrived_at);
+  assert(delay >= 5_000 && delay < 9_000, `Five-second raven fold took ${delay} ms`);
+  console.log(`PASS: five-second raven fold reached home in ${delay} ms from intake.`);
   await tell(homeThread, `fixture-raven ${JSON.stringify({ id, action: "reply", text: "Checked the fixture." })}`);
   await until("one reply", async () => posts().some(row => row.text?.includes("Checked the fixture.")));
   await tell(homeThread, `fixture-work ${JSON.stringify({ tool: "start", input: { goal: "Investigate the fixture", ravenId: id } })}`);
@@ -111,12 +125,12 @@ try {
     wire(seq, { kind: "answer", line: `raven@tavern ${id}.${handle} ${value}`, ...extra });
   page(answer("stale", 1, "Alpha"), answer("too-early", 2, "Alpha", { at: 1 }),
     answer("reaction", 2, "Alpha", { typed: false }), answer("other", 2, "Alpha", { by: "other" }));
-  await until("stale refusal", async () => posts().some(row => row.text?.includes("withdrawn")));
+  await until("stale refusal", async () => posts().some(row => row.text?.includes("was replaced")));
   assert.equal((await readAsk(revised.id)).answer, null);
   await setTimeout(50);
   page(answer("valid", 2, "bEtA"));
   await until("Slack receipt", async () => (await readAsk(revised.id)).answer?.surface === "slack");
-  await until("closing line", async () => posts().some(row => row.text?.includes("Answered from Slack: Beta")));
+  await until("closing line", async () => posts().some(row => row.text?.includes("Card 2 answered: Beta.")));
   assert.equal(posts().filter(row => row.asks?.[0]?.handle === 1).length, 1);
   assert.equal(posts().filter(row => row.asks?.[0]?.handle === 2).length, 1);
   console.log("PASS: stale, pre-send, untyped and other-author answers applied nothing; the latest choice made one Slack receipt.");
@@ -125,8 +139,8 @@ try {
     tool: "close", input: { summary: "Fixture complete", notDone: "None", doneWhen: [] },
   })}`);
   const close = await until("close card", async () => (await list()).find(row => row.question === "Close this quest?"));
-  await until("close offer recommends keeping the quest open", async () =>
-    posts().some(row => row.asks?.[0]?.handle === 3 && row.text?.includes(`Reply: raven@tavern ${id}.3 2`)));
+  await until("close offer recommends closing the finished quest", async () =>
+    posts().some(row => row.asks?.[0]?.handle === 3 && row.text?.includes(`Reply: raven@tavern ${id}.3 1`)));
   page(wire("negated-close", { kind: "answer", line: "don't close it yet", ravenIds: [id] }));
   await until("negation clarification", async () => posts().some(row => row.text?.includes("Reply with the number.")));
   assert.equal((await readAsk(close.id)).answer, null);
@@ -143,7 +157,7 @@ try {
   page(answer("effect", 4, "Open it"), answer("effect-replay", 4, "1"));
   await until("Slack effect receipt", async () => (await readAsk(effect)).answer?.surface === "slack");
   await until("exactly one applied effect", async () => outposts() === 1);
-  await until("effect replay refused", async () => posts().some(row => row.text?.includes("Already answered: Open it")));
+  await until("effect replay refused", async () => posts().some(row => row.text?.includes("Card 4 is already answered: Open it.")));
   await until("one applied effect in the audit log", async () =>
     db.prepare("SELECT count(*) AS n FROM history WHERE quest_id = ? AND kind = 'ask-effect-applied'").get(questId)?.n === 1);
   console.log("PASS: the fake Slack answer opened one outpost through the real ask-effect path; a second answer was refused.");
@@ -184,9 +198,9 @@ try {
     .find(row => row.decision === "held" && row.match.kind === "send"));
   await work("grant", { digest: hold.match.act.digest });
   const pendingSend = await until("held send card", async () => (await list()).find(row => row.exact?.kind === "send"));
-  await until("held send link in fake Slack", async () => posts().some(row => row.text?.includes("This card needs you in bb.")));
+  await until("held send link in fake Slack", async () => posts().some(row => row.text?.includes("Open the card in bb to decide.")));
   page(wire("ambiguous-close", { kind: "answer", line: "1", ravenIds: [id] }));
-  await until("numbered-form clarification", async () => posts().some(row => row.text?.includes("More than one question is open")));
+  await until("numbered-form clarification", async () => posts().some(row => row.text?.includes("More than one card is open")));
   assert.equal((await readAsk(pendingClose.id)).answer, null);
   assert.equal((await readAsk(pendingSend.id)).answer, null);
   assert.equal(db.prepare("SELECT state FROM quests WHERE quest_id = ?").get(questId)?.state, "open");
@@ -196,6 +210,31 @@ try {
   assert.equal((await readAsk(pendingSend.id)).answer, null);
   assert.equal(existsSync(marker), false);
   console.log("PASS: bare 1 requested the numbered form and answered neither card; the numbered reply closed the quest without authorizing the send.");
+
+  await tell(newHome, `fixture-work ${JSON.stringify({ tool: "bash", input: { command: "sleep 25" } })}`);
+  await until("home busy", async () => JSON.parse(await bb("thread", "show", newHome, "--json")).thread.status === "active");
+  page(wire("busy"));
+  const busyNotice = () => posts().filter(row => row.body?.includes("the home Keeper is busy")).length;
+  await until("home busy reply", async () => busyNotice() === 1);
+  await setTimeout(5_500);
+  assert.equal(busyNotice(), 1);
+  console.log("PASS: busy home produced exactly one wait notice.");
+
+  const archived = JSON.parse(await bb(labId, "start", "An archived Keeper fixture", "--project", project, "--json"));
+  const archivedThread = archived.keeper.threadId as string;
+  await until("Keeper idle", async () => JSON.parse(await bb("thread", "show", archivedThread, "--json")).thread.status === "idle");
+  await bb("thread", "archive", archivedThread);
+  await assert.rejects(tell(archivedThread, "Unexpected delivery"), error => /archived/i.test(String((error as { stderr?: string }).stderr)));
+  const mail = { questId: archived.quest.questId, id: "archived-keeper-mail", notBefore: Date.now() };
+  await rpc("delivery.enqueue", mail);
+  const row = () => rpc<{ state: string; attempts: number }>("delivery.row", mail.id);
+  await until("archive hold", async () => (await row()).state === "held");
+  const held = await row();
+  await setTimeout(5_500);
+  assert.deepEqual(await row(), held);
+  const history = await rpc<{ kind: string; detail: { id?: string } }[]>("delivery.history", mail.questId);
+  assert.equal(history.filter(item => item.kind === "delivery-held" && item.detail.id === mail.id).length, 1);
+  console.log("PASS: a real archived bb thread rejected input and Tavern held its delivery without retrying.");
 } finally {
   try { await bb("project", "delete", project, "--yes", "--json"); }
   finally { await removeLab(scratch, lab); }

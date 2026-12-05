@@ -7,7 +7,7 @@ import type { Database } from "../../store/db.ts";
 import { readDelivery } from "../../store/outbox.ts";
 import { deliveryHeld } from "../../store/pause.ts";
 import { ravenOfferForAsk } from "../../store/raven-asks.ts";
-import { readRaven } from "../../store/ravens.ts";
+import { readRaven, ravenPending, type Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
 import { resolveThreadIdentity } from "../identity.ts";
 import { recordRelay } from "../receipts.ts";
@@ -21,18 +21,55 @@ function wakeRaven(db: Database, row: Delivery) {
   if (followUp) return readRaven(db, followUp);
   if (row.kind !== "answer") return;
   const askId = row.id.slice("ask-answer:".length);
-  if (readAsk(db, askId)?.answer?.surface !== "slack") return;
+  const ask = readAsk(db, askId);
+  if (ask?.answer?.surface !== "slack" || (ask.effect?.kind === "quest-close" && ask.answer.option === 1)) return;
   const offer = ravenOfferForAsk(db, askId);
   if (offer) return readRaven(db, offer.ravenId);
 }
 
 const marker = "Raven conversation wake: ";
 export function ravenWakeMarker(db: Database, row: Delivery) {
-  if (wakeRaven(db, row)?.thread) return `${marker}${row.id}`;
+  if (row.kind === "raven" || row.kind === "raven-immediate" || wakeRaven(db, row)?.thread) return `${marker}${row.id}`;
+}
+
+function deliveryId(identity: PluginIdentity, questId: Parameters<typeof wakeHeader>[1], packet: string) {
+  const header = wakeHeader(identity, questId) + "\n\n";
+  const embedded = packet.lastIndexOf("\n\n" + header);
+  const start = embedded >= 0 ? embedded + 2 : packet.startsWith(header) ? 0 : -1;
+  const line = start < 0 ? "" : packet.slice(start + header.length).split("\n", 1)[0];
+  return line.startsWith(marker) ? line.slice(marker.length) : "";
 }
 
 export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenReplies, settings: () => Readonly<Settings>,
-  source: () => string, now: () => number, warn: (message: string) => void, identity: PluginIdentity) {
+  source: () => string, now: () => number, warn: (message: string) => void, identity: PluginIdentity,
+  notice: (raven: Raven, state: string, body: string) => Promise<void>) {
+  const folded = db.prepare<[string, string], string>(`SELECT id FROM outbox
+    WHERE id = ? OR fold_parent_id = ? ORDER BY rowid`).pluck();
+  bb.events.on("turn.failed", async ({ threadId, requestId, errorInfo, originPluginId }) => {
+    if (!settings().ravenReply || originPluginId !== identity.pluginId) return;
+    const owner = resolveThreadIdentity(db, threadId);
+    if (owner?.job !== "keeper" || owner.state !== "current" || owner.questKind !== "home") return;
+    try {
+      const [request] = await bb.sdk.threads.events.list({ threadId, order: "desc", limit: "1", types: ["client/turn/requested"] });
+      if (request?.type !== "client/turn/requested" || request.data.requestId !== requestId ||
+          readSlot(db, owner.questId)?.threadId !== threadId) return;
+      const category = errorInfo?.category;
+      const reason = category === "rate-limit" ? "the model hit its rate limit"
+        : category === "unauthorized" ? "bb could not sign in to its model"
+        : category === "connection-failed" || category === "stream-disconnected" ? "bb lost its connection to the model"
+        : category === "overloaded" ? "the model was overloaded" : "its turn in bb failed";
+      for (const block of request.data.input) {
+        if (block.type !== "text") continue;
+        const id = deliveryId(identity, owner.questId, block.text), row = id && readDelivery(db, id);
+        if (!row || row.questId !== owner.questId || row.kind !== "raven" && row.kind !== "raven-immediate") continue;
+        for (const item of folded.all(id, id)) {
+          const raven = readRaven(db, item.slice("raven-in:".length));
+          if (ravenPending(raven)) await notice(raven, "failed",
+            `The home Keeper couldn't process this raven: ${reason}. If it stays unavailable, choose Replace Home Keeper in the Common room.`);
+        }
+      }
+    } catch (error) { warn(error instanceof Error ? error.message : "Could not check which raven was in the failed turn."); }
+  });
   const recent = db.prepare(`SELECT 1 FROM outbox WHERE quest_id = ? AND not_before > ?
     AND kind IN ('raven-context', 'answer') AND state IN ('pending', 'sent') LIMIT 1`);
   bb.events.on("thread.idle", async ({ thread, lastAssistantText }) => {
@@ -55,14 +92,8 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
 
       const byRaven = new Map<string, { raven: NonNullable<ReturnType<typeof wakeRaven>>; id: string }>();
       let mixed = false;
-      const header = wakeHeader(identity, owner.questId) + "\n\n";
       for (const block of request.data.input) {
-        // The marker follows Tavern's ledger pointer in both old and new packets.
-        const packet = block.type === "text" ? block.text : "";
-        const embedded = packet.lastIndexOf("\n\n" + header);
-        const start = embedded >= 0 ? embedded + 2 : packet.startsWith(header) ? 0 : -1;
-        const line = start < 0 ? "" : packet.slice(start + header.length).split("\n", 1)[0];
-        const id = line && line.startsWith(marker) ? line.slice(marker.length) : "";
+        const id = block.type === "text" ? deliveryId(identity, owner.questId, block.text) : "";
         const row = id ? readDelivery(db, id) : undefined;
         const raven = row && row.questId === owner.questId && row.notBefore > cutoff &&
           (row.state === "sent" || row.state === "pending") && wakeRaven(db, row);

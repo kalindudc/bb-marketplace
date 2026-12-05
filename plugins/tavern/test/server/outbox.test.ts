@@ -1,8 +1,8 @@
-import { createFakePluginHost, makeQueueEntry } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TAVERN } from "../../src/plugin-id.ts";
-import { runOutbox, sweepOutbox } from "../../src/server/outbox.ts";
+import { createOutboxPacer, runOutbox, sweepOutbox, sweepStuckDeliveries } from "../../src/server/outbox.ts";
 import { createAsks } from "../../src/server/asks.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { readHistory } from "../../src/store/history.ts";
@@ -91,18 +91,19 @@ it("does not send a worker wake cancelled while it reads the fallback context", 
 });
 
 it.each(["report", "raven"] as const)("folds %s within a fixed window and keeps source ids idempotent", async (kind) => {
-  enqueue("one", { kind, foldKey: "matching" });
-  now += 119_999;
-  enqueue("two", { kind, foldKey: "matching" });
-  expect(enqueue("two", { kind, foldKey: "matching" })).toBe(false);
-  enqueue("elsewhere", { kind, foldKey: "matching", threadId: "thr_c" });
+  const foldMs = kind === "report" ? 120_000 : 5_000;
+  enqueue("one", { kind, foldKey: "matching", foldMs });
+  now += foldMs - 1;
+  enqueue("two", { kind, foldKey: "matching", foldMs });
+  expect(enqueue("two", { kind, foldKey: "matching", foldMs })).toBe(false);
+  enqueue("elsewhere", { kind, foldKey: "matching", foldMs, threadId: "thr_c" });
   await sweep();
   expect(targets()).toEqual([]);
   now++;
-  enqueue("next", { kind, foldKey: "matching" });
+  enqueue("next", { kind, foldKey: "matching", foldMs });
   await sweep();
   expect(packets()).toEqual([expect.stringMatching(/^one\ntwo\n\nTavern quest/)]);
-  now += 120_000;
+  now += foldMs;
   await sweep();
   expect(packets().map((packet) => packet.split("\n\n")[0])).toEqual(["one\ntwo", "elsewhere", "next"]);
 });
@@ -140,7 +141,7 @@ it("accepts a BB queue receipt as delivery and backs off on a transient error", 
 });
 
 it("records a terminal send failure atomically and keeps delivering other rows", async () => {
-  send.mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }));
+  send.mockRejectedValueOnce(Object.assign(new Error("payload rejected"), { status: 422 }));
   enqueue("invalid", { threadId: "thr_missing" });
   enqueue("valid");
   await sweep();
@@ -148,7 +149,7 @@ it("records a terminal send failure atomically and keeps delivering other rows",
   expect(send).toHaveBeenCalledTimes(2);
   expect(readDelivery(db, "invalid")).toMatchObject({ attempts: 1, state: "failed" });
   expect(readHistory(db, quest.questId, 10)).toMatchObject([
-    { kind: "delivery-failed", detail: { id: "invalid", threadId: "thr_missing", error: "not found" } },
+    { kind: "delivery-failed", detail: { id: "invalid", threadId: "thr_missing", error: "payload rejected" } },
   ]);
 });
 
@@ -162,13 +163,12 @@ it("reports a delivery write failure without blocking the valid item behind it",
   expect(readDelivery(db, "valid")?.state).toBe("sent");
 });
 
-it("keeps slot mail pending if its holder disappears, then delivers to the replacement", async () => {
+it("holds slot mail if its holder disappears, then delivers to the replacement", async () => {
   enqueue("replacement");
   send.mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }));
   await sweep();
-  expect(readDelivery(db, "replacement")?.state).toBe("pending");
+  expect(readDelivery(db, "replacement")?.state).toBe("held");
   replaceKeeper(db, quest.questId, 1, "thr_b", "replacement", now);
-  now += 5_000;
   await sweep();
   expect(targets()).toEqual(["thr_a", "thr_b"]);
   expect(readDelivery(db, "replacement")?.state).toBe("sent");
@@ -201,6 +201,71 @@ it("honors a hold set while another row is in flight", async () => {
   await sweep();
   expect(readDelivery(db, "first")?.state).toBe("sent");
   expect(readDelivery(db, "second")?.state).toBe("pending");
+});
+
+it("wakes at the reader fold deadline even between housekeeping sweeps", async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const pacer = createOutboxPacer();
+  const tick = vi.fn(async () => {});
+  const service = runOutbox(tick, controller.signal, pacer);
+  try {
+    await vi.advanceTimersByTimeAsync(2_000);
+    pacer.wakeAt(Date.now() + 5_000);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(tick).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tick).toHaveBeenCalledTimes(3);
+  } finally {
+    controller.abort();
+    await service;
+    vi.useRealTimers();
+  }
+});
+
+it("holds a 409 archived send once, not a temporary unwritable conflict", async () => {
+  const sdkError = (reason: string) => Object.assign(new Error(`HTTP 409: Thread is ${reason}`), {
+    status: 409, code: "thread_not_writable", body: { details: { reason } },
+  });
+  send.mockRejectedValueOnce(sdkError("archived")).mockRejectedValueOnce(sdkError("stopping"));
+  enqueue("archived", { threadId: "thr_worker", kind: "forge", foldMs: 0 });
+  enqueue("stopping");
+  const sdk = host.bb.sdk.threads;
+  host.harness.sdk.stub("threads.send", send);
+  await sweepOutbox(db, sdk.send, TAVERN, () => now);
+  expect(readDelivery(db, "archived")).toMatchObject({ attempts: 1, state: "held" });
+  expect(readDelivery(db, "stopping")).toMatchObject({ attempts: 1, state: "pending" });
+  now += 5_000;
+  await sweepOutbox(db, sdk.send, TAVERN, () => now);
+  expect(targets()).toEqual(["thr_worker", "thr_a", "thr_a"]);
+  expect(readHistory(db, quest.questId, 10)).toMatchObject([{ kind: "delivery-held", detail: { id: "archived", threadId: "thr_worker" } }]);
+  replaceKeeper(db, quest.questId, 1, "thr_b", "replacement", now);
+  await sweepOutbox(db, sdk.send, TAVERN, () => now);
+  expect(targets().at(-1)).toBe("thr_b");
+});
+
+it("reconciles old retries at startup even when the next retry is far away", async () => {
+  enqueue("old-keeper");
+  enqueue("old-member", { threadId: "thr_deleted" });
+  enqueue("transient", { threadId: "thr_live" });
+  enqueue("old-closed", { questId: makeQuest("thr_closed").questId });
+  db.prepare("UPDATE outbox SET attempts = 134, not_before = ?").run(now + 100_000);
+  db.prepare("UPDATE quests SET state = 'closed' WHERE quest_id <> ?").run(quest.questId);
+  const get = vi.fn(async ({ threadId }: { threadId: string }) => {
+    if (threadId === "thr_deleted") throw Object.assign(new Error("not found"), { status: 404 });
+    return makeThreadResponse({ id: threadId, archivedAt: threadId === "thr_a" ? now - 1 : null });
+  });
+  for (let i = 0; i < 2; i++) await sweepStuckDeliveries(db, get, now, 60_000);
+  expect(readDelivery(db, "old-keeper")).toMatchObject({ attempts: 134, state: "held" });
+  expect(readDelivery(db, "old-member")).toMatchObject({ attempts: 134, state: "held" });
+  expect(readDelivery(db, "old-closed")?.state).toBe("cancelled");
+  expect(readDelivery(db, "transient")?.notBefore).toBe(now + 60_000);
+  expect(readHistory(db, quest.questId, 10).filter(({ kind }) => kind === "delivery-held")).toHaveLength(2);
+  send.mockRejectedValue(new Error("still temporary"));
+  now += 60_000;
+  await sweepOutbox(db, send, TAVERN, () => now, undefined, undefined, undefined, undefined, undefined, undefined,
+    { retryCeilingMs: 60_000 });
+  expect(readDelivery(db, "transient")?.notBefore).toBe(now + 60_000);
 });
 
 function seedAsk() {
