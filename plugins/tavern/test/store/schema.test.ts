@@ -3,6 +3,7 @@ import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { expect, it } from "vitest";
 import { openDatabase } from "../../src/store/db.ts";
 import { MIGRATIONS } from "../../src/store/schema.ts";
+import { deriveQuestName, questSlug } from "../../src/core/quest-name.ts";
 
 it("scopes each quest-owned table to a non-null quest id", async () => {
   const { bb, harness } = createFakePluginHost();
@@ -47,6 +48,29 @@ it("backfills names and slugs without changing existing quest titles", async () 
     db.prepare("UPDATE quests SET name = 'Custom name', short_name = 'custom-name'").run();
     openDatabase(bb.storage);
     expect(saved.get()).toEqual({ title, name: "Custom name", slug: "custom-name" });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("keeps ownership only for drafts Tavern opened before the receipt fix", async () => {
+  const { bb, harness } = createFakePluginHost();
+  try {
+    const db = bb.storage.database();
+    db.function("tavern_derive_quest_name", deriveQuestName);
+    db.function("tavern_quest_slug", questSlug);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, 38)]);
+    const id = "qst_fixture";
+    db.prepare("INSERT INTO quests (quest_id, kind, title, short_name, mandate, state) VALUES (?, 'quest', 'Fixture', 'fixture', 'Test', 'open')").run(id);
+    const put = db.prepare("INSERT INTO work_items (quest_id, id, title, track, kind, forge, url, own, updated_at) VALUES (?, ?, 'Change', 'A', 'pr', 'github', ?, 1, 0)");
+    const url = (n: number) => `https://github.com/example/app/pull/${n}`;
+    put.run(id, "W1", url(1));
+    put.run(id, "W2", url(2));
+    const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 0, 'work-registered', ?)");
+    history.run(id, JSON.stringify({ id: "W1", forge: "github", url: url(1), own: true, source: "forge-verification" }));
+    history.run(id, JSON.stringify({ id: "W2", forge: "github", url: url(2), own: true, source: "tavern-open" }));
+    openDatabase(bb.storage);
+    expect(db.prepare("SELECT own FROM work_items ORDER BY id").pluck().all()).toEqual([0, 1]);
   } finally {
     await harness.lifecycle.dispose();
   }

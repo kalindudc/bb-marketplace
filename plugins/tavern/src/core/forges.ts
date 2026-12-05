@@ -1,7 +1,7 @@
 import { escapeRegex, profilesSchema, recipePrefixes, recipeSlot, writeCapabilities, type CommandForge, type WriteCapability } from "./forge-profile.ts";
 export type { WriteCapability } from "./forge-profile.ts";
 import { flagsMatch, option, positionals } from "./argv.ts";
-import { githubBase, githubDefault, githubDeploys, githubFind, githubMerge, githubRefs, githubSend, githubShape, githubState, githubWatch } from "./forge-github.ts";
+import { githubBase, githubDefault, githubDraft, githubDeploys, githubFind, githubMerge, githubRefs, githubSend, githubShape, githubState, githubWatch } from "./forge-github.ts";
 import { gitlab } from "./forge-gitlab.ts";
 import { forgeChange, type FindChange, type ForgeDeploy, type ForgeEvent, type ForgePage, type WatchedChange, type WatchedCommit } from "./forge-events.ts";
 
@@ -59,13 +59,13 @@ const builtinGithub: ForgeAdapter = {
   classify(args) {
     const merge = githubMerge(args);
     if (merge) return merge;
-    const [group, verb] = positionals(args, ["--hostname", "-h"]);
+    const [group, verb] = positionals(args, ["--hostname", "-h", "-R", "--repo"]);
     if (group === "auth" && (verb === "token" || verb === "status" && args.some(arg => /^(?:--show-token(?:=true)?|-t)$/.test(arg)))) {
       return { kind: "credential", target: option(args, "--hostname") ?? "GitHub authentication token" };
     }
     const send = githubSend(args);
     if (send) return { kind: "send", target: send };
-    if (args[0] === "pr" && args[1] === "create" && args.includes("--draft")) return { kind: "draft", target: "draft pull request" };
+    if (group === "pr" && verb === "create" && githubDraft(args)) return { kind: "draft", target: "draft pull request" };
   },
   consentShape: githubShape, prBase: githubBase, defaultBranch: githubDefault, state: githubState,
   openDraft(run, q) {
@@ -85,9 +85,11 @@ export function renderForgeRecipe(adapter: ForgeAdapter, capability: WriteCapabi
     ...input, change: ref.change, host: ref.host, repository: ref.path, repositoryUrl: ref.url,
     project: encodeURIComponent(ref.path), number: ref.selector,
   };
-  return recipe.argv.map(arg => arg.replace(command ? recipeSlot : /\{(\w+)\}/g, (_, name: string) => {
+  const endOfFlags = recipe.argv.indexOf("--");
+  return recipe.argv.map((arg, index) => arg.replace(command ? recipeSlot : /\{(\w+)\}/g, (_, name: string) => {
     const value = values[name];
-    if (!value || value.includes("\0") || value.startsWith("-") && name !== "body" ||
+    const positionalBody = command && arg === "{body}" && (endOfFlags < 0 || index < endOfFlags);
+    if (!value || value.includes("\0") || value.startsWith("-") && (name !== "body" || positionalBody) ||
       ["thread", "comment"].includes(name) && !/^[\w.+=:-]+$/.test(value) ||
       name === "reviewer" && !/^@?[\w.-]+(?:\/[\w.-]+)?$/.test(value)) throw new Error(`Invalid or missing forge recipe slot: ${name}.`);
     return !command && adapter.kind === "gitlab" && name === "thread" ? encodeURIComponent(value) : value;
@@ -104,7 +106,17 @@ export function probe(run: RunForge, cwd: string, program: string, knownHosts: I
     hosts: [...hosts].map(host => ({ host, authed: authenticated.has(host) ? true : "unknown" })) };
 }
 
-export function prefixLength(args: readonly string[], prefixes?: readonly string[]): number {
+function positionalsBeforeVerb(args: readonly string[], valueFlags: readonly string[]) {
+  let index = 0;
+  while (args[index]?.startsWith("-")) {
+    const flag = args[index++];
+    if (flag === "--") break;
+    if (valueFlags.includes(flag)) index++;
+  }
+  return args.slice(index);
+}
+
+function prefixLength(args: readonly string[], prefixes?: readonly string[]): number {
   return Math.max(0, ...(prefixes ?? []).map(prefix => {
     const words = prefix.split(" ");
     return words.every((word, index) => args[index] === word) ? words.length : 0;
@@ -122,17 +134,10 @@ function commandAdapter(profile: CommandForge): ForgeAdapter {
     : { path: profile.refPath ?? "/changes/", separator: "#", nouns: profile.changeNouns ?? ["change"], defaultHost };
   const repositoryFlags = profile.repositoryFlags ?? (like ? ["-R", "--repo"] : []);
   const bodyFlags = profile.bodyFlags ?? (like ? ["-b", "--body"] : []);
-  const leadingFlags = [...repositoryFlags, ...(like ? ["--host"] : [])];
-  const split = (args: readonly string[]) => {
-    let count = 0;
-    while (args[count]?.startsWith("-")) {
-      const arg = args[count];
-      if (leadingFlags.includes(arg)) count += 2;
-      else if (leadingFlags.some(flag => arg.startsWith(flag + "="))) count++;
-      else break;
-    }
-    return args.slice(count);
-  };
+  const globals = [...new Set([...repositoryFlags, "-R", "--repo", ...(like ? ["--host"] : [])])];
+  const split = (args: readonly string[]) => positionalsBeforeVerb(args, globals);
+  const stripGlobals = (args: readonly string[]) => args.flatMap((arg, i) =>
+    globals.includes(arg.split("=")[0]) || globals.includes(args[i - 1]) ? [] : [arg]);
   const details = (original: readonly string[], args: readonly string[], length: number) => {
     const tail = args.slice(length), repository = option(original, ...repositoryFlags);
     const selector = positionals(tail, [...repositoryFlags, ...bodyFlags, "-F", "--body-file", "-t", "--title"])[0] ?? "current change";
@@ -148,23 +153,32 @@ function commandAdapter(profile: CommandForge): ForgeAdapter {
     capabilities: [...(profile.events ? ["watch" as const] : []), ...(profile.deploys ? ["deploys" as const] : []), ...recipes.map(r => r.capability)],
     classify(original) {
       const args = split(original);
-      const merge = prefixLength(args, merges), send = prefixLength(args, sends);
+      const mergeArgs = stripGlobals(args);
+      const directMerge = prefixLength(args, merges);
+      const merge = directMerge || prefixLength(mergeArgs, merges), send = prefixLength(args, sends);
       const draft = prefixLength(args, profile.drafts), token = prefixLength(args, profile.tokens);
+      const prefixes = [...merges, ...sends, ...(profile.drafts ?? []), ...(profile.tokens ?? []), ...(profile.comments ?? [])];
+      const dynamic = args[0]?.includes("\0") || prefixes.some(prefix => {
+        const words = prefix.split(" ");
+        return words.some((_, i) => args[i]?.includes("\0") && words.slice(0, i).every((word, j) => args[j] === word));
+      });
+      if (dynamic) return { kind: "merge", target: `${profile.id} (unresolved verb)` };
       if (token) return { kind: "credential", target: `${profile.id} authentication token` };
       const commenting = comment(args);
       const body = commenting ? option(args, ...bodyFlags)?.trim() : undefined;
       const opaqueBody = commenting && like && option(args, "-F", "--body-file") !== undefined;
       if (merge || (body && profile.mergeComments?.includes(body)) || opaqueBody && profile.mergeComments?.length) {
-        return { kind: "merge", ...details(original, args, merge || commenting), forceHold: true };
+        return { kind: "merge", ...details(original, merge && !directMerge ? mergeArgs : args, merge || commenting), forceHold: true };
       }
       const publish = draft && args.slice(draft, args.includes("--") ? args.indexOf("--") : undefined)
         .some(arg => profile.draftToSend?.includes(arg.split("=")[0]));
       if (send || publish) return { kind: "send", ...details(original, args, send || draft) };
       if (draft) return { kind: "draft", target: `${profile.id} draft change` };
     },
-    consentShape(args) {
-      const effect = this.classify(args);
+    consentShape(original) {
+      const effect = this.classify(original);
       if (!effect || !["merge", "send"].includes(effect.kind)) return;
+      const args = split(original);
       if (!effect.repository && !effect.selector?.startsWith("https://")) return;
       if (like) {
         const shape = githubShape(args);

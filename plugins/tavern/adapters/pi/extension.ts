@@ -7,7 +7,7 @@ import type { ToolInput } from "../../src/core/act.ts";
 import { forgeAdapters } from "../../src/core/forges.ts";
 import { ownReview } from "../../src/core/own-review.ts";
 import { literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
-import { claimGrant, grantDirectory, guardPaused, recordGuardCall } from "../../src/guard/grants-file.ts";
+import { claimGrant, grantDirectory, guardPaused, recordGuardCall, type GuardRecord } from "../../src/guard/grants-file.ts";
 import { readGuardPolicy } from "../../src/guard/policy-file.ts";
 import { guardLimits, positiveInteger } from "../../src/guard/limits.ts";
 import { protectedPath } from "../../src/guard/protected-path.ts";
@@ -86,7 +86,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       }
     });
   }
-  const drafts = new Map<string, string[]>();
+  const drafts = new Map<string, { argv: string[]; record: GuardRecord; limit: number }>();
   async function workReceipt(argv: string[], draftUrl?: string, timeout = guardLimits.prLookupTimeoutMs) {
     if (!token || !env.BB_SERVER_URL || !env.BB_THREAD_ID) return false;
     try {
@@ -99,11 +99,14 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     } catch { return false; }
   }
   if (token) pi.on("tool_result", async ({ toolCallId, isError, content }) => {
-    const argv = drafts.get(toolCallId);
+    const draft = drafts.get(toolCallId);
     drafts.delete(toolCallId);
-    if (!argv || isError) return;
+    if (!draft || isError) return;
     const urls = new Set(content.flatMap(part => part.type === "text" ? part.text?.match(/https:\/\/[^\s<>"']+/g) ?? [] : []));
-    if (urls.size === 1) await workReceipt(argv, [...urls][0]);
+    if (urls.size !== 1) return;
+    const [draftUrl] = urls;
+    recordGuardCall(dir, { ...draft.record, draftUrl }, draft.limit);
+    await workReceipt(draft.argv, draftUrl);
   });
   pi.on("tool_call", ({ toolName, input, toolCallId }, { cwd }) => {
     const threadId = env.BB_THREAD_ID;
@@ -142,7 +145,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     const adapters = argv ? forgeAdapters(policy.profiles) : [];
     if (match.kind === "recorded") {
       if (toolCallId && argv && adapters.some(a => a.enabled && a.program === argv[0] && a.classify(argv.slice(1))?.kind === "draft")) {
-        drafts.set(toolCallId, argv);
+        drafts.set(toolCallId, { argv, record: { ...record, decision: "recorded" }, limit });
       }
       recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
       return;

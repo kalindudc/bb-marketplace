@@ -13,7 +13,7 @@ const scratch = await requireScratch({ sandboxed: true });
 const { bb, root, labDataDir } = scratch;
 await assertLabAbsent(scratch);
 const bin = join(root, "bin"), lab = stageLab(root);
-const wire = join(root, "forge-state.json"), log = join(root, "forge-calls.jsonl");
+const wire = join(root, "forge-state.json"), log = join(root, "forge-calls.jsonl"), created = join(root, "draft-at.txt");
 const extensions = join(root, "home/.pi/agent/extensions");
 const { cwd } = scratchRepo(root);
 const git = (args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -51,8 +51,12 @@ writeFileSync(join(bin, "gh"), "#!/usr/bin/env node\n" + [
   'const login = "fixture-writer";',
   'const branch = () => cp.execFileSync("git", ["symbolic-ref", "--short", "HEAD"], {encoding:"utf8"}).trim();',
   'let result;',
-  'if (group === "pr" && action === "view") result = { ...row, isCrossRepository: false, author: { login }, headRefName: branch() };',
-  'if (group === "pr" && action === "list") result = [{ url: row.url, headRefName: branch(), isCrossRepository: false }];',
+  'const draft = ' + JSON.stringify(created) + ';',
+  'if (group === "pr" && action === "create" && args.includes("--draft")) {',
+  '  fs.writeFileSync(draft, new Date().toISOString(), { flag: "wx" }); console.log(row.url); process.exit(0);',
+  '}',
+  'if (group === "pr" && action === "view") result = { ...row, isCrossRepository: false, author: { login }, headRefName: branch(), createdAt: fs.readFileSync(draft, "utf8") };',
+  'if (group === "pr" && action === "list") result = fs.existsSync(draft) ? [{ url: row.url, headRefName: branch(), isCrossRepository: false }] : [];',
   'if (command === "api --hostname github.com user") result = { login };',
   'if (command.includes("pulls/comments/123") && !command.includes("POST")) result = { pull_request_url: "https://api.github.com/repos/team/app/pulls/1" };',
   'if (command.includes("query=query($thread:ID!)")) result = { data: { node: { pullRequest: { url: row.url } } } };',
@@ -103,8 +107,8 @@ try {
     { id: "W2", title: "Next PR", track: "next", dependsOn: ["W1"] },
   ] });
   await until("planned work", () => db.prepare("SELECT id FROM work_items WHERE id = 'W2'").get());
-  await action(keeper, "work", { action: "register", id: "W1", forge: "github", url });
-  await until("verified PR registration", () => db.prepare("SELECT own FROM work_items WHERE id = 'W1'").get()?.own);
+  await action(worker, "bash", { command: "gh pr create --draft" });
+  await until("verified draft receipt", () => db.prepare("SELECT own FROM work_items WHERE id = 'W1'").get()?.own);
   const receipt = () => readGuardRecords(grantDirectory(labDataDir, worker));
   await action(worker, "bash", { command: "gh pr merge --auto " + url });
   const held = (await until("merge guarded", receipt, rows => rows.some(row => row.decision === "held"))).find(row => row.decision === "held")!;

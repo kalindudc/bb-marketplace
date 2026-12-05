@@ -1,5 +1,5 @@
-import { flagsMatch, option, positionals } from "./argv.ts";
-import { githubApiMethod, githubApiPath } from "./forge-github.ts";
+import { booleanFlag, flagsMatch, option, positionals } from "./argv.ts";
+import { githubApiField, githubApiMethod, githubApiPath, graphqlEffect } from "./forge-github.ts";
 import { probe, targetOf, type ForgeAdapter, type ForgeLookup, type RunForgeAsync } from "./forges.ts";
 import { checkState, deployState, forgeDigest, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
 import { byRepository, eventsFor, foundChange } from "./forge-observations.ts";
@@ -36,7 +36,18 @@ export const gitlab: ForgeAdapter = {
     }
     if (group === "api") {
       const api = args.slice(args.indexOf("api") + 1);
-      if (!["POST", "PUT", "PATCH"].includes(githubApiMethod(api))) return;
+      const endpoint = githubApiPath(api) ?? "";
+      if (/^\/?graphql(?:\?|$)/.test(endpoint)) return graphqlEffect(api, "GitLab GraphQL");
+      const method = githubApiMethod(api);
+      const write = /(?:^|\/)projects\/([^/]+)\/repository\/(commits(?:\/[^/?]+\/(?:cherry_pick|revert))?|files\/[^?]+|branches(?:\/[^?]+)?)(?:\?|$)/.exec(endpoint);
+      if (write && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+        let repository = write[1];
+        try { repository = decodeURIComponent(repository); } catch { /* the target remains opaque */ }
+        const ref = githubApiField(api, "branch");
+        const destination = ref && !/[\0$`{}]/.test(ref) ? ref.replace(/^refs\/heads\//, "") : undefined;
+        return { kind: "merge", target: `${repository}:${destination ?? write[2]}`, repository, destination };
+      }
+      if (!["POST", "PUT", "PATCH"].includes(method)) return;
       const route = /(?:^|\/)projects\/([^/]+)\/(merge_requests|issues)\/(\d+)\/(merge|notes|discussions|approve|unapprove)(?:\/|\?|$)/.exec(githubApiPath(api) ?? "");
       if (route) {
         let repository = route[1];
@@ -64,7 +75,10 @@ export const gitlab: ForgeAdapter = {
         || ["update", "create"].includes(verb) && (args.some(arg => arg === "--ready" || verb === "update" && arg === "-r")
           || option(tail, "--reviewer", "--reviewers") !== undefined))
       || group === "issue" && ["note", "comment"].includes(verb)) return { kind: "send", target };
-    if (group === "mr" && verb === "create" && args.some(arg => /^--(?:draft|wip)(?:=true)?$/.test(arg))) return { kind: "draft", target: "draft merge request" };
+    if (group === "mr" && verb === "create") return booleanFlag(args, ["--draft", "--wip"],
+      [...repoFlags, "--hostname", "--title", "-t", "--description", "-d", "--source-branch", "-s", "--target-branch", "-b",
+        "--label", "-l", "--assignee", "-a", "--reviewer", "--reviewers", "--milestone", "--target-project", "--template"])
+      ? { kind: "draft", target: "draft merge request" } : { kind: "send", target };
   },
   capabilities: ["watch", "reply", "resolve", "rereview", "merge", "deploys"],
   recipes: [

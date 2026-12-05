@@ -447,4 +447,10 @@ export const MIGRATIONS = [
     seen_through INTEGER NOT NULL DEFAULT 0,
     noted_through INTEGER NOT NULL DEFAULT 0
   );`,
+  `UPDATE work_items AS item SET own = 0 WHERE own = 1 AND NOT EXISTS (
+    SELECT 1 FROM history WHERE quest_id = item.quest_id AND kind = 'work-registered'
+      AND json_extract(detail, '$.id') = item.id AND json_extract(detail, '$.url') = item.url
+      AND json_extract(detail, '$.forge') = item.forge AND json_extract(detail, '$.own') = 1
+      AND json_extract(detail, '$.source') = 'tavern-open'
+  );`,
 ] as const;

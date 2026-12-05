@@ -111,7 +111,7 @@ export function registerTavern(
     bb.rpc.experimental_invalidate([journalTag(threadId)]);
     if (resolveThreadIdentity(db, threadId)) invalidateSurfaces();
   });
-  const work = createWork(bb, db, journal, forges, settings.read);
+  const work = createWork(bb, db, journal, forges, settings.read, dataDir);
   registerWorkGuardRpc(bb, work, standingAccess);
   const standing = liveStanding(db, journal, identity, dataDir);
   const workerStanding = standingForWorkerWake(bb, db, standing);

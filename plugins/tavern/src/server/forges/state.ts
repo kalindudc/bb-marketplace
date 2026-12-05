@@ -254,11 +254,11 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     const parse = (raw?: string): any => raw && JSON.parse(raw);
     if (adapter.kind === "github") {
       const [pr, user] = await Promise.all([
-        run("gh", cwd, ["pr", "view", change, "--json", "url,author,headRefName,headRefOid,isCrossRepository"]),
+        run("gh", cwd, ["pr", "view", change, "--json", "url,author,headRefName,headRefOid,isCrossRepository,createdAt"]),
         run("gh", cwd, ["api", "--hostname", repo.host, "user"]),
       ]).then(values => values.map(parse));
       if (pr?.url === change && pr?.isCrossRepository === false && typeof user?.login === "string" &&
-          !pr.author?.is_bot && pr.author?.login === user.login && pr.headRefName === head) return pr.headRefOid as string | undefined;
+          !pr.author?.is_bot && pr.author?.login === user.login && pr.headRefName === head) return { head: pr.headRefOid, createdAt: pr.createdAt };
     }
     if (adapter.kind === "gitlab") {
       const [mr, user] = await Promise.all([
@@ -267,13 +267,13 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       ]).then(values => values.map(parse));
       if (mr?.web_url === change && typeof user?.id === "number" && !user.bot && mr.author?.id === user.id &&
           mr.source_branch === head && Number.isSafeInteger(mr.source_project_id) &&
-          mr.source_project_id === mr.target_project_id) return (mr.sha ?? mr.diff_refs?.head_sha) as string | undefined;
+          mr.source_project_id === mr.target_project_id) return { head: mr.sha ?? mr.diff_refs?.head_sha, createdAt: mr.created_at };
     }
     if (adapter.profile?.state) {
       const output = await runPinned(adapter, "state", settings, cwd, { URL: change, PR_NUMBER: repo.selector, OPERATION: "ownership" });
       const row = parse(output.trim());
       if (row?.url === change && row.repository === repository && row.branch === head &&
-          typeof row.viewer === "string" && row.viewer && row.author === row.viewer) return row.head as string | undefined;
+          typeof row.viewer === "string" && row.viewer && row.author === row.viewer) return { head: row.head, createdAt: row.createdAt };
     }
   }
 

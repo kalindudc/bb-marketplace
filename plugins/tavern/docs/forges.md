@@ -44,7 +44,7 @@ merge = "change merge {change}"
 queue = "change queue {change}"
 ```
 
-Recipes substitute `{change}` (a qualified change URL), `{thread}`, `{comment}`, `{reviewer}` and `{body}` as argv values, not shell code. Tavern adds each recipe's literal command prefix to the corresponding guard rules. Advertising a recipe never authorizes it or makes Tavern execute it automatically.
+Recipes substitute `{change}` (a qualified change URL), `{thread}`, `{comment}`, `{reviewer}` and `{body}` as argv values, not shell code. Tavern adds each recipe's literal command prefix to the corresponding guard rules. For a body that might start with a dash, use `--body={body}` or put the body after `--`. Advertising a recipe never authorizes it or makes Tavern execute it automatically.
 
 ## Other send tools
 

@@ -1,4 +1,4 @@
-import { flagsMatch, option, positionals } from "./argv.ts";
+import { booleanFlag, flagsMatch, option, positionals } from "./argv.ts";
 import type { ForgeAdapter, ForgeEffect, ForgeLookup, ForgeShape, ForgeState, RunForge, RunForgeAsync } from "./forges.ts";
 import { checkState, deployState, forgeDigest, forgeRepository, forgeTime, normalizeDeploy, snapshot, type ForgeDeploy, type ForgeEvent } from "./forge-events.ts";
 import { byRepository, eventsFor, foundChange } from "./forge-observations.ts";
@@ -26,6 +26,20 @@ export function githubApiField(args: readonly string[], name: string): string | 
     }
   }
   return value;
+}
+
+export function graphqlEffect(args: readonly string[], target: string): ForgeEffect | undefined {
+  const query = githubApiField(args, "query");
+  if (!query?.trim() || query.startsWith("@") || query.includes("\0")) return { kind: "merge", target };
+  if (!/\bmutation\b/.test(query)) return;
+  const merges = /\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|createCommitOnBranch|updateRef|updateRefs|mergeRequestAccept)\b/;
+  return { kind: merges.test(query) ? "merge" : "send", target };
+}
+
+export function githubDraft(args: readonly string[]) {
+  return booleanFlag(args, ["--draft"], ["-R", "--repo", "--hostname", "-a", "--assignee", "-B", "--base",
+    "-b", "--body", "-F", "--body-file", "-H", "--head", "-l", "--label", "-m", "--milestone", "-p", "--project",
+    "-r", "--reviewer", "-T", "--template", "-t", "--title"]);
 }
 
 export function githubPrSelector(args: readonly string[], ...extra: string[]): string {
@@ -59,11 +73,15 @@ function decodeRef(ref: string) {
 
 export function githubSend(args: readonly string[]): string | undefined {
   const [group, action] = positionals(args, ["-R", "--repo"]);
+  if (group === "workflow" && action === "run" || group === "release" && action === "create") {
+    return `GitHub ${group} ${action}`;
+  }
   if ((group === "pr" || group === "issue") && (
     action === "comment" && !args.includes("--delete-last")
     || ["close", "reopen"].includes(action) && option(args, "--comment", "-c") !== undefined
     || group === "pr" && (["review", "ready"].includes(action) && !args.includes("--undo")
       || ["edit", "create"].includes(action) && option(args, "--add-reviewer", "--reviewer", "-r") !== undefined)
+    || action === "create" && (group === "issue" || !githubDraft(args))
   )) {
     const subargs = args.slice(args.indexOf(action) + 1);
     const valueFlags = ["close", "reopen"].includes(action) ? ["-c", "--comment"] : [];
@@ -71,15 +89,19 @@ export function githubSend(args: readonly string[]): string | undefined {
   }
   if (group === "api") {
     const apiArgs = args.slice(args.indexOf("api") + 1);
-    if (!["POST", "PATCH", "PUT"].includes(githubApiMethod(apiArgs))) return;
     const endpoint = githubApiPath(apiArgs);
+    if (endpoint?.replace(/^\//, "").split("?")[0] === "graphql") {
+      return graphqlEffect(apiArgs, "GitHub GraphQL")?.kind === "send" ? "GitHub GraphQL" : undefined;
+    }
+    if (!["POST", "PATCH", "PUT"].includes(githubApiMethod(apiArgs))) return;
+    const dispatch = /^\/?repos\/([^/]+\/[^/]+)\/(?:dispatches|actions\/workflows\/[^/]+\/dispatches)(?:\?|$)/.exec(endpoint ?? "");
+    if (dispatch) return dispatch[1];
     const reply = /^\/?repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/comments\/\d+\/replies(?:\?|$)/.exec(endpoint ?? "");
     if (reply) return `${reply[1]}#${reply[2]}`;
-    const match = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues\/([^/]+)\/comments|pulls\/([^/]+)\/(?:reviews|comments|requested_reviewers))(?:\/[^/?]+)?(?:\?|$)/.exec(endpoint ?? "");
+    const match = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues\/([^/]+)\/comments|pulls\/([^/]+)\/(?:reviews\/\d+\/events|reviews|comments|requested_reviewers))(?:\/[^/?]+)?(?:\?|$)/.exec(endpoint ?? "");
     if (match) return `${match[1]}#${match[2] ?? match[3]}`;
     const comment = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/comments\/([^/?]+)(?:\?|$)/.exec(endpoint ?? "");
     if (comment) return `${comment[1]} comment ${comment[2]}`;
-    if (endpoint?.replace(/^\//, "") === "graphql" && args.some((arg) => /\bmutation\b[\s\S]*\b(?:addComment|updateIssueComment|addPullRequestReview|submitPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThreadReply|resolveReviewThread|unresolveReviewThread|requestReviews|markPullRequestReadyForReview)\b/.test(arg))) return "GitHub GraphQL";
   }
 
 }
@@ -98,8 +120,9 @@ export function githubMerge(args: readonly string[]): ForgeEffect | undefined {
     return { kind: "merge", target: githubTarget(repo, selector), repository: repo, selector,
       forceHold: args.some((arg) => /^--(?:admin|auto)(?:=true)?$/.test(arg)) };
   }
-  if (endpoint === "graphql" && apiMethod === "POST" && apiArgs.some((arg) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/.test(arg))) {
-    return { kind: "merge", target: "GitHub GraphQL" };
+  if (endpoint === "graphql") {
+    const effect = graphqlEffect(apiArgs, "GitHub GraphQL");
+    return effect?.kind === "merge" ? effect : undefined;
   }
   const route = /^repos\/([^/]+\/[^/]+)\/(.+)$/.exec(endpoint ?? "");
   if (route) {

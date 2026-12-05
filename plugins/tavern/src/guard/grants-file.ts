@@ -24,6 +24,7 @@ export type GuardRecord = {
   threadId: string;
   at: number;
   recordId?: string;
+  draftUrl?: string;
   match: Exclude<MatchResult, { kind: "none" }>;
 } & ({ decision: "held" | "recorded" | "refused"; grantId?: never } | { decision: "granted"; grantId: string });
 

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import guard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
 import { writeGuardPolicy } from "../../src/guard/policy-file.ts";
 import { defaultSettings } from "../../src/core/settings.ts";
@@ -43,6 +43,34 @@ function grant(command = apply, actor = threadId, cwd = root, expiresAt = Date.n
   if (matched.kind === "none") throw new Error("Expected a match");
   return issueGrant(dir, { threadId: actor, digest: matched.act.digest, expiresAt });
 }
+
+it("records the successful draft URL with the pre-call timestamp before notifying bb", async () => {
+  const variable = TAVERN_LAB.guardVariable;
+  let call: ToolCallHook | undefined;
+  let result: ((event: { toolCallId: string; isError: boolean; content: { type: "text"; text: string }[] }) => Promise<void>) | undefined;
+  const url = "https://github.com/team/app/pull/42";
+  const rpc = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    expect(readGuardRecords(dir).at(-1)).toMatchObject({ decision: "recorded", draftUrl: url });
+    return new Response(JSON.stringify({ result: { allowed: true } }));
+  });
+  try {
+    guard({ on(name, callback) {
+      if (name === "tool_call") call = callback as ToolCallHook;
+      if (name === "tool_result") result = callback as typeof result;
+    } }, TAVERN_LAB, { [variable]: dir, [variable + "_STANDING"]: "a".repeat(64),
+      BB_SERVER_URL: "http://127.0.0.1:1", BB_THREAD_ID: threadId });
+    const input = { toolName: "bash", input: { command: "gh pr create --draft" } };
+    const finish = (toolCallId: string, isError: boolean) => result!({ toolCallId, isError, content: [{ type: "text", text: url }] });
+    await call!({ ...input, toolCallId: "failed" }, { cwd: root });
+    await finish("failed", true);
+    expect(readGuardRecords(dir)).toHaveLength(1);
+    await call!({ ...input, toolCallId: "successful" }, { cwd: root });
+    const before = readGuardRecords(dir).at(-1)!;
+    await finish("successful", false);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(readGuardRecords(dir).at(-1)).toMatchObject({ ...before, draftUrl: url });
+  } finally { rpc.mockRestore(); }
+});
 
 it("stops rather than running under missing or corrupted forge rules", () => {
   const file = join(data, "forge-guard.json");

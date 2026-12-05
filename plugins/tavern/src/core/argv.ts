@@ -22,6 +22,16 @@ export function positionals(args: readonly string[], valueFlags: readonly string
   return words;
 }
 
+export function booleanFlag(args: readonly string[], names: readonly string[], valueFlags: readonly string[]): boolean {
+  let enabled = false;
+  for (let i = 0; i < args.length && args[i] !== "--"; i++) {
+    const [flag, value] = args[i].split("=", 2);
+    if (valueFlags.includes(flag) && value === undefined) i++;
+    else if (names.includes(flag)) enabled = value === undefined || value === "true" || value === "1";
+  }
+  return enabled;
+}
+
 export function flagsMatch(args: readonly string[], allowed: readonly string[]): boolean {
   let positional = 0;
   for (let i = 0; i < args.length; i++) {

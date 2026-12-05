@@ -59,6 +59,15 @@ it.each(["events", "deploys"])("fails closed on an invalid %s path", key => {
   expect(adapter?.invalid).toBe(true);
   expect(adapter?.classify(["version"])?.kind).toBe("send");
 });
+it("refuses a leading dash in a command recipe body unless argv has ended option parsing", () => {
+  const input = { change: "https://forge.example/team/app/changes/42", thread: "abc", body: "--flag" };
+  const adapter = forgeAdapters([profile])[2];
+  expect(() => renderForgeRecipe(adapter, "reply", input)).toThrow(/body/);
+  const safe = (reply: string) => forgeAdapters([{ ...profile, recipes: { reply } }])[2];
+  expect(renderForgeRecipe(safe("change reply {change} -- {body}"), "reply", input).at(-1)).toBe("--flag");
+  expect(renderForgeRecipe(safe("change reply {change} --body={body}"), "reply", input).at(-1)).toBe("--body=--flag");
+});
+
 it("holds review-thread mutations, including reopening", () => {
   const gh = forgeAdapters()[0];
   for (const mutation of ["addPullRequestReviewThreadReply", "resolveReviewThread", "unresolveReviewThread"]) {

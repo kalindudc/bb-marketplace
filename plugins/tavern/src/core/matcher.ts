@@ -2,6 +2,7 @@ import { basename, resolve } from "node:path";
 import { exactAct, type ActInvocation, type ExactAct, type ToolInput } from "./act.ts";
 import { option, positionals } from "./argv.ts";
 import { forgeAdapters, type ForgeAdapter, type ForgeLookup, type RunForge } from "./forges.ts";
+import { githubApiMethod, githubApiPath } from "./forge-github.ts";
 import { sendCommand, sendToolTarget, type SendCommands, type SendTools } from "./send-tools.ts";
 
 export type GuardPolicy = { profiles: readonly unknown[]; sendCommands: SendCommands; sendTools: SendTools };
@@ -47,7 +48,13 @@ const help = (args: readonly string[]) => args.slice(0, args.includes("--") ? ar
   .some((arg) => ["--help", "-help", "--version"].includes(arg));
 const quote = (arg: string) => /^[\w./:=-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`;
 
-type Part = { argv: string[]; cwd: string; stdin: string[]; output: string[]; env: Map<string, string> };
+type Part = { argv: string[]; forgeArgv: string[]; cwd: string; stdin: string[]; output: string[]; env: Map<string, string> };
+
+function expandedWord(raw: string) {
+  return [...raw.matchAll(/\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^"'\\]/g)]
+    .some(([chunk]) => !chunk.startsWith("'") && !chunk.startsWith("\\") &&
+      (chunk.startsWith('"') ? /[$`]/.test(chunk.replace(/\\[\s\S]/g, "")) : /[$*?~]/.test(chunk)));
+}
 
 const unquote = (word: string) => word.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
   (_token, single, double, escaped) => single ?? (double === undefined ? escaped : double.replace(/\\([\\"$`])/g, "$1")));
@@ -89,9 +96,13 @@ function wrappedEnv(env: Map<string, string>, prefix: readonly string[]): Map<st
 }
 
 function* shellParts(source: string, cwd: string, inherited = new Map<string, string>()): Generator<Part> {
-  let argv: string[] = [], stdin: string[] = [], output: string[] = [], expansions: string[] = [], redirect: string | undefined;
+  let argv: string[] = [], forgeArgv: string[] = [], stdin: string[] = [], output: string[] = [], expansions: string[] = [], redirect: string | undefined;
   for (const raw of shellTokens(source)) {
     if (/^(?:&&|\|\||[();\n&|`])$/.test(raw)) {
+      if (raw === "`" && argv.length) {
+        argv.push("\0");
+        forgeArgv.push("\0");
+      }
       const env = new Map(inherited);
       let at = 0, partCwd = cwd;
       while (argv[at]) {
@@ -122,7 +133,7 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
       const [exe, ...args] = command;
       const program = basename(exe ?? "");
       if (program === "cd" && args.length === 1 && !/[~$`*]/.test(args[0])) cwd = resolve(partCwd, args[0]);
-      if (command.length || stdin.length || output.length) yield { argv: command, cwd: partCwd, stdin, output, env };
+      if (command.length || stdin.length || output.length) yield { argv: command, forgeArgv: forgeArgv.slice(at), cwd: partCwd, stdin, output, env };
       for (const body of expansions) yield* shellParts(body, partCwd, inherited);
       for (const [i, word] of command.entries()) {
         if (!shells.has(basename(word))) continue;
@@ -134,7 +145,7 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
           if (["-o", "-O", "--rcfile", "--init-file"].includes(command[j])) j++;
         }
       }
-      argv = []; stdin = []; output = []; expansions = []; redirect = undefined;
+      argv = []; forgeArgv = []; stdin = []; output = []; expansions = []; redirect = undefined;
       continue;
     }
     if (/^(?:<|<<<|<<-?|>|>>)$/.test(raw)) { redirect = raw; continue; }
@@ -142,7 +153,10 @@ function* shellParts(source: string, cwd: string, inherited = new Map<string, st
     const word = unquote(raw);
     if (redirect === "<") stdin.push(word);
     if (redirect === ">" || redirect === ">>") output.push(word);
-    if (!redirect) argv.push(word);
+    if (!redirect) {
+      argv.push(word);
+      forgeArgv.push(expandedWord(raw) ? word + "\0" : word);
+    }
     redirect = undefined;
   }
 }
@@ -316,6 +330,15 @@ export function literalForgeArgv(source: string): string[] | undefined {
 }
 
 function forgeEffect(adapter: ForgeAdapter, args: readonly string[], cwd: string, context: MatchContext): Effect | undefined {
+  if (adapter.kind === "github" || adapter.kind === "gitlab") {
+    const [group, verb] = positionals(args, ["-R", "--repo", "--hostname"]);
+    const api = group === "api" ? args.slice(args.indexOf("api") + 1) : [];
+    if (group?.includes("\0") || (group === "api"
+      ? githubApiPath(api)?.includes("\0") || githubApiMethod(api).includes("\0")
+      : ["pr", "mr", "issue", "release", "workflow", "auth"].includes(group) && verb?.includes("\0"))) {
+      return { kind: "merge", target: `${adapter.program} (unresolved verb or endpoint)` };
+    }
+  }
   const result = adapter.classify(args);
   if (!result) return;
   const { kind, target, repository, selector, destination, forceHold } = result;
@@ -409,6 +432,9 @@ export function matchCommand(source: string, context: MatchContext): MatchResult
     if (stdin) add({ kind: "credential", target: stdin });
     for (const [index, word] of part.argv.entries()) {
       const program = basename(word);
+      if (program === "eval" && [...shellTokens(part.argv.slice(index + 1).join(" "))].some(word => programs.has(basename(unquote(word))))) {
+        add({ kind: "merge", target: "forge command through eval" });
+      }
       if (!isGuardedProgram(program, programs, context.policy)) continue;
       const adapter = programs.get(program);
       const argv = part.argv.slice(index), args = argv.slice(1);
@@ -420,10 +446,10 @@ export function matchCommand(source: string, context: MatchContext): MatchResult
         const env = wrappedEnv(part.env, part.argv.slice(0, index));
         add(terraformEffect({ ...part, argv, env }, program, args, context.cwd));
       }
-      else if (adapter?.invalid || !help(args)) {
+      else if (adapter || !help(args)) {
         add(mergeEffect(program, args, part.cwd, read));
         add(credentialEffect(part, program, args, context, forges));
-        if (adapter) add(forgeEffect(adapter, args, part.cwd, read));
+        if (adapter) add(forgeEffect(adapter, part.forgeArgv.slice(index + 1), part.cwd, read));
         const send = sendCommand(program, args, context.policy?.sendCommands, context.policy?.sendTools);
         if (send) add(source === context.ravenReplyCommand && send.kind === "send" ? { ...send, kind: "recorded" } : send);
       }

@@ -16,9 +16,10 @@ const stateFile = join(root, "forge-state.json");
 const extension = join(root, "home/.pi/agent/extensions");
 const { cwd } = scratchRepo(root);
 const git = (...argv: string[]) => execFileSync("git", argv, { cwd, encoding: "utf8" }).trim();
-const first = "https://github.com/team/app/pull/1", second = "https://github.com/team/app/pull/2";
+const first = "https://github.com/team/app/pull/1", second = "https://github.com/team/app/pull/2",
+  draft = "https://github.com/team/app/pull/4";
 git("remote", "set-url", "origin", "https://github.com/team/app");
-const callsFile = join(root, "forge-calls.jsonl");
+const callsFile = join(root, "forge-calls.jsonl"), draftFile = join(root, "forge-draft.txt");
 const forgeState = (states: string[], author = "fixture-writer") => writeFileSync(stateFile, JSON.stringify({ states, author }));
 forgeState(["OPEN", "OPEN", "OPEN"]);
 const gh = join(bin, "gh");
@@ -35,12 +36,19 @@ const n = Number(args[2]?.split("/").pop());
 const [group, action] = args;
 let result;
 if (args.join(" ") === "api --hostname github.com user") result = { login: "fixture-writer" };
-if (group === "pr" && action === "list") result = [{ url: url(1), headRefName: branch, isCrossRepository: false }];
-if (group === "pr" && action === "view" && states[n - 1]) result = {
-  state: states[n - 1], isDraft: false, headRefOid: head, url: url(n),
-  isCrossRepository: n !== 1, author: { login: n === 1 ? author : "another-author" }, headRefName: branch,
+if (group === "pr" && action === "create" && args.includes("--draft")) {
+  fs.writeFileSync(${JSON.stringify(draftFile)}, new Date().toISOString(), { flag: "wx" });
+  console.log(url(4));
+  process.exit(0);
+}
+const draft = fs.existsSync(${JSON.stringify(draftFile)});
+if (group === "pr" && action === "list") result = [{ url: url(draft ? 4 : 1), headRefName: branch, isCrossRepository: false }];
+if (group === "pr" && action === "view" && (n === 4 ? draft : states[n - 1])) result = {
+  state: n === 4 ? "OPEN" : states[n - 1], isDraft: n === 4, headRefOid: head, url: url(n),
+  isCrossRepository: n !== 1 && n !== 4, author: { login: n === 4 ? "fixture-writer" : n === 1 ? author : "another-author" },
+  headRefName: branch, createdAt: n === 4 ? fs.readFileSync(${JSON.stringify(draftFile)}, "utf8") : "2025-01-01T00:00:00Z",
 };
-if (group === "pr" && action === "edit" && n === 1 && args[3] === "--add-reviewer") result = "Recorded fixture review request";
+if (group === "pr" && action === "edit" && n === 4 && args[3] === "--add-reviewer") result = "Recorded fixture review request";
 if (result === undefined) throw new Error("Unexpected fake forge action");
 console.log(JSON.stringify(result));
 `, { mode: 0o700, flag: "wx" });
@@ -85,23 +93,28 @@ try {
   await until("unverified registration", () => items()[0]?.url === first && items()[0]?.own === 0);
   forgeState(["OPEN", "OPEN", "OPEN"]);
   await work({ action: "register", id: "W1", forge: "github", url: first });
-  try { await until("verified ownership", () => items()[0]?.own === 1); }
-  catch (error) {
-    console.log("Work rows:", JSON.stringify(items()));
-    console.log("Fake forge requests:", readFileSync(callsFile, "utf8"));
-    console.log(await bb("thread", "messages", threadId, "--json"));
-    throw error;
-  }
+  await idle();
+  assert.equal(items()[0]?.own, 0, "Explicit registration is tracking only, even for the authenticated author.");
   await work({ action: "register", id: "W2", forge: "github", url: second });
   await until("external PR registered for tracking only", () => items()[1]?.url === second && items()[1]?.own === 0);
   await work({ action: "register", id: "W3", forge: "github", url: "https://github.com/team/app/pull/3" });
   await until("all PRs registered", () => items().every(row => !!row.url));
   const receipts = () => readGuardRecords(grantDirectory(labDataDir, threadId));
   await send("bash", { command: `gh pr edit ${first} --add-reviewer fixture-reviewer` });
-  await until("own PR review request recorded", () => receipts().some(row => row.decision === "recorded" && row.match.target === first));
+  await until("explicitly registered PR review request held", () => receipts().some(row => row.decision === "held" && row.match.target === first));
   await send("bash", { command: `gh pr edit ${second} --add-reviewer fixture-reviewer` });
   await until("other PR review request held", () => receipts().some(row => row.decision === "held" && row.match.target === second));
-  console.log("Three PRs on two tracks; the verified own PR review request was recorded, and the unrelated PR was held.");
+  await send("bash", { command: "gh pr create --draft" });
+  try { await until("verified receipt ownership", () => items().some(row => row.url === draft && row.own === 1)); }
+  catch (error) {
+    console.log("Work rows:", JSON.stringify(items()));
+    console.log("Fake forge requests:", readFileSync(callsFile, "utf8"));
+    console.log(await bb("thread", "messages", threadId, "--json"));
+    throw error;
+  }
+  await send("bash", { command: `gh pr edit ${draft} --add-reviewer fixture-reviewer` });
+  await until("own draft review request recorded", () => receipts().some(row => row.decision === "recorded" && row.match.target === draft));
+  console.log("Same-author and unrelated registrations held; a new draft with a matching guard receipt recorded its review request.");
   forgeState(["MERGED", "OPEN", "OPEN"]);
   await work({ action: "refresh", id: "W1" });
   await until("first merge recorded", () => items()[0]?.state === "merged");

@@ -5,6 +5,8 @@ import { forgeAdapters, renderForgeRecipe } from "../core/forges.ts";
 import { alwaysAskKinds } from "../core/held-acts.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { ownReview } from "../core/own-review.ts";
+import { literalForgeArgv } from "../core/matcher.ts";
+import { grantDirectory, readGuardRecords } from "../guard/grants-file.ts";
 import type { Settings } from "../core/settings.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
@@ -25,7 +27,7 @@ export type WorkDraft = {
 };
 
 export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
-  forges: ReturnType<typeof createForgeService>, settings: () => Readonly<Settings>, now = Date.now) {
+  forges: ReturnType<typeof createForgeService>, settings: () => Readonly<Settings>, dataDir: string, now = Date.now) {
   function active(threadId: ThreadId, questId: QuestId) {
     const actor = resolveThreadIdentity(db, threadId);
     return actor?.questId === questId && actor.job !== "descendant" &&
@@ -110,15 +112,8 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     return { repository: forgeRepository(path, "").url, branch, sha: sha.toLowerCase() };
   }
 
-  async function verify(forge: string, url: string, cwd: string, signal?: AbortSignal) {
-    const { repository, branch, sha } = await headOf(cwd, signal);
-    const adapter = forges.adapterFor(forge, settings());
-    if (forgeChange(url, adapter.refs.path).url !== repository) return false;
-    const remote = await forges.ownership(forge, cwd, url, branch, settings);
-    return typeof remote === "string" && remote.toLowerCase() === sha;
-  }
-
-  async function register(questId: QuestId, threadId: ThreadId, draft: WorkDraft, signal?: AbortSignal, opened = false) {
+  async function register(questId: QuestId, threadId: ThreadId, draft: WorkDraft, signal?: AbortSignal,
+    proof?: "tavern-open" | "guarded-draft") {
     const item = metadata(questId, draft);
     const old = readWork(db, questId, item.id);
     if (old?.kind && old.kind !== "pr") throw new Error("A PR cannot replace a deploy or rollback item.");
@@ -134,11 +129,6 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     if (old?.url && old.url !== change) throw new Error("This work item already tracks another change.");
     const cwd = await checkout(actor, signal);
     const info = await forges.state(forge, { cwd, selector: change }, settings, signal);
-    const verified = opened || await verify(forge, change, cwd, signal).catch(error => {
-      if (signal?.aborted) throw error;
-      bb.log.warn("Tavern could not establish PR ownership; it will be tracked without the own-PR exception.");
-      return false;
-    });
     const state = info.state === "open" ? "in-review" : info.state;
     return db.transaction(() => {
       if (!active(threadId, questId) || !active(actor, questId)) throw new Error("The Keeper or work owner changed.");
@@ -146,7 +136,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
       if (current?.own) return current;
       const id = current?.id ?? item.id;
       const otherOwn = db.prepare("SELECT 1 FROM work_items WHERE url = ? AND own = 1").get(change);
-      const own = verified && !otherOwn ? 1 : 0;
+      const own = proof && !otherOwn ? 1 : 0;
       const prior = readWork(db, questId, id);
       if (prior && (prior.kind !== "pr" || prior.url && prior.url !== change)) throw new Error("This work item already tracks another target.");
       if (!prior && (!item.track || !item.title)) throw new Error("Set a title and track when registering a new item.");
@@ -158,7 +148,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
         .run(forge, change, cwd, own, now(), questId, id);
       if (item.dependsOn) setDependencies(db, questId, id, item.dependsOn);
       applyWorkFact(db, questId, id, state, now(), settings().trackUnblockWakes);
-      audit(questId, "work-registered", { id, forge, url: change, own: !!own, source: opened ? "tavern-open" : "forge-verification" });
+      audit(questId, "work-registered", { id, forge, url: change, own: !!own, source: proof ?? "tracking" });
       return readWork(db, questId, id)!;
     }).immediate();
   }
@@ -179,7 +169,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     if (forgeChange(url, forges.adapterFor(forge, settings()).refs.path).url !== head.repository) {
       throw new Error("The forge returned a draft in a different repository.");
     }
-    return register(questId, threadId, { id, forge, url }, signal, true);
+    return register(questId, threadId, { id, forge, url }, signal, "tavern-open");
   }
 
   async function refresh(questId: QuestId, id: string, signal?: AbortSignal) {
@@ -219,10 +209,8 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     if (!review) return false;
     const url = ("url" in review && !review.comment) ? review.url
       : await forges.reviewTarget(review, await checkout(threadId), settings);
-    if (!url || alwaysAskKinds(settings().alwaysAsk).includes("send") || deliveryHeld(db, actor.questId) ||
-        !owns(actor.questId, threadId, review.forge, url)) return false;
-    audit(actor.questId, "work-review-recorded", { url, forge: review.forge, threadId });
-    return true;
+    return !!url && !alwaysAskKinds(settings().alwaysAsk).includes("send") && !deliveryHeld(db, actor.questId) &&
+      owns(actor.questId, threadId, review.forge, url);
   }
 
   async function registerDraftReceipt(threadId: ThreadId, argv: string[], url: string) {
@@ -233,8 +221,20 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     if (!adapter) return false;
     const { questId } = actor;
     const cwd = await checkout(threadId);
-    const change = forgeChange(url, adapter.refs.path).change;
-    if (!await verify(adapter.id, change, cwd)) return false;
+    const { change, url: repository } = forgeChange(url, adapter.refs.path);
+    const receipt = readGuardRecords(grantDirectory(dataDir, threadId)).reverse().find(row => {
+      const shell = row.match.shell;
+      return row.threadId === threadId && row.decision === "recorded" && row.draftUrl === url &&
+        row.match.kind === "recorded" && shell?.cwd === cwd &&
+        JSON.stringify(literalForgeArgv(shell.source)) === JSON.stringify(argv);
+    });
+    if (!receipt) return false;
+    const head = await headOf(cwd);
+    if (head.repository !== repository) return false;
+    const remote = await forges.ownership(adapter.id, cwd, change, head.branch, settings);
+    const createdAt = typeof remote?.createdAt === "string" ? Date.parse(remote.createdAt) : NaN;
+    if (typeof remote?.head !== "string" || remote.head.toLowerCase() !== head.sha ||
+        !Number.isFinite(createdAt) || !Number.isFinite(receipt.at) || receipt.at >= createdAt) return false;
     const keeper = readSlot(db, questId)!.threadId;
     const owner = actor.job === "keeper" ? null : threadId;
     const prior = readWorkUrl(db, questId, adapter.id, change);
@@ -243,7 +243,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     `).pluck().all(questId, owner);
     const id = prior?.id ?? (planned.length === 1 ? planned[0] : `W-${randomUUID()}`);
     const row = await register(questId, keeper, { id,
-      ...(!readWork(db, questId, id) && { title: "Draft change", track: "Unassigned" }), forge: adapter.id, url: change, owner });
+      ...(!readWork(db, questId, id) && { title: "Draft change", track: "Unassigned" }), forge: adapter.id, url: change, owner }, undefined, "guarded-draft");
     return !!row.own;
   }
 

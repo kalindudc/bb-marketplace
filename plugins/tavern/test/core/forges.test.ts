@@ -75,6 +75,61 @@ describe("forge guard adapters", () => {
     expect(matchToolCall("bash", { command }, context).kind).toBe("none");
   });
 
+  it.each([
+    ["gh api graphql -F query=@/tmp/q.graphql", "merge"],
+    ["gh api graphql --input /tmp/q.json", "merge"],
+    ["gh api graphql -F query=@- <<EOF\nmutation { mergePullRequest(input:{}) { clientMutationId } }\nEOF", "merge"],
+    [`Q='mutation{mergePullRequest}'; gh api graphql -f query="$Q"`, "merge"],
+    [`gh api graphql -f query='query { viewer { login } }'"${"$"}SUFFIX"`, "merge"],
+    ["gh api graphql -f query='mutation { mergeBranch(input:{base:\"main\"}) { clientMutationId } }'", "merge"],
+    ["gh api graphql -f query='mutation { createCommitOnBranch(input:{branchName:\"main\"}) { clientMutationId } }'", "merge"],
+    ["gh api graphql -f query='mutation { enqueuePullRequest(input:{}) { clientMutationId } }'", "merge"],
+    ["glab api graphql -f query='mutation { mergeRequestAccept(input:{}) { clientMutationId } }'", "merge"],
+    ["glab api graphql -F query=@/tmp/q.graphql", "merge"],
+    ["glab api graphql --input -", "merge"],
+    ["glab api graphql -f 'query=query($id: ID!) { node(id: $id) { id } }' -f id=\"$ID\"", "none"],
+    ["glab api -X POST projects/1/repository/commits -f branch=main", "merge"],
+    ["glab api -X PUT projects/1/repository/files/doc -f branch=main", "merge"],
+    ["glab api -X POST projects/1/repository/branches -f branch=main -f ref=development", "merge"],
+    ["glab api -X DELETE projects/1/repository/branches/main", "merge"],
+    ["glab api projects/1/repository/commits", "none"],
+    ["forgecli --verbose land https://forge.example/team/app/changes/1", "merge"],
+    ["forgecli -v change merge 1", "merge"],
+    ["forgecli change --repo team/app merge 1", "merge"],
+    ["forgecli --trace=quiet --project team/app change merge 1", "merge"],
+    ["forgecli -v change view 1", "none"],
+    ["gh api -X POST repos/o/r/pulls/1/reviews/2/events -f event=APPROVE", "send"],
+    ["gh api -X POST repos/o/r/pulls/1/reviews/2/events -f event=COMMENT", "send"],
+    ["gh issue create", "send"],
+    ["gh workflow run deploy.yml -f env=production", "send"],
+    ["gh api -X POST repos/o/r/dispatches -f event_type=deploy", "send"],
+    ["gh release create v1", "send"],
+    ["gh pr create --title Example", "send"],
+    ["gh pr create --draft=false", "send"],
+    ["gh pr create --draft=true", "recorded"],
+    ["gh pr create --draft --draft=false", "send"],
+    ["gh pr create --title --draft", "send"],
+    ["glab mr create", "send"],
+    ["glab mr create --draft --draft=false", "send"],
+    ["glab mr create --description --draft", "send"],
+    ["gh api graphql -f 'query=mutation { addPullRequestReviewThread(input:{}) { clientMutationId } }'", "send"],
+    ["gh api graphql -f 'query=mutation { createIssue(input:{}) { clientMutationId } }'", "send"],
+    ["gh api graphql -f 'query=mutation { closePullRequest(input:{}) { clientMutationId } }'", "send"],
+    ["X=pr; gh $X merge 5", "merge"],
+    ['eval "gh pr merge 5"', "merge"],
+    ['gh $CMD 5', "merge"],
+    ['gh api -X PUT "$P"', "merge"],
+    ['glab api -X POST "$PATH_VALUE"', "merge"],
+    ['gh $(printf pr) merge 5', "merge"],
+    ['gh `printf pr` merge 5', "merge"],
+    ['glab mr "$(printf merge)" 5', "merge"],
+    ['forgecli --trace "$VERB" 1', "merge"],
+    ['forgecli change "$VERB" 1', "merge"],
+  ])("regression: classifies %s as %s", (command, kind) => {
+    const policy = { ...context.policy, profiles: [{ ...profile, recipes: { merge: "land {change}" } }] };
+    expect(matchToolCall("bash", { command }, { ...context, policy, holdForgeMerges: true }).kind).toBe(kind);
+  });
+
   it("reports known forge hosts without asking for any token", () => {
     const [github, , command] = forgeAdapters([profile]);
     const calls: string[] = [];
