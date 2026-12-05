@@ -62,7 +62,7 @@ it("searches actual questions and answers, pages results and keeps counts by dec
   ] });
 });
 
-it("shows no home, then a failed home and waiting, routed, started and set-aside intake", async () => {
+it("shows no home, then an archived home and waiting, routed, started and set-aside intake", async () => {
   const { db, call, questId, addQuest } = fixture();
   expect(await call("home.view", {})).toMatchObject({ standing: null });
   const home = addQuest("home", "home");
@@ -73,7 +73,7 @@ it("shows no home, then a failed home and waiting, routed, started and set-aside
   routeRaven(db, started.id, questId);
   appendHistory(db, { questId, at: 7, kind: "quest-started", detail: { ravenId: started.id, startedBy: "thr_home", threadId: "thr_report" } });
   setRavenAside(db, aside.id, "Duplicate");
-  expect(await call("home.view", {})).toMatchObject({ standing: { quest: { questId: home.questId }, liveness: "Failed" },
+  expect(await call("home.view", {})).toMatchObject({ standing: { quest: { questId: home.questId }, liveness: "Archived", keeperFailed: true },
     intake: [{ id: aside.id, outcome: "Set aside", reason: "Duplicate" }, { id: started.id, outcome: "Started" },
       { id: routed.id, outcome: "Routed" }, { id: waiting.id, outcome: "Waiting" }] });
 });

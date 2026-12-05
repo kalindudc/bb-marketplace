@@ -71,7 +71,7 @@ export function Since({ questId }: { questId?: QuestId }) {
   const mark = experimental_useRpcMutation({ contract: surfacesRpc, method: "since.markRead" });
   return <section className="tv-surface-section tv-since" aria-label="Since you looked"
     id={questId ? undefined : "tv-room-since"} tabIndex={questId ? undefined : -1}>
-    <header className="tv-inline-heading"><h2>Since you looked</h2>
+    <header className="tv-col-head"><h2>Since you looked</h2>
       {data && data.count > 0 && <button type="button" className="btn" disabled={!!error || mark.isPending}
         onClick={() => void mark.mutate({ ...(questId && { questId }), through: data.through }).catch(() => {})}>Mark read</button>}
     </header>

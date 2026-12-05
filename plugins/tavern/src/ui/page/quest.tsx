@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { age } from "../../core/marks.ts";
+import { useEffect, useId, useRef, useState } from "react";
+import { age, STATE_MARK } from "../../core/marks.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { useMinute } from "../surface-clock.ts";
@@ -9,7 +9,7 @@ import { PauseControls } from "./pause.tsx";
 import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
 import { Since } from "./since.tsx";
-import { HeldTag, StateMark, StateWord } from "./sidebar.tsx";
+import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail } from "./trail.tsx";
 
 type Step = QuestView["steps"][number];
@@ -60,6 +60,27 @@ export function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress"
   })}</ul>;
 }
 
+/** The goal under the quest's name: two lines, with "more" when it runs longer. */
+export function QuestGoal({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const goal = useRef<HTMLParagraphElement>(null);
+  const id = useId();
+  useEffect(() => {
+    const node = goal.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const measure = () => setClamped(node.scrollHeight > node.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text]);
+  return <div className="tv-goal">
+    <p ref={goal} id={id} className={open ? "tv-goal-text" : "tv-goal-text tv-goal-clamped"} data-content>{text}</p>
+    {(clamped || open) && <button type="button" className="lnk tv-goal-more" aria-expanded={open} aria-controls={id}
+      onClick={() => setOpen(!open)}>{open ? "less" : "more"}</button>}
+  </div>;
+}
+
 export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
   view: QuestView; ask?: string; unavailable: boolean; ledger?: boolean; ledgerQuery?: string;
 }) {
@@ -74,7 +95,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
   const claimed = view.steps.filter(step => step.status === "done").length;
   const keeper = <KeeperBar standing={view.standing} unavailable={unavailable} now={now} />;
   const asks = <section className="tv-surface-section">
-    <h2>Asks</h2>
+    <h2 className="tv-col-head">Asks</h2>
     {!view.asks.length && <p className="m">No open asks.</p>}
     <AskRows items={view.asks.map(item => ({ kind: "ask", item }))} unavailable={unavailable}
       expanded={opened} focusAsk={byRoute} standings={[view.standing]}
@@ -87,10 +108,10 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
   </>;
   return <>
     <header className="tv-surface-heading tv-quest-goal">
-      <div className="tv-inline-heading">
+      <div className="tv-quest-topline">
       <p className="tv-quest-standing">
-        <span><StateMark state={state} /> <StateWord state={state} />
-          {state === "Blocked" && ` · ${facts.keeperFailed ? "Keeper failed" : facts.blockedSteps ? "Blocked journal step" : "Quiet with steps open"}`}
+        <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord state={state} />
+          {state === "Blocked" && ` · ${blockedReason({ ...facts, liveness: view.standing.liveness })}`}
         </span>
         {facts.paused && state !== "Paused" && state !== "Done" && <span><HeldTag {...facts} /></span>}
         <span>{openAsks} {openAsks === 1 ? "ask" : "asks"}{oldestAt !== null && ` · oldest ${age(oldestAt, now, true)}`}</span>
@@ -98,12 +119,15 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
           <span aria-hidden="true">{verified}✓ {claimed}○ of {view.steps.length} {view.steps.length === 1 ? "step" : "steps"}</span>
           <span className="sr">{verified} seen done, {claimed} Keeper says done, {view.steps.length} total</span>
         </> : "No steps yet"}</span>
+        <span>{view.spend.line}</span>
       </p>
-      <QuestMenu view={view} unavailable={unavailable} />
+      <div className="tv-quest-tools">
+        {!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />}
+        <QuestMenu view={view} unavailable={unavailable} />
       </div>
-      <h1 data-content>{quest.mandate}</h1>
-      <p className="m">{view.spend.line}</p>
-      {!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />}
+      </div>
+      <h1 title={quest.title}>{quest.name}</h1>
+      <QuestGoal text={quest.mandate} />
       {quest.kind === "quest" && <div className="tv-done-when">
         <strong>Done when</strong>
         <DoneWhen {...view} />

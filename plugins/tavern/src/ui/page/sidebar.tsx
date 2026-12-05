@@ -1,11 +1,13 @@
 import { experimental_usePluginId, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import type { MouseEvent, ReactNode } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { askId } from "../../core/ask.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
+import { ClassTile } from "../kit/class-icon.tsx";
+import { Glyph } from "../kit/glyphs.tsx";
 import { useMinute } from "../surface-clock.ts";
 
 export const PANEL_PATH = "tavern";
@@ -64,6 +66,17 @@ export function StateWord({ state }: Pick<SurfaceStanding, "state">) {
   return <strong className={`tv-state-${STATE_MARK[state].color}`}>{state}</strong>;
 }
 
+/** Why a quest with no ask is Blocked. A Keeper whose thread was archived reads as archived, not failed. */
+export function blockedReason(row: Pick<SurfaceStanding, "keeperFailed" | "blockedSteps" | "liveness">) {
+  return row.keeperFailed ? row.liveness === "Archived" ? "Keeper archived" : "Keeper failed"
+    : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open";
+}
+
+function NavCount({ count, unit = "ask" }: { count: number; unit?: string }) {
+  return count > 0 ? <span className="tv-nav-count"><span aria-hidden="true">{count}</span>
+    <span className="sr">{count} {count === 1 ? unit : `${unit}s`}</span></span> : null;
+}
+
 function useQuestList(needs: NeedsView | undefined) {
   const now = useMinute();
   return (needs?.standings ?? []).map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
@@ -73,34 +86,72 @@ function navWording(row: SurfaceStanding, name = row.quest.name) {
   return `${name} · ${row.state}${row.paused && row.state !== "Paused" && row.state !== "Done" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
 }
 
+/** Grows the nav to the spare height of bb's sidebar scroll area, so Settings sits at its bottom; it never adds a scrollbar. */
+function useFillScrollArea(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const nav = ref.current;
+    let area = nav?.parentElement ?? null;
+    while (area && !/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+    if (!nav || !area || typeof ResizeObserver === "undefined") return;
+    const scroller = area;
+    const fit = () => {
+      nav.style.minHeight = "";
+      const top = scroller.getBoundingClientRect().top - scroller.scrollTop;
+      const used = Math.max(0, ...[...scroller.children].map(child => child.getBoundingClientRect().bottom - top));
+      const spare = Math.floor(scroller.clientHeight - used - parseFloat(getComputedStyle(scroller).paddingBottom || "0"));
+      if (spare > 0) nav.style.minHeight = `${nav.offsetHeight + spare}px`;
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(scroller);
+    for (const child of nav.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [ref]);
+}
+
 export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string }) {
+  const nav = useRef<HTMLElement>(null);
+  useFillScrollArea(nav);
   const ordered = useQuestList(needs);
   const current = questRoute(route)?.questId;
   const plugin = experimental_usePluginId();
-  const rows = (entries: SurfaceStanding[]) => <ul>{entries.map(row => <li key={row.quest.questId}>
-    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-quest-link">
+  const held = (row: SurfaceStanding) => row.paused && row.state !== "Paused" && row.state !== "Done";
+  const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
+    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row">
       <StateMark state={row.state} />
-      <span><strong title={row.quest.title}>{row.quest.name}</strong><span className="tv-nav-detail">
-        <StateWord state={row.state} /> <HeldTag {...row} />
-      </span></span>
-      {row.openAsks > 0 && <span className="tv-nav-asks">{row.openAsks} {row.openAsks === 1 ? "ask" : "asks"}</span>}
+      <span className="tv-nav-name" title={row.quest.title}>{row.quest.name}</span>
+      <span className="sr">{row.state}{held(row) ? ", paused" : ""}</span>
+      {held(row) && <span className="tv-held" aria-hidden="true">‖</span>}
+      <NavCount count={row.openAsks} />
     </PageLink>
   </li>)}</ul>;
   const home = ordered.find(row => row.quest.kind === "home");
   const quests = ordered.filter(row => row.quest.kind === "quest");
   const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);
   const done = ordered.filter(row => row.closed && row.quest.kind !== "home");
-  return <nav className="tavern tv-surface-nav" aria-label="Tavern">
-    <PageLink path="" current={pageRoute(route)?.kind === "room"} className="tv-nav-needs">Common room {needs && <span className="tv-count-pill" aria-label={`${needs.count} need you`}>{needs.count}</span>}</PageLink>
-    <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-needs">
-      Home Keeper {home?.paused && <span className="tv-nav-detail"><StateWord {...home} /> <HeldTag {...home} /></span>}
-      {!!home?.openAsks && <span className="tv-nav-asks">{home.openAsks} {home.openAsks === 1 ? "ask" : "asks"}</span>}
+  return <nav ref={nav} className="tavern tv-surface-nav" aria-label="Tavern">
+    <PageLink path="" current={pageRoute(route)?.kind === "room"} className="tv-nav-row tv-nav-top">
+      <Glyph name="hearth" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Common room</span>
+      {needs && <span className="tv-nav-count tv-nav-needs-count"><span aria-hidden="true">{needs.count}</span>
+        <span className="sr">{needs.count} need you</span></span>}
+    </PageLink>
+    <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-row tv-nav-top">
+      <ClassTile job="home-keeper" size={16} />
+      <span className="tv-nav-name">Home Keeper{home && <span className="tv-nav-keeper"> · {home.keeper.name}</span>}</span>
+      {home?.paused && <><span className="sr">{home.state}, paused</span><span className="tv-held" aria-hidden="true">‖</span></>}
+      <NavCount count={home?.openAsks ?? 0} />
     </PageLink>
     <h2>Quests</h2>
     {rows(quests.filter(row => !row.closed))}
     {outposts.length > 0 && <><h2>Outposts</h2>{rows(outposts)}</>}
-    {done.length > 0 && <details><summary>Done ({done.length})</summary>{rows(done)}</details>}
-    <a className="tv-nav-needs" href={settingsPath(plugin)}>Settings</a>
+    {done.length > 0 && <details className="tv-nav-done">
+      <summary className="tv-nav-row"><span className="tv-state tv-state-success" aria-hidden="true">✓</span>
+        <span className="tv-nav-name">Done</span><span className="tv-nav-count">{done.length}</span></summary>
+      {rows(done)}
+    </details>}
+    <a className="tv-nav-row tv-nav-settings" href={settingsPath(plugin)}>
+      <Glyph name="sliders" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Settings</span>
+      <Glyph name="external" size={12} className="tv-nav-icon" />
+    </a>
   </nav>;
 }
 

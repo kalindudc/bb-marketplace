@@ -27,6 +27,11 @@ export function ClassIcon({ job, size = 18, className, mark }: {
   </svg>;
 }
 
+/** A class icon on a square tile, the mock's chip treatment: the theme's foreground as the tile, its background as the ink. */
+export function ClassTile({ job, size = 16 }: { job: ClassName; size?: 16 | 18 | 20 }) {
+  return <span className="tv-tile" aria-hidden="true"><ClassIcon job={job} size={size} /></span>;
+}
+
 export function rowIcon(job: ClassName, mark?: Mark) {
   return `tavern-row-${job}${mark ? `-${mark}` : ""}`;
 }

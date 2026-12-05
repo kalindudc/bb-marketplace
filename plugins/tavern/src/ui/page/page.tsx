@@ -10,6 +10,7 @@ import { GlobalPauseDetail, PauseControls } from "./pause.tsx";
 import { QuestSpace } from "./quest.tsx";
 import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute } from "./sidebar.tsx";
 import { talkTab } from "./talk-tab.tsx";
+import { Glyph } from "../kit/glyphs.tsx";
 import "./page.css";
 
 const useNeeds = () => experimental_useRpcQuery({ contract: surfacesRpc, method: "needs.list", input: {} });
@@ -97,7 +98,7 @@ function useTitle({ subPath }: PluginNavPanelProps) {
 function PageActions() {
   return <div className="tavern tv-header-action">
     <PauseControls />
-    <PageLink className="btn pri" path="home/goal">New quest</PageLink>
+    <PageLink className="btn" path="home/goal"><Glyph name="plus" size={12} /><span className="tv-btn-label">New quest</span></PageLink>
   </div>;
 }
 

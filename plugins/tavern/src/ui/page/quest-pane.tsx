@@ -90,7 +90,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery }: {
   const navigate = useBbNavigate();
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId }, enabled: visible });
   return <aside className="tv-pane" aria-label="Quest details" id="tv-quest-details">
-    <header className="tv-inline-heading">
+    <header className="tv-col-head">
       <h2>Details</h2>
       <button type="button" className="btn ghost" aria-expanded={visible} onClick={() => setVisible(!visible)}>{visible ? "Hide" : "Show details"}</button>
     </header>

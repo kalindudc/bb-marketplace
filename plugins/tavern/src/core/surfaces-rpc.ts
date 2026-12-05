@@ -27,7 +27,7 @@ const standing = z.object({
   keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
   lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(),
   keeperUpdatedAt: z.number().nullable(),
-  liveness: z.enum(["Failed", "Closed", "Stopping", "Held", "Working", "Waiting", "Idle"]),
+  liveness: z.enum(["Failed", "Archived", "Closed", "Stopping", "Held", "Working", "Waiting", "Idle"]),
 });
 const rowIdentity = z.object({
   threadId, questId, job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]), kind: questKind,

@@ -2,8 +2,16 @@ import { experimental_useAppPanel, useBbNavigate } from "@get-bb/plugin-sdk/app"
 import { useEffect, useRef } from "react";
 import { age } from "../../core/marks.ts";
 import type { SurfaceStanding } from "../../core/surfaces-rpc.ts";
-import { ClassIcon } from "../kit/class-icon.tsx";
+import { ClassTile } from "../kit/class-icon.tsx";
+import { Glyph } from "../kit/glyphs.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
+
+/** A Keeper's liveness: a small square (filled while it runs or after it failed, hollow at rest) and the word. */
+export function Liveness({ liveness, detail }: { liveness: string; detail?: string | null }) {
+  return <span className={`tv-live tv-live-${liveness.toLowerCase()}`}>
+    <span className="tv-live-mark" aria-hidden="true" />{liveness.toLowerCase()}{detail && ` · ${detail}`}
+  </span>;
+}
 
 export function KeeperBar({ standing, unavailable, now, focusMessage }: {
   standing: SurfaceStanding; unavailable: boolean; now: number; focusMessage?: boolean;
@@ -20,17 +28,14 @@ export function KeeperBar({ standing, unavailable, now, focusMessage }: {
     if (!panel.openTab({ tab: TALK_TAB, params: { questId: quest.questId }, title: `Message ${keeper.name}` })) open();
   };
   return <section className="tv-keeper-bar" aria-label="Current Keeper">
-    <ClassIcon job={home ? "home-keeper" : "keeper"} size={20} />
+    <ClassTile job={home ? "home-keeper" : "keeper"} size={18} />
     <div className="tv-keeper-name">
-      <strong>{keeper.name}</strong>
-      <span className={`tv-keeper-live tv-keeper-${liveness.toLowerCase()}`}>
-        {home ? "Home Keeper" : "Keeper"} {liveness.toLowerCase()}
-        {elapsed && ` · ${elapsed}${elapsed === "just now" ? "" : " ago"}`}
-      </span>
+      <span><strong>{keeper.name}</strong> <span className="tv-keeper-role">{home ? "Home Keeper" : "Keeper"}</span></span>
+      <Liveness liveness={liveness} detail={elapsed && `${elapsed}${elapsed === "just now" ? "" : " ago"}`} />
     </div>
     <div className="tv-keeper-actions">
       <button ref={messageButton} className="btn" type="button" disabled={unavailable} onClick={message}>Message {keeper.name}</button>
-      <button className="btn ghost" type="button" disabled={unavailable} onClick={open}>Open thread</button>
+      <button className="btn" type="button" disabled={unavailable} onClick={open}><Glyph name="external" size={12} />Open {keeper.name}’s thread</button>
     </div>
   </section>;
 }

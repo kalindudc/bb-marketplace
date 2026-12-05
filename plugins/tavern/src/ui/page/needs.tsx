@@ -9,7 +9,7 @@ import { askRpc } from "../../server/rpc.ts";
 import { AskCard, RelativeTime, SettingsAsk, SettingsReceipt } from "../ask-card.tsx";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { useMinute } from "../surface-clock.ts";
-import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
+import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
 type Item = NeedsView["queue"][number];
 const tags = { send: "Sends as you", merge: "Merge", production: "Production command", credential: "Credentials" };
@@ -126,7 +126,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
   const blocked = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) }))
     .filter(row => row.state === "Blocked" && row.openAsks === 0);
   return <>
-    {inRoom ? <h2>Needs you <span className="tv-count-pill">{view.count}</span></h2> : <header className="tv-surface-heading">
+    {inRoom ? <h2 className="tv-col-head"><span>Needs you <span className="tv-count-pill">{view.count}</span> <span className="tv-col-note">oldest first</span></span></h2> : <header className="tv-surface-heading">
       <h1>{view.count === 0 ? "Decision queue" : `${view.count} ${view.count === 1 ? "decision" : "decisions"} waiting`}</h1>
       {view.paused && <span className="tv-held">‖ Pause all is on</span>}
     </header>}
@@ -141,7 +141,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
     {!inRoom && blocked.length > 0 && <section className="tv-surface-section">
       <h2>Blocked with no ask</h2>
       <ul>{blocked.map(row => <li key={row.quest.questId}><PageLink path={questPath(row.quest.questId)} className="tv-blocked-link">
-        <StateMark {...row} /> {row.quest.name} · {row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open"} <HeldTag {...row} />
+        <StateMark {...row} /> {row.quest.name} · {blockedReason(row)} <HeldTag {...row} />
       </PageLink></li>)}</ul>
     </section>}
   </>;

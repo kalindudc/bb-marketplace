@@ -2,6 +2,7 @@ import { experimental_useRpcQuery, useRpc } from "@get-bb/plugin-sdk/app";
 import { useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { pauseRpc } from "../../server/rpc.ts";
+import { Glyph } from "../kit/glyphs.tsx";
 
 const usePause = (questId?: QuestId) => experimental_useRpcQuery({
   contract: pauseRpc, method: "pause.status", input: questId ? { questId } : {},
@@ -48,7 +49,7 @@ export function PauseControls({ questId, unavailable }: { questId?: QuestId; una
     {!error && label && <span className={questId ? undefined : "tv-pause-header-label"} role="status">{label}</span>}
     {!error && questId && data?.stopping.length ? <span role="status" title={data.detail}>{data.label}</span> : null}
     {data && <button className="btn" type="button" disabled={pending || unavailable || !!error} onClick={change}>
-      {hold ? `Resume ${scope}` : `Pause ${scope}`}
+      <Glyph name={hold ? "play" : "pause"} size={12} /><span className="tv-btn-label">{hold ? `Resume ${scope}` : `Pause ${scope}`}</span>
     </button>}
     {error && <><span className={questId ? undefined : "sr"} role="alert">{error.message}</span>
       <button type="button" className="btn" aria-label="Retry pause status" onClick={() => void refetch()}>Retry</button></>}

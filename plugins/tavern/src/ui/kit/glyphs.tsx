@@ -55,6 +55,9 @@ const PATHS = {
   "st-idle": "M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z",
   "st-busy": "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z",
   "archive": "M3.5 4.5h17v4.5h-17ZM5 9v10.5h14V9M10 13h4",
+  "external": "M13.5 4.5h6v6M19.5 4.5 11 13M17.5 13.5v6h-13v-13h6",
+  "sliders": "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
+  "hearth": "M4 11 12 4.5l8 6.5v9H4ZM9.5 20v-5h5v5",
 } as const;
 export type GlyphName = keyof typeof PATHS;
 

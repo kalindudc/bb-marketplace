@@ -15,6 +15,7 @@ import type { StoredAsk } from "../store/asks.ts";
 import type { Asks } from "./asks.ts";
 import type { Work } from "./work.ts";
 import { pickKeeperName } from "../core/names.ts";
+import { doneWhenFromGoal } from "../core/done-when.ts";
 import { changePlan, type Plan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { questSlug } from "../core/quest-name.ts";
@@ -91,6 +92,14 @@ export function createQuestService(
         detail: { threadId, name: keeperName, ...(launch?.startedBy && { startedBy: launch.startedBy }),
           ...(launch?.openingAskId && { askId: launch.openingAskId }), ...(launch?.ravenId && { ravenId: launch.ravenId }) } });
       notifyOutpost(quest.outpostId, quest.questId, quest.name, "started", at);
+      const criteria = kind === "quest" ? doneWhenFromGoal(goal) : [];
+      if (criteria.length) {
+        const plan = criteria.reduce((plan, text, i) =>
+          changePlan(plan, { basedOn: plan.changeCount, section: "doneWhen", id: `done-${i + 1}`, text }), readPlan(db, quest.questId));
+        writePlan(db, quest.questId, plan);
+        appendHistory(db, { questId: quest.questId, at, kind: "plan-changed", detail: {
+          threadId, section: "doneWhen", changeCount: plan.changeCount, reason: "Done-when taken from the goal" } });
+      }
       return { quest, keeper: readSlot(db, quest.questId)! };
     }).immediate();
   }
@@ -592,7 +601,8 @@ export function createQuestService(
           plan.doneWhen.length > 0 || plan.deliverables.some(({ state }) => state === "claimed"),
         lastActivityAt: Math.max(history[0]?.at ?? 0, thread?.updatedAt ?? 0), now: now(), blockedMinutes,
       });
-      const liveness = facts.keeperFailed ? "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
+      const archived = !!thread && thread.deletedAt === null && thread.archivedAt !== null;
+      const liveness = facts.keeperFailed ? archived ? "Archived" as const : "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
         : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
       return { quest, keeper, ...facts, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
     }));

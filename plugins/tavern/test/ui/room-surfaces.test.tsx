@@ -5,7 +5,7 @@ import { QuestRows } from "../../src/ui/page/room.tsx";
 import { HomeSpace } from "../../src/ui/page/home.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
-import { pageRoute } from "../../src/ui/page/sidebar.tsx";
+import { blockedReason, pageRoute } from "../../src/ui/page/sidebar.tsx";
 import { heldStepNumber } from "../../src/ui/page/trail.tsx";
 import { historyDayBreak } from "../../src/core/since.ts";
 
@@ -94,4 +94,15 @@ it("labels the local day change, including the transition into earlier rows", ()
   const yesterday = new Date(2026, 0, 1, 23, 59).getTime();
   expect(historyDayBreak(today, yesterday)).toBeTruthy();
   expect(historyDayBreak(today, today)).toBeNull();
+});
+
+it("reads a Blocked quest whose Keeper thread was archived as archived, not failed", () => {
+  expect(blockedReason({ keeperFailed: true, blockedSteps: 0, liveness: "Archived" })).toBe("Keeper archived");
+  expect(blockedReason({ keeperFailed: true, blockedSteps: 2, liveness: "Failed" })).toBe("Keeper failed");
+  expect(blockedReason({ keeperFailed: false, blockedSteps: 1, liveness: "Idle" })).toBe("Blocked journal step");
+  const archived = { ...standing, state: "Blocked" as const, keeperFailed: true, liveness: "Archived" as const };
+  const words = nodes(QuestRows({ rows: [archived], progress: new Map(), unavailable: false }))
+    .flatMap(node => [node.props.children].flat()).filter(child => typeof child === "string").join("");
+  expect(words).toContain("Keeper archived");
+  expect(words).not.toContain("Keeper failed");
 });

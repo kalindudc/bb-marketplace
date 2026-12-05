@@ -298,3 +298,22 @@ it.each(["home", "outpost"] as const)("cannot close a standing %s", async (kind)
     await harness.lifecycle.dispose();
   }
 });
+
+it("writes the done-when items a started goal states, and none for a goal without them", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    harness.sdk.stub("threads.get", async ({ threadId }) => ({ ...keeper, id: threadId }));
+    const start = async (threadId: string, goal: string) =>
+      (await harness.behavior.callRpc("quest.start", { goal, threadId }) as { quest: { questId: string } }).quest.questId;
+    const listed = await start("thr_listed", "Relay Slack threads with retries.\n\nDone when:\n- it runs 24 h in production\n- the runbook is merged");
+    expect(await harness.behavior.callRpc("quest.view", { questId: listed })).toMatchObject({ plan: { changeCount: 2,
+      doneWhen: [{ id: "done-1", text: "it runs 24 h in production" }, { id: "done-2", text: "the runbook is merged" }] } });
+    expect(readHistory(db, listed as never, 5)).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "plan-changed",
+      detail: expect.objectContaining({ section: "doneWhen", reason: "Done-when taken from the goal" }) })]));
+    const plain = await start("thr_plain", "Relay Slack threads with retries.");
+    expect(await harness.behavior.callRpc("quest.view", { questId: plain })).toMatchObject({ plan: { changeCount: 0, doneWhen: [] } });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

@@ -11,7 +11,9 @@
 
 In bb's new-thread composer, pick a project, write the goal and choose **Start as a Tavern quest** from the Send menu. Tavern switches the composer to Pi and makes that thread the quest's Keeper. The quest gets a short name from the goal; you can rename it from the quest page. Choose **Send to the home Keeper** instead if you want home to route the goal. Workers are hired by their Keeper, not started from the composer.
 
-Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. Add `--name "Short name"` for the name shown in compact lists. Use plain words, at most 32 characters. Tavern otherwise takes up to 28 characters from the start of the title, which still shows the first line of the goal. In a project context the project flag can be omitted. To give a non-running Pi thread a quest, use `--thread <thread-id>` instead. Tavern will not adopt a thread that already has a role on a quest. In Settings, **Default job for a new thread** can give a new Pi thread its own quest on your first message. The default is None.
+Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. Add `--name "Short name"` for the name that titles the quest page, the sidebar and lists, with the goal shown under it. Use plain words, at most 32 characters. Tavern otherwise takes up to 28 characters from the start of the title, which still shows the first line of the goal. In a project context the project flag can be omitted. To give a non-running Pi thread a quest, use `--thread <thread-id>` instead. Tavern will not adopt a thread that already has a role on a quest. In Settings, **Default job for a new thread** can give a new Pi thread its own quest on your first message. The default is None.
+
+If the goal has a **Done when** section, the quest starts with those items in its done-when list: each bullet under the heading, or the text after `Done when:`. The Keeper can edit them like any other plan item.
 
 The [home Keeper](home.md) can also start quests and propose outposts.
 
@@ -21,7 +23,7 @@ The **Keeper model** and **Keeper reasoning** [settings](settings.md) control th
 
 The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger has the plan, asks, held acts, workers, verdicts, recent history, wakes, [work items and progress](work.md). The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It requests close with a summary, a verified verdict or merged or deployed work item for each done-when, and any unfinished work. Unverified claims are shown as "not met".
 
-`bb tavern status` (also `bb tavern quests`) lists quest standings. Add `--quest <quest-id>` for one quest. The standing may be Done, Needs you, Blocked, Paused, or On track. A quest that needs you can still be paused. Use **Blocked after (minutes)** to tune when inactivity with open steps counts as blocked. Use `bb tavern pause status` to see which threads are still stopping. The status and quest page also show [spend and any spend cap](spend.md).
+`bb tavern status` (also `bb tavern quests`) lists quest standings. Add `--quest <quest-id>` for one quest. The standing may be Done, Needs you, Blocked, Paused, or On track. A quest that needs you can still be paused. Use **Blocked after (minutes)** to tune when inactivity with open steps counts as blocked. Use `bb tavern pause status` to see which threads are still stopping. The status and quest page also show [spend and any spend cap](spend.md). A Keeper whose thread was archived reads Archived, not Failed, and its open quest shows Blocked until the home Keeper or you replace it.
 
 See [Workers and verdicts](workers.md) for hiring, reports and commit checks.
 
