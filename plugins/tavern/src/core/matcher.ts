@@ -335,6 +335,15 @@ export function literalForgeArgv(source: string): string[] | undefined {
   return tokens.map(unquote);
 }
 
+// Only for draft receipts: the server checks the returned URL against the checkout's own origin, so an
+// environment prefix such as GH_REPO=... cannot claim another repository's change. Review sends keep the
+// literal argv, because their target is resolved from it.
+export function literalDraftArgv(source: string): string[] | undefined {
+  const argv = literalForgeArgv(source);
+  const start = argv?.findIndex(token => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) ?? -1;
+  return argv && start >= 0 ? argv.slice(start) : undefined;
+}
+
 function forgeEffect(adapter: ForgeAdapter, args: readonly string[], cwd: string, context: MatchContext): Effect | undefined {
   if (adapter.kind === "github" || adapter.kind === "gitlab") {
     const [group, verb] = positionals(args, ["-R", "--repo", "--hostname"]);

@@ -28,6 +28,7 @@ it.each([
   ["RPC with another change's receipt", 0, false],
   ["RPC with a receipt after creation", 0, false],
   ["RPC with a qualifying draft receipt", 1, true],
+  ["RPC with an env-prefixed draft receipt", 1, true],
   ["Tavern open", 1, true],
 ])("limits the exception for %s", async (scenario, own, allowed) => {
   const actor = "thr_fixture", url = "https://github.com/example/app/pull/1";
@@ -73,7 +74,8 @@ it.each([
     } else {
       if (scenario !== "RPC without a receipt") {
         const threadId = scenario === "RPC with another thread's receipt" ? "thr_other" : actor;
-        const match = matchToolCall("bash", { command: argv.join(" ") }, { cwd });
+        const command = (scenario === "RPC with an env-prefixed draft receipt" ? "GH_REPO=example/app " : "") + argv.join(" ");
+        const match = matchToolCall("bash", { command }, { cwd });
         if (match.kind === "none") throw new Error("Expected a recorded draft");
         const receipt = { threadId, match, decision: "recorded" as const,
           at: Date.parse(createdAt) + (scenario === "RPC with a receipt after creation" ? 1 : -1),

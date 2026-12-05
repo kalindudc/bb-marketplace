@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { ToolInput } from "../../src/core/act.ts";
 import { forgeAdapters } from "../../src/core/forges.ts";
 import { ownReview } from "../../src/core/own-review.ts";
-import { literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
+import { literalDraftArgv, literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
 import { invocationDigest } from "../../src/core/act.ts";
 import { claimGrant, grantDirectory, guardPaused, recordGuardCall, type GuardRecord } from "../../src/guard/grants-file.ts";
 import { readGuardPolicy } from "../../src/guard/policy-file.ts";
@@ -146,8 +146,10 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     const argv = token && match.shell && literalForgeArgv(match.shell.source);
     const adapters = argv ? forgeAdapters(policy.profiles) : [];
     if (match.kind === "recorded") {
-      if (toolCallId && argv && adapters.some(a => a.enabled && a.program === argv[0] && a.classify(argv.slice(1))?.kind === "draft")) {
-        drafts.set(toolCallId, { argv, record: { ...record, decision: "recorded" }, limit });
+      const draftArgv = token && match.shell && literalDraftArgv(match.shell.source);
+      const draftAdapters = draftArgv ? forgeAdapters(policy.profiles) : [];
+      if (toolCallId && draftArgv && draftAdapters.some(a => a.enabled && a.program === draftArgv[0] && a.classify(draftArgv.slice(1))?.kind === "draft")) {
+        drafts.set(toolCallId, { argv: draftArgv, record: { ...record, decision: "recorded" }, limit });
       }
       recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
       return;

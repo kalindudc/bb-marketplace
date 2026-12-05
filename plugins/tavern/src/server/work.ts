@@ -5,7 +5,7 @@ import { forgeAdapters, renderForgeRecipe } from "../core/forges.ts";
 import { alwaysAskKinds } from "../core/held-acts.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { ownReview } from "../core/own-review.ts";
-import { literalForgeArgv, matchCommand } from "../core/matcher.ts";
+import { literalDraftArgv, matchCommand } from "../core/matcher.ts";
 import { grantDirectory, readGuardRecords } from "../guard/grants-file.ts";
 import type { Settings } from "../core/settings.ts";
 import { isMerged } from "../core/work.ts";
@@ -243,7 +243,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
       const shell = row.match.shell;
       return row.threadId === threadId && row.decision === "recorded" && row.draftUrl === url &&
         row.match.kind === "recorded" && shell?.cwd === cwd &&
-        JSON.stringify(literalForgeArgv(shell.source)) === JSON.stringify(argv);
+        JSON.stringify(literalDraftArgv(shell.source)) === JSON.stringify(argv);
     });
     if (!receipt) return false;
     const head = await headOf(cwd);

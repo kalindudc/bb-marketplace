@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { matchCommand, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
+import { matchCommand, matchToolCall, type MatchContext, literalDraftArgv, literalForgeArgv } from "../../src/core/matcher.ts";
 
 const context: MatchContext = {
   cwd: "/tmp/repo",
@@ -315,4 +315,12 @@ describe("tool call matcher", () => {
     expect(matchToolCall("read", { path: "drafts/message.txt" }, context)).toEqual({ kind: "none" });
   });
 
+});
+
+it("strips only leading environment assignments from a literal draft command", () => {
+  expect(literalDraftArgv("GH_REPO=o/r gh pr create --draft --base main\n")).toEqual(["gh", "pr", "create", "--draft", "--base", "main"]);
+  expect(literalDraftArgv("gh pr create --draft\n")).toEqual(["gh", "pr", "create", "--draft"]);
+  expect(literalDraftArgv("GH_REPO=o/r\n")).toBeUndefined();
+  expect(literalDraftArgv("GH_REPO=$X gh pr create --draft\n")).toBeUndefined();
+  expect(literalForgeArgv("GH_REPO=o/r gh pr comment 5 --body x\n")?.[0]).toBe("GH_REPO=o/r");
 });
