@@ -42,6 +42,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- A Keeper can name a planned change's forge before its draft exists; only a change URL is refused in a plan.
 - Reading the ledger's charter section no longer fails: a worker can read it, and a quest that is not an outpost returns no charter with a note instead of an error.
 - Only you can change the quest cost source. An unreported thread counts as zero, and a single failed reading no longer withdraws an existing spend ask.
 - When a revert PR merges, the original item stays reverted and cannot unblock work that needed it deployed. Production cards distinguish the Keeper's unchecked rollback note and undo from the exact command that needs your approval.

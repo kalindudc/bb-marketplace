@@ -55,6 +55,10 @@ it("unblocks and matches a structured wake exactly once in a 200-item quest", ()
   await expect(call("work", { action: "update", items: [{ id: "W0", dependsOn: ["W199"] }] })).rejects.toThrow(/cycle/i);
   await expect(call("work", { action: "update", id: "W0", state: "merged" })).rejects.toThrow();
   await expect(call("work", { action: "update", items: [{ id: "W0", dependsOn: ["missing"] }] })).rejects.toThrow(/unknown work dependency/i);
+  await call("work", { action: "plan", items: [{ id: "P1", title: "Planned draft", track: "C", forge: "github" }] });
+  expect(db.prepare("SELECT forge, url FROM work_items WHERE id = 'P1'").get()).toEqual({ forge: "github", url: null });
+  await expect(call("work", { action: "plan", items: [{ id: "P2", title: "Named PR", track: "C", forge: "github",
+    url: "https://github.com/example/app/pull/9" }] })).rejects.toThrow(/without its URL/);
 }));
 
 it("shows each evidence kind, keeps one open card and closes only for Close", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {

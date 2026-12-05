@@ -65,7 +65,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
       for (const draft of items) {
         const item = metadata(questId, draft);
         if (!item.title || !item.track) throw new Error("Planning needs an id, title and track for each item.");
-        if (item.kind !== "deploy" && (item.url || item.forge)) throw new Error("Register a PR through its forge, not the plan.");
+        if (item.kind !== "deploy" && item.url) throw new Error("Plan a change without its URL; Tavern links it when its draft opens, or register it.");
         if (item.kind === "deploy" && !!item.url !== !!item.forge) throw new Error("Give both the forge and its change URL for a deploy.");
         if (item.reverts) {
           const reverted = readWork(db, questId, item.reverts);
