@@ -55,6 +55,40 @@ export type RowIdentity = z.output<typeof rowIdentity>;
 export type NeedsView = z.output<typeof needs>;
 export type QuestView = z.output<typeof questView>;
 
+export const LEDGER_FILTERS = ["all", "open", "answered", "alone", "withdrawn"] as const;
+const ledgerFilter = z.enum(LEDGER_FILTERS);
+export type LedgerFilter = z.output<typeof ledgerFilter>;
+const ledgerRow = z.object({
+  id: z.string(), askId: askId.nullable(), threadId: threadId.nullable(), question: z.string(),
+  result: z.string().nullable(), at: z.number(), status: z.enum(["open", "answered", "alone", "withdrawn"]),
+});
+export type LedgerRow = z.output<typeof ledgerRow>;
+const pageIndex = z.number().int().nonnegative().safe();
+const scope = { questId: questId.optional() };
+export const LOOKED_TAG = "looked";
+const sinceRow = z.object({
+  id: pageIndex, at: z.number(), questId, title: z.string(), label: z.string(), text: z.string(),
+  threadId: threadId.nullable(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
+});
+export type SinceRow = z.output<typeof sinceRow>;
+const steps = z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) }));
+const roomRows = z.array(z.object({ questId, steps, closedAt: z.number().nullable(), dropped: z.boolean() }));
+export type RoomRow = z.output<typeof roomRows>[number];
+const homeView = z.object({
+  standing: standing.nullable(),
+  asks: z.array(askView),
+  intake: z.array(z.object({ id: z.string(), at: z.number(), text: z.string(), outcome: z.enum(["Started", "Waiting", "Routed", "Set aside"]),
+    questId: questId.nullable(), reason: z.string().nullable(), link: z.string().nullable() })),
+  next: pageIndex.nullable(),
+});
+const detailsView = z.object({
+  workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable() })),
+  former: z.array(z.object({ threadId, name: z.string(), endedAt: z.number(), reason: z.string().nullable() })),
+  ledgerCount: pageIndex, dropped: z.boolean(),
+});
+export type HomeView = z.output<typeof homeView>;
+export type QuestDetails = z.output<typeof detailsView>;
+
 const tags = () => [ASKS_TAG, SURFACES_TAG, settingsTag];
 export const surfacesRpc = defineRpcContract({
   "rows.identity": {
@@ -63,6 +97,28 @@ export const surfacesRpc = defineRpcContract({
   },
   "needs.list": {
     input: z.strictObject({}), output: needs, tags: () => [...tags(), pendingSettingsTag()],
+  },
+  "room.view": {
+    input: z.strictObject({}), output: roomRows, tags,
+  },
+  "home.view": {
+    input: z.strictObject({ offset: pageIndex.optional(), intakeId: z.string().optional() }), output: homeView, tags,
+  },
+  "quest.details": {
+    input: z.strictObject({ questId }), output: detailsView, tags,
+  },
+  "since.list": {
+    input: z.strictObject({ ...scope, through: pageIndex.optional(), offset: pageIndex.optional() }),
+    output: z.object({ at: z.number().nullable(), through: pageIndex, count: pageIndex, next: pageIndex.nullable(), rows: z.array(sinceRow) }),
+    tags: () => [...tags(), LOOKED_TAG],
+  },
+  "since.markRead": {
+    input: z.strictObject({ ...scope, through: pageIndex }),
+    output: z.object({}),
+  },
+  "ledger.search": {
+    input: z.strictObject({ questId, filter: ledgerFilter.default("all"), query: z.string().trim().default(""), offset: pageIndex.default(0) }),
+    output: z.object({ rows: z.array(ledgerRow), next: pageIndex.nullable(), counts: z.record(ledgerFilter, pageIndex) }), tags,
   },
   "quest.view": {
     input: z.strictObject({ questId }), output: questView, tags,

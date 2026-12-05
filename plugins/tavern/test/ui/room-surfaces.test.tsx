@@ -1,0 +1,92 @@
+import type { ReactElement, ReactNode } from "react";
+import { expect, it, vi } from "vitest";
+import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
+import { QuestRows } from "../../src/ui/page/room.tsx";
+import { HomeSpace } from "../../src/ui/page/home.tsx";
+import { Ledger, QuestPane } from "../../src/ui/page/quest-pane.tsx";
+import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
+import { pageRoute } from "../../src/ui/page/sidebar.tsx";
+import { heldStepNumber } from "../../src/ui/page/trail.tsx";
+import { historyDayBreak } from "../../src/core/since.ts";
+
+const { toThread, query } = vi.hoisted(() => ({ toThread: vi.fn(), query: vi.fn((): unknown => undefined) }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, vi.fn()],
+  useRef: (current: unknown) => ({ current }), useId: () => "fixture",
+}));
+vi.mock("@get-bb/plugin-sdk/app", () => ({
+  experimental_useAppPanel: () => ({ openTab: vi.fn() }), experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread }),
+}));
+vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 10 }));
+
+type Element = ReactElement<{ children?: ReactNode; onClick?: () => void; "aria-label"?: string }>;
+function nodes(node: ReactNode): Element[] {
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  const element = node as Element;
+  return [element, ...nodes(element.props.children)];
+}
+
+const standing: SurfaceStanding = {
+  quest: { questId: "qst_report", kind: "quest", name: "Report", shortName: "report", title: "Review the report",
+    mandate: "Check the report", state: "open", outpostId: null },
+  keeper: { threadId: "thr_current", questId: "qst_report", revision: 2, name: "Birch" },
+  state: "On track", closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
+  keeperActive: false, keeperFailed: false, openAsks: 0, oldestAt: null,
+  openSteps: false, blockedSteps: 0, blockedMinutes: 1, lastActivityAt: 0,
+};
+const plan = { doneWhen: [], deliverables: [], rules: [{ id: "rule", text: "Use a fixture" }], notes: [], changeCount: 0 };
+
+it("gives the common room's quest row one current Keeper control", () => {
+  const tree = QuestRows({ rows: [standing], progress: new Map(), unavailable: false });
+  const actions = nodes(tree).filter(node => node.type === "button");
+  expect(actions).toHaveLength(1);
+  expect(actions[0].props["aria-label"]).toMatch(/Birch.*Report.*idle/);
+  actions[0].props.onClick?.();
+  expect(toThread).toHaveBeenLastCalledWith("thr_current");
+});
+
+it("shows the start card rather than a goal composer when there is no home", () => {
+  const tree = HomeSpace({ view: { standing: null, asks: [], intake: [], next: null }, unavailable: false });
+  expect(nodes(tree).some(node => typeof node.type === "function" && node.type.name === "StartHome")).toBe(true);
+  expect(nodes(tree).some(node => typeof node.type === "function" && node.type.name === "KeeperBar")).toBe(false);
+});
+
+it("does not mount search until the ledger is open, and fills the source query on a deep link", () => {
+  query.mockReturnValue({ data: undefined, error: null });
+  const closed = QuestPane({ questId: "qst_report", plan });
+  expect(nodes(closed).some(node => node.type === Ledger)).toBe(false);
+  const opened = QuestPane({ questId: "qst_report", plan, ledger: true, ledgerQuery: "Report" });
+  expect(nodes(opened).some(node => node.type === Ledger)).toBe(true);
+  Ledger({ questId: "qst_report", initialQuery: "Report" });
+  expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "ledger.search",
+    input: { questId: "qst_report", filter: "all", offset: 0, query: "Report" } }));
+});
+
+it("offers the quest menu only on open individual quests", () => {
+  const view = { standing, plan, steps: [], asks: [] };
+  expect(nodes(QuestMenu({ view, unavailable: false })).some(node => node.props["aria-label"] === "More quest actions")).toBe(true);
+  expect(QuestMenu({ view: { ...view, standing: { ...standing, closed: true } }, unavailable: false })).toBeNull();
+});
+
+it("routes the command centre, home, focused ask and ledger, but no removed surfaces", () => {
+  const ask = "283d8ac0-c9c2-423d-87c1-5eef6c8f45d1";
+  expect(pageRoute("")).toEqual({ kind: "room" });
+  expect(pageRoute("home")).toEqual({ kind: "home" });
+  expect(pageRoute(`quest/qst_report/ask/${ask}`)).toEqual({ kind: "quest", questId: "qst_report", ask });
+  expect(pageRoute("quest/qst_report/ledger")).toEqual({ kind: "quest", questId: "qst_report", ledger: true });
+  for (const path of ["map", "closing-time", "characters", "insights", "machines"]) expect(pageRoute(path)).toBeNull();
+});
+
+it("uses the actual journal step number, even when the trail is grouped", () => {
+  const steps = Array.from({ length: 30 }, (_, i) => ({ id: String(i), status: i === 28 ? "doing" as const : i < 27 ? "verified" as const : "todo" as const }));
+  expect(heldStepNumber(steps)).toBe(29);
+  expect(heldStepNumber(steps.slice(0, 27))).toBeNull();
+});
+
+it("labels the local day change, including the transition into earlier rows", () => {
+  const today = new Date(2026, 0, 2, 0, 5).getTime();
+  const yesterday = new Date(2026, 0, 1, 23, 59).getTime();
+  expect(historyDayBreak(today, yesterday)).toBeTruthy();
+  expect(historyDayBreak(today, today)).toBeNull();
+});

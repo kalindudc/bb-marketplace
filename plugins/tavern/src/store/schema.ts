@@ -330,4 +330,9 @@ export const MIGRATIONS = [
   );
   CREATE INDEX wakes_active ON wakes(quest_id, owner_thread_id, next_at) WHERE state IN ('scheduled', 'fired');
   CREATE INDEX wakes_due ON wakes(next_at) WHERE state = 'scheduled';`,
+  `CREATE TABLE looked (
+    scope TEXT PRIMARY KEY NOT NULL,
+    through INTEGER NOT NULL,
+    at INTEGER NOT NULL
+  );`,
 ] as const;

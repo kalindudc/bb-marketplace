@@ -5,7 +5,7 @@
   container-type: inline-size;
 }
 .tv-surface-body {
-  max-width: 880px;
+  max-width: 1320px;
   padding: 16px 24px 36px;
   margin-inline: auto;
   display: grid;
@@ -57,6 +57,7 @@
 .tv-nav-detail { display: block; font-size: 12px; }
 .tv-nav-asks { text-align: end; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tv-surface-nav :is(.tv-nav-asks, .tv-held) { color: color-mix(in oklab, var(--tavern-muted) 55%, var(--foreground)); }
+.tv-mobile-navigation { display: none; }
 .tv-go-to { display: none; gap: 4px; }
 .tv-go-to select { width: 100%; }
 .tv-surface .tv-ask-card { border-inline-start: 3px solid var(--tavern-you); }
@@ -125,12 +126,102 @@
 .tv-surface :is(.tv-evidence a, .tv-ask-details a, .tv-ask-byline a) {
   display: inline-flex; align-items: center; min-height: var(--tavern-control-standard);
 }
+.tv-inline-heading, .tv-record-meta, .tv-inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.tv-room-grid, .tv-quest-grid, .tv-page-stack { display: grid; gap: 14px; min-inline-size: 0; align-content: start; }
+.tv-top { align-content: start; }
+.tv-page-stack > *, .tv-room-grid > *, .tv-quest-grid > * { min-inline-size: 0; }
+.tv-home-card, .tv-pane, .tv-since {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.tv-pane { align-self: start; }
+.tv-pane-content, .tv-fold-body { display: grid; gap: 6px; min-inline-size: 0; }
+.tv-pane .tv-detail-fold, .tv-fold, .tv-room-row, .tv-home-table tr { border-block-start: 1px solid var(--border); }
+.tv-detail-fold > summary > span:last-child { margin-inline-start: auto; }
+.tv-fold-body { padding-block: 4px 8px; }
+.tv-surface .tv-records { list-style: none; display: grid; gap: 0; }
+.tv-records > li { display: grid; gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
+.tv-record-day { font-weight: 700; }
+.tv-record-meta time, .tv-room-progress, .tv-room-item > span, .tv-room-keeper small {
+  font-size: 12px;
+  color: color-mix(in oklab, var(--tavern-muted) 55%, var(--foreground));
+}
+.tv-record-actions, .tv-identity, .tv-quest-menu-list, .tv-ledger-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.tv-record-actions a, .tv-room-item a, .tv-home-table a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--tavern-control-standard);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.tv-record-actions:empty, .tv-inline-actions:empty { display: none; }
+.tv-inline-actions { justify-content: flex-end; }
+.tv-highlight, .tv-ledger-filters button[aria-pressed="true"] { background: var(--tavern-you-fill); }
+.tv-room-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(64px, 0.7fr) minmax(0, auto);
+  align-items: center;
+  gap: 4px 9px;
+  padding: 4px 0;
+}
+.tv-room-item > span, .tv-room-keeper small { display: block; }
+.tv-room-progress .tv-trail { min-height: 16px; }
+.tv-room-progress .tv-trail-bit { height: 9px; }
+.tv-room-progress .tv-trail-notch::before { inset-block-start: -7px; width: 5px; height: 5px; }
+.tv-surface .tv-room-keeper { justify-self: end; display: inline-flex; height: auto; white-space: normal; text-align: start; }
+.tv-home-table { width: 100%; border-collapse: collapse; text-align: start; }
+.tv-home-table :is(th, td) { padding: 3px 5px; text-align: start; }
+.tv-home-table :is(td:last-child, th:last-child) { text-align: end; }
+.tv-home-table :is(a, button) { white-space: normal; }
+.tv-home-plan { width: 20%; }
+.tv-surface-nav > h2 { font-size: 12px; padding: 7px 8px 3px; }
+.tv-inline-heading:has(.tv-quest-menu) { align-items: start; }
+.tv-quest-menu { min-inline-size: 0; max-inline-size: 100%; margin-inline-start: auto; text-align: end; }
+.tv-quest-menu-list { justify-content: flex-end; margin-block-start: 4px; }
+.tv-quest-action { display: grid; gap: 6px; margin-block-start: 4px; text-align: start; }
+.tv-quest-action label { display: grid; gap: 4px; }
+.tv-quest-action textarea {
+  width: 100%;
+  field-sizing: content;
+  max-height: 14lh;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+.tv-page-stack :is(input, select), .tv-home-card select, .tv-quest-action :is(input, textarea) { width: 100%; }
+.tv-jump-details { justify-self: start; }
+@container (min-width: 795px) {
+  .tv-room-grid { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+  .tv-quest-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .tv-surface a.tv-jump-details { display: none; }
+}
 @media (max-width: 999px) {
-  .tv-surface .tv-go-to { display: grid; }
+  .tv-mobile-navigation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; }
+  .tv-surface .tv-go-to { display: grid; min-width: 0; }
+}
+@media (max-width: 480px) {
+  .tv-header-action { --tavern-control-standard: 44px; }
 }
 @container (max-width: 480px) {
   .tv-surface-body { padding: 12px 12px 24px; }
   .tv-surface-body { --tavern-control-standard: 44px; }
   .tv-surface .tv-go-to select { min-height: 44px; font-size: 16px; }
-  .tv-surface .tv-ask-options label { min-height: 44px; }
+  .tv-surface .tv-ask-options label, .tv-surface :is(button.btn, a.btn, input, select, textarea) { min-height: 44px; min-width: 44px; }
+  .tv-surface :is(input, select, textarea) { font-size: 16px; }
+  .tv-room-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, auto); }
+  .tv-room-progress { grid-column: 2; grid-row: 2; }
+  .tv-room-keeper { grid-column: 3; grid-row: 1 / span 2; }
+  .tv-home-table .tv-home-plan { display: none; }
 }

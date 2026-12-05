@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 
 const { openTab, toThread } = vi.hoisted(() => ({ openTab: vi.fn(() => true), toThread: vi.fn() }));
+vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useRef: () => ({ current: null }), useEffect() {} }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useAppPanel: () => ({ openTab }), useBbNavigate: () => ({ toThread }),
 }));

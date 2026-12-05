@@ -62,49 +62,61 @@ const started = {
   keeper: z.object({ questId, threadId: z.string(), name: z.string(), revision: z.number() }),
 };
 
-export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement) {
-  const contract = defineRpcContract({
+export const questRpc = defineRpcContract({
     "quest.start": {
       input: z.strictObject({ goal: z.string().trim().min(1), name: questName.optional(), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional() }),
       output: z.object(started),
     },
     "quest.replaceKeeper": {
-      input: z.strictObject({ questId, reason: z.string().trim().min(1) }), output: started.keeper,
+      input: z.strictObject({ questId, reason: z.string().trim().min(1), revision: z.number().int().positive().optional() }), output: started.keeper,
     },
     "quest.close": { input: z.strictObject({ questId, ...closeFields }), output: z.object({ questId, state: questState }) },
+    "quest.rename": { input: z.strictObject({ questId, name: questName }), output: z.object({ questId }) },
+    "quest.drop": { input: z.strictObject({ questId, reason: z.string().trim().min(1) }), output: z.object({ questId, state: questState }) },
     "quest.status": { input: scope, output: z.array(z.object({
       ...started, state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(),
       keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
       lastActivityAt: z.number(), quiet: z.boolean(),
     })), tags: () => [ASKS_TAG, SURFACES_TAG] },
-  });
+});
+
+export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement) {
   const clientOnly = (kind: string) => {
     if (kind !== "client") {
       throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Use the Tavern client to start, close or replace a quest's Keeper." });
     }
   };
-  bb.rpc.register(contract, {
+  bb.rpc.register(questRpc, {
     "quest.start": (input, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return quests.start(input);
     },
-    "quest.replaceKeeper": ({ questId, reason }, { experimental_caller }) => {
+    "quest.replaceKeeper": ({ questId, reason, revision }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return replacement.replace(questId, reason);
+      return replacement.replace(questId, reason, revision);
     },
     "quest.close": ({ questId, ...claims }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return quests.close(questId, claims);
     },
+    "quest.rename": ({ questId, name }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return quests.rename(questId, name);
+    },
+    "quest.drop": ({ questId, reason }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return quests.drop(questId, reason);
+    },
     "quest.status": ({ questId }) => quests.status(questId),
   });
 }
-export function registerHomeRpc(bb: BbPluginApi, home: Home) {
-  const contract = defineRpcContract({
+export const homeRpc = defineRpcContract({
     "home.start": { input: z.strictObject({ projectId: z.string().trim().min(1) }), output: z.object(started) },
     "home.status": { input: z.strictObject({}), output: started.keeper.extend({ failed: z.boolean() }).nullable() },
-  });
-  bb.rpc.register(contract, {
+});
+
+export function registerHomeRpc(bb: BbPluginApi, home: Home) {
+  bb.rpc.register(homeRpc, {
     "home.start": ({ projectId }, { experimental_caller }) => {
       if (experimental_caller.kind !== "client") throw new experimental_PluginRpcRefusal({
         code: "forbidden", message: "Use the Tavern client to start the home Keeper.",

@@ -67,6 +67,29 @@ export function setRavenAside(db: Database, id: string, reason: string) {
     .run(reason, id).changes === 1;
 }
 
+export function readIntake(db: Database, offset: number, size: number, intakeId?: string) {
+  return db.prepare<[string | null, string | null, number, number], {
+    id: string; at: number; text: string; outcome: "Started" | "Waiting" | "Routed" | "Set aside";
+    questId: QuestId | null; reason: string | null; link: string | null;
+  }>(`
+    WITH intake AS (
+    SELECT r.raven_id AS id, r.arrived_at AS at, r.line AS text,
+      CASE WHEN r.outcome = 'set aside' THEN 'Set aside'
+        WHEN r.outcome = 'routed' AND EXISTS (
+          SELECT 1 FROM history WHERE quest_id = r.quest_id AND kind = 'quest-started'
+            AND json_extract(detail, '$.ravenId') = r.raven_id
+        ) THEN 'Started'
+        WHEN r.outcome = 'routed' THEN 'Routed' ELSE 'Waiting' END AS outcome,
+      r.quest_id AS questId, r.reason, json_extract(r.facts, '$.link') AS link
+    FROM ravens r WHERE r.raven_id IS NOT NULL
+    UNION ALL
+    SELECT 'goal-' || h.id, h.at, q.mandate, 'Started', h.quest_id, NULL, NULL
+    FROM history h JOIN quests q USING (quest_id) WHERE h.kind IN ('quest-started', 'outpost-started')
+      AND json_type(h.detail, '$.startedBy') = 'text' AND json_type(h.detail, '$.ravenId') IS NULL
+    ) SELECT * FROM intake WHERE (? IS NULL OR id = ?) ORDER BY at DESC, id DESC LIMIT ? OFFSET ?
+  `).all(intakeId ?? null, intakeId ?? null, size, offset);
+}
+
 export type ReaderState = { cursor: string; lastGoodRead: number | null; lastError: string | null; failures: number; day: number; itemsToday: number };
 export function readReader(db: Database, source: string): ReaderState {
   return db.prepare<[string], ReaderState>(`SELECT cursor, last_good AS lastGoodRead, last_error AS lastError,

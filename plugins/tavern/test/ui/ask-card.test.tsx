@@ -4,12 +4,13 @@ import type { AskView } from "../../src/core/ask.ts";
 import * as ui from "../../src/ui/ask-card.tsx";
 const { AskCard } = ui;
 
-const { mutate, query, sidebar, pending } = vi.hoisted(() => ({
+const { mutate, query, sidebar, pending, update } = vi.hoisted(() => ({
+  update: vi.fn(),
   mutate: vi.fn().mockResolvedValue({ exact: null, status: "answered" }), query: vi.fn(), sidebar: vi.fn(), pending: vi.fn(() => false),
 }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
-  useState: (value: unknown) => [value, vi.fn()], useId: () => "fixture",
+  useState: (value: unknown) => [value, update], useId: () => "fixture",
   useRef: (value: unknown) => ({ current: value }), useEffect: () => {},
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
@@ -58,6 +59,16 @@ it("preselects the recommendation, keeps own words available and names the outco
   expect(nodes.find(el => el.type === "textarea")?.props).toMatchObject({ rows: 1 });
   nodes.find(el => el.type === "button" && wording(el) === "Answer: Beta")?.props.onClick?.();
   expect(mutate).toHaveBeenLastCalledWith({ id: plain.id, version: 1, answer: { action: "option", option: 2 } });
+});
+
+it("folds an ask with Not now without submitting or resetting the draft", () => {
+  mutate.mockClear();
+  update.mockClear();
+  const nodes = elements(AskCard({ ask: plain, heldStep: 7 }));
+  expect(nodes.some(el => el.type === "p" && wording(el) === "holds step 7")).toBe(true);
+  nodes.find(el => el.type === "button" && wording(el) === "Not now")?.props.onClick?.();
+  expect(update.mock.calls).toEqual([[false]]);
+  expect(mutate).not.toHaveBeenCalled();
 });
 
 it("offers a named button without preselecting an exact act", () => {

@@ -1,0 +1,101 @@
+import { useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { age } from "../../core/marks.ts";
+import { compareStanding } from "../../core/needs.ts";
+import { projectStanding } from "../../core/standing.ts";
+import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
+import { ClassIcon } from "../kit/class-icon.tsx";
+import { useMinute } from "../surface-clock.ts";
+import { NeedsPage } from "./needs.tsx";
+import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
+import { Since } from "./since.tsx";
+import { heldStepNumber, Trail, trailParts } from "./trail.tsx";
+
+export function QuestRows({ rows, progress, unavailable }: {
+  rows: readonly SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean;
+}) {
+  const navigate = useBbNavigate();
+  return <ul className="tv-room-rows">{rows.map(row => {
+    const { keeper, quest, liveness, openAsks, state } = row;
+    const { steps = [], dropped } = progress.get(quest.questId) ?? {};
+    const { verified, claimed } = trailParts(steps, false).counts;
+    return <li key={quest.questId} className="tv-room-row">
+      <StateMark state={state} />
+      <div className="tv-room-item">
+        <PageLink path={questPath(quest.questId)}><strong>{quest.name}</strong></PageLink>
+        <span><StateWord state={state} />{dropped && " · Dropped"} <HeldTag {...row} />
+          {openAsks > 0 && ` · ${openAsks} ${openAsks === 1 ? "ask" : "asks"}`}
+          {state === "Blocked" && ` · ${row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open"}`}
+        </span>
+      </div>
+      <div className="tv-room-progress">
+        <Trail steps={steps} hasAsk={openAsks > 0} compact />
+        {steps.length > 0 ? <span title="Verified and claimed steps">
+          {verified}✓ {claimed}○ of {steps.length} <span className="sr">steps</span>
+        </span> : <span>No steps yet</span>}
+      </div>
+      <button type="button" className="btn tv-room-keeper" disabled={unavailable}
+        onClick={() => navigate.toThread(keeper.threadId)} aria-label={`Open ${keeper.name}’s thread for ${quest.name} · ${liveness.toLowerCase()}`}>
+        <ClassIcon job="keeper" size={16} /><span><strong>{keeper.name}</strong><small>{liveness}</small></span>
+      </button>
+    </li>;
+  })}</ul>;
+}
+
+export function Room({ view, progress, unavailable }: { view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean }) {
+  const now = useMinute();
+  const standings = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
+  const home = standings.find(row => row.quest.kind === "home");
+  const quests = standings.filter(row => row.quest.kind === "quest");
+  const open = quests.filter(row => !row.closed);
+  const done = quests.filter(row => row.closed);
+  const byQuest = new Map(progress.map(row => [row.questId, row]));
+  const steps = new Map(progress.map(row => [row.questId, heldStepNumber(row.steps)]));
+  const today = new Date(now).toDateString();
+  const doneToday = done.filter(row => {
+    const at = byQuest.get(row.quest.questId)?.closedAt;
+    return at != null && new Date(at).toDateString() === today;
+  });
+  const oldest = view.queue[0]?.item.createdAt;
+  const tallies = ["Blocked", "On track", "Paused"] as const;
+  return <>
+    <header className="tv-room-head">
+      <h1 className="sr">Common room</h1>
+      <p className="tv-quest-standing">
+        <span className="tv-state-attention"><strong>{view.count}</strong> {view.count === 1 ? "ask needs" : "asks need"} you</span>
+        {oldest !== undefined && <span>oldest {age(oldest, now, true)}</span>}
+        {tallies.map(state => <span key={state}><StateMark state={state} /> {open.filter(row => state === "Paused" ? row.paused : row.state === state).length} {state.toLowerCase()}</span>)}
+        <span>{doneToday.length} done today</span>
+      </p>
+      {view.paused && <p className="tv-held">‖ Pause all holds all {standings.filter(row => !row.closed).length}.</p>}
+    </header>
+    <div className="tv-room-grid">
+      <div className="tv-page-stack">
+        <section className="tv-surface-section" aria-label="Needs you">
+          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} />
+        </section>
+        <section className="tv-surface-section" aria-label="Quests">
+          <h2>Quests <span className="m">{open.length}</span></h2>
+          {open.length ? <QuestRows rows={open} progress={byQuest} unavailable={unavailable} />
+            : <p className="m">No open quests. Bring a goal to the home Keeper.</p>}
+          {done.length > 0 && <details className="tv-fold">
+            <summary>Done today <strong>{doneToday.length}</strong><span className="m">· {done.length} in all</span></summary>
+            {doneToday.length > 0 && <QuestRows rows={doneToday} progress={byQuest} unavailable={unavailable} />}
+            {done.length > doneToday.length && <details className="tv-fold">
+              <summary>Earlier quests ({done.length - doneToday.length})</summary>
+              <QuestRows rows={done.filter(row => !doneToday.includes(row))} progress={byQuest} unavailable={unavailable} />
+            </details>}
+          </details>}
+        </section>
+      </div>
+      <aside className="tv-page-stack" aria-label="Home Keeper and recent changes">
+        <section className="tv-home-card tv-surface-section">
+          <h2>Home Keeper</h2>
+          {home && <p className="tv-identity"><ClassIcon job="home-keeper" size={20} />
+            <strong>{home.keeper.name}</strong><span className={`tv-keeper-${home.liveness.toLowerCase()}`}>{home.liveness}</span></p>}
+          <PageLink className="btn" path="home">{home ? "Open Home Keeper space" : "Start the home Keeper"}</PageLink>
+        </section>
+        <Since />
+      </aside>
+    </div>
+  </>;
+}

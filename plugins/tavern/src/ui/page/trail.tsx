@@ -5,6 +5,12 @@ const labels = { verified: "seen done", claimed: "Keeper says done", doing: "in 
 type Mark = keyof typeof labels;
 const markOf = (step: Step): Mark => step.status === "verified" ? "verified" : step.status === "done" ? "claimed"
   : step.status === "doing" ? "doing" : "open";
+export function heldStepNumber(steps: readonly Step[]) {
+  const doing = steps.findIndex(step => step.status === "doing");
+  const next = doing >= 0 ? doing : steps.findIndex(step => markOf(step) === "open");
+  return next >= 0 ? next + 1 : null;
+}
+
 export function trailParts(steps: readonly Step[], hasAsk: boolean) {
   const counts = { verified: 0, claimed: 0, doing: 0, open: 0 };
   const stepParts = steps.map(step => {
@@ -12,15 +18,14 @@ export function trailParts(steps: readonly Step[], hasAsk: boolean) {
     counts[mark]++;
     return { mark, count: 1 };
   });
-  const current = steps.findIndex(step => step.status === "doing");
-  const next = current >= 0 ? current : stepParts.findIndex(part => part.mark === "open");
+  const next = (heldStepNumber(steps) ?? 0) - 1;
   const grouped = steps.length > 20;
   const parts = grouped ? (Object.keys(counts) as Mark[]).flatMap(mark => counts[mark] ? [{ mark, count: counts[mark] }] : []) : stepParts;
   const notch = hasAsk && next >= 0 ? grouped ? parts.findIndex(part => part.mark === stepParts[next].mark) : next : -1;
   return { parts, counts, notch, grouped };
 }
 
-export function Trail({ steps, hasAsk }: { steps: readonly Step[]; hasAsk: boolean }) {
+export function Trail({ steps, hasAsk, compact = false }: { steps: readonly Step[]; hasAsk: boolean; compact?: boolean }) {
   if (!steps.length) return null;
   const { parts, counts, notch, grouped } = trailParts(steps, hasAsk);
   const marks = Object.keys(labels) as Mark[];
@@ -31,9 +36,9 @@ export function Trail({ steps, hasAsk }: { steps: readonly Step[]; hasAsk: boole
       {parts.map(({ mark, count }, i) => <span key={i} className={`tv-trail-bit tv-trail-${mark}${i === notch ? " tv-trail-notch" : ""}`}
         style={grouped ? { flexGrow: count } : undefined} />)}
     </div>
-    <ul className="tv-trail-key" aria-hidden="true">
+    {!compact && <ul className="tv-trail-key" aria-hidden="true">
       {marks.map(mark => <li key={mark}><span className={`tv-trail-bit tv-trail-${mark}`} />{counts[mark]} {labels[mark]}</li>)}
       {notch >= 0 && <li><span className="tv-trail-notch" />Waiting on an ask</li>}
-    </ul>
+    </ul>}
   </>;
 }

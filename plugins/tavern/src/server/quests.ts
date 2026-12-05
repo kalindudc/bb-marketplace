@@ -7,6 +7,7 @@ import type { LedgerSection } from "../core/ledger.ts";
 import { pickKeeperName } from "../core/names.ts";
 import { changePlan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
+import { questSlug } from "../core/quest-name.ts";
 import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
 import { readOpenAsks, withdrawAsk } from "../store/asks.ts";
@@ -175,7 +176,17 @@ export function createQuestService(
     }).immediate();
   }
 
-  async function close(questId: QuestId, claims: CloseClaims) {
+  function rename(questId: QuestId, name: string) {
+    return db.transaction(() => {
+      const quest = requireQuest(questId);
+      if (quest.kind !== "quest" || quest.state !== "open") throw new Error("Only an open quest can be renamed.");
+      db.prepare("UPDATE quests SET name = ?, short_name = ? WHERE quest_id = ?").run(name, questSlug(name), questId);
+      appendHistory(db, { questId, at: now(), kind: "quest-renamed", detail: { from: quest.name, name } });
+      return { questId };
+    }).immediate();
+  }
+
+  async function close(questId: QuestId, input: CloseClaims | { dropped: string }) {
     const current = requireQuest(questId);
     const placedWorkers = db.prepare<[QuestId], ThreadId>(
       "SELECT thread_id FROM workers WHERE quest_id = ? AND placement_rule IS NOT NULL",
@@ -187,17 +198,20 @@ export function createQuestService(
       return { questId, state: current.state };
     }
     const { closeSummaryBytes, reportEvidenceBytes } = await settings();
-    const { result, openAsks, workers, closed } = db.transaction(() => {
+    const { result, openAsks, workers, closed, summary } = db.transaction(() => {
       if (placedWorkers.all(questId).some(threadId => !placed.has(threadId))) {
         throw new Error("Another placed worker joined while closing. Close the quest again to check its checkout.");
       }
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
-      if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [], closed: false };
+      if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [], closed: false, summary: "" };
+      const doneWhen = readPlan(db, questId).doneWhen;
+      const dropped = "dropped" in input;
+      const claims = dropped ? { summary: input.dropped, notDone: "Quest dropped without claiming completion.",
+        doneWhen: doneWhen.map(({ id }) => ({ id, evidence: "not met" })) } : input;
       requireBytes("Close summary", claims.summary, closeSummaryBytes);
       requireBytes("Not-done summary", claims.notDone, closeSummaryBytes);
       for (const { evidence } of claims.doneWhen) requireBytes("Done-when evidence", evidence, reportEvidenceBytes);
-      const doneWhen = readPlan(db, questId).doneWhen;
       const claimed = new Set(claims.doneWhen.map(({ id }) => id));
       if (claimed.size !== claims.doneWhen.length || claimed.size !== doneWhen.length ||
           doneWhen.some(({ id }) => !claimed.has(id))) {
@@ -206,7 +220,7 @@ export function createQuestService(
       const at = now();
       const openAsks = readOpenAsks(db, questId);
       for (const ask of openAsks) {
-        if (!ask.heldActId) withdrawAsk(db, ask, "The quest closed", at);
+        if (!ask.heldActId) withdrawAsk(db, ask, dropped ? "The quest was dropped" : "The quest closed", at);
       }
       cancelWakes(db, { questId }, "quest closed", at);
       const workers = db.prepare<[QuestId], ThreadId>(
@@ -214,14 +228,14 @@ export function createQuestService(
       ).pluck().all(questId);
       for (const worker of workers) releaseWorker(db, questId, worker, at);
       db.prepare("UPDATE quests SET state = ? WHERE quest_id = ?").run(state, questId);
-      appendHistory(db, { questId, at, kind: "quest-closed", detail: { claims, observed: observedCloseFacts(db, questId) } });
+      appendHistory(db, { questId, at, kind: "quest-closed", detail: { claims, observed: observedCloseFacts(db, questId), ...(dropped && { dropped }) } });
       const home = readHome(db);
       if (home) enqueueWake(db, { id: randomUUID(), questId: home.questId, kind: "quest-closed",
-        event: `Quest ${questId} (${quest.title}) closed. ${claims.summary}` }, at);
-      return { result: { questId, state }, openAsks, workers, closed: true };
+        event: `Quest ${questId} (${quest.title}) ${dropped ? "dropped" : "closed"}. ${claims.summary}` }, at);
+      return { result: { questId, state }, openAsks, workers, closed: true, summary: claims.summary };
     }).immediate();
     for (const ask of openAsks) askChanged?.(ask.id);
-    if (closed) await ravens.result(questId, claims.summary);
+    if (closed) await ravens.result(questId, summary);
     for (const threadId of workers) {
       if (placed.has(threadId)) continue;
       try { await bb.sdk.threads.stop({ threadId }); }
@@ -302,7 +316,8 @@ export function createQuestService(
     requireBytes("Ledger page", result, ledgerPageBytes);
     return result;
   }
-  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, status, standing,
+  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, ledger, close, rename,
+    drop: (questId: QuestId, reason: string) => close(questId, { dropped: reason }), status, standing,
     forgetKeeperReads: () => keeperReads.clear() };
 
 }

@@ -143,7 +143,7 @@ export function registerTavern(
     opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
   });
   registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
-  registerSurfacesRpc(bb, db, quests, asks, settings, journal);
+  registerSurfacesRpc(bb, db, quests, asks, settings, journal, home);
   const registry = registerTavernTools(identity, bb.agents, authority, {
     store: journal,
     questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,

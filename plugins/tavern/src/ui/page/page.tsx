@@ -1,9 +1,12 @@
 import { experimental_useRpcQuery, type PluginAppBuilder, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
+import { useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
-import { surfacesRpc } from "../../core/surfaces-rpc.ts";
-import { NeedsPage } from "./needs.tsx";
+import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
+import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
+import { HomeSpace } from "./home.tsx";
+import { Room } from "./room.tsx";
 import { QuestSpace } from "./quest.tsx";
-import { GoTo, PANEL_PATH, PageLink, PageSidebar, questRoute } from "./sidebar.tsx";
+import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute } from "./sidebar.tsx";
 import { talkTab } from "./talk-tab.tsx";
 import "./page.css";
 
@@ -15,25 +18,55 @@ function Unavailable({ problem, retry }: { problem?: { message: string } | null;
     : <p className="tv-surface-empty" role="status">Loading Tavern…</p>;
 }
 
-function Quest({ questId, ask }: { questId: QuestId; ask?: string }) {
+function Quest({ questId, ask, ledger, ledgerQuery, needs }: {
+  questId: QuestId; ask?: string; ledger?: boolean; ledgerQuery?: string; needs?: NeedsView;
+}) {
   const query = useQuest(questId);
   if (!query.data) return <Unavailable problem={query.error} retry={query.refetch} />;
+  if (query.data.standing.quest.kind === "home") return <Home needs={needs} ask={ask} />;
   return <>
     {query.error && <Unavailable problem={query.error} retry={query.refetch} />}
-    <QuestSpace view={query.data} ask={ask} unavailable={!!query.error} />
+    <QuestSpace view={query.data} ask={ask} ledger={ledger} ledgerQuery={ledgerQuery} unavailable={!!query.error} />
+  </>;
+}
+
+function Home({ needs, ask, goal, intakeId }: { needs?: NeedsView; ask?: string; goal?: boolean; intakeId?: string }) {
+  const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
+  const [offset, setOffset] = useState(0);
+  const query = experimental_useRpcQuery({ contract: surfacesRpc, method: "home.view", input: { offset, ...(intakeId && { intakeId }) } });
+  if (!query.data) return <Unavailable problem={query.error} retry={query.refetch} />;
+  const next = query.data.next;
+  return <>
+    {query.error && <Unavailable problem={query.error} retry={query.refetch} />}
+    <HomeSpace view={query.data} needs={needs} progress={progress.data} ask={ask} goal={goal} intakeId={intakeId} unavailable={!!query.error}
+      previous={offset > 0 ? () => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE)) : undefined}
+      next={next !== null ? () => setOffset(next) : undefined} />
+  </>;
+}
+
+function CommonRoom({ view, unavailable }: { view: NeedsView; unavailable: boolean }) {
+  const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
+  return <>
+    {progress.error && <Unavailable problem={progress.error} retry={progress.refetch} />}
+    <Room view={view} progress={progress.data ?? []} unavailable={unavailable} />
   </>;
 }
 
 function TavernPage({ subPath }: PluginNavPanelProps) {
   const query = useNeeds();
-  const route = questRoute(subPath);
+  const route = pageRoute(subPath);
   return <main className="tavern tv-surface">
     <div className="tv-surface-body">
-      <GoTo needs={query.data} route={subPath} />
-      {route ? <Quest key={route.questId} {...route} /> : !subPath || subPath === "needs" ? <>
-        {(!query.data || query.error) && <Unavailable problem={query.error} retry={query.refetch} />}
-        {query.data && <NeedsPage view={query.data} unavailable={!!query.error} />}
-      </> : <p className="tv-surface-empty">This Tavern page does not exist. <PageLink path="">Back to Needs you</PageLink></p>}
+      <div className="tv-mobile-navigation">
+        <GoTo needs={query.data} route={subPath} />
+        {route?.kind === "room" && query.data && <a className="btn ghost" href="#tv-room-since">Since you looked</a>}
+      </div>
+      {route?.kind === "quest" ? <Quest key={route.questId} needs={query.data} {...route} />
+        : route?.kind === "home" ? <Home key={subPath} needs={query.data} {...route} />
+        : route?.kind === "room" ? <>
+          {(!query.data || query.error) && <Unavailable problem={query.error} retry={query.refetch} />}
+          {query.data && <CommonRoom view={query.data} unavailable={!!query.error} />}
+        </> : <p className="tv-surface-empty">This Tavern page does not exist. <PageLink path="">Back to the common room</PageLink></p>}
     </div>
   </main>;
 }
@@ -51,16 +84,21 @@ function useBadge() {
 
 function useTitle({ subPath }: PluginNavPanelProps) {
   const { data } = useNeeds();
-  const route = questRoute(subPath);
-  const quest = route && data?.standings.find(row => row.quest.questId === route.questId)?.quest;
-  return { title: quest?.kind === "home" ? "Home Keeper" : route ? quest?.title ?? "Quest" : "Needs you" };
+  const route = pageRoute(subPath);
+  const quest = route?.kind === "quest" ? data?.standings.find(row => row.quest.questId === route.questId)?.quest : undefined;
+  return { title: route?.kind === "home" || quest?.kind === "home" ? "Home Keeper"
+    : route?.kind === "quest" ? quest?.name ?? "Quest" : "Common room" };
+}
+
+function PageActions() {
+  return <div className="tavern tv-header-action"><PageLink className="btn pri" path="home/goal">New quest</PageLink></div>;
 }
 
 export function registerPages(app: PluginAppBuilder) {
   if (!app.slots.navPanel) return;
   app.slots.navPanel({
     id: PANEL_PATH, path: PANEL_PATH, icon: "tavern", title: "Tavern", component: TavernPage,
-    experimental_sidebar: Sidebar, experimental_useBadge: useBadge, experimental_usePageTitle: useTitle,
+    experimental_sidebar: Sidebar, experimental_useBadge: useBadge, experimental_usePageTitle: useTitle, headerContent: PageActions,
   });
   app.slots.experimental_tab(talkTab);
 }

@@ -31,14 +31,16 @@ export function RelativeTime({ at }: { at: number }) {
 
 function DecisionCard({ id, title, summary, byline, defaultExpanded, children, onKeyDown, row, details }: {
   id: string; title: string; summary: string; byline: ReactNode; defaultExpanded: boolean;
-  children: ReactNode; onKeyDown?: KeyboardEventHandler<HTMLDivElement>; row?: ReactNode; details?: ReactNode;
+  children: ReactNode | ((collapse: () => void) => ReactNode); onKeyDown?: KeyboardEventHandler<HTMLDivElement>; row?: ReactNode; details?: ReactNode;
 }) {
   const [choice, setChoice] = useState<boolean>();
   const expanded = choice ?? defaultExpanded;
   const heading = useId();
   const body = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const collapse = () => { setChoice(false); toggle.current?.focus(); };
   return <section id={anchor(id)} className="tavern tv-ask-card" aria-labelledby={heading}>
-    <h3 id={heading}><button type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
+    <h3 id={heading}><button ref={toggle} type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
       onClick={() => setChoice(!expanded)}>
       {!row && <span className="tv-ask-dot" aria-hidden="true" />}
       {row ?? <span>{expanded ? title : `Tavern needs you: ${summary}`}</span>}
@@ -47,7 +49,7 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, o
     <div id={body} className="tv-ask-body" hidden={!expanded} onKeyDown={onKeyDown}>
       {byline && <p className="tv-ask-byline">{byline}</p>}
       {expanded && details}
-      {children}
+      {typeof children === "function" ? children(collapse) : children}
     </div>
   </section>;
 }
@@ -81,9 +83,9 @@ function MergeWhy({ ask }: { ask: AskView }) {
   return <p>{data?.why ?? ask.why}{error && " Could not read the current forge check."}</p>;
 }
 
-export function AskCard({ ask, unavailable = false, defaultExpanded = true, row, onResolved }: {
+export function AskCard({ ask, unavailable = false, defaultExpanded = true, row, onResolved, heldStep }: {
   ask: AskView; unavailable?: boolean; defaultExpanded?: boolean; row?: ReactNode;
-  onResolved?: (receipt: AskView) => void;
+  onResolved?: (receipt: AskView) => void; heldStep?: number;
 }) {
   const mutation = experimental_useRpcMutation({ contract: askRpc, method: "ask.answer" });
   const [selected, setSelected] = useState(ask.recommendation);
@@ -124,6 +126,8 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       event.preventDefault();
       submitPlain();
     }}>
+    {collapse => <>
+    {heldStep !== undefined && !row && <p className="tv-ask-byline">holds step {heldStep}</p>}
     {ask.exact ? <>
       <dl className="tv-ask-details">
         <DetailRow label="Target" align="start">{ask.exact.target}</DetailRow>
@@ -171,11 +175,13 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       </> : <button type="button" className="btn pri" disabled={blocked || (!option && !note)} onClick={submitPlain}>
         {option ? named(`Answer: ${option.label}`) : `Send my answer to ${ask.asker}`}
       </button>}
+      <button type="button" className="btn ghost" onClick={collapse}>Not now</button>
     </div>
     {mutation.isPending && <p role="status">Sending your answer…</p>}
     {sent && <DecisionResult focus>Queued for {ask.asker} · approves nothing; the act is still held.</DecisionResult>}
     {unavailable && <p role="status">Reconnecting · answer when back.</p>}
     {mutation.error && <DecisionResult error focus>{mutation.error.message}</DecisionResult>}
+    </>}
   </DecisionCard>;
 }
 

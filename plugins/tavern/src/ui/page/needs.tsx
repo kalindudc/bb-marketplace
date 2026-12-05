@@ -17,8 +17,9 @@ type Result = { kind: "ask"; item: AskView } | { kind: "settings"; message: stri
 const toggle = (root: HTMLElement | null, id: string) =>
   root?.querySelector<HTMLElement>(`[id="ask-${id}"] .tv-ask-toggle`);
 
-export function AskRows({ items, unavailable, expanded, focusAsk, standings }: {
+export function AskRows({ items, unavailable, expanded, focusAsk, standings, stepByQuest }: {
   items: readonly Item[]; unavailable: boolean; expanded?: string; focusAsk?: string; standings?: readonly SurfaceStanding[];
+  stepByQuest?: ReadonlyMap<string, number | null>;
 }) {
   const { threads } = experimental_useSidebarThreads();
   const sidebar = new Map(threads.map(thread => [thread.id, thread]));
@@ -80,9 +81,10 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings }: {
         </div>;
       }
       const quest = quests.get(item.questId);
+      const heldStep = stepByQuest?.get(item.questId);
       const row = <AskSummary who={item.asker} questName={quest?.name} job={quest?.kind === "home" ? "home-keeper" : "keeper"}
         at={item.createdAt} title={item.exact?.kind === "production" ? item.exact.summary ?? item.exact.target : item.question}
-        tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} />;
+        tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} heldStep={heldStep ?? undefined} />;
       if (settled?.kind === "ask" || !itemsById.has(item.id)) return <ResolvedElsewhere key={item.id} id={item.id} row={row}
         accepted={settled?.kind === "ask" ? settled.item : undefined} />;
       return <AskCard key={item.id} ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id}
@@ -97,8 +99,8 @@ function ResolvedElsewhere({ id, accepted, row }: { id: string; accepted?: AskVi
   return receipt ? <AskCard ask={receipt} row={row} /> : null;
 }
 
-function AskSummary({ who, questName, job, at, title, tag, production }: {
-  who: string; questName?: string; job?: ClassName; at: number; title: string; tag?: string; production?: boolean;
+function AskSummary({ who, questName, job, at, title, tag, production, heldStep }: {
+  who: string; questName?: string; job?: ClassName; at: number; title: string; tag?: string; production?: boolean; heldStep?: number;
 }) {
   return <span className="tv-decision-row">
     <span className="tv-decision-meta">
@@ -106,6 +108,7 @@ function AskSummary({ who, questName, job, at, title, tag, production }: {
         {job && <ClassIcon job={job} size={16} />}
         <span>{who}{questName && ` · ${questName}`}</span>
         {tag && <span className={production ? "tv-act-tag tv-state-destructive-text" : "tv-act-tag"}>{tag}</span>}
+        {heldStep !== undefined && <span className="tv-state-attention">holds step {heldStep}</span>}
       </span>
       <RelativeTime at={at} />
     </span>
@@ -113,23 +116,25 @@ function AskSummary({ who, questName, job, at, title, tag, production }: {
   </span>;
 }
 
-export function NeedsPage({ view, unavailable }: { view: NeedsView; unavailable: boolean }) {
+export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest }: {
+  view: NeedsView; unavailable: boolean; inRoom?: boolean; stepByQuest?: ReadonlyMap<string, number | null>;
+}) {
   const now = useMinute();
   const blocked = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) }))
     .filter(row => row.state === "Blocked" && row.openAsks === 0);
   return <>
-    <header className="tv-surface-heading">
+    {inRoom ? <h2>Needs you <span className="tv-count-pill">{view.count}</span></h2> : <header className="tv-surface-heading">
       <h1>{view.count === 0 ? "Decision queue" : `${view.count} ${view.count === 1 ? "decision" : "decisions"} waiting`}</h1>
       {view.paused && <span className="tv-held">‖ Pause all is on</span>}
-    </header>
+    </header>}
     {view.count === 0 && <p className="tv-surface-empty">{blocked.length ? "No decisions waiting. Some work is blocked." : "Nothing needs you right now."}</p>}
-    <AskRows items={view.queue} unavailable={unavailable} standings={view.standings} />
+    <AskRows items={view.queue} unavailable={unavailable} standings={view.standings} stepByQuest={stepByQuest} />
     {view.more.length > 0 && <ul className="tv-more-asks">{view.more.map(group => <li key={group.questId}>
       <PageLink path={questPath(group.questId, group.first)} className="btn">
         +{group.count} more from {group.name} · 2 per quest
       </PageLink>
     </li>)}</ul>}
-    {blocked.length > 0 && <section className="tv-surface-section">
+    {!inRoom && blocked.length > 0 && <section className="tv-surface-section">
       <h2>Blocked with no ask</h2>
       <ul>{blocked.map(row => <li key={row.quest.questId}><PageLink path={questPath(row.quest.questId)} className="tv-blocked-link">
         <StateMark {...row} /> {row.quest.name} · {row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open"} <HeldTag {...row} />

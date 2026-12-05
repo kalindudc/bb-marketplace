@@ -5,8 +5,11 @@ import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { useMinute } from "../surface-clock.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
 import { AskRows } from "./needs.tsx";
+import { QuestMenu } from "./quest-menu.tsx";
+import { QuestPane } from "./quest-pane.tsx";
+import { Since } from "./since.tsx";
 import { HeldTag, StateMark, StateWord } from "./sidebar.tsx";
-import { Trail } from "./trail.tsx";
+import { heldStepNumber, Trail } from "./trail.tsx";
 
 type Step = QuestView["steps"][number];
 function StepItem({ step }: { step: Step }) {
@@ -35,7 +38,9 @@ function Plan({ steps, plan }: Pick<QuestView, "steps" | "plan">) {
   </section>;
 }
 
-export function QuestSpace({ view, ask, unavailable }: { view: QuestView; ask?: string; unavailable: boolean }) {
+export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
+  view: QuestView; ask?: string; unavailable: boolean; ledger?: boolean; ledgerQuery?: string;
+}) {
   const now = useMinute();
   const { quest, oldestAt } = view.standing;
   const facts = projectStanding({ ...view.standing, now });
@@ -50,7 +55,8 @@ export function QuestSpace({ view, ask, unavailable }: { view: QuestView; ask?: 
     <h2>Asks</h2>
     {!view.asks.length && <p className="m">No open asks.</p>}
     <AskRows items={view.asks.map(item => ({ kind: "ask", item }))} unavailable={unavailable}
-      expanded={opened} focusAsk={byRoute} standings={[view.standing]} />
+      expanded={opened} focusAsk={byRoute} standings={[view.standing]}
+      stepByQuest={new Map([[quest.questId, heldStepNumber(view.steps)]])} />
   </section>;
   if (quest.kind === "home") return <>
     <h1 className="sr">Home Keeper</h1>
@@ -59,6 +65,7 @@ export function QuestSpace({ view, ask, unavailable }: { view: QuestView; ask?: 
   </>;
   return <>
     <header className="tv-surface-heading tv-quest-goal">
+      <div className="tv-inline-heading">
       <p className="tv-quest-standing">
         <span><StateMark state={state} /> <StateWord state={state} />
           {state === "Blocked" && ` · ${facts.keeperFailed ? "Keeper failed" : facts.blockedSteps ? "Blocked journal step" : "Quiet with steps open"}`}
@@ -70,6 +77,8 @@ export function QuestSpace({ view, ask, unavailable }: { view: QuestView; ask?: 
           <span className="sr">{verified} seen done, {claimed} Keeper says done, {view.steps.length} total</span>
         </> : "No steps yet"}</span>
       </p>
+      <QuestMenu view={view} unavailable={unavailable} />
+      </div>
       <h1 data-content>{quest.mandate}</h1>
       <div className="tv-done-when">
         <strong>Done when</strong>
@@ -82,7 +91,14 @@ export function QuestSpace({ view, ask, unavailable }: { view: QuestView; ask?: 
     {view.steps.length > 0 && <section className="tv-surface-section">
       <h2>Trail</h2><Trail steps={view.steps} hasAsk={openAsks > 0} />
     </section>}
-    {asks}
-    {(view.steps.length > 0 || view.plan.deliverables.length > 0) && <Plan steps={view.steps} plan={view.plan} />}
+    <a className="btn ghost tv-jump-details" href="#tv-quest-details">Quest details</a>
+    <div className="tv-quest-grid">
+      <div className="tv-page-stack">
+        {asks}
+        {(view.steps.length > 0 || view.plan.deliverables.length > 0) && <Plan steps={view.steps} plan={view.plan} />}
+        <Since questId={quest.questId} />
+      </div>
+      <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery} />
+    </div>
   </>;
 }
