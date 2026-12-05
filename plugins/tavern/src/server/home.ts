@@ -162,14 +162,14 @@ export function createHome(
     } else if (section === "ravens" && !target) {
       const rows = pendingRavens(db, offset, LEDGER_PAGE_SIZE + 1).map(({ id, line, link }) => ({ id, line, link }));
       page = ledgerPage(rows, offset, LEDGER_PAGE_SIZE);
-    } else if (section === "plan") {
-      page = readLedger(db, questId, "plan", offset);
+    } else if (section === "plan" || section === "held" && !target) {
+      page = readLedger(db, questId, section, offset);
     } else if (section === "notes") {
       page = ledgerPage(readPlan(db, questId).notes.slice(offset, offset + LEDGER_PAGE_SIZE + 1), offset, LEDGER_PAGE_SIZE);
     } else if (section === "charter" && quest.kind === "outpost") {
       page = { charter: quest.mandate };
     } else {
-      throw new Error("Read home standings or ravens, a quest plan or notes, or an outpost charter.");
+      throw new Error("Read home standings, ravens or held acts, a quest plan or notes, or an outpost charter.");
     }
     requireHome(threadId);
     const json = JSON.stringify({ section, ...page });

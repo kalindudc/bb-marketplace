@@ -15,6 +15,24 @@ import { closeFields } from "./tools/tavern-close.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import { ravenRpc } from "../core/raven-rpc.ts";
 import type { Ravens } from "./ravens/reader.ts";
+import type { createStandingAccess, liveStanding } from "./live-standing.ts";
+
+const standingRpc = defineRpcContract({
+  "standing.get": {
+    input: z.strictObject({ threadId: z.string().min(1).max(128), token: z.string().regex(/^[0-9a-f]{64}$/) }),
+    output: z.strictObject({ text: z.string() }),
+  },
+});
+
+export function registerStandingRpc(bb: BbPluginApi, standing: ReturnType<typeof liveStanding>, access: ReturnType<typeof createStandingAccess>) {
+  bb.rpc.register(standingRpc, {
+    async "standing.get"({ threadId, token }, { experimental_caller }) {
+      const text = experimental_caller.kind === "client" && await access.permits(threadId, token) && standing(threadId);
+      if (!text) throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Live standing is only for the calling Tavern member." });
+      return { text };
+    },
+  });
+}
 
 const questId = z.custom<QuestId>((value) => typeof value === "string" && /^qst_.+$/.test(value));
 const scope = z.strictObject({ questId: questId.optional() });

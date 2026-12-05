@@ -18,6 +18,9 @@ export function wakeEventBytes(identity: PluginIdentity, questId: QuestId, limit
   return limit - Buffer.byteLength(wakeHeader(identity, questId));
 }
 
-export function formatWakePacket(identity: PluginIdentity, questId: QuestId, event: string, limit = Number(DEFAULT_WAKE_BYTES)): string {
-  return wakeHeader(identity, questId) + withinBytes(event, wakeEventBytes(identity, questId, limit));
+export function formatWakePacket(
+  identity: PluginIdentity, questId: QuestId, event: string, limit = Number(DEFAULT_WAKE_BYTES), standing?: string,
+): string {
+  return wakeHeader(identity, questId) + (standing ? standing + "\n\n" : "")
+    + withinBytes(event, wakeEventBytes(identity, questId, limit));
 }

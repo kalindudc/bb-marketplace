@@ -40,9 +40,12 @@ if (scenario === "lab-load") {
   await import("./forges.live.ts");
 } else if (scenario === "replace") {
   await import("./replace.live.ts");
+} else if (scenario === "compaction") {
+  assert(args.length === 0, "Usage: npm run test:live -- compaction");
+  await import("./compaction.live.ts");
 } else if (scenario === "ravens") {
   assert(args.length === 0, "Usage: npm run test:live -- ravens");
   await import("./ravens.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, placement, home, forges, replace or ravens");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, placement, home, forges, replace, compaction or ravens");
 }

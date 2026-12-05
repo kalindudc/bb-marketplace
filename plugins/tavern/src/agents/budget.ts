@@ -6,6 +6,7 @@ const keeper = {
   journalSkill: 1_500,
   tools: 14_000,
   wake: 2_000,
+  standing: 2_600,
 } as const;
 
 const worker = {
@@ -15,6 +16,7 @@ const worker = {
   journalSkill: 1_500,
   tools: 4_000,
   brief: 8_000,
+  standing: 1_400,
 } as const;
 
 const roles = {

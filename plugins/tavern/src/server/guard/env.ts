@@ -12,6 +12,7 @@ type LabEnv = (context: ExperimentalPluginProviderEnvContext) => ExperimentalPlu
 export function registerGuardEnv(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, labEnv?: LabEnv, settings = () => guardLimits,
   resolveAncestry?: ReturnType<typeof createThreadAncestry>["resolve"],
+  standingToken?: (threadId: string) => Promise<string>,
 ) {
   const installed = new Map<string, Promise<void>>();
   bb.events.on("experimental_host.deleted", ({ host }) => { installed.delete(host.id); });
@@ -34,6 +35,13 @@ export function registerGuardEnv(
     const entry = (name: string, value: string) => ({ name, value, reason: "Tavern local Pi hold" });
     const entries = [entry(variable, dir), ...(extra ?? [])];
     if (owner?.questId) entries.push(entry(`${variable}_QUEST`, owner.questId));
+    if (owner && owner.job !== "descendant" && standingToken) {
+      try {
+        entries.push({ name: `${variable}_STANDING`, value: await standingToken(threadId), reason: "Tavern live standing" });
+      } catch {
+        bb.log.warn("Tavern could not prepare live standing. The Pi guard remains active.");
+      }
+    }
     const limits = settings();
     if (limits.callReceiptBytes !== guardLimits.callReceiptBytes) entries.push(entry(`${variable}_RECEIPT_BYTES`, String(limits.callReceiptBytes)));
     if (limits.prLookupTimeoutMs !== guardLimits.prLookupTimeoutMs) entries.push(entry(`${variable}_PR_TIMEOUT_MS`, String(limits.prLookupTimeoutMs)));

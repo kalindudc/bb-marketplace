@@ -9,6 +9,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Added
 
 - Tavern’s rail opens Needs you, one queue for open asks and settings confirmations. Thread rows show a class icon and the Keeper’s quest state. Each quest has its own space for its goal, journal trail, open asks and current Keeper.
+- Keepers and workers get a fresh view of their quest on each local Pi call, even after compaction. Wakes carry a snapshot for remote workers, and approved calls can be recovered by ID without spending a second approval.
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.
 - Guard GitHub and GitLab through their own adapters, or configure another forge and your own send tools. Tavern records draft changes and shows whether a held merge's head matches a recorded check.
 - Send notes to the home Keeper from a message, the CLI or a trusted chat adapter. Answer current plain asks in the raven’s Slack thread. Exact-act approvals still stay in bb.

@@ -11,9 +11,9 @@ Lead this quest, not the user's other work. Delegate by default when a separate 
 
 ## Plan and ledger
 
-Read the ledger's plan section before changing it. The goal, done-when items, deliverables, rules, and Keeper notes live there.
+After compaction, use the latest Tavern standing. Read the ledger for the full plan, decisions and evidence.
 
-Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. Keep notes current and short: the next holder reads them first.
+Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `promise-<id>` for what you told whom, and `next` for the next step IDs. The live block and the next Keeper read those same notes.
 
 The ledger also has asks, held acts, workers, verdicts, and history. Pass the returned `nextOffset` as `offset` for the next page of the same section. Read only the section you need. Use the thread's journal to track your own work, not a duplicate checklist in chat.
 

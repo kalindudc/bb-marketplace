@@ -28,6 +28,37 @@ export function observeAssistantText(bb: BbPluginApi, db: Database, now: () => n
   };
 }
 
+export function observeCompactions(bb: BbPluginApi, db: Database) {
+  const seen = new Map<ThreadId, number>();
+  const recorded = db.prepare<[QuestId, ThreadId], number>(`
+    SELECT MAX(json_extract(detail, '$.sequence')) FROM history
+    WHERE quest_id = ? AND kind = 'thread-compacted' AND json_extract(detail, '$.threadId') = ?
+  `).pluck();
+  bb.events.on("experimental_thread.events", async ({ thread: { id }, sequence }) => {
+    const owner = resolveThreadIdentity(db, id);
+    if (!owner || owner.state === "fenced" || owner.job === "descendant") return;
+    const { questId } = owner;
+    const after = seen.get(id) ?? recorded.get(questId, id) ?? 0;
+    if (after >= sequence) return;
+    try {
+      const rows = await bb.sdk.threads.events.list({ threadId: id, afterSeq: String(after),
+        beforeSeq: String(sequence + 1), types: ["thread/compacted"], order: "asc" });
+      if (resolveThreadIdentity(db, id)?.state === "fenced") return;
+      let cursor = Math.max(after, seen.get(id) ?? 0);
+      for (const row of rows) {
+        if (row.type !== "thread/compacted" || row.seq <= cursor) continue;
+        appendHistory(db, { questId, at: row.createdAt, kind: "thread-compacted", detail: { threadId: id, sequence: row.seq } });
+        cursor = row.seq;
+        seen.set(id, cursor);
+      }
+      if (!rows.length) seen.set(id, Math.max(cursor, sequence));
+    } catch {
+      bb.log.warn(`Tavern could not record compaction history for ${id}.`);
+    }
+  });
+  bb.events.on("thread.deleted", ({ thread }) => { seen.delete(thread.id); });
+}
+
 type Failure = {
   threadId: ThreadId;
   questId: QuestId;

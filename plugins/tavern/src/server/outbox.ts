@@ -32,6 +32,7 @@ type Send = BbPluginApi["sdk"]["threads"]["send"];
 export async function sweepOutbox(
   db: Database, send: Send, identity: PluginIdentity, now: () => number = Date.now, signal?: AbortSignal,
   warn?: (message: string) => void, wakeBytes = Number(DEFAULT_WAKE_BYTES), homeFailed?: (threadId: ThreadId) => boolean,
+  workerStanding?: (threadId: ThreadId, signal?: AbortSignal) => Promise<string | undefined>,
 ): Promise<void> {
   async function deliver(id: string) {
     const row = readDelivery(db, id);
@@ -41,7 +42,7 @@ export async function sweepOutbox(
     if (threadId && (readKeeperHandoff(db, threadId) || homeFailed?.(threadId))) return;
     const retargeted = () => {
       const current = readDelivery(db, id);
-      return !current || resolve(current) !== threadId;
+      return !current || current.state !== "pending" || resolve(current) !== threadId;
     };
     const quiet = row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
       SELECT thread_id AS threadId, quiet_at AS at FROM worker_activity
@@ -56,9 +57,11 @@ export async function sweepOutbox(
       if (row.kind === "tell" && row.threadId !== null && Buffer.byteLength(event) > wakeEventBytes(identity, row.questId, wakeBytes)) {
         throw Object.assign(new Error(`Worker tell no longer fits the ${wakeBytes} bytes wake limit.`), { status: 422 });
       }
+      const standing = row.threadId && row.kind !== "ask-refusal" ? await workerStanding?.(threadId, signal) : undefined;
+      if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId)) return;
       await send({
         threadId, mode: "queue-if-active",
-        input: [{ type: "text", text: row.kind === "ask-refusal" ? event : formatWakePacket(identity, row.questId, event, wakeBytes), mentions: [] }],
+        input: [{ type: "text", text: row.kind === "ask-refusal" ? event : formatWakePacket(identity, row.questId, event, wakeBytes, standing), mentions: [] }],
       });
     } catch (error) {
       if (retargeted()) return;

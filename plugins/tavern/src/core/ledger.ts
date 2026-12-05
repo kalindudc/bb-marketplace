@@ -5,7 +5,7 @@ import { withinBytes } from "./text.ts";
 
 export const LEDGER_SECTIONS = ["plan", "asks", "held", "workers", "verdicts", "history"] as const;
 export type LedgerSection = typeof LEDGER_SECTIONS[number];
-export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter", "ravens"] as const;
+export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter", "ravens", "held"] as const;
 export type HomeLedgerSection = typeof HOME_LEDGER_SECTIONS[number];
 export const LEDGER_PAGE_SIZE = 20;
 export const FIRST_LEDGER_LIMITS = { handoffMessageBytes: 6_000, handoffSectionBytes: 500 };

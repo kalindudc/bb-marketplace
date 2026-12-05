@@ -1,6 +1,6 @@
 import { AskRefusal } from "../../core/ask.ts";
 import { boundConsent } from "../../core/binding.ts";
-import { approverFor, isHeld, type HeldState } from "../../core/held-acts.ts";
+import { approverFor, isHeld, replayInvocation, type HeldState } from "../../core/held-acts.ts";
 import type { GuardPolicy } from "../../core/matcher.ts";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { drainProductionHolds, grantDirectory, readGuardRecords, type GuardRecord } from "../../guard/grants-file.ts";
@@ -102,9 +102,11 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
       event: `Approval requested for ${row.match.kind} on ${row.match.target} by ${row.actor}. Read the exact act with ${tool} (id ${row.id}).` }, at);
   }
 
+  const repeat = (id: string) => `Repeat the original call exactly once. If its arguments are not in context, read ${tool} with id ${id}.`;
+
   function result(row: HeldAct): Result {
     const { id, state, approver } = row;
-    const next = state === "approved" ? "Repeat the original call exactly once."
+    const next = state === "approved" ? repeat(id)
       : pending(row) && approver === "user" ? `Wait for the user to choose ${RUN_ONCE} in ${cardThread(row) ?? "the Keeper thread"}.`
       : pending(row) ? `Wait for ${readSlot(db, approver as QuestId)?.threadId ?? "the Keeper"} to decide ${id}.`
       : `Leave the original call stopped (${state}).`;
@@ -126,7 +128,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
         text: decision === "approve" ? RUN_ONCE : "Decline", option: decision === "approve" ? 1 : 2,
         ...((note || message) && { note: note ?? message?.value.text }) }, false);
     }
-    const outcome = state === "approved" ? `Act ${row.id} is approved. Repeat the original call exactly once.`
+    const outcome = state === "approved" ? `Act ${row.id} is approved. ${repeat(row.id)}`
       : `Act ${row.id} was declined. Leave the original call stopped.`;
     if (wake) enqueueWake(db, { id: `held-decision:${row.id}`, questId: row.questId, threadId: row.actor, kind: "held-decision",
       event: outcome + (note ? `\nNote: ${note}` : "") }, at);
@@ -188,7 +190,8 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, chan
     const row = readHeld(db, id);
     if (!row || (row.actor !== threadId && !canCheck(row, threadId, true))) throw new Error("That hold is not assigned to this thread.");
     return JSON.stringify({ ...result(row), tool: row.match.act.type === "tool" ? row.match.act.toolName : "bash",
-      exact: exact(row), cwd: row.match.act.cwd, target: row.match.target, check: row.check });
+      exact: exact(row), cwd: row.match.act.cwd, target: row.match.target, check: row.check,
+      invocation: replayInvocation(row.match) });
   }
 
   function decide(threadId: ThreadId, id: string, decision: Decision, check?: string, messageId?: string): Result {

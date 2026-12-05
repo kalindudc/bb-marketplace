@@ -17,7 +17,7 @@ import { createRavens } from "./src/server/ravens/reader.ts";
 import { ravenCommandKeys, ravenPins } from "./src/server/ravens/pins.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
-import { observeAssistantText, observeFailures } from "./src/server/events.ts";
+import { observeAssistantText, observeCompactions, observeFailures } from "./src/server/events.ts";
 import { createVerdicts } from "./src/server/verdicts.ts";
 import { observeWorkerTurns, recoverWorkerIdle, sweepLongWorkers } from "./src/server/worker-events.ts";
 import { workerInstructions } from "./src/server/worker-instructions.ts";
@@ -32,7 +32,8 @@ import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc } from "./src/server/rpc.ts";
+import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { readQuest } from "./src/store/quests.ts";
@@ -84,7 +85,8 @@ export function registerTavern(
   registerSettingsRpc(bb, settings);
   const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
-  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings.read, ancestry.resolve);
+  const standingAccess = createStandingAccess(bb.storage.kv);
+  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings.read, ancestry.resolve, standingAccess.token);
   let invalidating = false;
   let stopped = false;
   const invalidateSurfaces = () => {
@@ -103,6 +105,10 @@ export function registerTavern(
     bb.rpc.experimental_invalidate([journalTag(threadId)]);
     if (resolveThreadIdentity(db, threadId)?.job === "keeper") invalidateSurfaces();
   });
+  const standing = liveStanding(db, journal, identity, dataDir);
+  const workerStanding = standingForWorkerWake(bb, db, standing);
+  registerStandingRpc(bb, standing, standingAccess);
+  observeCompactions(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const quests = createQuestService(bb, db, identity, journal, readSettings, Date.now, askChanged);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
@@ -224,7 +230,7 @@ export function registerTavern(
           ["home health", home.sweepHealth],
           ["ask effects", () => home.sweepEffects(signal)],
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
-          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId))],
+          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding)],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;

@@ -80,6 +80,16 @@ it("does not mark a wake sent if the Keeper changes during its SDK send", async 
   expect(readDelivery(db, "in-flight")?.state).toBe("sent");
 });
 
+it("does not send a worker wake cancelled while it reads the fallback context", async () => {
+  enqueue("worker", { threadId: "thr_worker" });
+  await sweepOutbox(db, send, TAVERN, () => now, undefined, undefined, undefined, undefined, async () => {
+    db.prepare("UPDATE outbox SET state = 'cancelled' WHERE id = ?").run("worker");
+    return "Standing from before release";
+  });
+  expect(send).not.toHaveBeenCalled();
+  expect(readDelivery(db, "worker")?.state).toBe("cancelled");
+});
+
 it.each(["report", "raven"] as const)("folds %s within a fixed window and keeps source ids idempotent", async (kind) => {
   enqueue("one", { kind, foldKey: "matching" });
   now += 119_999;

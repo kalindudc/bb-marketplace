@@ -144,6 +144,7 @@ These are in progress, not shipped:
 ## Docs
 
 - [Quests and Keepers](docs/quests.md): starting, replacing and closing quests, and quest standings.
+- [Keeping a quest on track through compaction](docs/compaction.md): live standing for Keepers and workers.
 - [The home Keeper](docs/home.md): routing goals and ravens, outposts, and replacing the home.
 - [Workers and verdicts](docs/workers.md): the four jobs, hiring, reports and Warden verdicts.
 - [Asks](docs/asks.md): answering decisions and exact-act cards.

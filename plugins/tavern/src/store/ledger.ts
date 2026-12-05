@@ -18,7 +18,7 @@ const sections = {
     CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
     version, held_act_id AS heldActId, answer, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy
     FROM asks WHERE quest_id = ? ORDER BY answer IS NOT NULL OR withdrawn_reason IS NOT NULL, rowid DESC`,
-  held: `SELECT id, kind, target, actor_thread_id AS actorThreadId, approver, state, checked_by AS checkedBy
+  held: `SELECT id, kind, target, actor_thread_id AS actorThreadId, approver, state, checked_by AS checkedBy, exact_act
     FROM held_acts WHERE quest_id = ? ORDER BY state NOT IN ('waiting', 'escalated'), rowid DESC`,
   workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state
     FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
@@ -30,7 +30,7 @@ const sections = {
 } satisfies Record<Exclude<LedgerSection, "plan">, string>;
 
 export function readLedger(
-  db: Database, questId: QuestId, section: LedgerSection, offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false,
+  db: Database, questId: QuestId, section: LedgerSection, offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
 ) {
   if (section === "plan") {
     const plan = readPlan(db, questId);
@@ -40,13 +40,17 @@ export function readLedger(
   }
   const sql = openOnly && section === "asks"
     ? `SELECT a.id, a.question, a.version ${openAsks} ORDER BY a.rowid DESC`
-    : openOnly && section === "held"
-      ? "SELECT id, kind, target, state FROM held_acts WHERE quest_id = ? AND state IN ('waiting', 'escalated') ORDER BY rowid DESC"
-      : sections[section];
-  const rows = db.prepare<[QuestId, number, number], Record<string, unknown>>(
+    : section === "held" && worker
+      ? `SELECT id, kind, target, state, exact_act FROM held_acts WHERE quest_id = ?
+        AND actor_thread_id = ? AND state IN ('waiting', 'escalated', 'approved') ORDER BY rowid DESC`
+      : openOnly && section === "held"
+        ? "SELECT id, kind, target, state FROM held_acts WHERE quest_id = ? AND state IN ('waiting', 'escalated') ORDER BY rowid DESC"
+        : sections[section];
+  const filter = section === "held" && worker ? [worker] : [];
+  const rows = db.prepare<(string | number)[], Record<string, unknown>>(
     `${sql} LIMIT ? OFFSET ?`,
-  ).all(questId, size + 1, offset).map((row) => {
-    for (const field of ["options", "answer", "evidence", "detail"]) {
+  ).all(questId, ...filter, size + 1, offset).map((row) => {
+    for (const field of ["options", "answer", "evidence", "detail", "exact_act"]) {
       const value = row[field];
       if (typeof value === "string") row[field] = JSON.parse(value);
     }
@@ -63,7 +67,7 @@ export function readWorkerLedger(db: Database, threadId: ThreadId, questId: Ques
   if (section !== "plan" && section !== "asks" && section !== "held") {
     throw new Error("Workers can read their brief, plan, open asks and held acts.");
   }
-  return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true) };
+  return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true, threadId) };
 }
 
 export function readFirstLedgerMessage(
@@ -79,6 +83,18 @@ export function readFirstLedgerMessage(
   const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
     .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));
   return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff, limits);
+}
+
+export function readStandingAsks(db: Database, questId: QuestId, includeAnswers: boolean) {
+  const open = db.prepare<[QuestId, number], { id: string; version: number; question: string }>(`
+    SELECT a.id, a.question, a.version ${openAsks} AND a.held_act_id IS NULL ORDER BY a.rowid DESC LIMIT ?
+  `).all(questId, LEDGER_PAGE_SIZE);
+  const answered = includeAnswers ? db.prepare<[QuestId], { id: string; question: string; text: string }>(`
+    SELECT id, question, json_extract(answer, '$.text') AS text
+    FROM asks WHERE quest_id = ? AND answer IS NOT NULL
+    ORDER BY json_extract(answer, '$.at') DESC, rowid DESC LIMIT 3
+  `).all(questId) : [];
+  return { open, answered };
 }
 
 export function standingDetail(db: Database, questId: QuestId, now: number) {

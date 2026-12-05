@@ -1,9 +1,16 @@
+import type { ToolInput } from "./act.ts";
 import type { QuestId } from "./ids.ts";
 import type { HeldKind, MatchResult } from "./matcher.ts";
 
 export type HeldMatch = Exclude<MatchResult, { kind: "none" }> & { kind: HeldKind };
 export type HeldState = "waiting" | "approved" | "declined" | "escalated" | "used" | "expired";
 export type Approver = QuestId | "user";
+export type ReplayInvocation = { toolName: string; input: ToolInput; cwd: string };
+
+export function replayInvocation({ act }: HeldMatch): ReplayInvocation {
+  return act.type === "tool" ? { toolName: act.toolName, input: act.input, cwd: act.cwd }
+    : { toolName: "bash", input: { command: act.source }, cwd: act.invocationCwd };
+}
 
 export const HELD_KINDS = ["send", "production", "merge", "credential"] as const;
 export const DEFAULT_ALWAYS_ASK = "production, credential";

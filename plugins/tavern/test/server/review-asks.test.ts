@@ -51,7 +51,7 @@ function setup() {
   function hold(actor: string, command: string) {
     const dir = grantDirectory(dataDir, actor);
     let hook: ToolCallHook | undefined;
-    tavernGuard({ on: (_, cb) => { hook = cb; } }, TAVERN_LAB, { ...repo.env, BB_THREAD_ID: actor, TAVERN_LAB_GUARD: dir });
+    tavernGuard({ on: (name, cb) => { if (name === "tool_call") hook = cb as ToolCallHook; } }, TAVERN_LAB, { ...repo.env, BB_THREAD_ID: actor, TAVERN_LAB_GUARD: dir });
     const output = hook!({ toolName: "bash", input: { command } }, { cwd: repo.cwd });
     expect(output?.block).toBe(true);
     const record = readGuardRecords(dir).at(-1)!;

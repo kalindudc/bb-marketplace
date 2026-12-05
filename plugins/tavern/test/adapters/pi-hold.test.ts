@@ -28,7 +28,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function hook(env: NodeJS.ProcessEnv = { [TAVERN_LAB.guardVariable]: dir, BB_THREAD_ID: threadId }) {
   let callback: ToolCallHook | undefined;
-  guard({ on(name, call) { expect(name).toBe("tool_call"); callback = call; } }, TAVERN_LAB, env);
+  guard({ on(name, call) { if (name === "tool_call") callback = call as ToolCallHook; } }, TAVERN_LAB, env);
   return callback;
 }
 

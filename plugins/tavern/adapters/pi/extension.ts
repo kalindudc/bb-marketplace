@@ -14,7 +14,11 @@ import { TAVERN, type PluginIdentity } from "../../src/plugin-id.ts";
 
 export type ToolCallHook = (event: { toolName: string; input: ToolInput }, context: { cwd: string }) =>
   { block: true; reason: string } | undefined;
-type Pi = { on(event: "tool_call", handler: ToolCallHook): void };
+export type ContextHook = (event: { messages: readonly unknown[] }) => Promise<{ messages: unknown[] } | undefined>;
+type Pi = {
+  on(event: "tool_call", handler: ToolCallHook): void;
+  on(event: "context", handler: ContextHook): void;
+};
 
 const resolveGit: NonNullable<MatchContext["resolveGit"]> = ({ cwd, remote }) => {
   let rows: string;
@@ -54,6 +58,30 @@ function isSshPrivateKey(path: string): boolean | undefined {
 export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, env = process.env): void {
   const dir = env[identity.guardVariable];
   if (!dir) return;
+  const token = env[`${identity.guardVariable}_STANDING`];
+  if (token && env.BB_SERVER_URL && env.BB_THREAD_ID) {
+    const threadId = env.BB_THREAD_ID;
+    const serverUrl = env.BB_SERVER_URL;
+    let warned = false;
+    pi.on("context", async ({ messages }) => {
+      try {
+        const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/standing.get`, serverUrl);
+        const response = await fetch(url, {
+          method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
+          body: JSON.stringify({ threadId, token }), signal: AbortSignal.timeout(2_000),
+        });
+        if (!response.ok) throw new Error("Standing unavailable");
+        const body = await response.json();
+        const text = body?.result?.text;
+        if (typeof text !== "string" || !text) throw new Error("Invalid standing");
+        warned = false;
+        return { messages: [...messages, { role: "system", content: [{ type: "text", text }], timestamp: Date.now() }] };
+      } catch {
+        if (!warned) console.warn("Tavern: live standing unavailable for this call.");
+        warned = true;
+      }
+    });
+  }
   pi.on("tool_call", ({ toolName, input }, { cwd }) => {
     const threadId = env.BB_THREAD_ID;
     const dataDir = dirname(dirname(dir));

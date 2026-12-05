@@ -54,7 +54,7 @@ function setup() {
     const dir = grantDirectory(dataDir, actor);
     let hook: ToolCallHook | undefined;
     const env = { ...repo.env, BB_THREAD_ID: actor, TAVERN_LAB_GUARD: dir };
-    tavernGuard({ on: (_, cb) => { hook = cb; } }, TAVERN_LAB, env);
+    tavernGuard({ on: (name, cb) => { if (name === "tool_call") hook = cb as ToolCallHook; } }, TAVERN_LAB, env);
     const output = hook!({ toolName: "bash", input: { command } }, { cwd: repo.cwd });
     const record = readGuardRecords(dir).at(-1)!;
     if (output) expect(output.reason).toBe(`Tavern held ${record.match.kind}: call lab_grant with digest ${record.match.act.digest}.`);
@@ -201,9 +201,13 @@ it("checks a quest Keeper’s holds at home without letting either Keeper approv
     const held = hold(keeper, command);
     expect(held.next).toContain(home);
     expect(() => authority.decide(keeper, held.id, "approve", "No")).toThrow(/assigned approver/);
-    expect(authority.decide(home, held.id, "approve", "Checked exact fixture target").state).toBe("approved");
-    expect(call(keeper, command).output).toBeUndefined();
-    expect(call(keeper, command).output?.block).toBe(true);
+    const approved = authority.decide(home, held.id, "approve", "Checked exact fixture target");
+    expect(approved.state).toBe("approved");
+    expect(approved.next).toContain(`read lab_grant with id ${held.id}`);
+    const { invocation } = JSON.parse(authority.inspect(keeper, held.id));
+    expect(invocation).toEqual({ toolName: "bash", cwd: fixture.repo.cwd, input: { command } });
+    expect(call(keeper, invocation.input.command).output).toBeUndefined();
+    expect(call(keeper, invocation.input.command).output?.block).toBe(true);
   }
   expect(hold(keeper, "gh auth token").next).toContain("user");
   expect(hold(keeper, production).next).toContain("user");
