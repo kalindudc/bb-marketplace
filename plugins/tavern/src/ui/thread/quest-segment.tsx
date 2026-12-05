@@ -2,7 +2,7 @@ import { experimental_useAppPanel, experimental_useRpcQuery, type ExperimentalTh
 import { STATE_MARK } from "../../core/marks.ts";
 import { threadRpc, type ThreadContext } from "../../core/thread-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
-import { PageLink, questPath, StateMark } from "../page/sidebar.tsx";
+import { HeldTag, PageLink, questPath, StateMark, StateWord } from "../page/sidebar.tsx";
 import { Trail, heldStepNumber } from "../page/trail.tsx";
 import { Decision, openDecisions, useThreadDecisions } from "./provenance.tsx";
 import { QUEST_TAB } from "./tabs.ts";
@@ -23,13 +23,15 @@ export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadC
   const completed = steps.filter(({ status }) => status === "verified" || status === "done").length;
   const mark = <ClassIcon job={job} size={16} />;
   if (former) return <>{mark}<span className="tv-thread-name">{shortName} · no longer leads</span></>;
-  if (!keeperJob) return <>{mark}<span className="tv-thread-name">{shortName}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span></>;
+  if (!keeperJob) return <>{mark}<span className="tv-thread-name">{shortName}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span>
+    {paused && state !== "Done" && <span><StateMark state={state} /> <StateWord state={state} /> <HeldTag state={state} paused /></span>}</>;
   return <>{mark}
     <strong className="tv-thread-name">{job === "home-keeper" ? `Home · ${homeCount} ${homeCount === 1 ? "quest" : "quests"}` : shortName}</strong>
-    {(job === "keeper" || askCount > 0) && <span className={`tv-segment-state tv-state-${STATE_MARK[state].color}`} title={state}>
-      <span className="sr">{state}</span><StateMark state={state} />{askCount > 0 && <><span aria-hidden="true">{askCount}</span><span className="sr">{askCount} {askCount === 1 ? "ask" : "asks"}</span></>}
+    {(job === "keeper" || askCount > 0 || paused) && <span className={`tv-segment-state tv-state-${STATE_MARK[state].color}`} title={state}>
+      <StateMark state={state} /><span className={paused ? undefined : "sr"}>{state}</span>
+      {askCount > 0 && <><span aria-hidden="true">{askCount}</span><span className="sr">{askCount} {askCount === 1 ? "ask" : "asks"}</span></>}
     </span>}
-    {paused && state !== "Done" && <span className="tv-segment-paused" title="Paused"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
+    <HeldTag state={state} paused={paused} />
     {steps.length > 0 && <><span className="tv-quest-mini-trail"><Trail steps={steps} hasAsk={askCount > 0} compact /></span>
       <span title={`${completed} of ${steps.length} steps complete`}>{completed}/{steps.length}</span></>}
   </>;

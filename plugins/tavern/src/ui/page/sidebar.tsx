@@ -24,7 +24,9 @@ export function questRoute(subPath: string): { questId: QuestId; ask?: string; l
 }
 
 export function pageRoute(path: string) {
-  if (!path || path === "needs") return { kind: "room" as const };
+  if (!path || path === "needs") return { kind: "room" as const, ask: undefined };
+  const [area, section, ask, ...rest] = path.split("/");
+  if (area === "needs" && section === "ask" && !rest.length && askId.safeParse(ask).success) return { kind: "room" as const, ask };
   if (path === "home") return { kind: "home" as const };
   if (path === "home/goal") return { kind: "home" as const, goal: true };
   const intake = /^home\/intake\/([a-z0-9]+)$/.exec(path);
@@ -67,8 +69,8 @@ function useQuestList(needs: NeedsView | undefined) {
   return (needs?.standings ?? []).map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
 }
 
-function navWording(row: SurfaceStanding) {
-  return `${row.quest.name} · ${row.state}${row.paused && row.state !== "Paused" && row.state !== "Done" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
+function navWording(row: SurfaceStanding, name = row.quest.name) {
+  return `${name} · ${row.state}${row.paused && row.state !== "Paused" && row.state !== "Done" ? " ‖ paused" : ""}${row.openAsks ? ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}` : ""}`;
 }
 
 export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string }) {
@@ -88,9 +90,10 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
   const quests = ordered.filter(row => row.quest.kind !== "home");
   const done = quests.filter(row => row.closed);
   return <nav className="tavern tv-surface-nav" aria-label="Tavern">
-    <PageLink path="" current={!route || route === "needs"} className="tv-nav-needs">Common room {needs && <span className="tv-count-pill" aria-label={`${needs.count} need you`}>{needs.count}</span>}</PageLink>
+    <PageLink path="" current={pageRoute(route)?.kind === "room"} className="tv-nav-needs">Common room {needs && <span className="tv-count-pill" aria-label={`${needs.count} need you`}>{needs.count}</span>}</PageLink>
     <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-needs">
-      Home Keeper {!!home?.openAsks && <span className="tv-nav-asks">{home.openAsks} {home.openAsks === 1 ? "ask" : "asks"}</span>}
+      Home Keeper {home?.paused && <span className="tv-nav-detail"><StateWord {...home} /> <HeldTag {...home} /></span>}
+      {!!home?.openAsks && <span className="tv-nav-asks">{home.openAsks} {home.openAsks === 1 ? "ask" : "asks"}</span>}
     </PageLink>
     <h2>Quests</h2>
     {rows(quests.filter(row => !row.closed && row.quest.kind === "quest"))}
@@ -116,7 +119,7 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
       else navigate.toPluginPanel(PANEL_PATH, { subPath: selected });
     }}>
       <option value="">Common room{needs && ` (${needs.count})`}</option>
-      <option value="home">Home Keeper{home?.openAsks ? ` (${home.openAsks})` : ""}</option>
+      <option value="home">{home?.paused ? navWording(home, "Home Keeper") : `Home Keeper${home?.openAsks ? ` (${home.openAsks})` : ""}`}</option>
       <optgroup label="Quests">{quests.filter(row => !row.closed).map(option)}</optgroup>
       {done.length > 0 && <optgroup label={`Done (${done.length})`}>{done.map(option)}</optgroup>}
       <option value="settings">Settings</option>

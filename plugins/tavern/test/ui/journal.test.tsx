@@ -22,6 +22,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useRpcMutation: () => ({ mutate: mocks.mutate, isPending: false }),
   experimental_useAppPanel: () => ({ openTab: mocks.openTab }),
   useRpc: () => ({ call: mocks.call }),
+  useBbNavigate: () => ({ toPluginPanel: vi.fn() }),
 }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof import("react")>(),

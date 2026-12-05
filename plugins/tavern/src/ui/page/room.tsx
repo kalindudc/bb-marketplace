@@ -41,7 +41,7 @@ export function QuestRows({ rows, progress, unavailable }: {
   })}</ul>;
 }
 
-export function Room({ view, progress, unavailable }: { view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean }) {
+export function Room({ view, progress, unavailable, ask }: { view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean; ask?: string }) {
   const now = useMinute();
   const standings = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
   const home = standings.find(row => row.quest.kind === "home");
@@ -66,12 +66,11 @@ export function Room({ view, progress, unavailable }: { view: NeedsView; progres
         {tallies.map(state => <span key={state}><StateMark state={state} /> {open.filter(row => state === "Paused" ? row.paused : row.state === state).length} {state.toLowerCase()}</span>)}
         <span>{doneToday.length} done today</span>
       </p>
-      {view.paused && <p className="tv-held">‖ Pause all holds all {standings.filter(row => !row.closed).length}.</p>}
     </header>
     <div className="tv-room-grid">
       <div className="tv-page-stack">
         <section className="tv-surface-section" aria-label="Needs you">
-          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} />
+          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} focusAsk={ask} />
         </section>
         <section className="tv-surface-section" aria-label="Quests">
           <h2>Quests <span className="m">{open.length}</span></h2>
@@ -91,7 +90,8 @@ export function Room({ view, progress, unavailable }: { view: NeedsView; progres
         <section className="tv-home-card tv-surface-section">
           <h2>Home Keeper</h2>
           {home && <p className="tv-identity"><ClassIcon job="home-keeper" size={20} />
-            <strong>{home.keeper.name}</strong><span className={`tv-keeper-${home.liveness.toLowerCase()}`}>{home.liveness}</span></p>}
+            <strong>{home.keeper.name}</strong><span className={`tv-keeper-${home.liveness.toLowerCase()}`}>{home.liveness}</span>
+            {home.paused && <span><StateWord {...home} /> <HeldTag {...home} /></span>}</p>}
           <PageLink className="btn" path="home">{home ? "Open Home Keeper space" : "Start the home Keeper"}</PageLink>
         </section>
         <Since />

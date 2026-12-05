@@ -231,7 +231,7 @@ const state = z.object({
   label: z.string(), detail: z.string(),
 });
 export const pauseRpc = defineRpcContract({
-  "pause.status": { input: scope, output: state },
+  "pause.status": { input: scope, output: state, tags: () => [SURFACES_TAG] },
   "pause.pause": { input: scope, output: state },
   "pause.resume": { input: scope, output: state },
 });

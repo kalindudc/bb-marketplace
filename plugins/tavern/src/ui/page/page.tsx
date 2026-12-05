@@ -5,6 +5,7 @@ import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
 import { HomeSpace } from "./home.tsx";
 import { Room } from "./room.tsx";
+import { GlobalPauseDetail, PauseControls } from "./pause.tsx";
 import { QuestSpace } from "./quest.tsx";
 import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute } from "./sidebar.tsx";
 import { talkTab } from "./talk-tab.tsx";
@@ -44,11 +45,11 @@ function Home({ needs, ask, goal, intakeId }: { needs?: NeedsView; ask?: string;
   </>;
 }
 
-function CommonRoom({ view, unavailable }: { view: NeedsView; unavailable: boolean }) {
+function CommonRoom({ view, unavailable, ask }: { view: NeedsView; unavailable: boolean; ask?: string }) {
   const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
   return <>
     {progress.error && <Unavailable problem={progress.error} retry={progress.refetch} />}
-    <Room view={view} progress={progress.data ?? []} unavailable={unavailable} />
+    <Room view={view} progress={progress.data ?? []} unavailable={unavailable} ask={ask} />
   </>;
 }
 
@@ -57,6 +58,7 @@ function TavernPage({ subPath }: PluginNavPanelProps) {
   const route = pageRoute(subPath);
   return <main className="tavern tv-surface">
     <div className="tv-surface-body">
+      <GlobalPauseDetail />
       <div className="tv-mobile-navigation">
         <GoTo needs={query.data} route={subPath} />
         {route?.kind === "room" && query.data && <a className="btn ghost" href="#tv-room-since">Since you looked</a>}
@@ -65,7 +67,7 @@ function TavernPage({ subPath }: PluginNavPanelProps) {
         : route?.kind === "home" ? <Home key={subPath} needs={query.data} {...route} />
         : route?.kind === "room" ? <>
           {(!query.data || query.error) && <Unavailable problem={query.error} retry={query.refetch} />}
-          {query.data && <CommonRoom view={query.data} unavailable={!!query.error} />}
+          {query.data && <CommonRoom key={route.ask} view={query.data} unavailable={!!query.error} ask={route.ask} />}
         </> : <p className="tv-surface-empty">This Tavern page does not exist. <PageLink path="">Back to the common room</PageLink></p>}
     </div>
   </main>;
@@ -79,7 +81,7 @@ function useBadge() {
   const { data } = useNeeds();
   return data && data.count > 0 ? {
     count: data.count, tone: "critical" as const, label: `${data.count} need you${data.paused ? ", paused" : ""}`,
-  } : null;
+  } : data?.paused ? { label: "Tavern paused" } : null;
 }
 
 function useTitle({ subPath }: PluginNavPanelProps) {
@@ -91,7 +93,10 @@ function useTitle({ subPath }: PluginNavPanelProps) {
 }
 
 function PageActions() {
-  return <div className="tavern tv-header-action"><PageLink className="btn pri" path="home/goal">New quest</PageLink></div>;
+  return <div className="tavern tv-header-action">
+    <PauseControls />
+    <PageLink className="btn pri" path="home/goal">New quest</PageLink>
+  </div>;
 }
 
 export function registerPages(app: PluginAppBuilder) {

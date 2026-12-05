@@ -85,7 +85,7 @@ Every bb thread gets a journal, a checklist of steps, blockers and evidence, inc
 
 ### Pause
 
-`bb tavern pause` pauses all of Tavern and `bb tavern pause --quest <quest-id>` pauses one quest. Tavern stops its turns and holds their messages. `bb tavern resume` picks up again, and Resume all leaves each quest's own pause in place. See [Pause Tavern work](docs/pause.md).
+Use **Pause all** in Tavern’s header, or **Pause quest** on the quest page or the thread’s Quest tab. Tavern stops its turns and holds their messages. **Resume all** picks up again without lifting any individual quest’s hold. See [Pause Tavern work](docs/pause.md).
 
 ## Safety
 

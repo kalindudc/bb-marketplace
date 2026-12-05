@@ -70,7 +70,10 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
           requests.add(threadId);
           void bb.sdk.threads.stop({ threadId }).catch((error: unknown) => {
             bb.log.warn(`Tavern could not stop ${threadId}: ${String(error)}`);
-          }).finally(() => requests.delete(threadId));
+          }).finally(() => {
+            requests.delete(threadId);
+            changed?.();
+          });
         }
       } catch (error) {
         if (signal?.aborted) break;

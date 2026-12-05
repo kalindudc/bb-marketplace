@@ -17,7 +17,7 @@ button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { b
 .tv-quest-segment > :not(.tv-thread-name) { flex: none; }
 .tv-thread-name, .tv-pointer-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tv-segment-state { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-.tv-segment-paused, .tv-provenance { color: var(--muted-foreground); }
+.tv-provenance { color: var(--muted-foreground); }
 .tv-quest-mini-trail .tv-trail { inline-size: 64px; min-block-size: 10px; gap: 2px; }
 .tv-quest-mini-trail .tv-trail-bit { min-inline-size: 0; block-size: 8px; }
 .tv-quest-mini-trail .tv-trail-notch::before { inline-size: 4px; block-size: 4px; inset-block-start: -4px; }

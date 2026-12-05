@@ -8,6 +8,7 @@ import { decisionTime } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
 import { AskRows } from "./needs.tsx";
+import { PauseControls } from "./pause.tsx";
 import { Trail } from "./trail.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
@@ -70,6 +71,8 @@ export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, 
     <h1 className="sr">Home Keeper</h1>
     <section className="tv-surface-section" aria-labelledby="tv-home-goal">
       <h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>
+      {standing.paused && <p><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></p>}
+      {!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />}
       <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal} />
     </section>
     <div className="tv-room-grid">

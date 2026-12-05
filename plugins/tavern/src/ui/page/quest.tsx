@@ -5,6 +5,7 @@ import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { useMinute } from "../surface-clock.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
 import { AskRows } from "./needs.tsx";
+import { PauseControls } from "./pause.tsx";
 import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
 import { Since } from "./since.tsx";
@@ -101,6 +102,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       <QuestMenu view={view} unavailable={unavailable} />
       </div>
       <h1 data-content>{quest.mandate}</h1>
+      {!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />}
       <div className="tv-done-when">
         <strong>Done when</strong>
         <DoneWhen {...view} />

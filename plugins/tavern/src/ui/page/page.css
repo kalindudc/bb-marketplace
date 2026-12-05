@@ -211,8 +211,25 @@
   .tv-mobile-navigation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px; }
   .tv-surface .tv-go-to { display: grid; min-width: 0; }
 }
+.tv-header-action, .tv-pause-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.tv-header-action { justify-content: end; }
+.tv-header-action .tv-pause-controls { justify-content: end; }
+.tv-pause-controls > span, .tv-pause-detail { overflow-wrap: anywhere; }
+.tv-pause-detail {
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--border);
+  background: var(--card);
+}
+.tv-pause-mobile-label { display: none; }
 @media (max-width: 480px) {
   .tv-header-action { --tavern-control-standard: 44px; }
+  .tv-pause-header-label { display: none; }
+  .tv-pause-mobile-label { display: block; }
 }
 @container (max-width: 480px) {
   .tv-surface-body { padding: 12px 12px 24px; }

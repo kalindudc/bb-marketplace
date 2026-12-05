@@ -1,9 +1,10 @@
-import { definePluginApp, useRpc, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useBbNavigate, useRpc, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
 import { useEffect, useState } from "react";
 import { ravenRpc } from "./src/core/raven-rpc.ts";
 import { ASK_DIRECTIVE } from "./src/core/ask.ts";
 import { journalRpc } from "./src/server/journal-rpc.ts";
-import { homeRpc } from "./src/server/rpc.ts";
+import { homeRpc, pauseRpc } from "./src/server/rpc.ts";
+import { surfacesRpc } from "./src/core/surfaces-rpc.ts";
 import { AskDirectiveCard } from "./src/ui/ask-card.tsx";
 import { KeeperBanner, ThreadDecisionBanner } from "./src/ui/thread/ask-pointer.tsx";
 import { askTab } from "./src/ui/thread/ask-tab.tsx";
@@ -17,6 +18,7 @@ import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } f
 import { JOURNAL_TAB } from "./src/ui/thread/tabs.ts";
 import { registerRows } from "./src/ui/rows.tsx";
 import { registerPages } from "./src/ui/page/page.tsx";
+import { PANEL_PATH } from "./src/ui/page/sidebar.tsx";
 import "./src/ui/kit/tavern.css";
 import "./src/ui/kit/components.css";
 
@@ -24,22 +26,45 @@ export default definePluginApp((app) => {
   let journalClient: PluginRpcClient<typeof journalRpc> | null = null;
   let homeClient: PluginRpcClient<typeof homeRpc> | null = null;
   let ravenClient: PluginRpcClient<typeof ravenRpc> | null = null;
-  let reportRaven: ((status: string) => void) | undefined;
+  let reportNotice: ((status: string) => void) | undefined;
+  let runPageCommand: ((command: "pause.pause" | "pause.resume" | "next-ask") => Promise<void>) | undefined;
   function JournalClient() {
     const rpc = useRpc<typeof journalRpc>();
     const home = useRpc<typeof homeRpc>();
     const raven = useRpc<typeof ravenRpc>();
+    const pause = useRpc<typeof pauseRpc>();
+    const surfaces = useRpc<typeof surfacesRpc>();
+    const navigate = useBbNavigate();
     const [status, setStatus] = useState("");
     useEffect(() => { journalClient = rpc; return () => { journalClient = null; }; }, [rpc]);
     useEffect(() => {
       ravenClient = raven;
-      reportRaven = setStatus;
-      return () => { ravenClient = null; reportRaven = undefined; };
+      reportNotice = setStatus;
+      return () => { ravenClient = null; reportNotice = undefined; };
     }, [raven]);
     useEffect(() => { homeClient = home; return () => { homeClient = null; }; }, [home]);
-    return status && <div className="tavern-raven-notice">
+    useEffect(() => {
+      runPageCommand = async command => {
+        setStatus("");
+        try {
+          if (command === "next-ask") {
+            const { queue } = await surfaces.call("needs.list", {});
+            const next = queue[0];
+            if (next) navigate.toPluginPanel(PANEL_PATH, { subPath: `needs/ask/${next.item.id}` });
+            else setStatus("No asks need you.");
+          } else {
+            const result = await pause.call(command, {});
+            if (command === "pause.resume") setStatus(result.detail);
+          }
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : "Tavern could not run this command.");
+        }
+      };
+      return () => { runPageCommand = undefined; };
+    }, [navigate, pause, surfaces]);
+    return status && <div className="tavern tavern-raven-notice">
       <span role="status">{status}</span>
-      <button type="button" onClick={() => setStatus("")}>Dismiss</button>
+      <button type="button" className="btn" onClick={() => setStatus("")}>Dismiss</button>
     </div>;
   }
 
@@ -60,6 +85,13 @@ export default definePluginApp((app) => {
   ] });
   app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: TavernSettings });
   app.slots.experimental_appOverlay({ id: "journal-client", component: JournalClient });
+  for (const [id, title, method] of [
+    ["pause-all", "Tavern: Pause all", "pause.pause"],
+    ["resume-all", "Tavern: Resume all", "pause.resume"],
+    ["next-ask", "Tavern: Next ask", "next-ask"],
+  ] as const) {
+    app.commands.register({ id, title, isAvailable: () => !!runPageCommand, run: () => runPageCommand?.(method) });
+  }
   app.commands.register({
     id: "open-journal", title: "Open the journal", defaultShortcut: { key: "l", mod: true, shift: true },
     isAvailable: ctx => ctx.threadId !== null,
@@ -87,9 +119,9 @@ export default definePluginApp((app) => {
         const { id } = await ravenClient.call("raven.send", {
           text: selectedText ?? message.text, threadId, messageSeq: message.experimental_messageSeq,
         });
-        reportRaven?.(`Sent raven ${id}.`);
+        reportNotice?.(`Sent raven ${id}.`);
       } catch (error) {
-        reportRaven?.(error instanceof Error ? error.message : "Tavern could not accept the raven.");
+        reportNotice?.(error instanceof Error ? error.message : "Tavern could not accept the raven.");
       }
     },
   });

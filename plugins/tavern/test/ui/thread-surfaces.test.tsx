@@ -4,6 +4,7 @@ import type { PluginAppBuilder, PluginAppSetup } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
 import { OpenAsks, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
+import { HeldTag } from "../../src/ui/page/sidebar.tsx";
 import { DecisionBanner, focusThreadAsk } from "../../src/ui/thread/ask-pointer.tsx";
 import { decisionsAt } from "../../src/ui/thread/provenance.tsx";
 
@@ -19,7 +20,8 @@ const markup = (node: ReactNode): string => {
   if (Array.isArray(node)) return node.map(markup).join("");
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (!node || typeof node !== "object" || !("props" in node)) return "";
-  const { props } = node as ReactElement<{ children?: ReactNode; className?: string; title?: string }>;
+  const { type, props } = node as ReactElement<{ children?: ReactNode; className?: string; title?: string }>;
+  if (type === HeldTag) return markup(HeldTag(props as Parameters<typeof HeldTag>[0]));
   return `<span class="${props.className ?? ""}" title="${props.title ?? ""}">${markup(props.children)}</span>`;
 };
 
@@ -64,7 +66,10 @@ it("shows standing, counts and a mini trail only for a current quest Keeper", ()
 it("gives workers, home and former Keepers their own short labels", () => {
   const label = (context: Parameters<typeof QuestSegmentLabel>[0]["context"]) =>
     markup(QuestSegmentLabel({ context, askCount: 3 })).replace(/<[^>]+>/g, "");
-  expect(label({ ...base, job: "smith", workerStep: 7 })).toBe("envoy · step 7 · reports to Wren");
+  expect(label({ ...base, job: "smith", workerStep: 7, paused: false })).toBe("envoy · step 7 · reports to Wren");
+  const heldWorker = markup(QuestSegmentLabel({ context: { ...base, job: "smith", workerStep: 7 }, askCount: 0 }));
+  expect(heldWorker).toContain("reports to Wren");
+  expect(heldWorker).toContain("‖ paused");
   expect(label({ ...base, job: "home-keeper" })).toContain("Home · 4 quests");
   expect(label({ ...base, job: "keeper", former: true })).toBe("envoy · no longer leads");
 });

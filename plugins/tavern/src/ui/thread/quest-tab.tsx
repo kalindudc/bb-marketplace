@@ -6,6 +6,7 @@ import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc } from "../../core/surfaces-rpc.ts";
 import { threadRpc } from "../../core/thread-rpc.ts";
 import { HomeStandings, homeQuests } from "../page/home.tsx";
+import { PauseControls } from "../page/pause.tsx";
 import { Fold, LedgerFold, RulesAndNotes } from "../page/quest-pane.tsx";
 import { DoneWhen, QuestProgress } from "../page/quest.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/sidebar.tsx";
@@ -87,7 +88,10 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           <p><StateMark state={data.state} /> <StateWord state={data.state} /> <HeldTag {...data} />
             {data.former && <span className="m"> · Former Keeper, no longer leads</span>}</p>
         </div>
-        <PageLink className="btn" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
+        <div className="tv-inline-actions">
+          {data.state !== "Done" && <PauseControls questId={data.questId} unavailable={!!error} />}
+          <PageLink className="btn" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
+        </div>
       </header>
       {data.job !== "keeper" && data.job !== "home-keeper" &&
         <section className="tv-pane" aria-label="Worker assignment">
