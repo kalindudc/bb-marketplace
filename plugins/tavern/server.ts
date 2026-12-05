@@ -292,6 +292,7 @@ export function registerTavern(
   }
   const reconcileFailures = observeFailures(bb, db);
   observeWorkerTurns(bb, db);
+  bb.background.service("member-titles", { start: signal => quests.backfillMemberTitles(signal) });
   bb.background.service("outbox", {
     async start(signal) {
       try { await recoverWorkerIdle(bb, db, Date.now(), signal); }

@@ -112,20 +112,22 @@ function install() {
 }
 
 it("routes palette pause and resume through the same RPCs, and opens the oldest queue card", async () => {
+  const id = "283d8ac0-c9c2-423d-87c1-5eef6c8f45d1";
+  const queue = [{ kind: "settings", item: { id } }, { kind: "ask", item: { id: "later" } }];
+  read({ standings: [], queue });
   const { commands } = install();
   const context = { threadId: null, projectId: null, experimental_panel: {} } as Parameters<PluginCommandRegistration["run"]>[0];
   call.mockResolvedValueOnce(stopping).mockResolvedValueOnce(clear);
   await commands.get("Tavern: Pause all")!.run(context);
   await commands.get("Tavern: Resume all")!.run(context);
-  const id = "283d8ac0-c9c2-423d-87c1-5eef6c8f45d1";
-  call.mockResolvedValueOnce({ queue: [{ kind: "settings", item: { id } }, { kind: "ask", item: { id: "later" } }] });
-  await commands.get("Tavern: Next ask")!.run(context);
+  call.mockResolvedValueOnce({ queue });
+  await commands.get("Tavern: Answer the oldest ask")!.run(context);
   expect(call.mock.calls).toEqual([["pause.pause", {}], ["pause.resume", {}], ["needs.list", {}]]);
   const subPath = `needs/ask/${id}`;
   expect(navigate).toHaveBeenCalledWith("tavern", { subPath });
   expect(pageRoute(subPath)).toEqual({ kind: "room", ask: id });
   call.mockResolvedValueOnce({ queue: [] });
-  await commands.get("Tavern: Next ask")!.run(context);
+  await commands.get("Tavern: Answer the oldest ask")!.run(context);
   expect(navigate).toHaveBeenCalledTimes(1);
   expect(setState).toHaveBeenLastCalledWith("No asks need you.");
 });

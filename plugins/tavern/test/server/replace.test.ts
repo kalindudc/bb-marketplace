@@ -49,7 +49,7 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
     const ask = open[0];
     enqueueWake(db, { id: "due", questId, threadId: old.id, kind: "tell", event: "Due delivery" }, 0);
     const spawn = vi.fn(async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
-      expect(input).toMatchObject({ title: "Check the build", projectId: old.projectId,
+      expect(input).toMatchObject({ title: expect.stringMatching(/^\S+ · Check the build$/), projectId: old.projectId,
         environment: { type: "reuse", environmentId: old.environmentId } });
       expect(input.prompt).toContain(", taking over from Wren. Read the quest ledger for current decisions and open work.");
       expect(input.prompt).not.toMatch(/(?:qst|thr)_/);
@@ -121,7 +121,7 @@ it("reserves a handoff name until the replacement thread is bound", async () => 
       keeper: { name: "Cove", threadId: "thr_other" }, projectId: "proj_test" }, 0);
     let otherName: string;
     harness.sdk.stub("threads.spawn", async ({ title }: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
-      if (title === other.title) return { ...next, id: "thr_other_next" };
+      if (title?.endsWith(` · ${other.name}`)) return { ...next, id: "thr_other_next" };
       const handoff = await harness.behavior.callRpc("quest.replaceKeeper", { questId: other.questId, reason: "Context spent" }) as { name: string };
       otherName = handoff.name;
       return next;

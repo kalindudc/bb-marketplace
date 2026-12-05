@@ -117,6 +117,18 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
   const close = db.prepare<[QuestId], { at: number; dropped: number }>(`
     SELECT at, COALESCE(json_extract(detail, '$.dropped'), 0) AS dropped
     FROM history WHERE quest_id = ? AND kind IN ('quest-closed', 'outpost-retired') ORDER BY id DESC LIMIT 1`);
+  const roomTally = db.prepare<[number, number], { closed: number; answered: number }>(`
+    SELECT COUNT(DISTINCT CASE WHEN kind = 'quest-closed' AND COALESCE(json_extract(detail, '$.dropped'), 0) = 0
+      THEN quest_id END) AS closed,
+      COUNT(CASE WHEN kind = 'ask-answered' AND json_extract(detail, '$.answer.by') = 'user' THEN 1 END) AS answered
+    FROM history WHERE at >= ? AND at < ? AND kind IN ('quest-closed', 'ask-answered')
+  `);
+  const criterionEvidence = db.prepare<[QuestId], { id: string; verdict: string | null; work: string | null }>(`
+    SELECT d.criterion AS id, v.evidence AS verdict, w.title AS work FROM done_when_evidence d
+    LEFT JOIN verdicts v ON v.quest_id = d.quest_id AND v.id = d.evidence
+    LEFT JOIN work_items w ON w.quest_id = d.quest_id AND w.id = d.evidence
+    WHERE d.quest_id = ?
+  `);
   const workerVerdicts = db.prepare<[QuestId], NonNullable<WorkerDetails["verdict"]> & { threadId: string }>(`
     SELECT checker_thread_id AS threadId, result, commit_sha AS "commit", tree_sha AS tree FROM verdicts
     WHERE rowid IN (SELECT MAX(rowid) FROM verdicts WHERE quest_id = ? GROUP BY checker_thread_id)
@@ -159,12 +171,17 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         return { questId, closedAt: ending?.at ?? null, dropped: !!ending?.dropped, steps };
       });
     },
+    "room.tally"({ start, end }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      return roomTally.get(start, end)!;
+    },
     async "home.view"({ intakeId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const holder = await home.status();
       if (!holder) return { standing: null, asks: [], intake: [], intakeCount: 0 };
       const [standing] = await quests.standing(holder.questId);
       return { standing, asks: asks.list(holder.questId).sort(compareAsks), intakeCount: countIntake(db),
+        ravensEnabled: !!settings.read().ravenSource.trim(),
         intake: readIntake(db, 0, intakeId ? 1 : settings.read().intakeItemsShown, intakeId) };
     },
     "home.intake"({ offset }, { experimental_caller }) {
@@ -261,9 +278,15 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       const format = record.formatter();
       const plan = readPlan(db, questId);
       const progress = questProgress(db, journal, questId);
+      const sources = new Map(criterionEvidence.all(questId).map(row => [row.id, row]));
+      const doneWhen = progress.doneWhen.map(row => {
+        const source = sources.get(row.id);
+        const evidenceText = row.backing && format(source?.[row.backing.kind] ?? null);
+        return { ...row, ...(evidenceText && { evidenceText }) };
+      });
       return {
         standing, spend: await spend.view(questId), ...(outcome && { outcome }),
-        plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })) }, progress,
+        plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })) }, progress: { ...progress, doneWhen },
         ledgerCount: ledgerCounts(db, questId).all, ...questWorkSummary(db, questId),
         ...(quest.kind === "outpost" && { outpost: outpostView(db, questId, path => approvedProbe(db, settings.read(), path)) }),
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, owner, evidence }) =>

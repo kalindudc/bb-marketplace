@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
-import { DecisionRows, QuestOutcome } from "../../src/ui/page/quest-record.tsx";
+import { DecisionRows, DoneWhen, QuestOutcome } from "../../src/ui/page/quest-record.tsx";
 import { Liveness } from "../../src/ui/page/keeper-bar.tsx";
 import type { QuestView } from "../../src/core/surfaces-rpc.ts";
 
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useRef: (current: unknown) => ({ current }), useLayoutEffect() {},
+  useContext: () => "", useState: (initial: () => unknown) => [initial(), vi.fn()],
 }));
 
 function visibleText(node: ReactNode): string {
@@ -30,6 +31,16 @@ it("puts close facts and done-when results first, with honest empty wording", ()
   expect(empty).toMatch(/Dropped.*Superseded.*No done-when criteria/);
   expect(empty).not.toContain("Not done");
   expect(visibleText(<Liveness liveness="Closed" />)).toContain("Keeper finished");
+});
+
+it("marks criteria with and without evidence in words as well as shapes", () => {
+  const items = [{ id: "hidden_id", text: "Runbook published" }, { id: "check", text: "Service check passed" }];
+  const progress: NonNullable<QuestView["progress"]> = { workers: [], steps: [], doneWhen: [
+    { ...items[0], evidenceText: "Publish the runbook", backing: { kind: "work", id: "private_work_id", state: "merged", url: "https://example.com/work" } },
+  ] };
+  const text = visibleText(<DoneWhen plan={{ ...plan, doneWhen: items }} progress={progress} />);
+  expect(text).toMatch(/✓.*Runbook published.*Met.*Work item merged.*Publish the runbook.*○.*Service check passed.*Not met/);
+  expect(text).not.toMatch(/hidden_id|private_work_id/);
 });
 
 it("shows the latest summary without making an open quest look closed", () => {

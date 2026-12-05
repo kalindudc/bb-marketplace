@@ -616,4 +616,9 @@ export const MIGRATIONS = [
   CREATE INDEX setup_asks_delivery ON setup_asks(created_at) WHERE answer IS NOT NULL AND delivered_at IS NULL;`,
   `ALTER TABLE setup_threads ADD COLUMN applied_settings TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE setup_threads ADD COLUMN read_back TEXT;`,
+  `CREATE TABLE member_thread_titles (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    title TEXT
+  );`,
+  `CREATE INDEX history_room_tally ON history(at) WHERE kind IN ('quest-closed', 'ask-answered');`,
 ] as const;

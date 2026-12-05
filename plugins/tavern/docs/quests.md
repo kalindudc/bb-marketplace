@@ -17,7 +17,7 @@ If the goal has a **Done when** section, the quest starts with those items in it
 
 The [home Keeper](home.md) can also start quests and propose outposts.
 
-Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement gets a name no Keeper on that quest has used. Former threads keep the names they held.
+Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement gets a name no Keeper on that quest has used. Former threads keep the names they held. A Keeper thread that Tavern starts is titled “Name · short quest name”. Renaming a quest updates its current Keeper's title if it still matches the title Tavern set. At startup Tavern also updates recognizable old titles on open member threads. It leaves hand-edited titles and threads it did not start alone.
 
 The **Keeper model** and **Keeper reasoning** [settings](settings.md) control threads Tavern creates. When you start a quest from the composer, bb uses the Pi model and reasoning selected there. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
 

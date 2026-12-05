@@ -42,15 +42,20 @@
 .tavern .tv-tile { display: inline-grid; place-items: center; flex: none; padding: 3px; background: var(--foreground); }
 .tavern .tv-tile .tv-class-icon { color: var(--background); }
 .tavern .tv-live { display: inline-flex; align-items: center; gap: 5px; color: var(--tavern-muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
-.tavern .tv-live-mark { width: 8px; height: 8px; flex: none; border: 1.5px solid currentColor; }
-.tavern .tv-live:is(.tv-live-working, .tv-live-stopping, .tv-live-failed) .tv-live-mark { background: currentColor; }
+.tavern .tv-live-mark { inline-size: 1em; text-align: center; flex: none; }
 .tavern .tv-live-working { color: color-mix(in oklab, var(--success-text, var(--success)) 55%, var(--foreground)); }
 .tavern .tv-live-failed { color: var(--tavern-bad); }
 .tavern .btn .tavern-glyph { flex: none; }
 .tavern .tv-quest-menu-toggle { min-width: var(--tavern-control-standard); padding: 0; }
 .tv-done-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.tv-done-when ul { flex: 1 1 20em; list-style: disc; padding-inline-start: 1.3em; }
-.tv-done-when ul:has(li:only-child) { list-style: none; padding-inline-start: 0; }
+.tv-done-when ul { flex: 1 1 20em; }
+.tavern .tv-criteria { list-style: none; padding: 0; }
+.tv-criteria > li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 4px; }
+.tv-criteria > li + li { margin-block-start: 4px; }
+.tv-criteria details { color: var(--tavern-muted); }
+.tv-criteria summary { min-block-size: var(--tavern-control-standard); align-content: center; cursor: pointer; }
+.tv-quiet-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-block: 5px; }
+.tv-quiet-line > svg { flex: none; color: var(--tavern-you); }
 .tv-quest-standing, .tv-trail-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .tv-held, .tv-trail-key, .tv-quest-standing { color: var(--tavern-muted); }
 .tv-quest-standing > span + span::before { content: "·"; margin-inline-end: 8px; color: var(--tavern-muted); font-weight: 400; }
@@ -81,7 +86,15 @@
   text-decoration: none;
 }
 .tv-surface-nav .tv-nav-row > .tv-state { justify-self: center; }
-.tv-surface-nav .tv-nav-quest { grid-template-columns: minmax(0, 1fr) auto auto; }
+.tv-surface-nav .tv-nav-quest { position: relative; grid-template-columns: minmax(0, 1fr) auto auto; }
+.tv-nav-progress {
+  position: absolute; inset: auto 8px 1px; block-size: 2px; border-radius: 2px;
+  background: var(--border); pointer-events: none;
+}
+.tv-nav-progress::before {
+  content: ""; display: block; inline-size: var(--tv-progress); block-size: 100%;
+  border-radius: inherit; background: currentColor;
+}
 .tv-nav-state { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; }
 .tv-nav-state > .tv-state { font-size: 14px; line-height: 1; }
 .tavern :is(.tv-nav-row, .tv-room-row) > .tv-state { font-size: 15px; line-height: 1; }
@@ -123,10 +136,7 @@
   gap: 10px;
   flex-wrap: wrap;
   align-items: center;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--card);
+  padding-block: 4px;
 }
 .tv-keeper-name { display: grid; gap: 1px; flex: 1 1 10rem; }
 .tv-keeper-role { color: var(--tavern-muted); }
@@ -256,22 +266,17 @@
 .tv-room-progress .tv-trail-notch::before { inset-block-start: -7px; width: 5px; height: 5px; }
 .tv-surface .tv-room-name { text-decoration: none; }
 .tv-surface .tv-room-name:hover { text-decoration: underline; }
-.tavern.tv-surface button.tv-room-keeper {
-  display: grid; grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; justify-content: stretch; justify-items: start;
-  align-items: center; gap: 6px; min-inline-size: 0; padding: 0 8px 0 4px; text-align: start;
+.tv-keeper-identity {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-inline-size: 0;
 }
+.tv-keeper-identity > a { align-content: center; min-block-size: var(--tavern-control-standard); font-weight: 700; }
 .tv-archived-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: start; }
-.tv-surface .tv-room-keeper strong { overflow: hidden; text-overflow: ellipsis; }
-.tv-surface .tv-room-keeper .tv-chip-out { color: var(--tavern-muted); }
 .tv-home-table { width: 100%; border-collapse: collapse; text-align: start; }
 .tv-home-table :is(th, td) { padding: 3px 5px; text-align: start; }
 .tv-home-table :is(td:last-child, th:last-child) { text-align: end; }
 .tv-home-table :is(a, button) { white-space: normal; }
 .tv-home-table .tv-home-standing { white-space: nowrap; }
-.tv-home-table .tv-home-keeper { inline-size: var(--tv-keeper-chip-width); }
-@container (max-width: 650px) {
-  .tv-home-table .tv-home-keeper { inline-size: auto; }
-}
+.tv-home-table .tv-keeper-identity { justify-content: flex-end; }
 .tv-home-plan { width: 20%; }
 .tavern.tv-surface-nav > h2 {
   margin: 16px 0 4px; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
@@ -315,6 +320,17 @@
   background: var(--card);
 }
 .tv-pause-mobile-label { display: none; }
+dialog.tv-palette {
+  inline-size: min(28rem, calc(100vw - 2rem)); max-block-size: calc(100dvh - 2rem);
+  margin: auto; padding: 16px; overflow: auto;
+  background: var(--card); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.tv-palette::backdrop { background: color-mix(in oklab, var(--background) 55%, transparent); }
+.tv-palette[open] { display: grid; gap: 8px; }
+.tv-palette input { inline-size: 100%; }
+.tv-palette .btn { white-space: normal; text-align: start; }
+.tv-palette li .btn { inline-size: 100%; justify-content: start; }
+.tv-palette .tv-inline-actions { justify-content: end; }
 @media (max-width: 480px) {
   .tv-header-action { --tavern-control-standard: 44px; }
   .tv-header-action .btn { min-inline-size: var(--tavern-control-standard); }
@@ -332,8 +348,6 @@
   .tv-room-progress { grid-column: 2; grid-row: 2; }
   .tv-room-keeper { grid-column: 3; grid-row: 1 / span 2; }
   .tv-room-keeper.tv-archived-actions { grid-column: 2 / -1; grid-row: 3; }
-  .tavern.tv-surface button.tv-room-keeper { grid-template-columns: auto minmax(0, auto); white-space: normal; }
-  .tv-surface .tv-room-keeper .tv-live { grid-column: 2; }
-  .tv-surface .tv-room-keeper .tv-chip-out { display: none; }
+  .tv-room-keeper.tv-keeper-identity { max-inline-size: min(36cqi, 10rem); }
   .tv-home-table .tv-home-plan { display: none; }
 }

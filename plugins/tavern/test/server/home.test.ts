@@ -310,7 +310,7 @@ it("starts a quest directly, and opens an outpost once only after the named opti
     const outposts = listQuests(reloaded).filter(({ kind }) => kind === "outpost");
     expect(outposts).toHaveLength(1);
     expect(outposts[0]).toMatchObject({ title: "Changes watch", name: "Changes watch", mandate: charter.instructions });
-    expect(spawnInputs.at(-1)).toMatchObject({ title: "Changes watch", prompt: charter.instructions });
+    expect(spawnInputs.at(-1)).toMatchObject({ title: "Dew 3 · Changes watch", prompt: charter.instructions });
     expect(readSlot(reloaded, outposts[0].questId)?.name).toBe("Dew 3");
   });
 });
@@ -336,7 +336,7 @@ it("keeps --name for direct CLI outposts and names each incompatible flag", asyn
   const opened = await command(["--project", "proj_sample", "--name", "Release watch", "--json"]);
   expect(opened.exitCode).toBe(0);
   expect(JSON.parse(opened.stdout!)).toMatchObject({ quest: { name: "Release watch", title: "Release watch" } });
-  expect(spawnInputs[0]).toMatchObject({ title: "Release watch", prompt: "Watch releases" });
+  expect(spawnInputs[0]).toMatchObject({ title: expect.stringMatching(/^.+ · Release watch$/), prompt: "Watch releases" });
 });
 
 it("projects a stored pre-name outpost card from its effect, not its JSON explanation", async () => {

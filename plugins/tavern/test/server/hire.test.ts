@@ -42,6 +42,7 @@ it("uses the shared default pool, reserving former worker names only in their ow
       "tavern_hire", { job, environment: "local", brief: "Check the fixture", ...(name && { name }) }, { threadId: keepers[quest].id },
     ) as string);
     expect(await hire(0, "ranger")).toMatchObject({ name: WORKER_NAMES[1] });
+    expect(harness.inspection.sdk.callsTo("threads.spawn")).toMatchObject([[{ title: `${WORKER_NAMES[1]} · Check the fixture` }]]);
     expect(await hire(0, "smith")).toMatchObject({ name: `${WORKER_NAMES[0]} 2` });
     expect(await hire(1, "wanderer")).toMatchObject({ name: WORKER_NAMES[0] });
     expect(await hire(1, "warden", "  Custom label  ")).toMatchObject({ name: "Custom label" });

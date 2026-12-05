@@ -68,7 +68,7 @@ it("registers the Keeper and writes history before the first dispatch reaches th
     harness.sdk.stub("system.config", atGuard);
     harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       expect(input).toMatchObject({ projectId: keeper.projectId, providerId: "pi", model: "fixture/model",
-        reasoningLevel: "low", title: "Loop check", prompt: "Test the loop" });
+        reasoningLevel: "low", title: expect.stringMatching(/^\S+ · Loop check$/), prompt: "Test the loop" });
       expect(await dispatch(input.pluginSubmission!.data as string)).toEqual({ action: "proceed" });
       return keeper;
     });

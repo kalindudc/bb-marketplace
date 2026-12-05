@@ -6,10 +6,28 @@ import { ClassTile } from "../kit/class-icon.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
 
-/** A Keeper's liveness: a small square (filled while it runs or after it failed, hollow at rest) and the word. */
-export function Liveness({ liveness, detail }: { liveness: string; detail?: string | null }) {
+const liveMarks = { Idle: "○", Working: "●", Archived: "□", Failed: "×", Closed: "✓",
+  Held: "‖", Stopping: "◐", Waiting: "◷" } satisfies Record<SurfaceStanding["liveness"], string>;
+
+export function Liveness({ liveness, detail }: { liveness: SurfaceStanding["liveness"]; detail?: string | null }) {
   return <span className={`tv-live tv-live-${liveness.toLowerCase()}`}>
-    <span className="tv-live-mark" aria-hidden="true" />{liveness === "Closed" ? "Keeper finished" : liveness.toLowerCase()}{detail && ` · ${detail}`}
+    <span className="tv-live-mark" aria-hidden="true">{liveMarks[liveness]}</span>{liveness === "Closed" ? "Keeper finished" : liveness.toLowerCase()}{detail && ` · ${detail}`}
+  </span>;
+}
+
+export function KeeperIdentity({ standing: { keeper, quest, liveness }, unavailable, className }: {
+  standing: Pick<SurfaceStanding, "keeper" | "quest" | "liveness">; unavailable: boolean; className?: string;
+}) {
+  const navigate = useBbNavigate();
+  return <span className={`tv-keeper-identity ${className ?? ""}`}>
+    <ClassTile job={quest.kind === "home" ? "home-keeper" : "keeper"} />
+    {unavailable ? <strong>{keeper.name}</strong> : <a href={`/threads/${encodeURIComponent(keeper.threadId)}`}
+      aria-label={`Open ${keeper.name}’s thread for ${quest.name}`} onClick={event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate.toThread(keeper.threadId);
+      }}>{keeper.name}</a>}
+    <Liveness liveness={liveness} />
   </span>;
 }
 

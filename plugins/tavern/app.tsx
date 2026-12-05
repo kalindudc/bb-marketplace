@@ -1,10 +1,10 @@
-import { definePluginApp, useBbNavigate, useRpc, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, experimental_useRpcQuery, useBbNavigate, useRpc, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
 import { useEffect, useState } from "react";
 import { ravenRpc } from "./src/core/raven-rpc.ts";
 import { ASK_DIRECTIVE } from "./src/core/ask.ts";
 import { journalRpc } from "./src/server/journal-rpc.ts";
 import { homeRpc, pauseRpc } from "./src/server/rpc.ts";
-import { surfacesRpc } from "./src/core/surfaces-rpc.ts";
+import { surfacesRpc, type NeedsView } from "./src/core/surfaces-rpc.ts";
 import { AskDirectiveCard } from "./src/ui/ask-card.tsx";
 import { KeeperBanner, ThreadDecisionBanner } from "./src/ui/thread/ask-pointer.tsx";
 import { askTab } from "./src/ui/thread/ask-tab.tsx";
@@ -18,6 +18,7 @@ import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } f
 import { JOURNAL_TAB } from "./src/ui/thread/tabs.ts";
 import { registerRows } from "./src/ui/rows.tsx";
 import { registerPages } from "./src/ui/page/page.tsx";
+import { PalettePicker, registerPalette, type PaletteAction } from "./src/ui/page/palette.tsx";
 import { PANEL_PATH } from "./src/ui/page/sidebar.tsx";
 import { motion } from "./src/ui/kit/motion.ts";
 import "./src/ui/kit/tavern.css";
@@ -28,7 +29,8 @@ export default definePluginApp((app) => {
   let homeClient: PluginRpcClient<typeof homeRpc> | null = null;
   let ravenClient: PluginRpcClient<typeof ravenRpc> | null = null;
   let reportNotice: ((status: string) => void) | undefined;
-  let runPageCommand: ((command: "pause.pause" | "pause.resume" | "next-ask") => Promise<void>) | undefined;
+  let needs: NeedsView | undefined;
+  let runPageCommand: ((command: "pause.pause" | "pause.resume" | PaletteAction) => Promise<void>) | undefined;
   function JournalClient() {
     const rpc = useRpc<typeof journalRpc>();
     const home = useRpc<typeof homeRpc>();
@@ -36,7 +38,9 @@ export default definePluginApp((app) => {
     const pause = useRpc<typeof pauseRpc>();
     const surfaces = useRpc<typeof surfacesRpc>();
     const navigate = useBbNavigate();
+    const query = experimental_useRpcQuery({ contract: surfacesRpc, method: "needs.list", input: {} });
     const [status, setStatus] = useState("");
+    const [picker, setPicker] = useState<"quest" | "keeper" | null>(null);
     useEffect(() => { journalClient = rpc; return () => { journalClient = null; }; }, [rpc]);
     useEffect(() => {
       ravenClient = raven;
@@ -44,6 +48,10 @@ export default definePluginApp((app) => {
       return () => { ravenClient = null; reportNotice = undefined; };
     }, [raven]);
     useEffect(() => { homeClient = home; return () => { homeClient = null; }; }, [home]);
+    useEffect(() => {
+      needs = query.error ? undefined : query.data;
+      return () => { needs = undefined; };
+    }, [query.data, query.error]);
     useEffect(() => {
       runPageCommand = async command => {
         setStatus("");
@@ -53,6 +61,10 @@ export default definePluginApp((app) => {
             const next = queue[0];
             if (next) navigate.toPluginPanel(PANEL_PATH, { subPath: `needs/ask/${next.item.id}` });
             else setStatus("No asks need you.");
+          } else if (command === "quest" || command === "keeper") {
+            setPicker(command);
+          } else if (command === "open-room" || command === "open-home") {
+            navigate.toPluginPanel(PANEL_PATH, { subPath: command === "open-room" ? "room" : "home" });
           } else {
             const result = await pause.call(command, {});
             if (command === "pause.resume") setStatus(result.detail);
@@ -63,10 +75,13 @@ export default definePluginApp((app) => {
       };
       return () => { runPageCommand = undefined; };
     }, [navigate, pause, surfaces]);
-    return status && <div className="tavern tavern-raven-notice">
-      <span role="status">{status}</span>
-      <button type="button" className="btn" onClick={() => setStatus("")}>Dismiss</button>
-    </div>;
+    return <>
+      {status && <div className="tavern tavern-raven-notice">
+        <span role="status">{status}</span>
+        <button type="button" className="btn" onClick={() => setStatus("")}>Dismiss</button>
+      </div>}
+      {picker && <PalettePicker key={picker} picker={picker} view={query.error ? undefined : query.data} close={() => setPicker(null)} />}
+    </>;
   }
 
   app.contentScripts?.register({ id: "tavern-motion", mount: () => motion.activate(document) });
@@ -90,10 +105,10 @@ export default definePluginApp((app) => {
   for (const [id, title, method] of [
     ["pause-all", "Tavern: Pause all", "pause.pause"],
     ["resume-all", "Tavern: Resume all", "pause.resume"],
-    ["next-ask", "Tavern: Next ask", "next-ask"],
   ] as const) {
     app.commands.register({ id, title, isAvailable: () => !!runPageCommand, run: () => runPageCommand?.(method) });
   }
+  registerPalette(app, () => needs, command => runPageCommand?.(command), () => !!runPageCommand);
   app.commands.register({
     id: "open-journal", title: "Open the journal", defaultShortcut: { key: "l", mod: true, shift: true },
     isAvailable: ctx => ctx.threadId !== null,

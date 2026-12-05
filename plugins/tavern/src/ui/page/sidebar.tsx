@@ -6,7 +6,7 @@ import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
-import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
+import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassTile } from "../kit/class-icon.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { useMinute } from "../surface-clock.ts";
@@ -125,22 +125,30 @@ function useFillScrollArea(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
-export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string }) {
+export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; route: string; progress?: readonly RoomRow[] }) {
   const nav = useRef<HTMLElement>(null);
   useFillScrollArea(nav);
   const ordered = useQuestList(needs);
   const current = questRoute(route)?.questId;
   const [doneOpen, setDoneOpen] = useViewValue<boolean>("done", false);
   const held = (row: SurfaceStanding) => row.paused && row.state !== "Paused" && row.state !== "Done";
-  const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
+  const stepsByQuest = new Map(progress?.map(({ questId, steps }) => [questId, steps]));
+  const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => {
+    const steps = stepsByQuest.get(row.quest.questId) ?? [];
+    const verified = steps.filter(step => step.status === "verified").length;
+    return <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
       <span className="tv-nav-name" title={row.quest.name}>{row.quest.name}</span>
       <span className="tv-nav-state"><StateMark state={row.state} /> <StateWord state={row.state} />
         {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
       </span>
       <NavCount count={row.openAsks} />
+      {steps.length > 0 && <>
+        <span className={`tv-nav-progress tv-state-${STATE_MARK[row.state].color}`} aria-hidden="true" style={{ "--tv-progress": `${verified / steps.length * 100}%` } as React.CSSProperties} />
+        <span className="sr">{`${verified} of ${steps.length} ${steps.length === 1 ? "step" : "steps"} verified`}</span>
+      </>}
     </PageLink>
-  </li>)}</ul>;
+  </li>; })}</ul>;
   const home = ordered.find(row => row.quest.kind === "home");
   const quests = ordered.filter(row => row.quest.kind === "quest");
   const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);

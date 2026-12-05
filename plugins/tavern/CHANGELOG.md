@@ -8,6 +8,9 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Find Tavern commands in BB's command palette. Open the oldest ask, pick a quest or Keeper, or jump to the Common room or Home Keeper.
+- A quiet Common room shows today's closures and answers. Empty Home Keeper intake shows how to send a goal. The sidebar shows verified progress, and you can expand the evidence for any completion check marked met.
+- Member threads start with the Keeper or worker's name followed by the task. Tavern updates its own old titles and follows quest renames without replacing a title you edited yourself.
 - The Quest tab shows spend, completion checks, steps, work and open asks at a glance. Select a chip to open its section. Empty sections share one line, and each quest remembers the folds you leave open. Live step and close cues stay in the full tab, not the miniature trail.
 - Subtle motion marks live arrivals, new composer cards, active steps, Warden checks and quest closes. Controls respond without waiting, and motion yields while you type or read an open decision. System reduced motion keeps it still.
 - The home Keeper can propose an outpost by name. The proposal and charter changes show instructions, watches and probe approvals in plain words, including on pending proposals already stored. Replacement Keepers start with names and a pointer to the ledger, not quest or thread IDs.

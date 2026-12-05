@@ -32,8 +32,9 @@ import { deliveryHeld } from "../store/pause.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readHome, readQuest } from "../store/quests.ts";
-import { keeperNameUses, readSlot, recordKeeperDeletion } from "../store/slots.ts";
+import { keeperNameUses, readSlot, recordKeeperDeletion, reserveKeeperName } from "../store/slots.ts";
 import { configuredNamePool } from "../store/member-names.ts";
+import { createMemberTitles, keeperTask, memberTitle, rememberMemberTitle } from "./member-titles.ts";
 import { cancelWakes } from "../store/wakes.ts";
 import { releaseWorker } from "../store/workers.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
@@ -55,7 +56,9 @@ export function createQuestService(
   settings: () => Readonly<Settings>, ravens: Pick<Ravens, "routed" | "result">, now = Date.now, askChanged?: (id: string) => void,
   asks?: Asks, recipesFor?: Work["recipes"], saveCloseNote?: Notes["saveClose"],
 ) {
-  const starting = new Map<string, ManagedStart & { bound?: ReturnType<typeof bind> }>();
+  type Launch = ManagedStart & { bound?: ReturnType<typeof bind>; keeper?: { name: string; title: string } };
+  const starting = new Map<string, Launch>();
+  const titles = createMemberTitles(bb, db, identity.pluginId);
   bb.events.on("thread.deleted", ({ thread }) => { recordKeeperDeletion(db, thread.id, thread.deletedAt ?? now()); });
   function requireQuest(questId: QuestId) {
     const quest = readQuest(db, questId);
@@ -70,20 +73,21 @@ export function createQuestService(
       event: `Linked quest ${questId} (${name}) ${event}.` }, at);
   }
 
-  function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: ManagedStart, condition?: AutoClose) {
+  function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: Launch, condition?: AutoClose) {
     return db.transaction(() => {
       if (resolveThreadIdentity(db, threadId) || resolveSetupIdentity(db, threadId)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
       }
       const kind = launch?.kind ?? "quest";
-      const pool = configuredNamePool(db, settings(), kind === "home" ? "homeKeeperNames" : "keeperNames");
-      const keeperName = pickKeeperName(keeperNameUses(db), null, pool);
+      const keeperName = launch?.keeper?.name ?? pickKeeperName(keeperNameUses(db), null,
+        configuredNamePool(db, settings(), "keeperNames"));
       const at = now();
       const title = kind === "home" ? "Tavern home" : kind === "outpost" && name ? name : withinBytes(goal.split("\n", 1)[0], 200);
       const quest = createQuest(db, {
         kind, title, name, mandate: goal, keeper: { name: keeperName, threadId }, projectId,
         outpostId: launch?.outpostId, openingAskId: launch?.openingAskId,
       }, at);
+      if (launch?.keeper) rememberMemberTitle(db, threadId, launch.keeper.title);
       if (kind === "outpost") {
         if (!launch?.charter || !launch.limits) throw new Error("An outpost needs an approved charter.");
         writeCharter(db, quest.questId, launch.charter);
@@ -144,7 +148,8 @@ export function createQuestService(
     if (ravenId && [...starting.values()].some(launch => launch.ravenId === ravenId))
       throw new Error("A quest is already starting from this raven.");
     const token = randomUUID();
-    const pending: ManagedStart & { bound?: ReturnType<typeof bind> } = { ...options };
+    const pending: Launch = { ...options };
+    let reserved: ReturnType<typeof reserveKeeperName> | undefined;
     starting.set(token, pending);
     try {
       const limits = pending.limits = await settings();
@@ -156,10 +161,12 @@ export function createQuestService(
       }
       const outpost = outpostId ? requireQuest(outpostId) : undefined;
       if (outpost && (outpost.kind !== "outpost" || outpost.state !== "open" || kind !== "quest")) throw new Error("Choose an open outpost for this quest.");
-      const name = options.name ?? deriveQuestName(body.split("\n", 1)[0]);
+      const name = pending.name = kind === "home" ? "Tavern home" : options.name ?? deriveQuestName(body.split("\n", 1)[0]);
+      reserved = reserveKeeperName(db, configuredNamePool(db, limits, kind === "home" ? "homeKeeperNames" : "keeperNames"));
+      pending.keeper = { name: reserved.name, title: memberTitle(reserved.name, keeperTask({ kind, name })) };
       const thread = await bb.sdk.threads.spawn({
         projectId: pending.projectId, providerId: "pi", environment: { type: "project-default" },
-        title: kind === "home" ? "Tavern home Keeper" : name,
+        title: pending.keeper.title,
         prompt: [body, outpost ? `Outpost instructions:\n${readCharter(db, outpost.questId).instructions}` : "",
           raven ? withinBytes(ravenLead(raven, false), wakeBytes) : ""].filter(Boolean).join("\n\n"),
         pluginMetadata: {}, pluginSubmission: { pluginId: identity.pluginId, data: token },
@@ -170,6 +177,7 @@ export function createQuestService(
       if (ravenId) await ravens.routed(ravenId, "", pending.openingAskId ? undefined : pending.startedBy);
       return pending.bound;
     } finally {
+      reserved?.release();
       starting.delete(token);
     }
   }
@@ -193,7 +201,7 @@ export function createQuestService(
     const pending = submission?.pluginId === identity.pluginId && typeof submission.data === "string"
       ? starting.get(submission.data) : undefined;
     const starter = pending?.startedBy && !pending.openingAskId ? resolveThreadIdentity(db, pending.startedBy) : undefined;
-    if (!pending || pending.bound || pending.projectId !== thread.projectId || thread.providerId !== "pi" ||
+    if (!pending?.keeper || pending.bound || pending.projectId !== thread.projectId || thread.providerId !== "pi" ||
         (pending.startedBy && !pending.openingAskId && (starter?.questKind !== "home" || starter.job !== "keeper" || starter.state !== "current"))) {
       return { action: "reject" as const, message: "Tavern could not bind this thread before its first turn. Start the quest again." };
     }
@@ -302,14 +310,15 @@ export function createQuestService(
     }).immediate();
   }
 
-  function rename(questId: QuestId, name: string) {
-    return db.transaction(() => {
+  async function rename(questId: QuestId, name: string) {
+    db.transaction(() => {
       const quest = requireQuest(questId);
       if (quest.kind !== "quest" || quest.state !== "open") throw new Error("Only an open quest can be renamed.");
       db.prepare("UPDATE quests SET name = ?, short_name = ? WHERE quest_id = ?").run(name, questSlug(name), questId);
       appendHistory(db, { questId, at: now(), kind: "quest-renamed", detail: { from: quest.name, name } });
-      return { questId };
     }).immediate();
+    await titles.syncKeeper(questId);
+    return { questId };
   }
 
   function readAutoClose(questId: QuestId) {
@@ -754,7 +763,7 @@ export function createQuestService(
     requireBytes("Ledger page", result, ledgerPageBytes);
     return result;
   }
-  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, editCharter, ledger, projectLedger, rename, retire,
+  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, editCharter, ledger, projectLedger, rename, retire, backfillMemberTitles: titles.backfill,
     requestClose, requestHomeClose, applyHomeClose, proposeAutoClose, configureAutoClose, applyQuestEffect, sweepAutoClose,
     close: async (questId: QuestId, claims: CloseClaims) => (await close(questId, claims, { source: "user" }))!,
     drop: async (questId: QuestId, reason: string) => (await close(questId, { dropped: reason }, { source: "user" }))!,

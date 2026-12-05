@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { useLiveMotion } from "../kit/live-motion.ts";
 import { motion } from "../kit/motion.ts";
 import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
@@ -16,20 +16,36 @@ function Time({ at }: { at: number }) {
   return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{decisionTime(at)}</time>;
 }
 
+function CriterionEvidence({ id, children }: { id: string; children: ReactNode }) {
+  const [open, setOpen] = useViewValue<boolean>(`criterion:${id}`, false);
+  return <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Evidence</summary>
+    <p>{children}</p>
+  </details>;
+}
+
 export function DoneWhen({ plan, progress, outcome }: Pick<QuestView, "plan" | "progress" | "outcome">) {
-  if (outcome && outcome.kind !== "latest") return outcome.criteria.length
-    ? <ul data-content>{outcome.criteria.map(({ id, text, met }) =>
-        <li key={id}>{text} <span className="m">· {met ? "Met" : "Not met"}</span></li>)}</ul>
-    : <span className="m">No done-when criteria.</span>;
-  if (!plan.doneWhen.length) return <span className="m">No completion criteria yet.</span>;
-  const evidence = new Map(progress?.doneWhen.map(({ id, backing }) => [id, backing]));
-  return <ul data-content>{plan.doneWhen.map(({ id, text }) => {
-    const backing = evidence.get(id);
+  const closing = outcome && outcome.kind !== "latest" ? outcome : undefined;
+  const items = closing?.criteria ?? plan.doneWhen.map(row => ({ ...row, met: undefined }));
+  if (!items.length) return <span className="m">{closing ? "No done-when criteria." : "No completion criteria yet."}</span>;
+  const evidence = new Map(progress?.doneWhen.map(row => [row.id, row]));
+  return <ul className="tv-criteria" role="list">{items.map(({ id, text, met: recorded }) => {
+    const { backing, evidenceText } = evidence.get(id) ?? {};
+    const met = recorded ?? !!backing;
     const url = backing?.kind === "work" && backing.url && /^https?:\/\//i.test(backing.url) ? backing.url : null;
-    return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict" ? "Met · Warden verified"
-      : backing?.kind === "work" ? url
-        ? <a href={url} target="_blank" rel="noopener noreferrer">Met · Open work item</a>
-        : "Met · Work item" : "Not met"}</span></li>;
+    return <li key={id}>
+      <span aria-hidden="true" className={met ? "tv-state-success" : "m"}>{met ? "✓" : "○"}</span>
+      <div>
+        <span data-content>{text}</span> <span className="m">· {met ? "Met" : "Not met"}</span>
+        {met && <CriterionEvidence id={id}>
+          {backing?.kind === "verdict" ? "A Warden verified this."
+            : backing?.kind === "work" ? backing.state === "deployed" ? "Work item deployed." : "Work item merged."
+            : "Recorded when the quest closed."}
+          {evidenceText && ` ${evidenceText}`}
+          {url && <> <a href={url} target="_blank" rel="noopener noreferrer">Open work item</a></>}
+        </CriterionEvidence>}
+      </div>
+    </li>;
   })}</ul>;
 }
 

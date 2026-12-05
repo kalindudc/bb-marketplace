@@ -14,6 +14,7 @@ import { QuestSpace } from "./quest.tsx";
 import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute, rememberablePath, resolveTavernPath } from "./sidebar.tsx";
 import { closeTalkTabs, talkTab } from "./talk-tab.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
+import { useMinute } from "../surface-clock.ts";
 import "./page.css";
 
 const useNeeds = () => experimental_useRpcQuery({ contract: surfacesRpc, method: "needs.list", input: {} });
@@ -52,9 +53,14 @@ function CommonRoom({ view, unavailable, ask, archive, motionReady }: {
   view: NeedsView; unavailable: boolean; ask?: string; archive?: boolean; motionReady: boolean;
 }) {
   const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
+  const day = new Date(useMinute());
+  const start = day.setHours(0, 0, 0, 0);
+  const end = day.setDate(day.getDate() + 1);
+  const tally = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.tally", input: { start, end },
+    enabled: !archive && !unavailable && view.count === 0 });
   return <>
     {progress.error && <Unavailable problem={progress.error} retry={progress.refetch} />}
-    <Room view={view} progress={progress.data ?? []} unavailable={unavailable} ask={ask} archive={archive}
+    <Room view={view} progress={progress.data ?? []} unavailable={unavailable} ask={ask} archive={archive} tally={tally.error ? undefined : tally.data}
       motionReady={motionReady} progressReady={!progress.isFetching && !progress.error && !!progress.data} />
   </>;
 }
@@ -124,7 +130,8 @@ function Sidebar({ subPath }: PluginNavPanelProps) {
   const { data } = useNeeds();
   const plugin = experimental_usePluginId();
   const path = useTavernPath(subPath, data);
-  return <ViewScope.Provider value={`${plugin}:view:sidebar`}><PageSidebar route={path} needs={data} /></ViewScope.Provider>;
+  const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
+  return <ViewScope.Provider value={`${plugin}:view:sidebar`}><PageSidebar route={path} needs={data} progress={progress.data} /></ViewScope.Provider>;
 }
 
 function useBadge() {

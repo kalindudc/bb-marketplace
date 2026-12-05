@@ -54,8 +54,9 @@ function nextKeeperName(db: Database, previous: KeeperSlot, pool?: NamePool): st
   return pickKeeperName(keeperNameUses(db), previous.questId, pool, Math.random, previous.name);
 }
 
-export function reserveReplacementName(db: Database, previous: KeeperSlot, pool: NamePool) {
-  const use = { name: nextKeeperName(db, previous, pool), questId: previous.questId, retiredAt: null };
+export function reserveKeeperName(db: Database, pool: NamePool, previous?: KeeperSlot) {
+  const use = { name: previous ? nextKeeperName(db, previous, pool) : pickKeeperName(keeperNameUses(db), null, pool),
+    questId: previous?.questId ?? "", retiredAt: null };
   let pending = reservedNames.get(db);
   if (!pending) reservedNames.set(db, pending = new Set());
   pending.add(use);

@@ -1,5 +1,6 @@
 import type { BbPluginApi, MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
+import { memberTitle, rememberMemberTitle } from "./member-titles.ts";
 import { resolve } from "node:path";
 import { AGENT_BUDGET } from "../agents/budget.ts";
 import { wakeEventBytes } from "../agents/wake.ts";
@@ -143,7 +144,7 @@ export function createWorkers(
         environment: placement?.environment ?? (reused ? { type: "reuse", environmentId: reused } : {
           type: "host", hostId: primaryHostId!, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } },
         }),
-        title: name, prompt: brief, pluginMetadata: {},
+        title: memberTitle(name, brief), prompt: brief, pluginMetadata: {},
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(model ? { model } : {}), ...(reasoning ? { reasoningLevel: reasoning } : {}),
       });
@@ -185,6 +186,7 @@ export function createWorkers(
         const threadId = thread.id;
         const roundIntervalMs = roundMinutes === undefined ? undefined : roundInterval(roundMinutes, limits);
         insertWorker(db, { threadId, questId, job, name, family: modelFamily(model), brief, placementRule: placement?.rule, roundIntervalMs });
+        rememberMemberTitle(db, threadId, memberTitle(name, brief));
         if (roundMinutes !== undefined) scheduleRound(db, questId, threadId, pending.parent, roundMinutes, limits, at);
         db.prepare("DELETE FROM guard_descendants WHERE thread_id = ?").run(threadId);
         appendHistory(db, { questId, at, kind: "worker-hired", detail: { threadId, job, name, ...(placement && {

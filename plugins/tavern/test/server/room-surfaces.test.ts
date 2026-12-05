@@ -30,6 +30,20 @@ function fixture() {
 const disposals: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const dispose of disposals.splice(0)) await dispose(); });
 
+it("counts today's actual closures and your answers, not drops, defaults or earlier events", async () => {
+  const { db, call, questId, insert } = fixture();
+  const dropped = createQuest(db, { kind: "quest", title: "Dropped report", mandate: "Review",
+    keeper: { name: "Cove", threadId: "thr_dropped" } }, 0);
+  appendHistory(db, { questId, at: 4, kind: "quest-closed", detail: {} });
+  appendHistory(db, { questId, at: 6, kind: "quest-closed", detail: {} });
+  appendHistory(db, { questId: dropped.questId, at: 7, kind: "quest-closed", detail: { dropped: "outdated" } });
+  const answered = insert("Which report?", 8);
+  applyAskAnswer(db, answered, { by: "user", surface: "slack", text: "The blue one", at: 9 }, false);
+  appendHistory(db, { questId, at: 10, kind: "ask-answered", detail: { answer: { by: "default" } } });
+  expect(await call("room.tally", { start: 5, end: 11 })).toEqual({ closed: 1, answered: 1 });
+  expect(await call("room.tally", { start: 7, end: 9 })).toEqual({ closed: 0, answered: 0 });
+});
+
 it("lists history newest first across days and marks only the viewed scope and snapshot", async () => {
   const { db, call, questId } = fixture();
   const other = new Date(2026, 0, 10, 12).getTime();

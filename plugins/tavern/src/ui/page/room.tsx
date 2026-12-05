@@ -1,4 +1,3 @@
-import { useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { age } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
@@ -8,7 +7,7 @@ import { useMinute } from "../surface-clock.ts";
 import { ReplaceHomeKeeper } from "./home.tsx";
 import { NeedsPage } from "./needs.tsx";
 import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
-import { Liveness } from "./keeper-bar.tsx";
+import { KeeperIdentity, Liveness } from "./keeper-bar.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { STATE_MARK } from "../../core/marks.ts";
 import { useViewValue } from "../view-state.ts";
@@ -18,9 +17,8 @@ import { heldStepNumber, Trail, TrailCaption, trailParts } from "./trail.tsx";
 export function QuestRows({ rows, progress, unavailable, motionReady = false }: {
   rows: readonly SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; motionReady?: boolean;
 }) {
-  const navigate = useBbNavigate();
   return <ul className="tv-room-rows">{rows.map(row => {
-    const { keeper, quest, liveness, openAsks, state } = row;
+    const { keeper, quest, openAsks, state } = row;
     const { steps = [], dropped } = progress.get(quest.questId) ?? {};
     const { verified, claimed } = trailParts(steps, false).counts;
     return <li key={quest.questId} className="tv-room-row">
@@ -40,16 +38,14 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
       {state === "Keeper archived" && quest.kind === "quest" ? <div className="tv-room-keeper tv-inline-actions tv-archived-actions">
         <PageLink className="btn" path={`${questPath(quest.questId)}/replace`}>Start a new Keeper</PageLink>
         <PageLink className="btn" path={`${questPath(quest.questId)}/drop`}>Drop quest</PageLink>
-      </div> : <button type="button" className="btn tv-room-keeper" disabled={unavailable}
-        onClick={() => navigate.toThread(keeper.threadId)} aria-label={`Open ${keeper.name}’s thread for ${quest.name} · ${liveness.toLowerCase()}`}>
-        <ClassTile job="keeper" /><strong>{keeper.name}</strong><Liveness liveness={liveness} /><Glyph name="external" size={12} className="tv-chip-out" />
-      </button>}
+      </div> : <KeeperIdentity standing={row} unavailable={unavailable} className="tv-room-keeper" />}
     </li>;
   })}</ul>;
 }
 
-export function Room({ view, progress, unavailable, ask, archive, motionReady = false, progressReady = false }: {
-  view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean; ask?: string; archive?: boolean; motionReady?: boolean; progressReady?: boolean;
+export function Room({ view, progress, unavailable, ask, archive, tally, motionReady = false, progressReady = false }: {
+  view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean; ask?: string; archive?: boolean;
+  tally?: { closed: number; answered: number }; motionReady?: boolean; progressReady?: boolean;
 }) {
   const now = useMinute();
   const standings = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
@@ -77,16 +73,16 @@ export function Room({ view, progress, unavailable, ask, archive, motionReady = 
     <header className="tv-room-head">
       <h1 className="sr">Common room</h1>
       <p className="tv-quest-standing">
-        <span className="tv-standing-lead tv-state-attention"><strong className="tv-big-num">{view.count}</strong> {view.count === 1 ? "ask needs" : "asks need"} you</span>
+        {view.count > 0 && <span className="tv-standing-lead tv-state-attention"><strong className="tv-big-num">{view.count}</strong> {view.count === 1 ? "ask needs" : "asks need"} you</span>}
         {oldest !== undefined && <span>oldest <strong>{age(oldest, now, true)}</strong></span>}
         {tallies.map(state => <span key={state} className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> {open.filter(row => state === "Paused" ? row.paused && row.state !== "Keeper archived" : row.state === state).length} {state.toLowerCase()}</span>)}
-        <span>{doneToday.length} done today</span>
+        {view.count > 0 && <span>{doneToday.length} done today</span>}
       </p>
     </header>
     <div className="tv-room-grid">
       <div className="tv-page-stack">
         <section className="tv-surface-section" aria-label="Needs you">
-          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} focusAsk={ask} motionReady={motionReady} />
+          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} focusAsk={ask} motionReady={motionReady} quietTally={tally} />
         </section>
         <section className="tv-surface-section" aria-label="Quests">
           <h2 className="tv-col-head"><span>Quests <span className="tv-col-note">{open.length}</span></span></h2>

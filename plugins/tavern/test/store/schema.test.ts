@@ -14,7 +14,7 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
       ).all();
     const notOwned = new Set(["_bb_migrations", "settings", "journal_owners", "settings_history", "settings_migrated", "settings_pending", "settings_values",
       "raven_seen", "raven_readers", "raven_pins", "notes_pin", "probe_pins", "raven_asks", "forge_pins", "forge_cursors", "forge_poll_health", "forge_poll_calls", "looked", "transcript_receipts", "deployments", "setup", "setup_threads", "setup_holds", "setup_asks",
-      "decision_failure_reports", "settings_decided", "raven_notices"]);
+      "decision_failure_reports", "settings_decided", "raven_notices", "member_thread_titles"]);
     const optionallyOwned = new Set(["journal", "ravens"]);
     expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining([
       "_bb_migrations", "asks", "guard_descendants", "held_acts", "history", "home_quest_visibility", "journal", "keeper_handoffs", "outbox", "plans",
@@ -24,6 +24,7 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
       "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices",
     ]));
     expect(tables.find(({ name }) => name === "setup_asks")?.sql).toMatch(/thread_id TEXT NOT NULL REFERENCES setup_threads\(thread_id\)/);
+    expect(tables.find(({ name }) => name === "member_thread_titles")?.sql).toMatch(/thread_id TEXT PRIMARY KEY NOT NULL/);
     for (const { name, sql } of tables) {
       if (notOwned.has(name)) continue;
       if (optionallyOwned.has(name)) {

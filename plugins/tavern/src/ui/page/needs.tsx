@@ -10,6 +10,7 @@ import { focusAskToggle } from "../ask-focus.ts";
 import { useRetainedAsks } from "../retained-asks.ts";
 import { useArrivalRows } from "../kit/live-motion.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
+import { Glyph } from "../kit/glyphs.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
@@ -106,18 +107,22 @@ function AskSummary({ who, questName, job, at, title, tag, production, heldStep,
   </span>;
 }
 
-export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focusAsk, motionReady = false }: {
-  view: NeedsView; unavailable: boolean; inRoom?: boolean; stepByQuest?: ReadonlyMap<string, number | null>; focusAsk?: string; motionReady?: boolean;
+export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focusAsk, quietTally, motionReady = false }: {
+  view: NeedsView; unavailable: boolean; inRoom?: boolean; stepByQuest?: ReadonlyMap<string, number | null>; focusAsk?: string;
+  quietTally?: { closed: number; answered: number }; motionReady?: boolean;
 }) {
   const now = useMinute();
   const blocked = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) }))
     .filter(row => row.state === "Blocked" && row.openAsks === 0);
+  const quiet = inRoom && !unavailable && view.count === 0 && blocked.length === 0;
   return <>
-    {inRoom ? <h2 className="tv-col-head"><span>Needs you <span className="tv-count-pill">{view.count}</span> <span className="tv-col-note">oldest first</span></span></h2> : <header className="tv-surface-heading">
+    {inRoom ? !quiet && <h2 className="tv-col-head"><span>Needs you <span className="tv-count-pill">{view.count}</span> {view.count > 0 && <span className="tv-col-note">oldest first</span>}</span></h2> : <header className="tv-surface-heading">
       <h1>{view.count === 0 ? "Decision queue" : `${view.count} ${view.count === 1 ? "decision" : "decisions"} waiting`}</h1>
       {view.paused && <span className="tv-held">‖ Pause all is on</span>}
     </header>}
-    {view.count === 0 && <p className="tv-surface-empty">{blocked.length ? "No decisions waiting. Some work is blocked." : "Nothing needs you right now."}</p>}
+    {quiet ? <p className="tv-quiet-line"><Glyph name="hearth" size={20} /><strong>Nothing needs you right now.</strong>
+      {quietTally && <span className="m">Today: {quietTally.closed} {quietTally.closed === 1 ? "quest" : "quests"} closed, {quietTally.answered} {quietTally.answered === 1 ? "ask" : "asks"} answered.</span>}
+    </p> : view.count === 0 && !unavailable && <p className="tv-surface-empty">{blocked.length ? "No decisions waiting. Some work is blocked." : "Nothing needs you right now."}</p>}
     <AskRows items={view.queue} unavailable={unavailable} standings={view.standings} stepByQuest={stepByQuest}
       expanded={focusAsk} focusAsk={focusAsk} motionReady={motionReady} />
     {view.more.length > 0 && <ul className="tv-more-asks">{view.more.map(group => <li key={group.questId}>

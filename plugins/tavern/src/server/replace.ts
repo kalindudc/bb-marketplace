@@ -8,7 +8,8 @@ import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { questProject, readQuest } from "../store/quests.ts";
 import { readFirstLedgerMessage } from "../store/ledger.ts";
-import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper, reserveReplacementName } from "../store/slots.ts";
+import { keeperTask, memberTitle, rememberMemberTitle } from "./member-titles.ts";
+import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper, reserveKeeperName } from "../store/slots.ts";
 import { configuredNamePool } from "../store/member-names.ts";
 import { readSpendHold } from "../store/spend.ts";
 import { SWEEP_MS } from "./outbox.ts";
@@ -57,7 +58,7 @@ export function createKeeperReplacement(
     }
     const token = randomUUID();
     starting.set(questId, token);
-    let reserved: ReturnType<typeof reserveReplacementName> | undefined;
+    let reserved: ReturnType<typeof reserveKeeperName> | undefined;
     try {
       const old = await bb.sdk.threads.get({ threadId: slot.threadId }).catch((error: unknown) => {
         if (!retiredThread(error)) throw error;
@@ -73,10 +74,11 @@ export function createKeeperReplacement(
       if (!fromClient) requireSpendAvailable(questId);
       const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
-      reserved = reserveReplacementName(db, slot, configuredNamePool(db, options, quest.kind === "home" ? "homeKeeperNames" : "keeperNames"));
+      const picked = reserved = reserveKeeperName(db, configuredNamePool(db, options, quest.kind === "home" ? "homeKeeperNames" : "keeperNames"), slot);
+      const title = memberTitle(picked.name, keeperTask(quest));
       const thread = await bb.sdk.threads.spawn({
         projectId, environment: old?.projectId === projectId && old.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
-        title: quest.title, prompt: readFirstLedgerMessage(db, questId, {
+        title, prompt: readFirstLedgerMessage(db, questId, {
           name: reserved.name, previousName: slot.name, openJournal,
         }, options),
         pluginSubmission: { pluginId: identity.pluginId, data: token },
@@ -88,7 +90,11 @@ export function createKeeperReplacement(
         if (requestedBy && resolveThreadIdentity(db, requestedBy)?.state !== "current") {
           throw new Error("The home Keeper changed during the handoff.");
         }
-        return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), { ...reserved, projectId: newProject }).slot;
+        return db.transaction(() => {
+          const { slot: next } = replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), { name: picked.name, projectId: newProject });
+          rememberMemberTitle(db, thread.id, title);
+          return next;
+        }).immediate();
       } catch (error) {
         try { await bb.sdk.threads.stop({ threadId: thread.id }); }
         catch (stopError) { bb.log.warn(`Tavern could not stop unbound Keeper ${thread.id}: ${String(stopError)}`); }

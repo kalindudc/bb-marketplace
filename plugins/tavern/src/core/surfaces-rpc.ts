@@ -77,7 +77,7 @@ const questView = z.object({
   prsNeedKeeper: z.number().int().nonnegative(),
   outpost: outpostView.optional(),
   progress: z.object({
-    doneWhen: z.array(item.extend({ backing: z.discriminatedUnion("kind", [
+    doneWhen: z.array(item.extend({ evidenceText: z.string().optional(), backing: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("verdict"), id: z.string(), commit: z.string() }),
       z.object({ kind: z.literal("work"), id: z.string(), state: z.string(), url: z.string().nullable() }),
     ]).nullable() })),
@@ -121,6 +121,7 @@ const intakeRow = z.object({
 });
 const homeView = z.object({
   standing: standing.nullable(), asks: z.array(askView), intake: z.array(intakeRow), intakeCount: pageIndex,
+  ravensEnabled: z.boolean().optional(),
 });
 const detailsView = z.object({
   workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable(),
@@ -145,6 +146,10 @@ export const surfacesRpc = defineRpcContract({
   },
   "room.view": {
     input: z.strictObject({}), output: roomRows, tags,
+  },
+  "room.tally": {
+    input: z.strictObject({ start: pageIndex, end: pageIndex }).refine(({ start, end }) => start < end),
+    output: z.object({ closed: pageIndex, answered: pageIndex }), tags,
   },
   "home.view": {
     input: z.strictObject({ intakeId: z.string().optional() }), output: homeView, tags,

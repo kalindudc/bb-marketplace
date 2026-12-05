@@ -1,4 +1,4 @@
-import { experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcQuery, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import { useRpcMutation } from "../rpc-input.ts";
 import { useId, useRef, useState } from "react";
 import { useArrivalRows, useCloseRows } from "../kit/live-motion.ts";
@@ -11,7 +11,8 @@ import { surfacesRpc, type HomeView, type NeedsView, type RoomRow, type SurfaceS
 import { decisionTime } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue } from "../view-state.ts";
-import { KeeperBar } from "./keeper-bar.tsx";
+import { KeeperBar, KeeperIdentity } from "./keeper-bar.tsx";
+import { PATHS } from "../../core/marks.ts";
 import { AskRows } from "./needs.tsx";
 import { PauseControls } from "./pause.tsx";
 import { ReadMore } from "./read-more.tsx";
@@ -66,19 +67,19 @@ export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => 
 function StandingTable({ rows, progress, unavailable, showPlan, live = false }: {
   rows: SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; showPlan: boolean; live?: boolean;
 }) {
-  const navigate = useBbNavigate();
   return <table className="tv-home-table">
     <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
-    <tbody>{rows.map(({ quest, keeper, liveness, state, paused, openAsks, closed }) => <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
+    <tbody>{rows.map(row => {
+      const { quest, keeper, state, paused, openAsks, closed } = row;
+      return <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
       <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />
         {progress.get(quest.questId)?.dropped && " · Dropped"}{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
       <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
       {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
         paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} /></td>}
-      <td><button type="button" className="btn tv-home-keeper" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
-        aria-label={`Open ${keeper.name}’s thread for ${quest.name}`}>{keeper.name} · {liveness}</button></td>
-    </tr>)}</tbody>
+      <td><KeeperIdentity standing={row} unavailable={unavailable} /></td>
+    </tr>; })}</tbody>
   </table>;
 }
 
@@ -197,7 +198,15 @@ export function HomeIntake({ view, intakeId, live = false }: { view: HomeView; i
   const earlier = view.intakeCount - view.intake.length;
   return <section className="tv-surface-section tv-top tv-intake" aria-label="Intake">
     <h2 id="tv-home-intake" tabIndex={-1} ref={intakeId ? node => node?.focus() : undefined}>Intake</h2>
-    {!view.intake.length && <p className="m">{intakeId ? "This intake item is no longer available." : "No goals or ravens yet."}</p>}
+    {!view.intake.length && (intakeId ? <p className="m">This intake item is no longer available.</p>
+      : <div className="tv-page-stack">
+        <p className="tv-identity"><svg className="tv-class-icon" viewBox="0 0 24 24" width={18} height={18}
+          fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
+          {PATHS.raven.map((path, i) => <path key={i} {...path} />)}
+        </svg><strong>No goals or ravens yet.</strong></p>
+        {view.standing && <p className="m"><PageLink path="home/goal">Message {view.standing.keeper.name}</PageLink>
+          {view.ravensEnabled ? ", or send a raven from Slack." : " with a goal or a link."}</p>}
+      </div>)}
     <IntakeRows rows={view.intake} intakeId={intakeId} live={live} />
     {intakeId ? <PageLink path="home">Show all intake</PageLink>
       : earlier > 0 && <details className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>

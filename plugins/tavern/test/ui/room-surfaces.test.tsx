@@ -12,7 +12,7 @@ import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pan
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { QuestSpace } from "../../src/ui/page/quest.tsx";
 import { StateWord, PageLink, PageSidebar, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
-import { KeeperBar } from "../../src/ui/page/keeper-bar.tsx";
+import { KeeperBar, KeeperIdentity, Liveness } from "../../src/ui/page/keeper-bar.tsx";
 import { PauseControls } from "../../src/ui/page/pause.tsx";
 import { closeTalkTabs, TALK_TAB } from "../../src/ui/page/talk-tab.tsx";
 import { registerPages } from "../../src/ui/page/page.tsx";
@@ -77,11 +77,34 @@ it("keeps the full display name, visible state, pause and ask count in the deskt
 
 it("gives the common room's quest row one current Keeper control", () => {
   const tree = QuestRows({ rows: [standing], progress: new Map(), unavailable: false });
-  const actions = nodes(tree).filter(node => node.type === "button");
+  expect(nodes(tree).some(node => node.type === KeeperIdentity)).toBe(true);
+  const identity = nodes(KeeperIdentity({ standing, unavailable: false }));
+  const actions = identity.filter(node => node.type === "a");
   expect(actions).toHaveLength(1);
-  expect(actions[0].props["aria-label"]).toMatch(/Birch.*Report.*idle/);
-  actions[0].props.onClick?.();
-  expect(toThread).toHaveBeenLastCalledWith("thr_current");
+  expect(actions[0].props["aria-label"]).toMatch(/Birch.*Report/);
+  expect(identity.some(node => node.type === Liveness)).toBe(true);
+  expect(nodes(KeeperIdentity({ standing, unavailable: true })).some(node => node.type === "a")).toBe(false);
+});
+
+it("shows progress only when the sidebar row has steps and never counts a claim as verified", () => {
+  const needs = { count: 0, queue: [], more: [], standings: [standing], paused: false, blocked: [] };
+  const steps = [{ id: "verified", status: "verified" as const }, { id: "claim", status: "done" as const }];
+  const progress = [{ questId: standing.quest.questId, closedAt: null, dropped: false, steps }];
+  expect(nodes(PageSidebar({ route: "", needs, progress })).some(node => node.props.children === "1 of 2 steps verified")).toBe(true);
+  expect(nodes(PageSidebar({ route: "", needs })).some(node => node.props.children === "1 of 2 steps verified")).toBe(false);
+});
+
+it("shows one quiet line when there is nothing to do and teaches only enabled intake paths", () => {
+  const needs = { count: 0, queue: [], more: [], standings: [], paused: false, blocked: [] };
+  const quiet = nodes(NeedsPage({ view: needs, unavailable: false, inRoom: true, quietTally: { closed: 1, answered: 2 } }));
+  expect(quiet.some(node => node.props.children === "Nothing needs you right now.")).toBe(true);
+  const children = (node: Element) => Array.isArray(node.props.children) ? node.props.children.join("") : node.props.children;
+  expect(quiet.some(node => children(node) === "Today: 1 quest closed, 2 asks answered.")).toBe(true);
+  const home = { standing, asks: [], intake: [], intakeCount: 0 };
+  expect(nodes(HomeIntake({ view: home })).some(node => children(node) === "Message Birch")).toBe(true);
+  expect(nodes(HomeIntake({ view: home })).some(node => children(node) === ", or send a raven from Slack.")).toBe(false);
+  expect(nodes(HomeIntake({ view: { ...home, ravensEnabled: true } })).some(node =>
+    Array.isArray(node.props.children) && node.props.children.includes(", or send a raven from Slack."))).toBe(true);
 });
 
 it("shows the start card rather than a goal composer when there is no home", () => {
@@ -144,7 +167,7 @@ it("puts Pause quest before Replace Home Keeper on the Message row and keeps the
   const rowTable = nodes(HomeStandings({ quests: [standing], unavailable: false }))
     .find(node => typeof node.type === "function" && node.type.name === "StandingTable")!;
   const table = (rowTable.type as (props: object) => ReactNode)(rowTable.props);
-  expect(nodes(table).find(node => node.type === "button")?.props).toMatchObject({ className: "btn tv-home-keeper" });
+  expect(nodes(table).find(node => node.type === KeeperIdentity)?.props).toMatchObject({ standing });
   expect(nodes(table).find(node => node.type === "td")?.props).toMatchObject({ className: "tv-home-standing" });
   const pageCss = readFileSync(new URL("../../src/ui/page/page.css", import.meta.url), "utf8");
   expect(pageCss).toMatch(/\.tv-home-table \.tv-home-standing\s*\{[^}]*white-space:\s*nowrap/);
@@ -280,7 +303,7 @@ it("keeps all-clear and failure-without-ask distinct", () => {
   const clear = { count: 0, queue: [], more: [], standings: [standing], blocked: [], paused: false };
   const failed = { ...standing, state: "Blocked" as const, liveness: "Failed" as const, keeperFailed: true };
   const messages = (view: typeof clear) => nodes(NeedsPage({ view, unavailable: false, inRoom: true }))
-    .filter(node => node.type === "p").map(node => node.props.children);
+    .filter(node => node.type === "p" || node.type === "strong").map(node => node.props.children);
   expect(messages(clear)).toContain("Nothing needs you right now.");
   expect(messages({ ...clear, standings: [failed] })).toContain("No decisions waiting. Some work is blocked.");
   expect(nodes(Room({ view: { ...clear, standings: [failed] }, progress: [], unavailable: false }))
