@@ -8,6 +8,8 @@ import { registerTavernTools } from "../../src/server/tools/registry.ts";
 const scope = { questId: "qst_example", questKind: "quest" } as const;
 const keeper = { ...scope, job: "keeper", revision: 1, state: "current" } as const;
 
+const skills = ["journal", "tavern-settings"];
+
 it.each<[string, ThreadIdentity | undefined, string[]]>([
   ["plain", undefined, ["journal"]],
   ["Keeper", keeper, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_plan", "tavern_release", "tavern_report", "tavern_tell"]],
@@ -17,8 +19,8 @@ it.each<[string, ThreadIdentity | undefined, string[]]>([
   ...(["warden", "smith", "ranger", "wanderer"] as const).map(
     (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_grant", "tavern_ledger", "tavern_report"]],
   ),
-])("selects only the declared tools and skill for %s", async (_label, identity, expected) => {
-  const { bb, harness } = createFakePluginHost({ agentSkillIds: ["journal"] });
+])("selects only the declared tools and skills for %s", async (_label, identity, expected) => {
+  const { bb, harness } = createFakePluginHost({ agentSkillIds: skills });
   try {
     const registry = registerTavernTools(TAVERN, bb.agents);
     registerAgentConfiguration(bb, TAVERN, registry, () => identity);
@@ -26,7 +28,8 @@ it.each<[string, ThreadIdentity | undefined, string[]]>([
     expect(selected.tools.map(tool => tool.name).sort()).toEqual(expected);
     const report = selected.tools.find(({ name }) => name === "tavern_report");
     if (report) expect(JSON.stringify(report.inputSchema).includes('"verdict"')).toBe(identity?.job === "warden");
-    expect(selected.skills).toEqual(["journal"]);
+    expect(selected.skills).toEqual(skills);
+    expect(selected.instructions).toContain("tavern-settings");
     expect(Buffer.byteLength(selected.instructions!)).toBeGreaterThan(0);
     expect(Buffer.byteLength(selected.instructions!)).toBeLessThanOrEqual(300);
   } finally {
@@ -34,8 +37,8 @@ it.each<[string, ThreadIdentity | undefined, string[]]>([
   }
 });
 
-it("keeps the journal if identity lookup fails", async () => {
-  const { bb, harness } = createFakePluginHost({ agentSkillIds: ["journal"] });
+it("keeps the journal and settings skill if identity lookup fails", async () => {
+  const { bb, harness } = createFakePluginHost({ agentSkillIds: skills });
   try {
     const registry = registerTavernTools(TAVERN, bb.agents);
     registerAgentConfiguration(bb, TAVERN, registry, () => { throw new Error("bad lookup"); });

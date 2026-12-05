@@ -10,7 +10,7 @@ const old = makeThreadResponse({ id: "thr_old", projectId: "proj_test", environm
 const next = makeThreadResponse({ ...old, id: "thr_new", originPluginId: TAVERN.pluginId, status: "pending" });
 
 function setup() {
-  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "keeper"] });
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "keeper", "tavern-settings"] });
   const db = registerTavern(bb, TAVERN);
   const { questId } = createQuest(db, { kind: "quest", title: "Q", shortName: "q", mandate: "Do it", keeper: { name: "Wren", threadId: old.id } }, 0);
   harness.sdk.stub("threads.get", async ({ threadId }) => threadId === old.id ? old : next);

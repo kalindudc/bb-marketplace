@@ -1,0 +1,170 @@
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { registerTavern } from "../../server.ts";
+import { TAVERN } from "../../src/plugin-id.ts";
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, defaultSettings, filterSettings, listSettings } from "../../src/core/settings.ts";
+import { exportToml, previewToml } from "../../src/server/settings/toml.ts";
+
+const actor = { threadId: "thr_agent" };
+const host = () => createFakePluginHost({ pluginId: TAVERN.pluginId });
+let h: ReturnType<typeof host>["harness"];
+beforeEach(() => {
+  const fake = host();
+  h = fake.harness;
+  registerTavern(fake.bb, TAVERN);
+});
+afterEach(async () => h.lifecycle.dispose());
+
+const cli = (...args: string[]) => h.behavior.runCli(["settings", ...args]);
+const rpc = (method: string, input: unknown) => h.behavior.callRpc(`settings.${method}`, input);
+const get = async (key: string) => JSON.parse((await cli("get", key)).stdout!);
+
+it("lists one validated catalog, grouped without BB's flat editor", async () => {
+  const rows = JSON.parse((await cli("list", "--json")).stdout!);
+  expect(rows.map(({ schema, ...row }: { schema: unknown }) => row)).toEqual(listSettings(defaultSettings()));
+  expect(rows.find((row: { key: string }) => row.key === "askTextBytes").schema).toMatchObject({ type: "integer", minimum: 100 });
+  expect(rows.find((row: { key: string }) => row.key === "defaultJob").schema).toMatchObject({ enum: ["none", "keeper"] });
+  expect(rows).toHaveLength(Object.keys(SETTINGS_CATALOG).length);
+  for (const row of rows) expect(SETTINGS_SECTIONS).toHaveProperty(row.section);
+  expect(h.inspection.registrations.settingsDescriptors).toEqual({});
+  expect(rows.find((row: { key: string }) => row.key === "alwaysAsk")).toMatchObject({ requiresConfirmation: true });
+});
+
+it("searches label, help, key and section, and intersects with changed-only", () => {
+  expect(filterSettings(listSettings(defaultSettings()), "ASK TEXT LIMIT", false).map(r => r.key)).toEqual(["askTextBytes"]);
+  expect(filterSettings(listSettings(defaultSettings()), "quiet quest", false).map(r => r.key)).toEqual(["blockedMinutes"]);
+  expect(filterSettings(listSettings(defaultSettings()), "workerLongMinutes", false).map(r => r.key)).toEqual(["workerLongMinutes"]);
+  expect(filterSettings(listSettings(defaultSettings()), "quests and keepers", false).map(r => r.key)).toContain("houseRules");
+  expect(filterSettings(listSettings({ ...defaultSettings(), keeperModel: "demo" }), "model", true).map(r => r.key)).toEqual(["keeperModel"]);
+});
+
+it("exports stable flat tables and round-trips TOML strings, numbers, and comments", () => {
+  const base = defaultSettings();
+  const values = { ...base, keeperModel: "demo", houseRules: 'Say "hello" # é\\nAnother line', workersPerQuest: 5 };
+  expect(exportToml(base)).toBe("# Tavern settings\n");
+  const sparse = exportToml(values);
+  expect(sparse).toBe('# Tavern settings\n\n[quests]\nkeeperModel = "demo"\nhouseRules = "Say \\"hello\\" # é\\\\nAnother line"\n\n[workers]\nworkersPerQuest = 5\n');
+  expect(exportToml(values)).toBe(sparse);
+  const all = exportToml(values, true);
+  expect(all).toContain("# Always ask me\n");
+  const preview = previewToml(all, base);
+  expect(preview.changed.map(({ key, after }) => [key, after])).toEqual([
+    ["keeperModel", values.keeperModel], ["houseRules", values.houseRules], ["workersPerQuest", values.workersPerQuest],
+  ]);
+  expect(preview.unchanged).toHaveLength(Object.keys(SETTINGS_CATALOG).length - 3);
+  expect(preview.invalid).toEqual([]);
+  expect(preview.unknown).toEqual([]);
+});
+
+it("previews an import, reports unknown and invalid keys, and never partially applies an invalid import", async () => {
+  const bad = '[workers]\nworkersPerQuest = -2\nworkerLongMinutes = 4\nunknown = true';
+  const { stdout, exitCode } = await cli("import", "--toml", bad, "--apply");
+  expect(exitCode).toBe(1);
+  expect(JSON.parse(stdout!)).toMatchObject({ changed: [{ key: "workerLongMinutes", after: 4 }],
+    invalid: [{ key: "workers.workersPerQuest" }], unknown: ["workers.unknown"] });
+  const malformed = await cli("import", "--toml", "[workers", "--apply");
+  expect(malformed.exitCode).toBe(1);
+  expect(JSON.parse(malformed.stdout!).invalid).not.toEqual([]);
+  expect(await get("workerLongMinutes")).toBe(60);
+  const valid = '[workers]\nworkerLongMinutes = 4';
+  expect((await cli("import", "--toml", valid)).exitCode).toBe(0);
+  expect(await get("workerLongMinutes")).toBe(60);
+  expect((await cli("import", "--toml", valid, "--apply")).exitCode).toBe(0);
+  expect(await get("workerLongMinutes")).toBe(4);
+});
+
+it("only applies the exact UI preview and never overwrites a newer change", async () => {
+  const toml = "[quests]\nkeeperModel = 'demo'\nkeeperReasoning = 'high'";
+  const { changed } = await rpc("preview", { toml }) as { changed: unknown[] };
+  await expect(rpc("import", { toml: "[quests]\nkeeperModel = 'demo'", expected: changed })).rejects.toThrow(/Review them again/);
+  await expect(rpc("write", { key: "keeperReasoning", before: "", value: "low" })).resolves.toBeDefined();
+  await expect(rpc("import", { toml, expected: changed })).rejects.toThrow(/Review them again/);
+  expect(await get("keeperModel")).toBe("");
+  expect(await get("keeperReasoning")).toBe("low");
+});
+
+it("maps the obvious 0.4.0 names but reports unmappable entries", () => {
+  const preview = previewToml('tavern_settings_format = 1\n[keepers]\nalways_ask = ["merge", "credential"]\n[classes.keeper]\nmodel = "demo"\n[removed]\nknob = 1', defaultSettings());
+  expect(preview.changed.map(({ key, after }) => [key, after])).toEqual([["alwaysAsk", "merge, credential"], ["keeperModel", "demo"]]);
+  expect(preview.unknown).toEqual(["removed.knob"]);
+});
+
+it("attributes ordinary agent changes and user resets, with before, after and timestamp", async () => {
+  const set = await h.behavior.runCli(["settings", "set", "keeperModel=fixture", "workerLongMinutes=4"], actor);
+  expect(set.exitCode).toBe(0);
+  expect(await get("keeperModel")).toBe("fixture");
+  expect(await rpc("history", {})).toMatchObject({ rows: [
+    { key: "workerLongMinutes", threadId: actor.threadId, before: 60, after: 4, at: expect.any(Number) },
+    { key: "keeperModel", threadId: actor.threadId, before: "", after: "fixture", at: expect.any(Number) },
+  ] });
+  expect((await cli("reset", "keeperModel")).exitCode).toBe(0);
+  expect(await get("keeperModel")).toBe("");
+  expect(await rpc("history", {})).toMatchObject({ rows: [{ key: "keeperModel", threadId: null, before: "fixture", after: "" }, {}, {}] });
+});
+
+it("holds the whole agent batch on one card, accepts only the client answer and attributes the approved write", async () => {
+  const call = await h.behavior.runCli(["settings", "set", "alwaysAsk=merge", "keeperModel=fixture"], actor);
+  expect(call.exitCode).toBe(0);
+  const [card] = await rpc("pending", { threadId: actor.threadId }) as { id: string; version: number; threadId: string }[];
+  expect(card).toMatchObject({ id: JSON.parse(call.stdout!).confirmation, version: 1, threadId: actor.threadId });
+  expect(await rpc("pending", {})).toEqual([card]);
+  expect(await rpc("pending", { threadId: "thr_other" })).toEqual([]);
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+  expect(await get("keeperModel")).toBe("");
+  const answer = { id: card.id, version: card.version, answer: { action: "approve" } };
+  await expect(h.behavior.callRpc("settings.answer", answer, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/client/);
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+  await rpc("answer", answer);
+  expect(await get("alwaysAsk")).toBe("merge");
+  expect(await get("keeperModel")).toBe("fixture");
+  expect(await rpc("pending", {})).toEqual([]);
+  expect(await rpc("history", {})).toMatchObject({ rows: [{ threadId: actor.threadId, confirmed: true }, { threadId: actor.threadId, confirmed: true }] });
+  await expect(rpc("answer", answer)).rejects.toThrow(/no longer pending/);
+});
+
+it("declines or refuses a stale confirmation without applying, and applies the user's trust change at once", async () => {
+  const ask = async () => {
+    const set = await h.behavior.runCli(["settings", "import", "--toml", '[approvals]\nalwaysAsk = "merge"', "--apply"], actor);
+    return { id: JSON.parse(set.stdout!).confirmation, version: 1 };
+  };
+  await rpc("answer", { ...await ask(), answer: { action: "decline" } });
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+  const stale = await ask();
+  expect((await cli("set", "alwaysAsk=send")).exitCode).toBe(0);
+  await expect(rpc("answer", { ...stale, answer: { action: "approve" } })).rejects.toThrow(/changed since/);
+  expect(await get("alwaysAsk")).toBe("send");
+  expect(await rpc("pending", {})).toEqual([]);
+});
+
+it("copies existing BB overrides once, without touching BB's rows or overwriting a later Tavern reset", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "tavern-settings-"));
+  const core = new DatabaseSync(join(dataDir, "bb.db"));
+  core.exec("CREATE TABLE plugin_settings (plugin_id TEXT, key TEXT, value TEXT)");
+  const insert = core.prepare("INSERT INTO plugin_settings VALUES (?, ?, ?)");
+  insert.run("tavern", "keeperModel", '"legacy"');
+  insert.run("tavern", "alwaysAsk", '""');
+  insert.run("unrelated", "houseRules", '"not ours"');
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, dataDir });
+  try {
+    const db = registerTavern(bb, TAVERN);
+    const read = async (key: string) => JSON.parse((await harness.behavior.runCli(["settings", "get", key])).stdout!);
+    expect(await read("keeperModel")).toBe("legacy");
+    expect(await read("alwaysAsk")).toBe("");
+    expect(await read("houseRules")).toBe("");
+    expect((await harness.behavior.runCli(["settings", "reset", "keeperModel"])).exitCode).toBe(0);
+    expect(await read("keeperModel")).toBe("");
+    expect(core.prepare("SELECT value FROM plugin_settings WHERE key = 'keeperModel'").get()?.value).toBe('"legacy"');
+    expect(db.prepare("SELECT COUNT(*) AS count FROM settings_migrated").get()).toEqual({ count: 1 });
+    await harness.lifecycle.reload(bb => { registerTavern(bb, TAVERN); });
+    expect(await read("keeperModel")).toBe("");
+    expect(await read("alwaysAsk")).toBe("");
+  } finally {
+    core.close();
+    await harness.lifecycle.dispose();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

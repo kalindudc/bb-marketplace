@@ -3,6 +3,8 @@ import { useEffect } from "react";
 import { ASK_DIRECTIVE } from "./src/core/ask.ts";
 import { journalRpc } from "./src/server/journal-rpc.ts";
 import { AskDirectiveCard, HeldAskCard } from "./src/ui/ask-card.tsx";
+import { ThreadSettingsAsks } from "./src/ui/settings-card.tsx";
+import { TavernSettings } from "./src/ui/settings.tsx";
 import { JournalTab } from "./src/ui/thread/journal.tsx";
 import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } from "./src/ui/thread/journal-segment.tsx";
 import { JOURNAL_TAB } from "./src/ui/thread/tabs.ts";
@@ -19,6 +21,8 @@ export default definePluginApp((app) => {
 
   app.slots.messageDirective({ id: ASK_DIRECTIVE, component: AskDirectiveCard });
   app.slots.experimental_threadHeaderRow({ id: "held-act", component: HeldAskCard });
+  app.slots.experimental_threadHeaderRow({ id: "settings-confirmation", component: ThreadSettingsAsks });
+  app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: TavernSettings });
   app.slots.experimental_appOverlay({ id: "journal-client", component: JournalClient });
   app.commands.register({
     id: "open-journal", title: "Open the journal", defaultShortcut: { key: "l", mod: true, shift: true },

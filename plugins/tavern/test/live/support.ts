@@ -69,7 +69,7 @@ export function stageLab(root: string, projectId?: string, probe: "provenance" |
     for (const file of ["server.ts", "host.ts", "app.tsx", "src", "adapters", "skills", "test/live/lab"]) {
       cpSync(join(pluginDir, file), join(labDir, file), { recursive: true });
     }
-    for (const pkg of ["zod", "@get-bb/plugin-sdk", "@tanstack", "cross-spawn", "which", "isexe",
+    for (const pkg of ["zod", "smol-toml", "@get-bb/plugin-sdk", "@tanstack", "cross-spawn", "which", "isexe",
       "path-key", "shebang-command", "shebang-regex"]) {
       const path = join("node_modules", pkg);
       cpSync(join(pluginDir, path), join(labDir, path), { recursive: true });

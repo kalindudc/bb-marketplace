@@ -21,15 +21,15 @@ import { readSlot } from "../store/slots.ts";
 import { releaseWorker } from "../store/workers.ts";
 import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
-import type { QuestSettings } from "./quest-settings.ts";
-import { requireBytes, type Limits } from "./limit-settings.ts";
+import type { Settings } from "../core/settings.ts";
+import { requireBytes } from "./limit-settings.ts";
 
 type Start = { goal: string; projectId?: string; threadId?: string };
 export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: string }[]; notDone: string };
 
 export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<QuestSettings & Limits>, now = Date.now, askChanged?: (id: string) => void,
+  settings: () => Promise<Readonly<Settings>>, now = Date.now, askChanged?: (id: string) => void,
 ) {
   const starting = new Map<string, { goal: string; projectId: string; bound?: ReturnType<typeof bind> }>();
   function requireQuest(questId: QuestId) {

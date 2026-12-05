@@ -1,0 +1,116 @@
+import { z } from "zod";
+import { DEFAULT_WAKE_BYTES } from "../agents/wake.ts";
+import { guardLimits } from "../guard/limits.ts";
+import { DEFAULT_ASK_TEXT_BYTES } from "./ask.ts";
+import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
+import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
+import { FIRST_LEDGER_LIMITS } from "./ledger.ts";
+import { DEFAULT_BLOCKED_MINUTES } from "./standing.ts";
+
+export const SETTINGS_SECTIONS = {
+  approvals: "Approvals",
+  quests: "Quests and Keepers",
+  workers: "Workers",
+  asks: "Asks",
+  pause: "Pause",
+  limits: "Limits",
+  advanced: "Advanced",
+  ravens: "Ravens",
+  outposts: "Outposts",
+  forges: "Forges",
+} as const;
+
+export type SettingSection = keyof typeof SETTINGS_SECTIONS;
+export const settingValue = z.union([z.string(), z.number(), z.boolean()]);
+export type SettingValue = z.output<typeof settingValue>;
+
+type Options = { multiline?: boolean; choices?: readonly { value: string; label: string }[] };
+const field = <T extends SettingValue>(section: SettingSection, label: string, help: string, fallback: T,
+  schema: z.ZodType<T>, options: Options = {}) => ({ section, label, help, default: fallback, schema, ...options });
+const text = (section: SettingSection, label: string, help: string, fallback: string, schema: z.ZodType<string> = z.string(), options?: Options) =>
+  field(section, label, help, fallback, schema, options);
+const number = (section: SettingSection, label: string, help: string, fallback: number, schema = z.number().int().positive()) =>
+  field(section, label, help, fallback, schema);
+const bytes = (label: string, fallback: number, help: string, minimum = 1) =>
+  number("limits", `${label} (bytes)`, help, fallback, z.number().int().min(minimum));
+
+type ModelKey = `${WorkerJob}Model` | `${WorkerJob}Reasoning`;
+const workerModels = Object.fromEntries(WORKER_JOBS.flatMap((job) => {
+  const { label, model, reasoning } = JOBS[job];
+  return [
+    [`${job}Model`, text("workers", `${label} model`, "Pi model ID, or blank for the Pi default.", model)],
+    [`${job}Reasoning`, text("workers", `${label} reasoning`, "Pi reasoning level, or blank for the Pi default.", reasoning)],
+  ] as const;
+})) as Record<ModelKey, ReturnType<typeof text>>;
+
+const defaultJobChoices = [{ value: "none", label: "None" }, { value: "keeper", label: "Keeper" }] as const;
+
+export const SETTINGS_CATALOG = {
+  alwaysAsk: text("approvals", "Always ask me", "Comma-separated kinds: send, production, merge, credential. Production and shared-state writes always need your card.",
+    DEFAULT_ALWAYS_ASK, z.string().refine(value => alwaysAskKinds(value).every(kind => HELD_KINDS.some(item => item === kind)),
+      "Use send, production, merge or credential.")),
+  keeperModel: text("quests", "Keeper model", "Pi model ID, or blank for the Pi default.", ""),
+  keeperReasoning: text("quests", "Keeper reasoning", "Pi reasoning level, or blank for the Pi default.", ""),
+  houseRules: text("quests", "House rules", "Extra guidance for Keepers. Up to 1,000 UTF-8 bytes.", "",
+    z.string().refine(value => new TextEncoder().encode(value).length <= 1_000, "House rules must fit in 1,000 bytes."), { multiline: true }),
+  defaultJob: text("quests", "Default job for a new thread", "Give a new Pi thread you start its own quest on its first message.", "none",
+    z.enum(defaultJobChoices.map(choice => choice.value)), { choices: defaultJobChoices }),
+  blockedMinutes: number("quests", "Blocked after (minutes)", "How long a quiet quest with open steps can go without activity before it shows as Blocked.", DEFAULT_BLOCKED_MINUTES),
+  ...workerModels,
+  workersPerQuest: number("workers", "Workers per quest", "How many workers a quest can have before the Keeper must release one.", 20),
+  workerLongMinutes: number("workers", "Worker running long (minutes)", "How long a worker can run before Tavern wakes the Keeper once for that turn.", 60, z.number().positive()),
+  askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). A longer field is refused so the Keeper shortens it.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),
+  pauseStopTimeoutMs: number("pause", "Pause stop timeout (ms)", "How long a pause waits for BB to confirm stops before you can resume from a client.", guardLimits.pauseStopTimeoutMs),
+  wakeBytes: bytes("Wake packet limit", DEFAULT_WAKE_BYTES, "Maximum UTF-8 bytes in a wake, including its ledger pointer. A worker tell must fit without clipping.", 256),
+  planItemBytes: bytes("Plan item limit", 4_000, "Maximum UTF-8 bytes in one plan item's text."),
+  reportSummaryBytes: bytes("Report summary limit", 4_000, "Maximum UTF-8 bytes in a report summary."),
+  reportEvidenceBytes: bytes("Evidence limit", 8_000, "Maximum UTF-8 bytes in report evidence or one done-when evidence field."),
+  closeSummaryBytes: bytes("Close summary limit", 4_000, "Maximum UTF-8 bytes in each summary field when closing a quest."),
+  ledgerPageBytes: bytes("Ledger page limit", 32_000, "Maximum UTF-8 bytes in a serialized ledger page. Larger pages are refused, never clipped."),
+  handoffMessageBytes: bytes("Keeper handoff limit", FIRST_LEDGER_LIMITS.handoffMessageBytes, "Maximum UTF-8 bytes in a replacement Keeper's first message.", 256),
+  handoffSectionBytes: bytes("Keeper handoff JSON section limit", FIRST_LEDGER_LIMITS.handoffSectionBytes, "Maximum UTF-8 bytes of JSON per handoff section. Only whole rows are included."),
+  callReceiptBytes: number("advanced", "Guard call receipt log size (bytes)", "Rotate a thread's local call receipts at this size. Keep the previous log and never split a receipt.", guardLimits.callReceiptBytes),
+  prLookupTimeoutMs: number("advanced", "Pull request lookup timeout (ms)", "Time allowed for each read-only GitHub lookup. An unresolved merge stays held.", guardLimits.prLookupTimeoutMs),
+};
+
+export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply"];
+
+export type SettingKey = keyof typeof SETTINGS_CATALOG;
+export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };
+export const settingKeys = Object.keys(SETTINGS_CATALOG) as SettingKey[];
+export const isSettingKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS_CATALOG, key);
+export const defaultSettings = (): Settings =>
+  Object.fromEntries(settingKeys.map(key => [key, SETTINGS_CATALOG[key].default])) as Settings;
+
+export const settingRow = z.object({
+  key: z.enum(settingKeys), section: z.enum(Object.keys(SETTINGS_SECTIONS) as SettingSection[]), label: z.string(), help: z.string(),
+  default: settingValue, value: settingValue, multiline: z.boolean().optional(), requiresConfirmation: z.boolean(),
+  choices: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+});
+export type SettingRow = z.output<typeof settingRow>;
+
+export function listSettings(values: Settings): SettingRow[] {
+  return settingKeys.map(key => {
+    const { section, label, help, default: fallback, multiline, choices } = SETTINGS_CATALOG[key];
+    return { key, section, label, help, default: fallback, value: values[key],
+      ...(multiline && { multiline }), ...(choices && { choices: [...choices] }),
+      requiresConfirmation: SETTINGS_TRUST_KEYS.includes(key) };
+  });
+}
+
+export function filterSettings(rows: SettingRow[], query: string, changedOnly: boolean): SettingRow[] {
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  return rows.filter(({ key, section, label, help, value, default: fallback }) => {
+    if (changedOnly && value === fallback) return false;
+    const haystack = [key, section, SETTINGS_SECTIONS[section], label, help].join(" ").toLowerCase();
+    return terms.every(term => haystack.includes(term));
+  });
+}
+
+export const settingChange = z.object({ key: z.string(), before: settingValue, after: settingValue });
+export type SettingChange = z.output<typeof settingChange>;
+export const settingsPreview = z.object({
+  changed: z.array(settingChange), unchanged: z.array(z.string()), unknown: z.array(z.string()),
+  invalid: z.array(z.object({ key: z.string(), message: z.string() })),
+});
+export type SettingsPreview = z.output<typeof settingsPreview>;

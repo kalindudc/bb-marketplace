@@ -1,0 +1,59 @@
+.tavern.tv-settings, .tavern.tv-settings-asks {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.tavern.tv-settings-asks:empty { display: none; }
+.tavern .tv-setting-tools,
+.tavern .tv-setting-edit,
+.tavern .tv-setting-fold-body,
+.tavern .tv-setting-preview { display: grid; gap: 8px; min-width: 0; }
+.tavern .tv-setting-tools > label:first-child, .tavern .tv-setting-copy label { font-weight: 700; }
+.tavern .tv-setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tavern .tv-setting-actions > [type="search"] { flex: 1 1 170px; min-width: 0; }
+.tavern .tv-setting-check { display: flex; width: fit-content; gap: 7px; align-items: center; }
+.tavern :is(.tv-setting-edit, .tv-setting-check) input[type="checkbox"] { min-height: 0; accent-color: var(--primary); }
+.tavern .tv-setting-card {
+  min-width: 0;
+  background: var(--tavern-paper, var(--card));
+  border: 1px solid var(--tavern-line);
+  border-radius: var(--radius);
+}
+.tavern .tv-setting-card > h3,
+.tavern .tv-setting-fold > summary { padding: 9px 12px; font-size: 13px; font-weight: 700; }
+.tavern .tv-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 240px);
+  align-items: start;
+  gap: 12px;
+  padding: 11px 12px;
+  border-top: 1px solid var(--tavern-paper-rule, var(--tavern-line));
+}
+.tavern .tv-setting-row:focus-within { background: color-mix(in oklab, var(--primary) 5%, transparent); }
+.tavern .tv-setting-copy { display: grid; gap: 4px; }
+.tavern .tv-setting-edit input[type="checkbox"] { justify-self: start; }
+.tavern .tv-setting-edit [aria-disabled="true"] { opacity: .5; cursor: default; }
+.tavern .tv-setting-edit [aria-disabled="true"]:hover { background: transparent; }
+.tavern .tv-setting-fold > summary { display: flex; justify-content: space-between; gap: 8px; }
+.tavern .tv-setting-fold > summary::after { content: "+"; color: var(--tavern-muted); }
+.tavern .tv-setting-fold[open] > summary::after { content: "−"; }
+.tavern .tv-setting-fold-body { padding: 12px; border-top: 1px solid var(--tavern-paper-rule, var(--tavern-line)); }
+.tavern .tv-setting-fold-body input[type="file"] { display: block; margin-top: 4px; width: 100%; }
+.tavern .tv-setting-fold-body textarea { margin-top: 4px; }
+.tavern .tv-setting-toml { min-height: 100px; font-family: var(--font-mono); }
+.tavern .tv-setting-changes { display: grid; gap: 6px; }
+.tavern .tv-setting-changes li { display: grid; gap: 2px; padding: 6px 8px; background: var(--tavern-recessed); }
+.tavern .tv-setting-preview { padding-top: 6px; }
+.tavern .tv-setting-ask { display: grid; gap: 8px; padding: 12px; border-color: var(--tavern-you, var(--border)); }
+.tavern .tv-setting-ask > h3 { padding: 0; }
+.tavern:is(.tv-settings, .tv-settings-asks) [role="alert"] { color: var(--tavern-bad); }
+
+@container (max-width: 540px) {
+  .tavern .tv-setting-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tavern .tv-setting-actions .btn,
+  .tavern .tv-setting-tools input[type="search"],
+  .tavern .tv-setting-check,
+  .tavern .tv-setting-fold > summary { min-height: 44px; }
+}

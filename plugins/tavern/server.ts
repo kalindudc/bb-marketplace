@@ -21,7 +21,8 @@ import { registerGuardEnv } from "./src/server/guard/env.ts";
 import { createThreadAncestry, refuseFencedKeeper, resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
-import { readGuardSettings } from "./src/server/guard/settings.ts";
+import { createSettingsStore } from "./src/server/settings/store.ts";
+import { registerSettingsRpc, settingsChanged } from "./src/server/settings/rpc.ts";
 import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
@@ -48,34 +49,38 @@ export function registerTavern(
   }
   const db = openDatabase(bb.storage);
   const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
-  const settings = readGuardSettings(bb);
   const warn = (message: string) => bb.log.warn(message);
+  function notify(threadId: string, body: string) {
+    void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
+      pluginId: "push-notifications", method: "notifications.send",
+      input: { title: "Tavern needs your approval", body, threadId },
+      outputSchema: z.object({ ok: z.literal(true), channels: z.array(z.enum(["web", "desktop", "mobile"])) }),
+    })).then(({ channels }) => {
+      if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
+    }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
+  }
+  const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
+    threadId => notify(threadId, "Open this thread to review the settings change."));
+  registerSettingsRpc(bb, settings);
+  const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
-  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings, ancestry.resolve);
-  const pause = createPauseControl(bb, db, dataDir, () => settings().pauseStopTimeoutMs);
+  const prepareGuard = registerGuardEnv(bb, db, identity, labEnv, settings.read, ancestry.resolve);
+  const pause = createPauseControl(bb, db, dataDir, () => settings.read().pauseStopTimeoutMs);
   const journal = createJournalStore(db, (threadId) => bb.rpc.experimental_invalidate([journalTag(threadId)]));
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
-  const quests = createQuestService(bb, db, identity, journal, settings.quests, Date.now, askChanged);
-  const replacement = createKeeperReplacement(bb, db, identity, journal, settings.quests);
-  const asks = createAsks(db, askChanged, Date.now, () => settings().askTextBytes);
-  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement);
-  const workers = createWorkers(bb, db, identity, quests, settings.quests, createVerdicts(bb, db, journal));
+  const quests = createQuestService(bb, db, identity, journal, readSettings, Date.now, askChanged);
+  const replacement = createKeeperReplacement(bb, db, identity, journal, readSettings);
+  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
+  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings);
+  const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
   registerQuestRpc(bb, quests, replacement);
   const authority = createAuthority({
     db, dataDir, identity, warn, askChanged,
-    alwaysAsk: () => settings().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
-    opened: (threadId) => {
-      void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
-        pluginId: "push-notifications", method: "notifications.send",
-        input: { title: "Tavern needs your approval", body: "Open this thread to check the held act.", threadId },
-        outputSchema: z.object({ ok: z.literal(true), channels: z.array(z.enum(["web", "desktop", "mobile"])) }),
-      })).then(({ channels }) => {
-        if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
-      }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
-    },
+    alwaysAsk: () => settings.read().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
+    opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
   });
   registerAskRpc(bb, asks, authority);
   const registry = registerTavernTools(identity, bb.agents, authority, {
@@ -96,7 +101,7 @@ export function registerTavern(
   }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId));
   const instructions = keeperInstructions(identity, import.meta.url);
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
-    (questId) => instructions(questId, settings().houseRules), workerInstructions(identity, import.meta.url),
+    (questId) => instructions(questId, settings.read().houseRules), workerInstructions(identity, import.meta.url),
     (questId) => readQuest(db, questId)?.state === "open" ? readSlot(db, questId)?.threadId : undefined);
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
@@ -161,8 +166,8 @@ export function registerTavern(
           ["authority", authority.sweep],
           ["ask defaults", asks.sweepDefaults],
           ["failures", () => reconcileFailures(signal)],
-          ["workers", async () => sweepLongWorkers(bb, db, (await settings.quests()).workerLongMinutes * 60_000, Date.now(), signal)],
-          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings().wakeBytes)],
+          ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
+          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings.read().wakeBytes)],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;

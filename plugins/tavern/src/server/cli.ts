@@ -7,9 +7,11 @@ import type { QuestService } from "./quests.ts";
 import type { KeeperReplacement } from "./replace.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
+import { settingsCommands } from "./settings/cli.ts";
+import type { SettingsStore } from "./settings/store.ts";
 
 export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -52,8 +54,9 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
   });
   bb.cli.register(defineCli({
     name: identity.pluginId,
-    summary: "Start and check quests, or pause and resume Tavern work",
+    summary: "Manage Tavern quests, work and settings",
     commands: {
+      ...settingsCommands(bb, settings),
       start: cliCommand({
         summary: "Start a quest on Pi or adopt an existing Pi thread",
         positionals: [{ name: "goal", description: "The quest goal", required: true }],

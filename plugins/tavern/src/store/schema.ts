@@ -223,4 +223,23 @@ export const MIGRATIONS = [
   );`,
   `ALTER TABLE verdicts ADD COLUMN maker_confirmed INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE journal ADD COLUMN activity TEXT NOT NULL DEFAULT '{"redo":[],"history":[]}';`,
+  `CREATE TABLE settings_migrated (id INTEGER PRIMARY KEY CHECK (id = 1));
+  CREATE TABLE settings_values (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+  CREATE TABLE settings_history (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL,
+    before_value TEXT NOT NULL,
+    after_value TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    thread_id TEXT,
+    confirmed INTEGER NOT NULL,
+    migrated INTEGER NOT NULL
+  );
+  CREATE TABLE settings_pending (
+    id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    changes TEXT NOT NULL
+  );
+  CREATE INDEX settings_pending_thread ON settings_pending(thread_id, at);`,
 ] as const;

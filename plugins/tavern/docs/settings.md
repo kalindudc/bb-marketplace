@@ -1,0 +1,31 @@
+# Tavern settings
+
+Open **Settings → Installed plugins → Tavern** in BB. Search by label, help, key or section; turn on **Changed from default** to see only overrides. Edit a value and select **Save**, or use **Reset** to restore its displayed default. **Settings history** shows each change's author, time and before and after values.
+
+```sh
+bb tavern settings list --json
+bb tavern settings get keeperReasoning
+bb tavern settings set 'keeperReasoning=high' workersPerQuest=8
+bb tavern settings reset keeperReasoning
+bb tavern settings export --file /absolute/path/tavern.toml
+bb tavern settings import --file /absolute/path/tavern.toml
+bb tavern settings import --file /absolute/path/tavern.toml --apply
+```
+
+Export prints stable TOML to stdout unless you pass `--file`. It includes only overrides by default; `--all` adds defaults and label comments. Use `--overwrite` to replace an existing export file. For a remote file, use an absolute path and pass `--host <host-id>` if it is not on your thread's host (or the server's primary host for terminal calls).
+
+Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown and invalid entries. Unknown or invalid entries stop the entire import; remove or correct them, preview again, then pass `--apply`. Missing keys are not reset. **TOML export and import** in the Settings tab gives the same workflow with download, copy, paste or file upload.
+
+Any agent can change settings from its thread. If its batch changes **Always ask me**, nothing in the batch applies until you choose **Confirm change** in the thread or in Tavern Settings. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. User edits apply immediately.
+
+## Adding a setting
+
+Add one field to `SETTINGS_CATALOG` in [src/core/settings.ts](../src/core/settings.ts), using an existing section and field helper. For example:
+
+```ts
+ravenSource: text("ravens", "Raven reader", "Command to read new ravens.", ""),
+```
+
+The catalog supplies the UI, search, CLI, TOML and skill discovery. A field holds its key (the property name), section, label, help, default and validation schema. `list --json` includes a JSON Schema for each field; the help text describes extra checks, such as UTF-8 byte counts. Keep keys stable. Reserved sections are Ravens, Outposts and Forges. The single `SETTINGS_TRUST_KEYS` list already reserves `ravenSource` and `ravenReply` for confirmation; use those names when wiring those settings.
+
+The grouped tab is the editor; `bb plugin config tavern` does not edit Tavern settings. On first activation after upgrading from an early 0.5 build, Tavern copies existing overrides from BB's settings storage into its own database in one transaction, without touching the originals. In TOML, the supported 0.4 aliases are the class model and reasoning fields and the keepers' always-ask list. Other retired values are reported as unknown.

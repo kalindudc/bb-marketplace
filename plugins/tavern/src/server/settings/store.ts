@@ -1,0 +1,145 @@
+import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, settingChange, settingKeys,
+  type SettingChange, type SettingValue, type Settings } from "../../core/settings.ts";
+import type { Database } from "../../store/db.ts";
+import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
+import type { historyRow } from "../../core/settings-rpc.ts";
+import { z } from "zod";
+
+export class SettingsRefusal extends Error {}
+type StoredHistory = Omit<z.output<typeof historyRow>, "before" | "after" | "confirmed" | "migrated"> &
+  { before: string; after: string; confirmed: number; migrated: number };
+type PendingRow = { id: string; threadId: string; at: number; changes: string };
+const parseChanges = (value: string) => z.array(settingChange).parse(JSON.parse(value));
+const settingVersion = 1;
+
+function migrateLegacy(db: Database, serverDir: string, pluginId: string, apply: (changes: SettingChange[]) => void) {
+  if (db.prepare("SELECT 1 FROM settings_migrated").get()) return;
+  const filename = join(serverDir, "bb.db");
+  const changes: SettingChange[] = [];
+  if (statSync(filename, { throwIfNoEntry: false })) {
+    // BB has no hidden descriptors or legacy-settings API. Read only this plugin's old values; leave the originals for rollback.
+    const legacy = new DatabaseSync(filename, { readOnly: true });
+    try {
+      const rows = legacy.prepare("SELECT key, value FROM plugin_settings WHERE plugin_id = ?").all(pluginId);
+      for (const { key, value } of rows) {
+        if (typeof key !== "string" || !isSettingKey(key)) continue;
+        if (typeof value !== "string") throw new Error(`Unreadable legacy Tavern setting: ${key}.`);
+        const setting = SETTINGS_CATALOG[key];
+        const checked = setting.schema.safeParse(JSON.parse(value));
+        if (!checked.success) throw new Error(`Invalid legacy Tavern setting ${key}: ${checked.error.issues[0].message}`);
+        if (checked.data !== setting.default) changes.push({ key, before: setting.default, after: checked.data });
+      }
+    } finally { legacy.close(); }
+  }
+  db.transaction(() => {
+    apply(changes);
+    db.prepare("INSERT INTO settings_migrated (id) VALUES (1)").run();
+  }).immediate();
+}
+
+export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (threadId?: string) => void,
+  opened: (threadId: string) => void, now = Date.now) {
+  const readOverrides = db.prepare("SELECT key, value FROM settings_values");
+  const upsert = db.prepare("INSERT INTO settings_values (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+  const remove = db.prepare("DELETE FROM settings_values WHERE key = ?");
+  const audit = db.prepare(`INSERT INTO settings_history (key, before_value, after_value, at, thread_id, confirmed, migrated)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const pendingFields = "id, thread_id AS threadId, at, changes";
+  const readPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE id = ?`);
+  const threadPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE thread_id = ? ORDER BY at, rowid`);
+  const allPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending ORDER BY at, rowid`);
+  const removePending = db.prepare("DELETE FROM settings_pending WHERE id = ?");
+  const requestApproval = db.prepare("INSERT INTO settings_pending (id, thread_id, at, changes) VALUES (?, ?, ?, ?)");
+  const readHistory = db.prepare(`SELECT id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated
+    FROM settings_history WHERE id < ? ORDER BY id DESC LIMIT ?`);
+  const latestHistory = db.prepare(`SELECT id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated
+    FROM settings_history ORDER BY id DESC LIMIT ?`);
+
+  function apply(changes: readonly SettingChange[], threadId: string | null, confirmed: boolean, migrated = false) {
+    const at = now();
+    for (const { key, before, after } of changes) {
+      if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
+      if (after === SETTINGS_CATALOG[key].default) remove.run(key);
+      else upsert.run(key, JSON.stringify(after));
+      audit.run(key, JSON.stringify(before), JSON.stringify(after), at, threadId, +confirmed, +migrated);
+    }
+  }
+
+  migrateLegacy(db, bb.server.experimental_dataDir, bb.pluginId, changes => apply(changes, null, false, true));
+
+  const values = defaultSettings();
+  function updateValues(changes: readonly SettingChange[]) {
+    Object.assign(values, Object.fromEntries(changes.map(({ key, after }) => [key, after])));
+  }
+  for (const { key, value } of readOverrides.all() as { key: string; value: string }[]) {
+    if (isSettingKey(key)) Object.assign(values, { [key]: SETTINGS_CATALOG[key].schema.parse(JSON.parse(value)) });
+  }
+
+  function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[]) {
+    for (const key of Object.keys(entries)) if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
+    const changes = settingKeys.flatMap(key => {
+      if (!Object.hasOwn(entries, key)) return [];
+      const checked = SETTINGS_CATALOG[key].schema.safeParse(entries[key]);
+      if (!checked.success) throw new SettingsRefusal(`${key}: ${checked.error.issues[0].message}`);
+      return checked.data === values[key] ? [] : [{ key, before: values[key], after: checked.data }];
+    });
+    if (expected && (expected.length !== changes.length || changes.some(next =>
+      !expected.some(was => was.key === next.key && was.before === next.before && was.after === next.after)))) {
+      throw new SettingsRefusal("Settings changed since the preview. Review them again before saving.");
+    }
+    if (!changes.length) return { changed: changes, confirmation: null };
+    if (threadId && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
+      const id = randomUUID();
+      requestApproval.run(id, threadId, now(), JSON.stringify(changes));
+      changed(threadId);
+      opened(threadId);
+      return { changed: changes, confirmation: id };
+    }
+    db.transaction(() => apply(changes, threadId, false)).immediate();
+    updateValues(changes);
+    changed();
+    return { changed: changes, confirmation: null };
+  }
+
+  function answer(id: string, version: number, approve: boolean) {
+    const { threadId, changes, stale } = db.transaction(() => {
+      const pending = readPending.get(id) as PendingRow | undefined;
+      if (!pending || version !== settingVersion) throw new SettingsRefusal("This settings change is no longer pending.");
+      const changes = parseChanges(pending.changes);
+      const stale = approve && changes.some(({ key, before, after }) =>
+        !isSettingKey(key) || values[key] !== before || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
+      if (approve && !stale) apply(changes, pending.threadId, true);
+      removePending.run(id);
+      return { threadId: pending.threadId, changes, stale };
+    }).immediate();
+    if (approve && !stale) updateValues(changes);
+    changed(threadId);
+    if (stale) throw new SettingsRefusal("A setting changed since this card opened. Nothing was applied; ask for a fresh change.");
+    return { applied: approve };
+  }
+
+  function history(before?: number) {
+    const pageSize = LEDGER_PAGE_SIZE;
+    const rows = (before === undefined ? latestHistory.all(pageSize + 1) : readHistory.all(before, pageSize + 1)) as StoredHistory[];
+    const next = rows.length > pageSize ? rows[pageSize - 1].id : null;
+    return { next, rows: rows.slice(0, pageSize).map(row => ({
+      ...row, before: JSON.parse(row.before) as SettingValue, after: JSON.parse(row.after) as SettingValue,
+      confirmed: Boolean(row.confirmed), migrated: Boolean(row.migrated),
+    })) };
+  }
+
+  return {
+    read: (): Readonly<Settings> => values,
+    write, answer, history,
+    pending: (threadId?: string) => ((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[]).map(row => ({
+      ...row, changes: parseChanges(row.changes), version: settingVersion,
+    })),
+  };
+}
+
+export type SettingsStore = ReturnType<typeof createSettingsStore>;

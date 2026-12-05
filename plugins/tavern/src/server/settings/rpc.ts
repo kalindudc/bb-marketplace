@@ -1,0 +1,58 @@
+import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { listSettings } from "../../core/settings.ts";
+import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
+import { SettingsRefusal, type SettingsStore } from "./store.ts";
+import { exportToml, previewToml } from "./toml.ts";
+
+export const settingsChanged = (bb: BbPluginApi, threadId?: string) =>
+  bb.rpc.experimental_invalidate(threadId ? [settingsTag, pendingSettingsTag(), pendingSettingsTag(threadId)] : [settingsTag]);
+
+export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
+  bb.rpc.register(settingsRpc, {
+    "settings.list": () => listSettings(store.read()),
+    "settings.export": ({ all }) => exportToml(store.read(), all),
+    "settings.preview": ({ toml }) => previewToml(toml, store.read()),
+    "settings.history": ({ before }) => store.history(before),
+    "settings.pending": ({ threadId }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return store.pending(threadId).map(({ id, version, threadId, at, changes }) => ({
+        id, version, threadId, createdAt: at, asker: threadId, changes,
+        question: "Apply this Tavern settings change?",
+        options: [
+          { label: "Confirm change", detail: "Apply the values shown." },
+          { label: "Decline", detail: "Leave settings unchanged." },
+        ],
+      }));
+    },
+    "settings.write": ({ key, value, before }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return asConflict(() => store.write({ [key]: value }, null, before === value ? [] : [{ key, before, after: value }]));
+    },
+    "settings.import": ({ toml, expected }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return asConflict(() => {
+        const preview = previewToml(toml, store.read());
+        if (preview.unknown.length || preview.invalid.length) throw new SettingsRefusal("Fix the unknown or invalid keys before applying.");
+        return store.write(Object.fromEntries(preview.changed.map(row => [row.key, row.after])), null, expected);
+      });
+    },
+    "settings.answer": ({ id, version, answer }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return asConflict(() => store.answer(id, version, answer.action === "approve"));
+    },
+  });
+}
+
+function clientOnly(kind: string) {
+  if (kind !== "client") throw new experimental_PluginRpcRefusal({
+    code: "forbidden", message: "Use the Tavern client to change or confirm settings here. Agents can use bb tavern settings.",
+  });
+}
+
+function asConflict<T>(run: () => T): T {
+  try { return run(); }
+  catch (error) {
+    if (!(error instanceof SettingsRefusal)) throw error;
+    throw new experimental_PluginRpcRefusal({ code: "conflict", message: error.message });
+  }
+}

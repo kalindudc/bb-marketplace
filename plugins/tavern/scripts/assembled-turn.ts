@@ -1,6 +1,7 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { TAVERN, TAVERN_LAB } from "../src/plugin-id.ts";
+import { settingsPointer } from "../src/server/agents.ts";
 
 interface Message {
   role: string;
@@ -33,7 +34,7 @@ function tavernSystemBytes(sections: ReadonlyMap<string, string>): number | unde
     line.startsWith(`Use ${journalTool} as this thread's checklist for multi-step work or delegation.`) &&
     line.endsWith("Read the journal skill for fields.")));
   if (end === -1) return;
-  let role = end;
+  let role = lines[end - 1] === settingsPointer ? end - 1 : end;
   for (let index = end - 1; index >= 0; index--) {
     const line = lines[index];
     if (/^Tavern quest qst_\S+\. Read (tavern_|lab_)ledger\b/.test(line) ||
@@ -44,7 +45,7 @@ function tavernSystemBytes(sections: ReadonlyMap<string, string>): number | unde
   }
   const skills = (sections.get("skills") ?? "").matchAll(/^[ \t]*<skill>[\s\S]*?^[ \t]*<\/skill>/gm);
   const entries = [...skills].map(([entry]) => entry).filter((entry) =>
-    /<location>[^<]*\/skills\/(keeper|worker|journal)\/SKILL\.md<\/location>/.test(entry));
+    /<location>[^<]*\/skills\/(keeper|worker|journal|tavern-settings)\/SKILL\.md<\/location>/.test(entry));
   return Buffer.byteLength(lines.slice(role, end + 1).join("\n"))
     + entries.reduce((bytes, entry) => bytes + Buffer.byteLength(entry), 0);
 }

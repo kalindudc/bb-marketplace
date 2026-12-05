@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { measureFirstTurn } from "../../scripts/assembled-turn.ts";
+import { settingsPointer } from "../../src/server/agents.ts";
 
 function entries(...rows: unknown[]) {
   return [{ type: "session", version: 3 }, ...rows].map((row) => JSON.stringify(row));
@@ -46,14 +47,15 @@ it("uses the selected turn's ancestry and compaction snapshot, not other branche
 
 it("separates the 0.5 Tavern instructions and advertised skill entries from the host prompt", async () => {
   const instructions = "Tavern quest qst_fixture. Read lab_ledger before acting.\n\nRésumé.\n\n"
-    + "Use lab_journal as this thread's checklist for multi-step work or delegation. Read the journal skill for fields.";
+    + settingsPointer + "\nUse lab_journal as this thread's checklist for multi-step work or delegation. Read the journal skill for fields.";
   const skill = "  <skill>\n    <name>keeper</name>\n    <location>/fixture/skills/keeper/SKILL.md</location>\n  </skill>";
+  const settings = "  <skill>\n    <name>tavern-settings</name>\n    <location>/fixture/skills/tavern-settings/SKILL.md</location>\n  </skill>";
   const counts = await measureFirstTurn(entries(
     system("s", null, { sections: { addendum: `Other plugin.\n\n${instructions}\n\nMore host rules.`,
-      skills: `<available_skills>\n${skill}\n  <skill>\n    <name>elsewhere</name>\n  </skill>\n</available_skills>` } }),
+      skills: `<available_skills>\n${skill}\n${settings}\n  <skill>\n    <name>elsewhere</name>\n  </skill>\n</available_skills>` } }),
     user("u", "s", "The task"),
   ));
-  expect(counts.tavernSystemBytes).toBe(Buffer.byteLength(instructions) + Buffer.byteLength(skill));
+  expect(counts.tavernSystemBytes).toBe(Buffer.byteLength(instructions) + Buffer.byteLength(skill) + Buffer.byteLength(settings));
   expect(counts.systemBytes).toBeGreaterThan(counts.tavernSystemBytes!);
 });
 

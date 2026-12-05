@@ -15,7 +15,7 @@ import { setGlobalPause, setQuestHold } from "../../src/store/pause.ts";
 it("binds each worker before guard setup, authorizes the Keeper only, and caps and releases workers", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "tavern-hire-"));
   const { bb, harness } = createFakePluginHost({
-    dataDir, pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "worker"], settings: { workersPerQuest: 1 },
+    dataDir, pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "worker", "tavern-settings"],
   });
   const db = registerTavern(bb, TAVERN);
   const keeper = makeThreadResponse({ id: "thr_keeper", providerId: "pi", projectId: "proj_test", environmentId: "env_parent" });
@@ -26,6 +26,7 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
   const call = (tool: string, args: object, threadId = keeper.id) =>
     harness.behavior.callAgentTool(`tavern_${tool}`, args, { threadId });
   try {
+    expect((await harness.behavior.runCli(["settings", "set", "workersPerQuest=1"])).exitCode).toBe(0);
     harness.sdk.stub("threads.stop", async () => ({ ok: true }) as never);
     harness.sdk.stub("threads.get", async ({ threadId }) => threadId === keeper.id ? keeper : worker);
     harness.sdk.stub("environments.get", async () => ({ hostId: "host_test", projectId: keeper.projectId }) as never);

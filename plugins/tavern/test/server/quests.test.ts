@@ -15,10 +15,11 @@ const setCheck = { basedOn: 0, section: "doneWhen", id: "check", text: "Tests pa
 
 it("registers the Keeper and writes history before the first dispatch reaches the guard", async () => {
   const { bb, harness } = createFakePluginHost({
-    pluginId: TAVERN.pluginId, settings: { keeperModel: "fixture/model", keeperReasoning: "low" },
+    pluginId: TAVERN.pluginId,
   });
   const db = registerTavern(bb, TAVERN);
   try {
+    expect((await harness.behavior.runCli(["settings", "set", "keeperModel=fixture/model", "keeperReasoning=low"])).exitCode).toBe(0);
     const dispatch = (token: string) => harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
       thread: { ...keeper, originPluginId: TAVERN.pluginId, status: "pending" },
       requestedExecution: { providerId: "pi" }, attempt: "start-turn",
@@ -138,7 +139,7 @@ it("adopts only a new user-started Pi thread when the default job is Keeper", as
       }));
     await dispatch("thr_disabled");
     expect(resolveThreadIdentity(db, "thr_disabled")).toBeUndefined();
-    await harness.behavior.setSettings({ defaultJob: "keeper" });
+    await harness.behavior.callRpc("settings.write", { key: "defaultJob", before: "none", value: "keeper" });
     await dispatch("thr_agent", { initiator: "agent", senderThreadId: "thr_sender" });
     await dispatch("thr_fork", { thread: { ...keeper, id: "thr_fork", status: "pending", originKind: "fork" } });
     expect(resolveThreadIdentity(db, "thr_agent")).toBeUndefined();
@@ -162,12 +163,12 @@ it("adopts only a new user-started Pi thread when the default job is Keeper", as
 it("advises the current Keeper with the bounded pointer and house rules, not unrelated threads", async () => {
   const houseRules = "ø".repeat(500);
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId,
-    agentSkillIds: ["keeper", "journal"], settings: { houseRules } });
+    agentSkillIds: ["keeper", "journal", "tavern-settings"] });
   const db = registerTavern(bb, TAVERN);
   try {
     const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
       keeper: { name: "Wren", threadId: keeper.id } }, 0);
-    await harness.behavior.setSettings({ houseRules });
+    await harness.behavior.callRpc("settings.write", { key: "houseRules", before: "", value: houseRules });
     const selected = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: keeper.id } }));
     const pointer = selected.instructions!.split("\n\n", 1)[0];
     expect(pointer).toContain(quest.questId);
@@ -178,7 +179,7 @@ it("advises the current Keeper with the bounded pointer and house rules, not unr
     const other = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id: "thr_other" } }));
     expect(other.skills).not.toContain("keeper");
     expect(other.tools.map(({ name }) => name)).not.toContain("tavern_plan");
-    await expect(harness.behavior.setSettings({ houseRules: houseRules + "x" })).rejects.toThrow(/1,000 bytes/);
+    await expect(harness.behavior.callRpc("settings.write", { key: "houseRules", before: houseRules, value: houseRules + "x" })).rejects.toThrow(/1,000 bytes/);
   } finally {
     await harness.lifecycle.dispose();
   }

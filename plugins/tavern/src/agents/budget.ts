@@ -43,6 +43,7 @@ export const AGENT_BUDGET = {
     report: 1_200,
     journal: 1_000,
   },
+  settingsPointer: 199,
   instructionFiles: {
     "src/agents/keeper.md": keeper.typeInstructions,
     "src/agents/home.md": roles.homeKeeper.homeInstructions,
@@ -56,6 +57,7 @@ export const AGENT_BUDGET = {
     "skills/keeper/references/held-acts.md": keeper.heldActReference,
     "skills/worker/SKILL.md": worker.startSkill,
     "skills/journal/SKILL.md": keeper.journalSkill,
+    "skills/tavern-settings/SKILL.md": 1_500,
   },
 } as const;
 

@@ -9,6 +9,7 @@ import { diffJournal, journalSnapshot } from "../../src/ui/kit/journal-cues.ts";
 import { tallyMarks } from "../../src/ui/kit/journal-marks.tsx";
 import { JournalSegmentSummary } from "../../src/ui/thread/journal-segment.tsx";
 import { JournalTab } from "../../src/ui/thread/journal.tsx";
+import { SettingsAsks } from "../../src/ui/settings-card.tsx";
 
 const mocks = vi.hoisted(() => ({
   query: vi.fn(), mutate: vi.fn().mockResolvedValue({ historyId: 42 }), openTab: vi.fn(), call: vi.fn().mockResolvedValue(true),
@@ -134,7 +135,7 @@ function registrations() {
   const slots = {
     messageDirective: vi.fn(), experimental_threadHeaderRow: vi.fn(), experimental_tab: vi.fn(),
     experimental_threadContextCardSection: vi.fn(), experimental_threadContextSegment: vi.fn(),
-    messageAction: vi.fn(), experimental_appOverlay: vi.fn(),
+    messageAction: vi.fn(), experimental_appOverlay: vi.fn(), settingsSection: vi.fn(),
   };
   const commands = { register: vi.fn() };
   const composer = { customize: vi.fn() };
@@ -151,6 +152,20 @@ it("registers the tab, shortcut, card, and segment beside Shuttle and before git
   expect(slots.experimental_threadContextCardSection).toHaveBeenCalledWith(expect.objectContaining({ id: "journal", title: "Journal" }));
   expect(slots.experimental_tab).toHaveBeenCalledWith(expect.objectContaining({ id: "journal", title: "Journal (checklist)", icon: "tavern/journal" }));
   expect(commands.register).toHaveBeenCalledWith(expect.objectContaining({ id: "open-journal", defaultShortcut: { key: "l", mod: true, shift: true } }));
+});
+
+it("registers one grouped settings surface and a settings confirmation row", () => {
+  const { slots } = registrations();
+  expect(slots.settingsSection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tavern-settings", title: "Tavern settings" }));
+  expect(slots.experimental_threadHeaderRow).toHaveBeenCalledWith(expect.objectContaining({ id: "settings-confirmation" }));
+});
+
+it("omits absent scope keys from the settings card's RPC input", () => {
+  mocks.query.mockReturnValue({ data: [] });
+  expect(SettingsAsks({})).toBeNull();
+  expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "settings.pending", input: {} }));
+  expect(SettingsAsks({ threadId: thread.threadId })).toBeNull();
+  expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "settings.pending", input: { threadId: thread.threadId } }));
 });
 
 it("uses selected message text to prefill the tab", () => {

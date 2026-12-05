@@ -9,6 +9,8 @@ import type { createToolRegistry } from "./tools/registry.ts";
 export const keeperSkill = "keeper";
 export const journalSkill = "journal";
 export const workerSkill = "worker";
+export const settingsSkill = "tavern-settings";
+export const settingsPointer = "Read the tavern-settings skill to look up, change or export Tavern settings.";
 
 function roleFor(identity: ThreadIdentity | undefined): AgentRole | undefined {
   if (!identity || identity.job === "descendant" || identity.state === "fenced") return;
@@ -25,8 +27,8 @@ export function registerAgentConfiguration(
 ) {
   const { journalTool } = identity;
   const fallback = {
-    tools: [journalTool], skills: [journalSkill],
-    instructions: `Use ${journalTool} as this thread's checklist for multi-step work or delegation. Start what you are doing, keep it current, and mark work done with evidence. Read the journal skill for fields.`,
+    tools: [journalTool], skills: [journalSkill, settingsSkill],
+    instructions: `${settingsPointer}\nUse ${journalTool} as this thread's checklist for multi-step work or delegation. Start what you are doing, keep it current, and mark work done with evidence. Read the journal skill for fields.`,
   };
   bb.agents.configure(({ thread }) => {
     try {

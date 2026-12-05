@@ -75,7 +75,7 @@ it("withdraws plain asks at close, removes them from list and CLI and cancels de
 
 it("refuses a Keeper draft field over the current UTF-8 byte limit instead of clipping it", async () => {
   const { host } = f;
-  await host.harness.behavior.setSettings({ askTextBytes: 100 });
+  await host.harness.behavior.runCli(["settings", "set", "askTextBytes=100"]);
   const call = (detail: string) => host.harness.behavior.callAgentTool("tavern_ask", { action: "ask", draft: {
     ...draft, question: "éééééé", options: [{ label: "Short", detail }],
   } }, { threadId: keeper });

@@ -10,14 +10,13 @@ import { readQuest } from "../store/quests.ts";
 import { readFirstLedgerMessage } from "../store/ledger.ts";
 import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper } from "../store/slots.ts";
 import { SWEEP_MS } from "./outbox.ts";
-import type { QuestSettings } from "./quest-settings.ts";
-import type { Limits } from "./limit-settings.ts";
+import type { Settings } from "../core/settings.ts";
 
 const retired = (error: unknown) => error instanceof Error && "status" in error && (error.status === 404 || error.status === 410);
 
 export function createKeeperReplacement(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<QuestSettings & Limits>, now = Date.now,
+  settings: () => Promise<Readonly<Settings>>, now = Date.now,
 ) {
   const starting = new Map<QuestId, string>();
   const prepared = db.prepare("UPDATE keeper_handoffs SET prepared = 1 WHERE thread_id = ?");

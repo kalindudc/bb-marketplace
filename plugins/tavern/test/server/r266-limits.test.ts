@@ -11,8 +11,8 @@ it("refuses oversized plan, report, close fields and serialized ledger pages in 
   const { questId } = createQuest(db, { kind: "quest", shortName: "limits", title: "Limits", mandate: "Check",
     keeper: { threadId, name: "Wren" } }, 0);
   try {
-    await harness.behavior.setSettings({ planItemBytes: 10, reportSummaryBytes: 12, reportEvidenceBytes: 14,
-      closeSummaryBytes: 16, ledgerPageBytes: 200 });
+    await harness.behavior.runCli(["settings", "set", "planItemBytes=10", "reportSummaryBytes=12",
+      "reportEvidenceBytes=14", "closeSummaryBytes=16", "ledgerPageBytes=200"]);
     const call = (tool: string, input: object) => harness.behavior.callAgentTool(`tavern_${tool}`, input, { threadId });
     const plan = { basedOn: 0, section: "doneWhen", id: "step" };
     const close = { questId, summary: "Done", notDone: "None", doneWhen: [{ id: "step", evidence: "Pass" }] };
@@ -26,7 +26,7 @@ it("refuses oversized plan, report, close fields and serialized ledger pages in 
     await expect(rpcClose({ ...close, notDone: "é".repeat(9) })).rejects.toThrow(/Not-done summary.*16 bytes/);
     await expect(rpcClose({ ...close, doneWhen: [{ id: "step", evidence: "é".repeat(8) }] })).rejects.toThrow(/Done-when evidence.*14 bytes/);
     await expect(call("ledger", { section: "plan" })).rejects.toThrow(/Ledger page.*200 bytes/);
-    await harness.behavior.setSettings({ ledgerPageBytes: 1_000 });
+    await harness.behavior.runCli(["settings", "set", "ledgerPageBytes=1000"]);
     await expect(call("ledger", { section: "plan" })).resolves.toContain("é".repeat(5));
     await expect(rpcClose(close)).resolves.toEqual({ questId, state: "closed" });
   } finally { await harness.lifecycle.dispose(); }

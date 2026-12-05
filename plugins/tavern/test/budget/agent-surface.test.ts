@@ -6,6 +6,7 @@ import { z } from "zod";
 import { registerTavern } from "../../server.ts";
 import { AGENT_BUDGET, assertByteCeiling, toolBytes, type AgentRole } from "../../src/agents/budget.ts";
 import { TAVERN, TAVERN_LAB } from "../../src/plugin-id.ts";
+import { settingsPointer } from "../../src/server/agents.ts";
 import { createToolRegistry, registerTavernTools } from "../../src/server/tools/registry.ts";
 
 const roles = Object.keys(AGENT_BUDGET.roles) as AgentRole[];
@@ -91,6 +92,7 @@ it("accepts the byte ceiling exactly and rejects a fixture tool one byte over", 
 });
 
 it("requires every agent instruction file to have a byte ceiling and stay within it", () => {
+  assertByteCeiling("Tavern settings pointer", Buffer.byteLength(settingsPointer), AGENT_BUDGET.settingsPointer);
   const cwd = join(import.meta.dirname, "../..");
   const budgets: Readonly<Record<string, number>> = AGENT_BUDGET.instructionFiles;
   const paths = globSync(["src/agents/**/*.md", "skills/**/*.md"], { cwd }).sort();

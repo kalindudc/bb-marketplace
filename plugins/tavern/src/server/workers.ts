@@ -18,9 +18,9 @@ import { insertWorker, markWorkerReported, readWorker, releaseWorker } from "../
 import { resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { QuestService } from "./quests.ts";
-import type { WorkerSettings } from "./worker-settings.ts";
+import type { Settings } from "../core/settings.ts";
 import type { Verdicts } from "./verdicts.ts";
-import { requireBytes, type Limits } from "./limit-settings.ts";
+import { requireBytes } from "./limit-settings.ts";
 
 type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
@@ -28,7 +28,7 @@ type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; 
 
 export function createWorkers(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService,
-  settings: () => Promise<WorkerSettings & Limits>, verdicts: Verdicts, now = Date.now,
+  settings: () => Promise<Readonly<Settings>>, verdicts: Verdicts, now = Date.now,
 ) {
   const starting = new Map<string, Starting>();
 
