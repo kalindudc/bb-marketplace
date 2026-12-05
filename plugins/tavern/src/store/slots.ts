@@ -1,4 +1,5 @@
 import type { QuestId, ThreadId } from "../core/ids.ts";
+import type { KeeperNameUse } from "../core/names.ts";
 import { advanceSlot, type KeeperSlot } from "../core/slot.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
@@ -21,6 +22,21 @@ export function readSlot(db: Database, questId: QuestId): KeeperSlot | undefined
     FROM slots s JOIN slot_holders h USING (quest_id, revision)
     WHERE s.quest_id = ?
   `).get(questId);
+}
+
+export function keeperNameUses(db: Database): KeeperNameUse[] {
+  // A closed quest can reopen and an open quest can replace its Keeper, preserving the name.
+  return db.prepare<[], KeeperNameUse>(`
+    SELECT s.name, s.quest_id AS questId,
+      CASE WHEN q.state = 'closed' AND h.deleted_at IS NOT NULL THEN MAX(h.deleted_at, COALESCE((
+        SELECT at FROM history WHERE quest_id = s.quest_id AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1
+      ), h.deleted_at)) END AS retiredAt
+    FROM slots s JOIN quests q USING (quest_id) JOIN slot_holders h USING (quest_id, revision)
+  `).all();
+}
+
+export function recordKeeperDeletion(db: Database, threadId: ThreadId, at: number): void {
+  db.prepare("UPDATE slot_holders SET deleted_at = ? WHERE thread_id = ? AND deleted_at IS NULL").run(at, threadId);
 }
 
 function insertHolder(db: Database, slot: KeeperSlot, at: number): void {

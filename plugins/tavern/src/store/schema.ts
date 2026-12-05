@@ -304,4 +304,5 @@ export const MIGRATIONS = [
   `ALTER TABLE settings_history ADD COLUMN additional_changes TEXT;`,
   `ALTER TABLE workers ADD COLUMN placement_rule TEXT;
   ALTER TABLE verdicts ADD COLUMN tree_sha TEXT;`,
+  `ALTER TABLE slot_holders ADD COLUMN deleted_at INTEGER;`,
 ] as const;

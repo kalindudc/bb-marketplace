@@ -3,6 +3,7 @@ import {
 } from "@get-bb/plugin-sdk/testing";
 import { expect, it, vi } from "vitest";
 import { TAVERN } from "../../src/plugin-id.ts";
+import { KEEPER_NAMES } from "../../src/core/names.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { readHistory } from "../../src/store/history.ts";
 import { setQuestHold } from "../../src/store/pause.ts";
@@ -12,6 +13,38 @@ import { resolveThreadIdentity } from "../../src/server/identity.ts";
 const keeper = makeThreadResponse({ id: "thr_keeper", providerId: "pi", projectId: "proj_sample" });
 const closure = { summary: "Finished", doneWhen: [{ id: "check", evidence: "npm test passed" }], notDone: "Nothing" };
 const setCheck = { basedOn: 0, section: "doneWhen", id: "check", text: "Tests pass" };
+
+it("reserves live Keeper names across the server and reuses the oldest fully retired name", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    const slots = KEEPER_NAMES.slice(0, -1).map((name, i) => createQuest(db, {
+      kind: i === 0 ? "home" : "quest", title: "Existing", shortName: "existing", mandate: "Test",
+      keeper: { name, threadId: `thr_existing${i}` }, projectId: "proj_elsewhere",
+    }, 1));
+    const close = (i: number, at: number) => {
+      db.prepare("UPDATE quests SET state = 'closed' WHERE quest_id = ?").run(slots[i].questId);
+      db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, 'quest-closed', '{}')").run(slots[i].questId, at);
+    };
+    const deleteThread = (i: number, at: number) => harness.behavior.emitThreadEvent("thread.deleted", {
+      thread: makeThreadResponse({ id: `thr_existing${i}`, deletedAt: at }),
+    });
+    close(1, 10); // Closed but can still reopen.
+    close(2, 50);
+    await deleteThread(2, 20);
+    close(3, 15);
+    await deleteThread(3, 30);
+    await deleteThread(4, 5); // Open and can still get a replacement.
+    harness.sdk.stub("threads.get", async ({ threadId }) => ({ ...keeper, id: threadId }));
+    const start = (threadId: string) => harness.behavior.callRpc("quest.start", { goal: "Adopt", threadId });
+    expect(await start("thr_first")).toMatchObject({ keeper: { name: KEEPER_NAMES.at(-1) } });
+    expect(await start("thr_second")).toMatchObject({ keeper: { name: KEEPER_NAMES[3] } });
+    expect(await start("thr_third")).toMatchObject({ keeper: { name: KEEPER_NAMES[2] } });
+    expect(await start("thr_fourth")).toMatchObject({ keeper: { name: `${KEEPER_NAMES[0]} 2` } });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
 
 it("registers the Keeper and writes history before the first dispatch reaches the guard", async () => {
   const { bb, harness } = createFakePluginHost({
@@ -78,7 +111,8 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
       keeper: { name: "Wren", threadId: keeper.id } }, 0);
     db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', 'active')").run(quest.questId);
-    db.prepare("INSERT INTO slot_holders VALUES (?, 2, 'thr_former', 0, 1, 'fenced')").run(quest.questId);
+    db.prepare(`INSERT INTO slot_holders (quest_id, revision, thread_id, started_at, ended_at, reason)
+      VALUES (?, 2, 'thr_former', 0, 1, 'fenced')`).run(quest.questId);
     const call = (tool: string, params: object, threadId = keeper.id) =>
       harness.behavior.callAgentTool(`tavern_${tool}`, params, { threadId });
     for (const [tool, params] of [["plan", setCheck], ["ledger", { section: "plan" }], ["close", closure]] as const) {

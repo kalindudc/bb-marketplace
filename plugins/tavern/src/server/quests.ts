@@ -4,7 +4,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import { progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 import type { LedgerSection } from "../core/ledger.ts";
-import { nextName } from "../core/names.ts";
+import { pickKeeperName } from "../core/names.ts";
 import { changePlan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { projectStanding } from "../core/standing.ts";
@@ -18,7 +18,7 @@ import { deliveryHeld } from "../store/pause.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readHome, readQuest } from "../store/quests.ts";
-import { readSlot } from "../store/slots.ts";
+import { keeperNameUses, readSlot, recordKeeperDeletion } from "../store/slots.ts";
 import { releaseWorker } from "../store/workers.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
 import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
@@ -37,6 +37,7 @@ export function createQuestService(
   settings: () => Promise<Readonly<Settings>>, now = Date.now, askChanged?: (id: string) => void,
 ) {
   const starting = new Map<string, ManagedStart & { bound?: ReturnType<typeof bind> }>();
+  bb.events.on("thread.deleted", ({ thread }) => { recordKeeperDeletion(db, thread.id, thread.deletedAt ?? now()); });
   function requireQuest(questId: QuestId) {
     const quest = readQuest(db, questId);
     if (!quest) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
@@ -48,8 +49,7 @@ export function createQuestService(
       if (resolveThreadIdentity(db, threadId)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
       }
-      const used = db.prepare<[], string>("SELECT name FROM slots").pluck().all();
-      const name = nextName("keeper", used);
+      const name = pickKeeperName(keeperNameUses(db), null);
       const at = now();
       const kind = launch?.kind ?? "quest";
       const title = kind === "home" ? "Tavern home" : withinBytes(goal.split("\n", 1)[0], 200);

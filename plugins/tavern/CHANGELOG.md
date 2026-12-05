@@ -17,6 +17,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- New Keepers and workers draw from larger, separate name pools. Tavern avoids reusing a live Keeper's name or a former worker's name within its quest, and adds a number only when the available pool is exhausted.
 - Tavern uses the same collapsible decision card for asks, held acts and settings confirmations. Settings confirmations link to the requesting thread and show readable setting labels and values.
 - Recognize common local Kubernetes contexts as local and hold reads of Git credential files and `.netrc`.
 - The command guard recognizes production writes inside common shell wrappers and loops, and more ways to send through Slack, mail, and GitHub. It covers child threads too.

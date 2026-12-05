@@ -4,6 +4,8 @@ Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. 
 
 The [home Keeper](home.md) can also start quests and propose outposts.
 
+Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement inherits the quest's name.
+
 The **Keeper model** and **Keeper reasoning** [settings](settings.md) control new Keeper threads. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
 
 The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger can be read in sections: plan, asks, held acts, workers, verdicts, and recent history. The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It closes with a summary, evidence or "not met" for each done-when, and any unfinished work. Tavern records the verdicts and used grants it observed separately.

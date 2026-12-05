@@ -5,7 +5,7 @@ import { AGENT_BUDGET } from "../agents/budget.ts";
 import { wakeEventBytes } from "../agents/wake.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { JOBS, modelFamily, type WorkerJob } from "../core/jobs.ts";
-import { nextName } from "../core/names.ts";
+import { pickWorkerName } from "../core/names.ts";
 import { matchingPlacement, placementBranch, placementFor, type Placement } from "../core/placement.ts";
 import { withinBytes } from "../core/text.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
@@ -101,17 +101,15 @@ export function createWorkers(
     quests.keeperQuest(threadId);
     if (deliveryHeld(db, questId)) throw new Error("This quest is paused.");
     if (readQuest(db, questId)?.state === "closed") throw new Error("This quest is closed.");
-    const live = db.prepare<[QuestId], string>(
-      "SELECT name FROM workers WHERE quest_id = ? AND state <> 'released'",
-    ).pluck().all(questId);
+    const party = db.prepare<[QuestId], { name: string; state: string; placementRule: string | null }>(
+      "SELECT name, state, placement_rule AS placementRule FROM workers WHERE quest_id = ?",
+    ).all(questId);
     const unbound = [...starting.values()].filter((hire) => hire.questId === questId && !hire.bound);
-    if (live.length + unbound.length >= options.workersPerQuest) {
+    if (party.filter(({ state }) => state !== "released").length + unbound.length >= options.workersPerQuest) {
       throw new Error(`This quest is at its worker cap (${options.workersPerQuest}). Release a worker first.`);
     }
-    const placedNames = rule ? db.prepare<[QuestId], string>(
-      "SELECT name FROM workers WHERE quest_id = ? AND placement_rule IS NOT NULL",
-    ).pluck().all(questId) : [];
-    const name = input.name?.trim() || nextName(input.job, [...live, ...placedNames, ...unbound.map(({ name }) => name)]);
+    const placedNames = party.filter(({ placementRule }) => placementRule !== null).map(({ name }) => name);
+    const name = input.name?.trim() || pickWorkerName([...party, ...unbound].map(({ name }) => name));
     const placement = rule && placementFor(rule, { questId, name, primaryHostId, makerBranch });
     if (placement && (placedNames.some(used => placementBranch(questId, used) === placement.branch) ||
         unbound.some(hire => hire.placement?.branch === placement.branch))) {

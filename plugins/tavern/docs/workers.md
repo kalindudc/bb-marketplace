@@ -2,6 +2,8 @@
 
 A quest Keeper can hire, tell and release workers. The hire sets the job and initial brief, including the scope of the work. The brief can be up to 8,000 UTF-8 bytes. A tell that would exceed the configured wake limit is refused, including the bytes used by the ledger pointer. A worker's job is fixed. Releasing a worker stops its work, cancels unsent Tavern messages to it and keeps its thread.
 
+All worker jobs share a name pool. Unless the Keeper supplies a name, Tavern picks one at random that no worker on this quest, including released workers, has used. When that pool runs out for the quest, Tavern adds a number.
+
 | Job | Work | Default checkout | Default model and reasoning |
 | --- | --- | --- | --- |
 | Ranger | Investigate without changing files | Reuse the Keeper's environment | Claude Sonnet 5.5, high |

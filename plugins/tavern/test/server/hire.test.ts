@@ -8,9 +8,47 @@ import { join } from "node:path";
 import { claimGrant, grantDirectory, guardFenced, issueGrant } from "../../src/guard/grants-file.ts";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
+import { WORKER_NAMES } from "../../src/core/names.ts";
 import { resolveThreadIdentity } from "../../src/server/identity.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { setGlobalPause, setQuestHold } from "../../src/store/pause.ts";
+
+it("uses one name pool across worker jobs, reserving former names only in their own quest", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, experimental_callHostRpc: async () => null });
+  const db = registerTavern(bb, TAVERN);
+  const keepers = ["thr_one", "thr_two"].map(id => makeThreadResponse({ id, providerId: "pi", projectId: "proj_test" }));
+  const quests = keepers.map((thread, i) => createQuest(db, { kind: "quest", title: "Test",
+    shortName: "test", mandate: "Test", keeper: { name: `Keeper ${i + 1}`, threadId: thread.id } }, 0));
+  try {
+    const addReleased = db.prepare(`INSERT INTO workers (thread_id, quest_id, job, name, model_family, state)
+      VALUES (?, ?, 'smith', ?, 'test', 'released')`);
+    WORKER_NAMES.forEach((name, i) => {
+      if (i !== 1) addReleased.run(`old_one_${i}`, quests[0].questId, name.toLowerCase());
+      if (i !== 0) addReleased.run(`old_two_${i}`, quests[1].questId, name);
+    });
+    harness.sdk.stub("system.config", async () => ({ primaryHostId: "host_test" }));
+    harness.sdk.stub("threads.get", async ({ threadId }) => keepers.find(thread => thread.id === threadId)!);
+    let hires = 0;
+    harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
+      const thread = makeThreadResponse({ id: `thr_hire${++hires}`, parentThreadId: input.parentThreadId!,
+        providerId: "pi", projectId: input.projectId, originPluginId: TAVERN.pluginId });
+      expect(await harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+        thread, attempt: "start-turn", requestedExecution: { providerId: "pi" },
+        experimental_submission: { pluginId: TAVERN.pluginId, data: input.pluginSubmission!.data as string },
+      }))).not.toMatchObject({ action: "reject" });
+      return thread;
+    });
+    const hire = async (quest: number, job: string, name?: string) => JSON.parse(await harness.behavior.callAgentTool(
+      "tavern_hire", { job, environment: "local", brief: "Check the fixture", ...(name && { name }) }, { threadId: keepers[quest].id },
+    ) as string);
+    expect(await hire(0, "ranger")).toMatchObject({ name: WORKER_NAMES[1] });
+    expect(await hire(0, "smith")).toMatchObject({ name: `${WORKER_NAMES[0]} 2` });
+    expect(await hire(1, "wanderer")).toMatchObject({ name: WORKER_NAMES[0] });
+    expect(await hire(1, "warden", "  Custom label  ")).toMatchObject({ name: "Custom label" });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
 
 it("binds each worker before guard setup, authorizes the Keeper only, and caps and releases workers", async () => {
   const dataDir = mkdtempSync(join(tmpdir(), "tavern-hire-"));
