@@ -38,7 +38,7 @@ type RegisteredTool = Readonly<{
   name: string;
   description: string;
   parameters: Record<string, unknown>;
-  override?: { roles: readonly AgentRole[]; parameters: Record<string, unknown> };
+  overrides: readonly { roles: readonly AgentRole[]; parameters: Record<string, unknown> }[];
   instructions?: string;
   roles: readonly AgentRole[];
 }>;
@@ -48,7 +48,7 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents, fe
   return {
     register<Schema extends z.ZodType>(
       id: ToolId, roles: readonly AgentRole[], tool: Tool<Schema>,
-      narrow?: { roles: readonly AgentRole[]; parameters: z.ZodType },
+      narrow?: { roles: readonly AgentRole[]; parameters: z.ZodType } | readonly { roles: readonly AgentRole[]; parameters: z.ZodType }[],
     ): void {
       const name = id === "journal" ? identity.journalTool : `${identity.toolPrefix}${id}`;
       if (tools.has(id)) throw new Error(`Tool ${name} is already registered`);
@@ -61,12 +61,13 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents, fe
           return tool.execute(params, ctx);
         },
       });
-      const override = narrow && { roles: narrow.roles, parameters: narrow.parameters.toJSONSchema({ io: "input" }) };
-      tools.set(id, { id, name, description, parameters, instructions, roles: [...roles], override });
+      const overrides = (narrow === undefined ? [] : Array.isArray(narrow) ? narrow : [narrow])
+        .map((row: { roles: readonly AgentRole[]; parameters: z.ZodType }) => ({ roles: row.roles, parameters: row.parameters.toJSONSchema({ io: "input" }) }));
+      tools.set(id, { id, name, description, parameters, instructions, roles: [...roles], overrides });
     },
     all: () => [...tools.values()],
     forRole: (role: AgentRole) => [...tools.values()].filter((tool) => tool.roles.includes(role)).map((tool) => {
-      const override = tool.override?.roles.includes(role) ? tool.override : undefined;
+      const override = tool.overrides.find(row => row.roles.includes(role));
       return { ...tool, override, parameters: override?.parameters ?? tool.parameters };
     }),
   };

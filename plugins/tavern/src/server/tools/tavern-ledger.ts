@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { WORKER_JOBS } from "../../core/jobs.ts";
-import { HOME_LEDGER_SECTIONS, LEDGER_SECTIONS, type HomeLedgerSection, type LedgerSection } from "../../core/ledger.ts";
+import { HOME_LEDGER_SECTIONS, LEDGER_SECTIONS, WORKER_LEDGER_SECTIONS, type HomeLedgerSection, type LedgerSection } from "../../core/ledger.ts";
 import { workFilters } from "../../core/work.ts";
 import type { QuestId } from "../../core/ids.ts";
 import type { Home } from "../home.ts";
@@ -11,6 +11,7 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
   const offset = z.number().int().min(0).optional();
   const project = ["work", "progress", "forge"] as const;
   const local = z.strictObject({ section: z.enum([...LEDGER_SECTIONS, "charter", ...project]).optional(), offset, ...workFilters });
+  const worker = z.strictObject({ section: z.enum(WORKER_LEDGER_SECTIONS).optional(), offset, ...workFilters });
   const sections = [...new Set([...LEDGER_SECTIONS, ...HOME_LEDGER_SECTIONS, ...project])];
   registry.register("ledger", ["homeKeeper", "questKeeper", ...WORKER_JOBS], {
     description: "Read the ledger. Filter work and page with nextOffset.",
@@ -29,5 +30,5 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
       if (questId || (section && section !== "charter" && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");
       return quests.ledger(threadId, section as LedgerSection | "charter" ?? "plan", offset);
     },
-  }, { roles: ["questKeeper", ...WORKER_JOBS], parameters: local });
+  }, [{ roles: ["questKeeper"], parameters: local }, { roles: WORKER_JOBS, parameters: worker }]);
 }
