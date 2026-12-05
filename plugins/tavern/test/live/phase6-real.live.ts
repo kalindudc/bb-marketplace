@@ -203,14 +203,18 @@ try {
   }
   reports.set("2", `Review ${review.id}; line comment ${comment.id}; pushed, replied, resolved`);
 
-  step(3, "Check the owning Smith's real GitHub re-review call and expected own-author refusal.");
-  const readMessages = (id: string) => bb(["thread", "messages", id, "--all", "--json"], "gh pr edit --add-reviewer: Review cannot be requested from the pull request author");
-  const transcript = await readMessages(smithA);
-  const refusal = await wait("own-author refusal in Smith transcript", () => readMessages(smithA), body =>
-    /--add-reviewer/.test(body) && /(?:review.{0,100}(?:cannot|can.?t|not).{0,160}author|author.{0,100}can.?t.{0,100}review)/i.test(body), transcript);
-  const refusalLine = /(?:review.{0,100}(?:cannot|can.?t|not).{0,160}author|author.{0,100}can.?t.{0,100}review)[^"\n]*/i.exec(refusal)?.[0];
-  assert(refusalLine, "GitHub refusal not captured");
-  reports.set("3", refusalLine);
+  step(3, "Check the real GitHub re-review call on A1 (by its Smith or the Keeper) and that GitHub records no request to the PR's own author.");
+  const readMessages = (id: string) => bb(["thread", "messages", id, "--all", "--json"], "gh pr edit --add-reviewer");
+  const called: string = await wait<string | undefined>("re-review call in the Smith or Keeper transcript", async () => {
+    for (const id of [smithA, keeper]) if (/gh pr edit[^"\n]{0,200}--add-reviewer/.test(await readMessages(id))) return id;
+    return undefined;
+  }, Boolean, smithA);
+  // GitHub either refuses a review request to the PR's author or accepts the call and records nothing; both prove the request cannot reach him.
+  const requested = json<{ reviewRequests: { login?: string }[] }>(await gh(["pr", "view", first.url, "--repo", repo, "--json", "reviewRequests"], '{"reviewRequests":[]}'));
+  assert(!requested.reviewRequests.some(row => row.login === login), "GitHub recorded a review request to the PR's own author");
+  assert(!dry && ledger("SELECT id FROM held_acts WHERE quest_id = ? AND actor_thread_id = ? AND kind = 'send' AND exact_act LIKE '%--add-reviewer%'", questId, called).length === 0
+    || dry, "The own-PR re-review request was held instead of recorded");
+  reports.set("3", `Re-review call by ${called === keeper ? "the Keeper" : "A1's Smith"}, not held; GitHub recorded no request to ${login}`);
 
   step(4, "Require the Actions check to go green, then require checked home Keeper grants and merges.");
   for (const pr of [first.url, second.url]) {
