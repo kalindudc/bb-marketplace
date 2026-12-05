@@ -376,7 +376,7 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   const blocked = mutation.isPending || offline;
   const confirm = (action: "approve" | "decline") => {
     if (blocked) return;
-    void mutation.mutate({ id: ask.id, version: ask.version, pinReview: ask.pinReview, answer: { action } }).then(
+    void mutation.mutate({ id: ask.id, version: ask.version, ...(ask.pinReview && { pinReview: ask.pinReview }), answer: { action } }).then(
       ({ applied }) => settled(applied ? "Settings changes applied." : "Settings changes declined."),
       (error: unknown) => settled(error instanceof Error ? error.message : String(error), true));
   };

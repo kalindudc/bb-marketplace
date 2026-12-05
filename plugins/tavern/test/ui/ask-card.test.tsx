@@ -137,7 +137,13 @@ it("renders a settings confirmation in the same expandable card as both kinds of
   for (const [label, action] of [["Apply changes", "approve"], ["Decline", "decline"]]) {
     nodes.find(el => el.type === "button" && wording(el) === label)?.props.onClick?.();
     expect(mutate).toHaveBeenLastCalledWith({ id: confirmation.id, version: 1, answer: { action } });
+    // RPC input must be plain JSON: a key holding undefined fails bb's validation before it reaches Tavern.
+    expect(Object.keys(mutate.mock.lastCall![0])).not.toContain("pinReview");
   }
+  const pinReview = "a".repeat(64);
+  query.mockReturnValue({ data: [{ ...confirmation, pinReview }] });
+  elements(ui.SettingsAsks({})).find(el => el.type === "button" && wording(el) === "Apply changes")?.props.onClick?.();
+  expect(mutate).toHaveBeenLastCalledWith({ id: confirmation.id, version: 1, pinReview, answer: { action: "approve" } });
 });
 
 it("shows the exact configured rule before the user confirms a trust list", () => {
