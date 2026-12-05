@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnswerInput } from "./ask.ts";
+import { exactAskOption, type AnswerInput } from "./ask.ts";
 
 export const RAVEN_ID_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
 const idPattern = `(?=[${RAVEN_ID_CHARS}]{0,3}[2-9])[${RAVEN_ID_CHARS}]{4}`;
@@ -70,11 +70,11 @@ export function parseRavenAnswer(line: string, ids: readonly string[]): Answer |
 }
 
 export function ravenChoice(text: string, options: readonly { label: string }[]): AnswerInput {
-  const label = text.toLowerCase();
-  const matches = options.flatMap((option, i) => label === option.label.toLowerCase() ? [i + 1] : []);
-  const option = /^[1-3]$/.test(text) && Number(text) <= options.length ? Number(text) : matches.length === 1 ? matches[0] : 0;
+  const option = exactAskOption(text, options);
   return option ? { action: "option", option } : { action: "words", text };
 }
+
+export const ravenNegation = (text: string) => /\b(?:no|not|dont|cant|wont|cannot|never|without|stop|cancel|wait|hold|later|yet|\w+n['’]t)\b/i.test(text);
 
 const choiceFillers = new Set(["lets", "go", "with", "the", "one", "option", "pick", "use", "please"]);
 function choiceWords(text: string): Set<string> {
@@ -82,8 +82,9 @@ function choiceWords(text: string): Set<string> {
     .filter(word => !choiceFillers.has(word)));
 }
 
-export function ravenBareChoice(text: string, options: readonly { label: string }[]):
+export function ravenBareChoice(text: string, options: readonly { label: string }[], exactOnly = false):
   Extract<AnswerInput, { action: "option" }> | { action: "clarify" } | undefined {
+  if (ravenNegation(text)) return { action: "clarify" };
   const exact = ravenChoice(text, options);
   if (exact.action === "option") return exact;
 
@@ -91,7 +92,7 @@ export function ravenBareChoice(text: string, options: readonly { label: string 
   if (words.size === 1) {
     const [word] = words;
     const number = ["first", "second", "third"].indexOf(word) + 1 || (/^[1-3]$/.test(word) ? Number(word) : 0);
-    if (number && number <= options.length) return { action: "option", option: number };
+    if (number && number <= options.length) return exactOnly ? { action: "clarify" } : { action: "option", option: number };
   }
 
   const scores = options.map(({ label }, i) => {
@@ -103,7 +104,7 @@ export function ravenBareChoice(text: string, options: readonly { label: string 
   if (!best?.score) return;
   const runnerUp = next?.score ?? 0;
   if (best.score >= .6 && runnerUp < .6 && best.score >= 2 * runnerUp)
-    return { action: "option", option: best.option };
+    return exactOnly ? { action: "clarify" } : { action: "option", option: best.option };
   if (runnerUp > 0 && best.score < 2 * runnerUp) return { action: "clarify" };
 }
 

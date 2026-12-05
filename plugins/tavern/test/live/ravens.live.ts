@@ -8,7 +8,7 @@ import type { AskView } from "../../src/core/ask.ts";
 import { scratchRepo } from "../fixtures/scratch.ts";
 import { assertLabAbsent, labId, liveDir, removeLab, requireScratch, stageLab } from "./support.ts";
 
-const scratch = await requireScratch();
+const scratch = await requireScratch({ sandboxed: true });
 const { root, bb } = scratch;
 await assertLabAbsent(scratch);
 const { cwd } = scratchRepo(root);
@@ -120,12 +120,26 @@ try {
   assert.equal(posts().filter(row => row.asks?.[0]?.handle === 2).length, 1);
   console.log("PASS: stale, pre-send, untyped and other-author answers applied nothing; the latest choice made one Slack receipt.");
 
+  await tell(askThread, `fixture-work ${JSON.stringify({
+    tool: "close", input: { summary: "Fixture complete", notDone: "None", doneWhen: [] },
+  })}`);
+  const close = await until("close card", async () => (await list()).find(row => row.question === "Close this quest?"));
+  await until("close offer recommends keeping the quest open", async () =>
+    posts().some(row => row.asks?.[0]?.handle === 3 && row.text?.includes(`Reply: raven@tavern ${id}.3 2`)));
+  page(wire("negated-close", { kind: "answer", line: "don't close it yet", ravenIds: [id] }));
+  await until("negation clarification", async () => posts().some(row => row.text?.includes("Reply with the number.")));
+  assert.equal((await readAsk(close.id)).answer, null);
+  assert.equal(db.prepare("SELECT state FROM quests WHERE quest_id = ?").get(questId)?.state, "open");
+  page(answer("keep-open", 3, "Keep open"));
+  await until("exact keep-open answer", async () => (await readAsk(close.id)).answer?.option === 2);
+  console.log("PASS: the fake Slack negation left the close card unanswered; an exact Keep open answer settled it.");
+
   const effect = await rpc<string>("delivery.ravenEffectAsk", askThread);
   const outposts = () => db.prepare("SELECT count(*) AS n FROM quests WHERE kind = 'outpost' AND opening_ask_id = ?").get(effect)?.n;
-  await until("effect offer", async () => posts().some(row => row.asks?.[0]?.handle === 3));
+  await until("effect offer", async () => posts().some(row => row.asks?.[0]?.handle === 4));
   assert.equal(outposts(), 0);
   await setTimeout(50);
-  page(answer("effect", 3, "Open it"), answer("effect-replay", 3, "1"));
+  page(answer("effect", 4, "Open it"), answer("effect-replay", 4, "1"));
   await until("Slack effect receipt", async () => (await readAsk(effect)).answer?.surface === "slack");
   await until("exactly one applied effect", async () => outposts() === 1);
   await until("effect replay refused", async () => posts().some(row => row.text?.includes("Already answered: Open it")));

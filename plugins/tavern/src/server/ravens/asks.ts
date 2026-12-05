@@ -1,6 +1,6 @@
 import { AskRefusal, type AnswerInput, type AskView } from "../../core/ask.ts";
 import type { Settings } from "../../core/settings.ts";
-import { ravenBareChoice, ravenChoice, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
+import { ravenBareChoice, ravenChoice, ravenNegation, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk, readOpenAsks, requireOpenAsk } from "../../store/asks.ts";
 import { offeredRavenAsks, ravenAsk, reserveRavenAsk, threadRavenAsks } from "../../store/raven-asks.ts";
@@ -36,6 +36,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (settings().ravenPushAsks === "off") throw new AskRefusal("Raven questions are turned off. Answer in bb.");
     if (!text.trim()) throw new AskRefusal("Write an option or answer in your own words after the number.");
     if (Buffer.byteLength(text) > settings().askTextBytes) throw new AskRefusal("Shorten the answer or use bb.");
+    if (ravenNegation(text)) throw new AskRefusal("Which option did you mean? Reply with the number.");
     return asks.answer(ask.id, ask.version, choice ?? ravenChoice(text, ask.options), "slack");
   }
 
@@ -51,7 +52,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (!row) return;
     const ask = readAsk(db, row.askId);
     if (!ask) return;
-    const choice = ravenBareChoice(text, ask.options);
+    const choice = ravenBareChoice(text, ask.options, !!ask.effect);
     if (!choice) return;
     // Pass held cards through the refusal path, never through option application.
     if (ask.heldActId || choice.action === "option") return { kind: "selection" as const, handle: row.handle, choice: choice.action === "option" ? choice : undefined };

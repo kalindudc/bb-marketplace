@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Settings } from "../../core/settings.ts";
-import { ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
+import { cleanRavenText, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
+import { grantDirectory, readGuardRecords } from "../../guard/grants-file.ts";
+import type { QuestId, ThreadId } from "../../core/ids.ts";
+import { isHeld, type HeldMatch } from "../../core/held-acts.ts";
+import { exact } from "../guard/card-reply.ts";
 import type { Database } from "../../store/db.ts";
 import { readGlobalPause } from "../../store/pause.ts";
 import type { Raven } from "../../store/ravens.ts";
@@ -12,7 +16,32 @@ import { runProgram } from "./program.ts";
 import { limits, RAVEN_HOUR_MS } from "./settings.ts";
 
 export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPins,
-  settings: () => Readonly<Settings>, signal: () => AbortSignal | undefined, now: () => number) {
+  settings: () => Readonly<Settings>, signal: () => AbortSignal | undefined, now: () => number, dataDir: string) {
+  const held = db.prepare<[QuestId], string>("SELECT exact_act FROM held_acts WHERE quest_id = ?").pluck();
+
+  function relayFilter(questId?: QuestId | null, sender?: ThreadId) {
+    const commands = new Set<string>();
+    const remember = (match: HeldMatch) => {
+      const command = cleanRavenText(exact({ match })).trim();
+      if (command) commands.add(command);
+    };
+    if (questId) for (const value of held.iterate(questId)) remember(JSON.parse(value));
+    for (const actor of new Set([sender, questId ? readSlot(db, questId)?.threadId : undefined])) {
+      if (!actor) continue;
+      for (const row of readGuardRecords(grantDirectory(dataDir, actor))) {
+        if (row.decision === "held" && isHeld(row.match)) remember(row.match);
+      }
+    }
+    const longestFirst = [...commands].sort((a, b) => b.length - a.length);
+    return (raw: string) => {
+      let text = cleanRavenText(raw);
+      for (const command of longestFirst) text = text.replaceAll(command, "a held command (see bb)");
+      return safeRavenText(text
+        .replace(/-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)/g, "[redacted]")
+        .replace(/\b(?:gh[po]_[\w-]+|github_pat_[\w-]+|glpat-[\w-]+|xox[abposr]-[\w-]+|AKIA[0-9A-Z]{16})\b/g, "[redacted]")
+        .replace(/\bBearer\s+[\w./+~-]{20,}=*/gi, "[redacted]"));
+    };
+  }
   const assertRunning = () => {
     if (readGlobalPause(db)) throw new Error("Raven commands wait while Tavern is paused.");
   };
@@ -24,14 +53,23 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
   }
   async function reply(id: string, raven: Raven | undefined, body: string, options: {
     thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
-    bounded?: boolean; quest?: { title: string; url: string };
+    bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId;
   } = {}) {
     assertRunning();
     const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
-    const keeper = options.keeper ?? { name: slot?.name ?? "Tavern", threadUrl: null };
-    const format = (text: string) => ravenReply(id, keeper, text, options.cardUrl ?? keeper.threadUrl, options.asks, options.push, options.quest);
+    const clean = relayFilter(raven?.questId, options.sender);
+    const origin = options.keeper ?? { name: slot?.name ?? "Tavern", threadUrl: null };
+    const keeper = { name: clean(origin.name), threadUrl: origin.threadUrl && clean(origin.threadUrl) };
+    const asks = options.asks?.map(ask => ({
+      ...ask, question: clean(ask.question), why: clean(ask.why),
+      options: ask.options.map(option => ({ ...option, label: clean(option.label), detail: clean(option.detail) })),
+    }));
+    const cardUrl = options.cardUrl ? clean(options.cardUrl) : keeper.threadUrl;
+    const quest = options.quest && { title: clean(options.quest.title), url: clean(options.quest.url) };
+    const format = (text: string) => ravenReply(id, keeper, text, cardUrl, asks, options.push, quest);
+    const text = clean(body);
     const bounded = (limit: number) => {
-      const text = safeRavenText(body), room = limit - format("").text.length;
+      const room = limit - format("").text.length;
       if (!options.bounded || text.length <= room) return format(text);
       return format(room <= 0 ? "" : text.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…");
     };
@@ -73,7 +111,7 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
       return runProgram(pin.path, limits(current), { env: { ACK: "1", ID: raven.id, LINK: link }, signal: signal() });
     });
   }
-  return { assertRunning, threadUrl, reply, ack, claimKeeperReply };
+  return { assertRunning, threadUrl, reply, ack, claimKeeperReply, relayFilter };
 }
 
 export type RavenReplies = ReturnType<typeof createRavenReplies>;

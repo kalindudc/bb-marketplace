@@ -1,5 +1,4 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { safeRavenText } from "../../core/raven.ts";
 import type { Settings } from "../../core/settings.ts";
 import { readAsk } from "../../store/asks.ts";
 import type { Database } from "../../store/db.ts";
@@ -75,7 +74,7 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
           row.scope.turnId === turnId && row.data.item.type === "agentMessage" && !row.data.item.parentToolCallId && row.data.item.text.trim());
         if (final?.type === "item/completed" && final.data.item.type === "agentMessage" &&
             final.data.item.text === lastAssistantText) {
-          body = safeRavenText(lastAssistantText);
+          body = lastAssistantText.trim();
           messageSeq = final.seq;
         }
       }
@@ -88,7 +87,7 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       for (const { raven, id } of byRaven.values()) {
         if (raven.source !== source() || !replies.claimKeeperReply(raven, { id, startedAt: request.createdAt })) continue;
         try {
-          const { sent } = await replies.reply(raven.id, raven, body, { bounded: true, keeper: { name: slot.name, threadUrl } });
+          const { sent } = await replies.reply(raven.id, raven, body, { bounded: true, keeper: { name: slot.name, threadUrl }, sender: thread.id });
           if (sent && messageSeq !== undefined && lastAssistantText) {
             await recordRelay(bb, db, thread.id, messageSeq, completed.scope.turnId, lastAssistantText, now());
           }

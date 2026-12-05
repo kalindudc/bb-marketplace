@@ -12,7 +12,7 @@ import type { StoredAsk } from "../store/asks.ts";
 import type { Asks } from "./asks.ts";
 import type { Work } from "./work.ts";
 import { pickKeeperName } from "../core/names.ts";
-import { changePlan, type PlanChange } from "../core/plan.ts";
+import { changePlan, type Plan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { questSlug } from "../core/quest-name.ts";
 import { projectStanding } from "../core/standing.ts";
@@ -179,6 +179,18 @@ export function createQuestService(
     return owner.questId;
   }
 
+  const showCriteria = (items: Plan["doneWhen"]) => items.map(({ id, text }) => `${id}: ${text}`).join("\n") || "(None)";
+
+  function applyPlan(questId: QuestId, threadId: ThreadId, change: PlanChange, next: Plan) {
+    writePlan(db, questId, next);
+    if (change.section === "doneWhen") {
+      db.prepare("DELETE FROM done_when_evidence WHERE quest_id = ? AND criterion = ?").run(questId, change.id);
+    }
+    appendHistory(db, { questId, at: now(), kind: "plan-changed", detail: {
+      threadId, section: change.section, id: change.id, changeCount: next.changeCount, removed: change.remove === true,
+    } });
+  }
+
   async function plan(threadId: ThreadId, change: PlanChange) {
     const { planItemBytes } = await settings();
     return db.transaction(() => {
@@ -189,15 +201,21 @@ export function createQuestService(
       requireBytes("Plan item text", change.text?.trim(), planItemBytes);
       const previous = readPlan(db, questId);
       const next = changePlan(previous, change);
-      if (previous !== next) {
-        writePlan(db, questId, next);
-        if (change.section === "doneWhen") {
-          db.prepare("DELETE FROM done_when_evidence WHERE quest_id = ? AND criterion = ?").run(questId, change.id);
-        }
-        appendHistory(db, { questId, at: now(), kind: "plan-changed", detail: {
-          threadId, section: change.section, id: change.id, changeCount: next.changeCount, removed: change.remove === true,
-        } });
+      if (previous === next) return { changeCount: previous.changeCount };
+      const condition = change.section === "doneWhen" && readAutoClose(questId);
+      if (condition) {
+        if (!asks) throw new Error("Tavern asks are not loaded.");
+        const ask = asks.create(threadId, {
+          question: "Change the auto-close criteria?",
+          why: `Current done-when:\n${showCriteria(previous.doneWhen)}\n\nProposed done-when:\n${showCriteria(next.doneWhen)}`,
+          options: [{ label: "Confirm", detail: "Use the proposed done-when list for auto-close." },
+            { label: "Keep current list", detail: "Leave the criteria unchanged." }],
+          recommendation: 2, meanwhile: "The current criteria stay in effect until you choose.",
+        }, { kind: "auto-close-criteria", condition, revision: readSlot(db, questId)!.revision,
+          change: { ...change, section: "doneWhen" } });
+        return { changeCount: previous.changeCount, ask };
       }
+      applyPlan(questId, threadId, change, next);
       return { changeCount: next.changeCount };
     }).immediate();
   }
@@ -232,12 +250,13 @@ export function createQuestService(
     const questId = keeperQuest(threadId);
     if (requireQuest(questId).kind !== "quest") throw new Error("Choose an open quest.");
     const { revision } = readSlot(db, questId)!;
+    const doneWhen = readPlan(db, questId).doneWhen;
     return asks.create(threadId, {
       question: condition ? "Enable auto-close for this quest?" : "Disable auto-close for this quest?",
-      why: condition ? "Close automatically once every done-when item has verified evidence." : "Ask before closing, even if every done-when item is met.",
+      why: condition ? `Close automatically once every done-when item has verified evidence.\n\n${showCriteria(doneWhen)}` : "Ask before closing, even if every done-when item is met.",
       options: [{ label: "Confirm", detail: "Apply this change." }, { label: "Keep current setting", detail: "Do not change auto-close." }],
       recommendation: 1, meanwhile: "Nothing changes before you choose.",
-    }, { kind: "auto-close", revision, condition, before: readAutoClose(questId) });
+    }, { kind: "auto-close", revision, condition, before: readAutoClose(questId), ...(condition && { doneWhen }) });
   }
 
   function checkedClose(questId: QuestId, input: CloseInput, limits: Readonly<Settings>) {
@@ -285,12 +304,15 @@ export function createQuestService(
         : backing ? `met, ${backing.state} work item ${backing.id}${backing.url ? ` (${backing.url})` : ""}` : "not met";
       return `${id}: ${text} — ${fact}`;
     });
+    const unfinished = db.prepare(`SELECT 1 FROM work_items WHERE quest_id = ?
+      AND state NOT IN ('merged', 'deployed', 'closed', 'reverted') LIMIT 1`).get(questId);
+    const ready = !dropped && evidence.length > 0 && evidence.every(row => row.backing) && !unfinished;
     return asks.create(threadId, {
       question: dropped ? "Drop this quest?" : "Close this quest?",
       why: [claims.summary, ...lines, `Not done: ${claims.notDone}`].join("\n\n"),
       options: [{ label: "Close", detail: dropped ? "Drop the quest and release its workers." : "Close the quest and release its workers." },
         { label: "Keep open", detail: "Leave the quest running." }],
-      recommendation: 1, meanwhile: "The quest stays open until you choose.",
+      recommendation: ready ? 1 : 2, meanwhile: "The quest stays open until you choose.",
     }, { kind: "quest-close", revision, plan: readPlan(db, questId).changeCount, claims, dropped });
   }
 
@@ -306,13 +328,22 @@ export function createQuestService(
 
   async function applyQuestEffect(ask: StoredAsk) {
     const { effect, questId } = ask;
-    if (effect?.kind !== "quest-close" && effect?.kind !== "auto-close") return false;
+    if (effect?.kind !== "quest-close" && effect?.kind !== "auto-close" && effect?.kind !== "auto-close-criteria") return false;
     if (readQuest(db, questId)?.state !== "open" || readSlot(db, questId)?.revision !== effect.revision ||
       db.prepare("SELECT 1 FROM history WHERE quest_id = ? AND kind = 'quest-closed' AND at >= ?").get(questId, ask.createdAt)) return false;
     if (effect.kind === "auto-close") {
-      if (readAutoClose(questId) !== effect.before) return false;
+      if (readAutoClose(questId) !== effect.before || effect.condition &&
+        JSON.stringify(effect.doneWhen) !== JSON.stringify(readPlan(db, questId).doneWhen)) return false;
       configureAutoClose(questId, effect.condition, `confirmed on ask ${ask.id}`);
       return true;
+    }
+    if (effect.kind === "auto-close-criteria") {
+      return db.transaction(() => {
+        const previous = readPlan(db, questId);
+        if (readAutoClose(questId) !== effect.condition || previous.changeCount !== effect.change.basedOn) return false;
+        applyPlan(questId, ask.threadId, effect.change, changePlan(previous, effect.change));
+        return true;
+      }).immediate();
     }
     const result = await close(questId, effect.claims, { source: "ask", askId: ask.id, revision: effect.revision,
       plan: effect.plan, dropped: effect.dropped });

@@ -198,7 +198,7 @@ export function createHome(
           const alreadyOpened = db.prepare<[string], string>("SELECT quest_id FROM quests WHERE opening_ask_id = ?").pluck().get(ask.id);
           target = alreadyOpened ?? (await quests.startManaged({ kind: "outpost", goal: effect.charter, projectId: effect.projectId,
             openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
-        } else if (effect.kind === "quest-close" || effect.kind === "auto-close") {
+        } else if (effect.kind === "quest-close" || effect.kind === "auto-close" || effect.kind === "auto-close-criteria") {
           target = ask.questId;
           applied = await quests.applyQuestEffect(ask);
         } else {

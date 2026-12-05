@@ -2,7 +2,7 @@ import type { HeldAct } from "../../store/held-acts.ts";
 
 export const RUN_ONCE = "Run it once";
 
-export const exact = ({ match }: HeldAct) => match.shell?.source ?? (match.act.type === "tool"
+export const exact = ({ match }: Pick<HeldAct, "match">) => match.shell?.source ?? (match.act.type === "tool"
   ? `${match.act.toolName} ${JSON.stringify(match.act.input)}` : match.act.source);
 
 export function actCardDetails(row: HeldAct) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { PLAN_SECTIONS } from "../../core/plan.ts";
+import { directive } from "./tavern-ask.ts";
 import type { QuestService } from "../quests.ts";
 import type { createToolRegistry } from "./registry.ts";
 
@@ -12,7 +13,8 @@ export function registerPlanTool(registry: ReturnType<typeof createToolRegistry>
     }),
     async execute(change, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
-      return JSON.stringify(await quests.plan(threadId, change));
+      const result = await quests.plan(threadId, change);
+      return result.ask ? directive(result.ask) : JSON.stringify(result);
     },
   });
 }

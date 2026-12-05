@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HELD_KINDS } from "./held-acts.ts";
+import { type PlanChange } from "./plan.ts";
 import { autoClose, closeClaims } from "./work.ts";
 
 export const DEFAULT_ASK_TEXT_BYTES = 4_000;
@@ -21,7 +22,11 @@ export const askEffect = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("open-outpost"), projectId: text, charter: text }),
   z.strictObject({ kind: z.literal("replace-keeper"), questId: text.regex(/^qst_.+$/), reason: text, revision: z.number().int().positive() }),
   z.strictObject({ kind: z.literal("quest-close"), revision: z.int(), plan: z.int(), claims: closeClaims, dropped: z.boolean() }),
-  z.strictObject({ kind: z.literal("auto-close"), revision: z.int(), condition: autoClose.nullable(), before: autoClose.nullable() }),
+  z.strictObject({ kind: z.literal("auto-close"), revision: z.int(), condition: autoClose.nullable(), before: autoClose.nullable(),
+    doneWhen: z.array(z.strictObject({ id: text, text })).optional() }),
+  z.strictObject({ kind: z.literal("auto-close-criteria"), revision: z.int(), condition: autoClose,
+    change: z.strictObject({ basedOn: z.int().nonnegative(), section: z.literal("doneWhen"), id: text,
+      text: z.string().optional(), remove: z.boolean().optional() }) satisfies z.ZodType<PlanChange> }),
 ]);
 export type AskEffect = z.output<typeof askEffect>;
 
@@ -54,9 +59,21 @@ export type AskView = z.output<typeof askView>;
 
 export class AskRefusal extends Error {}
 
+export function exactAskOption(text: string, options: readonly { label: string }[]) {
+  const value = text.trim().toLowerCase();
+  if (/^[1-3]$/.test(value) && Number(value) <= options.length) return Number(value);
+  const matches = options.flatMap(({ label }, i) => value === label.toLowerCase() ? [i + 1] : []);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export function plainReceipt(
-  ask: Pick<AskView, "options">, input: AnswerInput, surface: Receipt["surface"], at: number,
+  ask: Pick<AskView, "options"> & { effect?: AskEffect | null }, input: AnswerInput, surface: Receipt["surface"], at: number,
 ): Receipt {
+  if (ask.effect && input.action === "words") {
+    const option = exactAskOption(input.text, ask.options);
+    if (!option) throw new AskRefusal("Reply with the exact option label or number.");
+    input = { action: "option", option };
+  }
   const author = { by: surface === "timer" ? "default" as const : "user" as const, surface, at };
   if (input.action === "words") return { ...author, text: input.text };
   if (input.action === "option") {

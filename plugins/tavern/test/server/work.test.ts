@@ -75,11 +75,83 @@ it("shows each evidence kind, keeps one open card and closes only for Close", ()
   await call("close", input);
   await call("close", input);
   expect(state()).toBe("open");
-  const asks = await rpc("ask.list", { questId }) as { id: string; version: number; why: string; options: { label: string }[] }[];
+  const asks = await rpc("ask.list", { questId }) as { id: string; version: number; why: string; recommendation: number; options: { label: string }[] }[];
   expect(asks).toHaveLength(1);
   for (const { label } of criteria) expect(asks[0].why).toContain(label);
-  expect(asks[0].options[0].label).toBe("Close");
+  expect(asks[0].options[asks[0].recommendation - 1].label).toBe("Keep open");
   await rpc("ask.answer", { id: asks[0].id, version: asks[0].version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(state()).toBe("closed");
+}));
+
+it.each([
+  { name: "all backed with terminal work", hasCriterion: true, unfinished: false, drop: false, recommendation: 1 },
+  { name: "unfinished work", hasCriterion: true, unfinished: true, drop: false, recommendation: 2 },
+  { name: "no criteria", hasCriterion: false, unfinished: false, drop: false, recommendation: 2 },
+  { name: "drop", hasCriterion: true, unfinished: false, drop: true, recommendation: 2 },
+])("recommends $recommendation for $name", ({ hasCriterion, unfinished, drop, recommendation }) => fixture(async ({ db, questId, call, rpc }) => {
+  if (hasCriterion) await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship it" });
+  await call("work", { action: "plan", items: [
+    { id: "W1", title: "Ship", track: "A" }, ...(unfinished ? [{ id: "W2", title: "Pending", track: "B" }] : []),
+  ] });
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), false);
+  await call("close", { drop, summary: "Fixture", notDone: "None", doneWhen: hasCriterion ? [{ id: "ship", evidence: "W1" }] : [] });
+  expect(await rpc("ask.list", { questId })).toMatchObject([{ recommendation }]);
+}));
+
+it("will not revise the auto-close criteria until the owner sees and confirms the old and new lists", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {
+  await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship the whole feature, tested" });
+  await call("work", { action: "auto-close", value: "all-done-when" });
+  const open = () => rpc("ask.list", { questId }) as Promise<{ id: string; version: number; why: string; question: string }[]>;
+  const answer = (ask: { id: string; version: number }, option: number) =>
+    rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option } });
+  await answer((await open())[0], 1);
+  await sweep();
+
+  const change = { basedOn: 1, section: "doneWhen", id: "ship", text: "W9 is merged" };
+  await call("plan", change);
+  const [proposal] = await open();
+  expect(proposal).toMatchObject({ question: "Change the auto-close criteria?" });
+  expect(proposal.why).toMatch(/Current[\s\S]*Ship the whole feature, tested[\s\S]*Proposed[\s\S]*W9 is merged/);
+  expect(db.prepare("SELECT done_when FROM plans WHERE quest_id = ?").pluck().get(questId)).toContain("Ship the whole feature, tested");
+  await call("work", { action: "plan", items: [{ id: "W9", title: "Typo fix", track: "Z" }] });
+  applyWorkFact(db, questId, "W9", "merged", Date.now(), true);
+  await sweep();
+  expect(state()).toBe("open");
+  await answer(proposal, 2);
+  await sweep();
+  expect(state()).toBe("open");
+  expect(db.prepare("SELECT done_when FROM plans WHERE quest_id = ?").pluck().get(questId)).toContain("Ship the whole feature, tested");
+
+  await call("plan", change);
+  const [revised] = await open();
+  await answer(revised, 1);
+  await sweep();
+  expect(db.prepare("SELECT done_when FROM plans WHERE quest_id = ?").pluck().get(questId)).toContain("W9 is merged");
+  await call("work", { action: "back", id: "ship", value: "W9" });
+  await sweep();
+  expect(state()).toBe("closed");
+}));
+
+it("does not enable auto-close for a list changed while its confirmation was open", () => fixture(async ({ db, questId, call, rpc, sweep }) => {
+  await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship the feature" });
+  await call("work", { action: "auto-close", value: "all-done-when" });
+  const [ask] = await rpc("ask.list", { questId }) as { id: string; version: number; why: string }[];
+  await call("plan", { basedOn: 1, section: "doneWhen", id: "ship", text: "Just start" });
+  await rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(db.prepare("SELECT auto_close FROM quests WHERE quest_id = ?").pluck().get(questId)).toBeNull();
+  expect(ask.why).toContain("Ship the feature");
+}));
+
+it("uses only an exact option in the close card's own-words path", () => fixture(async ({ questId, call, rpc, state, sweep }) => {
+  await call("close", { summary: "Fixture", notDone: "None", doneWhen: [] });
+  const [ask] = await rpc("ask.list", { questId }) as { id: string; version: number }[];
+  const answer = (text: string) => rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "words", text } });
+  for (const text of ["please close it", "don't close it yet"]) await expect(answer(text)).rejects.toThrow(/exact|number/i);
+  await sweep();
+  expect(state()).toBe("open");
+  await answer("Close");
   await sweep();
   expect(state()).toBe("closed");
 }));

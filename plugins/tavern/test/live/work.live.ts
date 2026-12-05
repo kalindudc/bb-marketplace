@@ -117,7 +117,7 @@ try {
   console.log("Same-author and unrelated registrations held; a new draft with a matching guard receipt recorded its review request.");
   forgeState(["MERGED", "OPEN", "OPEN"]);
   await work({ action: "refresh", id: "W1" });
-  await until("first merge recorded", () => items()[0]?.state === "merged");
+  await until("first merge recorded", () => items().find(row => row.id === "W1")?.state === "merged");
   const unblock = () => db.prepare("SELECT payload, state FROM outbox WHERE quest_id = ? AND kind = 'work-unblocked'").all(questId);
   assert.equal(unblock().length, 0);
   forgeState(["MERGED", "MERGED", "OPEN"]);

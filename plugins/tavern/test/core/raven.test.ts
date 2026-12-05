@@ -29,6 +29,23 @@ it("requires an explicit handle and treats extra text as words", () => {
   expect(parseRavenAnswer("approve k7m2.12", ["k7m2"])).toEqual({ id: "k7m2", handle: 12, text: "approve" });
 });
 
+it.each([
+  ["don't close it yet", ["Close", "Keep open"]],
+  ["do not close", ["Close", "Keep open"]],
+  ["please don't close", ["Close", "Keep open"]],
+  ["no, close it later", ["Close", "Keep open"]],
+  ["close? not yet", ["Close", "Keep open"]],
+  ["not now, keep it", ["Close", "Keep open"]],
+  ["don't confirm", ["Confirm", "Keep current setting"]],
+  ["I do not confirm this", ["Confirm", "Keep current setting"]],
+  ["Never confirm", ["Confirm", "Keep current setting"]],
+  ["Stop, confirm later", ["Confirm", "Keep current setting"]],
+  ["I won’t confirm", ["Confirm", "Keep current setting"]],
+  ["I cannot confirm", ["Confirm", "Keep current setting"]],
+])("clarifies %s without choosing an option", (text, labels) => {
+  expect(ravenBareChoice(text, labels.map(label => ({ label })))).toEqual({ action: "clarify" });
+});
+
 it("requires 60% distinct-word coverage and at least twice the runner-up", () => {
   const choices = ["Bright blue square dinner plate", "Bright blue square green oval red wooden bowl soup set"].map(label => ({ label }));
   expect(ravenBareChoice("Let’s GO with bright, blue SQUARE!", choices)).toEqual({ action: "option", option: 1 });

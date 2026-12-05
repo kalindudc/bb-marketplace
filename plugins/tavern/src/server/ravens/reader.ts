@@ -25,7 +25,7 @@ import { observeRavenTurns } from "./turns.ts";
 const homeError = (identity: PluginIdentity) => `No home Keeper is ready. Run bb ${identity.pluginId} home start --project <id>.`;
 const sourceKey = (path: string) => createHash("sha256").update(path).digest("hex");
 
-export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIdentity, asks: Asks, pins: RavenPins,
+export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIdentity, asks: Asks, pins: RavenPins, dataDir: string,
   settings: () => Readonly<Settings>, now = Date.now, random = Math.random) {
   let nextRead = 0, lastSource = "", signal: AbortSignal | undefined, sendError: string | null = null;
   const source = () => sourceKey(settings().ravenSource);
@@ -33,7 +33,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     sendError = safeRavenText(message).slice(0, settings().ravenStderrBytes);
     bb.log.warn(`Tavern raven: ${sendError}`);
   };
-  const replies = createRavenReplies(bb, db, pins, settings, () => signal, now);
+  const replies = createRavenReplies(bb, db, pins, settings, () => signal, now, dataDir);
   const questions = createRavenAsks(db, asks, replies, settings, source, now, warn);
   observeRavenTurns(bb, db, replies, settings, source, now, warn);
   const home = () => db.prepare<[], { id: QuestId }>("SELECT quest_id AS id FROM quests WHERE kind = 'home'").get()?.id;
@@ -100,7 +100,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       const base = bb.server.experimental_appUrl ?? bb.server.loopbackBaseUrl;
       const url = new URL(`/plugins/${encodeURIComponent(identity.pluginId)}/tavern/quest/${encodeURIComponent(quest.questId)}`, base).href;
       const at = now();
-      const { sent } = await replies.reply(raven.id, raven, body(slot.name, title), { bounded: true, quest: { title, url } });
+      const { sent } = await replies.reply(raven.id, raven, body(slot.name, title), { bounded: true, quest: { title, url }, sender: origin?.threadId });
       if (sent && origin) await markRelay(origin.threadId, origin.at ?? at, origin.reason);
     } catch (error) {
       warn(error instanceof Error ? error.message : "Could not send a raven quest update.");
@@ -123,7 +123,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       if (raven.thread && settings().ravenReply && !replies.claimKeeperReply(raven)) return { sent: false };
       const at = now();
       const result = await replies.reply(raven.id, raven, input.text, {
-        keeper: { name: readSlot(db, owner.questId)!.name, threadUrl: await replies.threadUrl(thread) }, bounded: true,
+        keeper: { name: readSlot(db, owner.questId)!.name, threadUrl: await replies.threadUrl(thread) }, bounded: true, sender: thread,
       });
       if (result.sent) await markRelay(thread, at, "Raven reply");
       if (!raven.questId) appendHistory(db, { questId: owner.questId, at: now(), kind: "raven-reply",
@@ -149,7 +149,10 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       const end = /[.!?]$/.test(reason) ? "" : ".";
       try {
         const at = now();
-        const { sent } = await replies.reply(raven.id, raven, `Set aside: ${reason}${end} Reply here if you want it done anyway.`, { bounded: true });
+        const clean = replies.relayFilter(owner.questId, thread);
+        const safeReason = take(clean(input.text ?? "").replace(/\n+/g, " "), settings().ravenLineChars).trimEnd();
+        const { sent } = await replies.reply(raven.id, raven, `Set aside: ${safeReason}${end} Reply here if you want it done anyway.`,
+          { bounded: true, sender: thread });
         if (sent) await markRelay(thread, at, "Raven set aside");
       } catch (error) { warn(error instanceof Error ? error.message : "Could not send the set-aside reason."); }
     }

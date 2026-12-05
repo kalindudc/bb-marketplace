@@ -1,5 +1,9 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, makeMessageDispatchHookContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { isHeld } from "../../src/core/held-acts.ts";
+import { grantDirectory, recordGuardCall } from "../../src/guard/grants-file.ts";
+import { matchToolCall } from "../../src/core/matcher.ts";
+import { getOrInsertHeld } from "../../src/store/held-acts.ts";
 import type { QuestId } from "../../src/core/ids.ts";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +44,7 @@ function fixture() {
     (!types || types.includes(row.type)) && (!afterSeq || row.seq > Number(afterSeq)) && (!beforeSeq || row.seq < Number(beforeSeq)))
     .reverse().slice(0, limit ? Number(limit) : events.length);
   const appUrl = "https://bb.example";
-  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, appUrl, sdk: {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, appUrl, dataDir: root, sdk: {
     projects: { list: async () => [] }, environments: { list: async () => [] },
     threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture" }), events: { list } },
   } });
@@ -66,7 +70,7 @@ function fixture() {
   let now = 1000;
   const clock = () => now;
   const asks = createAsks(db, () => {}, clock);
-  const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), settings.read, clock, () => .5);
+  const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), join(root, "plugins", TAVERN.pluginId), settings.read, clock, () => .5);
   const reader = join(root, "reader"), writer = join(root, "reply"), inbox = join(root, "inbox.json"), outbox = join(root, "outbox.jsonl");
   writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inbox}"\n`, { mode: 0o700 });
   writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else printf '%s\\t' "$TAVERN_RAVEN_THREAD" >> "${outbox}"; cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
@@ -379,6 +383,88 @@ it("clarifies a shared label without answering or waking a Keeper", async () => 
     ravenId: id, target: sourceThread,
     body: "Which one: 1 Tavern Keeper README Discovery Test, or 2 Tavern Raven Scratch Fixture? Reply with the number.",
   })]);
+});
+
+it.each([
+  { text: "don't close it yet", explicit: false, kind: "close" },
+  { text: "do not close", explicit: false, kind: "close" },
+  { text: "please don't close", explicit: true, kind: "close" },
+  { text: "please close it", explicit: false, kind: "close" },
+  { text: "don't confirm", explicit: false, kind: "auto-close" },
+  { text: "please confirm", explicit: true, kind: "auto-close" },
+])("leaves the $kind card open for $text (explicit: $explicit)", async ({ text, explicit, kind }) => {
+  const id = await routedRaven();
+  if (kind === "close") {
+    await f.call("thr_quest", "close", { summary: "Fixture", notDone: "Unfinished", doneWhen: [] });
+  } else {
+    await f.call("thr_quest", "work", { action: "auto-close", value: "all-done-when" });
+  }
+  const [ask] = f.asks.list(f.quest);
+  await f.poll();
+  const offer = f.output().at(-1).asks[0];
+  f.page([f.answer("unsafe", explicit ? `raven@tavern ${id}.1 ${text}` : text, { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
+  expect(f.output().at(-1).body).toMatch(/number/i);
+  expect(readDelivery(f.db, `ask-effect:${ask.id}`)).toBeUndefined();
+  if (kind === "close") expect(offer).toMatchObject({
+    reply: `raven@tavern ${id}.1 2`, options: [{ recommended: false }, { recommended: true }],
+  });
+  f.page([f.answer("exact", kind === "close" ? "Keep open" : "2", { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 2, surface: "slack" });
+});
+
+it("keeps an unrelated reply as context while an effect ask is open", async () => {
+  const id = await routedRaven();
+  await f.call("thr_quest", "close", { summary: "Fixture", notDone: "Unfinished", doneWhen: [] });
+  const [ask] = f.asks.list(f.quest);
+  await f.poll();
+  f.page([f.answer("context", "What happened to the delivery?", { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(1);
+});
+
+it.each([
+  "ghp_" + "a".repeat(36), "gho_" + "a".repeat(36), "github_pat_" + "a".repeat(50),
+  "glpat-" + "a".repeat(20), ...["a", "b", "p", "o", "s", "r"].map(kind => `xox${kind}-12345-5678-fixture`),
+  "AKIA" + "A".repeat(16),
+  "-----BEGIN OPENSSH PRIVATE KEY-----\nfixture\n-----END OPENSSH PRIVATE KEY-----",
+  "-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----",
+  "Bearer " + "a".repeat(30),
+])("redacts token format %# before plain and structured Slack output", async (fixtureSecret) => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", { ...draft, why: `Credential: ${fixtureSecret}` });
+  await f.poll();
+  expect(f.output().at(-1).asks[0]).toMatchObject({ why: "Credential: [redacted]" });
+  await f.wakes();
+  f.page([f.answer("follow", "What was the outcome?", { ravenIds: [id] })]); await f.poll();
+  const [wake] = await f.wakes();
+  await f.idle(wake.threadId, `Credential: ${fixtureSecret}`, wake.input);
+  expect(f.output().at(-1)).toMatchObject({ body: "Credential: [redacted]", text: expect.stringContaining("[redacted]") });
+  expect(JSON.stringify(f.output())).not.toContain(fixtureSecret);
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
+});
+
+it.each(["card", "guard receipt"])("redacts exact held commands from the offer and Keeper relay (%s)", async source => {
+  const id = await routedRaven();
+  const command = "gh pr merge 42";
+  const match = matchToolCall("bash", { command }, { cwd: f.root, holdForgeMerges: true });
+  if (!isHeld(match)) throw new Error("Expected held fixture");
+  if (source === "card") getOrInsertHeld(f.db, f.quest, "thr_quest", "receipt-fixture", match, "user");
+  else recordGuardCall(grantDirectory(join(f.root, "plugins", TAVERN.pluginId), "thr_quest"), {
+    threadId: "thr_quest", at: f.clock(), match, decision: "held",
+  });
+  f.asks.create("thr_quest", { ...draft, why: `Pending: ${command}` });
+  await f.poll();
+  expect(f.output().at(-1).asks[0].why).toBe("Pending: a held command (see bb)");
+  await f.wakes();
+  f.page([f.answer("follow", "Can you summarize?", { ravenIds: [id] })]); await f.poll();
+  const [wake] = await f.wakes();
+  await f.idle(wake.threadId, `I stopped \`${command}\`.`, wake.input);
+  expect(f.output().at(-1).body).toContain("a held command (see bb)");
+  expect(JSON.stringify(f.output())).not.toContain(command);
 });
 
 it("replies when a raven is set aside and relays the home Keeper's reply to a later follow-up", async () => {

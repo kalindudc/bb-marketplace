@@ -120,7 +120,7 @@ export function registerTavern(
   observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
-  const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
+  const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read);
   const quests = createQuestService(bb, db, identity, journal, readSettings, ravens, Date.now, askChanged, asks, work.recipes);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
