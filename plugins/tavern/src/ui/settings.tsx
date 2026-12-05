@@ -1,6 +1,6 @@
 import { experimental_copyToClipboard, experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { filterSettings, SETTINGS_SECTIONS, type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
+import { filterSettings, sameSetting, settingList, SETTINGS_SECTIONS, type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
 import { settingsRpc } from "../core/settings-rpc.ts";
 import { SettingsAsks } from "./ask-card.tsx";
 import "./settings.css";
@@ -11,7 +11,7 @@ function SettingEditor({ row, onSaved }: { row: SettingRow; onSaved: (value: Set
   const id = useId();
   const [draft, setDraft] = useState<{ before: SettingValue; text: string }>();
   const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.write" });
-  const text = draft?.text ?? String(row.value);
+  const text = draft?.text ?? (Array.isArray(row.value) ? JSON.stringify(row.value, null, 2) : String(row.value));
   const edit = (next: string) => setDraft(previous => ({ before: previous?.before ?? row.value, text: next }));
   const save = async (value: SettingValue, before: SettingValue) => {
     await mutation.mutate({ key: row.key, value, before });
@@ -31,18 +31,23 @@ function SettingEditor({ row, onSaved }: { row: SettingRow; onSaved: (value: Set
       value = Number(text);
       if (!text.trim() || !Number.isFinite(value)) { setError("Enter a number."); return; }
     } else if (typeof row.default === "boolean") value = text === "true";
+    else if (Array.isArray(row.default)) {
+      try { value = settingList.parse(JSON.parse(text)); }
+      catch { setError("Enter a JSON list of objects."); return; }
+    }
     attempt(value, draft.before);
   }
   const control = { id, "aria-describedby": `${id}-help ${id}-default`, disabled: mutation.isPending };
-  const resetDisabled = row.value === row.default || mutation.isPending;
+  const atDefault = sameSetting(row.value, row.default);
+  const resetDisabled = atDefault || mutation.isPending;
   return <form className="tv-setting-row" onSubmit={submit}>
     <div className="tv-setting-copy">
       <label htmlFor={id}>{row.label}</label>
       <p className="m" id={`${id}-help`}>{row.help}</p>
       <code className="m">{row.key}</code>
       <p className="m" id={`${id}-default`}>
-        {row.value === row.default ? "Default" : "Changed. Default:"}{row.value === row.default ? "" : " "}
-        {row.value !== row.default && (row.default === "" ? <em>blank</em> : <code>{row.choices?.find(choice => choice.value === row.default)?.label ?? showSetting(row.default)}</code>)}
+        {atDefault ? "Default" : "Changed. Default:"}{atDefault ? "" : " "}
+        {!atDefault && (row.default === "" ? <em>blank</em> : <code>{row.choices?.find(choice => choice.value === row.default)?.label ?? showSetting(row.default)}</code>)}
       </p>
     </div>
     <div className="tv-setting-edit">
@@ -220,7 +225,7 @@ export function TavernSettings() {
         <h3 id={`${id}-${section}`}>{title}</h3>
         {group.map(row => <SettingEditor key={row.key} row={row} onSaved={value => {
           setNotice(`${row.label} saved.`);
-          if (changedOnly && value === row.default) searchBox.current?.focus();
+          if (changedOnly && sameSetting(value, row.default)) searchBox.current?.focus();
         }} />)}
       </section>;
     })}

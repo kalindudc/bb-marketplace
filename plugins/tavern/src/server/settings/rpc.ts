@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { listSettings } from "../../core/settings.ts";
+import { listSettings, sameSetting } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
 import { SettingsRefusal, type SettingsStore } from "./store.ts";
 import { exportToml, previewToml } from "./toml.ts";
@@ -27,7 +27,7 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     },
     "settings.write": ({ key, value, before }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return asConflict(() => store.write({ [key]: value }, null, before === value ? [] : [{ key, before, after: value }]));
+      return asConflict(() => store.write({ [key]: value }, null, sameSetting(before, value) ? [] : [{ key, before, after: value }]));
     },
     "settings.import": ({ toml, expected }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);

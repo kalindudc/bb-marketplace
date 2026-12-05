@@ -1,3 +1,4 @@
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { accessSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync, type Stats } from "node:fs";
@@ -12,6 +13,13 @@ const under = (path: string, root: string) => {
   return rel === "" || !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep);
 };
 const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+export async function programRoots(bb: BbPluginApi) {
+  const [projects, environments] = await Promise.all([bb.sdk.projects.list(), bb.sdk.environments.list()]);
+  return [join(bb.server.experimental_dataDir, "thread-storage"), join(bb.server.experimental_dataDir, "plugins"),
+    ...projects.flatMap(project => project.sources.map(source => source.path)),
+    ...environments.flatMap(environment => environment.path ? [environment.path] : [])];
+}
+
 function operatorScriptRoots(blockedRoots: readonly string[]) {
   return [...blockedRoots, join(homedir(), ".bb", "thread-storage")].flatMap(root => {
     try { return [resolve(root), realpathSync(root)]; }
@@ -39,26 +47,28 @@ export function inspectProgram(path: string, blockedRoots: readonly string[]) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd);
-    if (!before.isFile()) throw new Error("A raven command must be a regular executable file.");
-    if (before.mode & 0o022) throw new Error("A raven command cannot be group- or world-writable.");
+    if (!before.isFile()) throw new Error("A pinned command must be a regular executable file.");
+    if (before.mode & 0o022) throw new Error("A pinned command cannot be group- or world-writable.");
     const hash = createHash("sha256"), chunk = Buffer.alloc(64 * 1024);
     for (let n; (n = readSync(fd, chunk)) > 0;) hash.update(chunk.subarray(0, n));
     const matches = (after: Stats) => before.dev === after.dev && before.ino === after.ino && before.mode === after.mode &&
       before.size === after.size && before.mtimeMs === after.mtimeMs && before.ctimeMs === after.ctimeMs;
-    if (!matches(fstatSync(fd)) || !matches(statSync(path))) throw new Error("The raven command changed during inspection.");
+    if (!matches(fstatSync(fd)) || !matches(statSync(path))) throw new Error("The pinned command changed during inspection.");
     return { sha256: hash.digest("hex"), mode: before.mode & 0o7777 };
   } finally { closeSync(fd); }
 }
 
-type Run = { env?: Partial<Record<"CURSOR" | "ID" | "THREAD" | "ACK" | "LINK", string>>; text?: string; help?: boolean; signal?: AbortSignal };
-export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderrBytes }: RavenLimits,
-  { env: wire = {}, text, help, signal }: Run = {}) {
+type Run = { env?: Record<string, string>; text?: string; help?: boolean; signal?: AbortSignal;
+  namespace?: "TAVERN_RAVEN_" | "FORGE_"; cwd?: string };
+export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderrBytes }: Pick<RavenLimits, "commandTimeoutMs" | "outputBytes" | "stderrBytes">,
+  { env: wire = {}, text, help, signal, namespace = "TAVERN_RAVEN_", cwd = homedir() }: Run = {}) {
   signal?.throwIfAborted();
   return new Promise<string>((resolve, reject) => {
     const detached = process.platform !== "win32";
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("TAVERN_RAVEN_")));
-    for (const [key, value] of Object.entries(wire)) env[`TAVERN_RAVEN_${key}`] = value;
-    const child = spawn(path, help ? ["--help"] : [], { cwd: homedir(), env, detached, shell: false, stdio: ["pipe", "pipe", "pipe"] });
+    const label = namespace === "FORGE_" ? "Forge" : "Raven";
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith(namespace)));
+    for (const [key, value] of Object.entries(wire)) env[namespace + key] = value;
+    const child = spawn(path, help ? ["--help"] : [], { cwd, env, detached, shell: false, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = [], errors: Buffer[] = [];
     let bytes = 0, errorBytes = 0;
     let stdinFailed = false;
@@ -75,7 +85,7 @@ export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderr
             const code = (killError as NodeJS.ErrnoException).code;
             if (code === "EPERM") child.kill("SIGKILL");
             else if (code !== "ESRCH") {
-              error = new Error(`${error.message} Could not stop the raven process group (${code ?? "unknown error"}).`);
+              error = new Error(`${error.message} Could not stop the ${label.toLowerCase()} process group (${code ?? "unknown error"}).`);
             }
           }
         }
@@ -85,13 +95,13 @@ export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderr
         reject(error);
       } else resolve(Buffer.concat(chunks).toString("utf8"));
     };
-    const abort = () => finish(new Error("Raven command cancelled."));
-    const timer = setTimeout(() => finish(new Error(`Raven command timed out. (limit ${commandTimeoutMs} ms)`)), commandTimeoutMs);
+    const abort = () => finish(new Error(`${label} command cancelled.`));
+    const timer = setTimeout(() => finish(new Error(`${label} command timed out. (limit ${commandTimeoutMs} ms)`)), commandTimeoutMs);
     signal?.addEventListener("abort", abort, { once: true });
-    child.on("error", () => finish(new Error("Raven executable could not start.")));
+    child.on("error", () => finish(new Error(`${label} executable could not start.`)));
     child.stdout.on("data", (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > outputBytes) finish(new Error(`Raven command exceeded its output limit. (limit ${outputBytes} bytes)`));
+      if (bytes > outputBytes) finish(new Error(`${label} command exceeded its output limit. (limit ${outputBytes} bytes)`));
       else chunks.push(chunk);
     });
     child.stderr.on("data", (chunk: Buffer) => {
@@ -102,9 +112,9 @@ export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderr
     });
     child.stdin.on("error", () => { stdinFailed = text !== undefined; });
     child.on("close", code => {
-      if (code === 0) { finish(stdinFailed ? new Error("Raven command did not read the reply.") : undefined); return; }
+      if (code === 0) { finish(stdinFailed ? new Error(`${label} command did not read its input.`) : undefined); return; }
       const snippet = withinBytes(cleanRavenText(Buffer.concat(errors).toString("utf8")).replace(/\s+/g, " ").trim(), stderrBytes);
-      finish(new Error(`Raven command failed (${code === null ? "no exit code" : `exit ${code}`}).${snippet ? ` ${snippet}` : ""}`));
+      finish(new Error(`${label} command failed (${code === null ? "no exit code" : `exit ${code}`}).${snippet ? ` ${snippet}` : ""}`));
     });
     child.stdin.end(text);
   });

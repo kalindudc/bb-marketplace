@@ -9,12 +9,14 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Added
 
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.
+- Guard GitHub and GitLab through their own adapters, or configure another forge and your own send tools. Tavern records draft changes and shows whether a held merge's head matches a recorded check.
 - Send notes to the home Keeper from a message, the CLI or a trusted chat adapter. Answer current plain asks in the raven’s Slack thread. Exact-act approvals still stay in bb.
 - Find Tavern settings by section, label, help or key. Filter to settings you have changed, reset individual values, and export or preview a TOML import. Agents can tune settings from their threads. Changes record who made them, and the Always ask me list needs your confirmation when an agent requests it.
 
 ### Fixed
 
 - Tavern uses the same collapsible decision card for asks, held acts and settings confirmations. Settings confirmations link to the requesting thread and show readable setting labels and values.
+- Recognize common local Kubernetes contexts as local and hold reads of Git credential files and `.netrc`.
 - The command guard recognizes production writes inside common shell wrappers and loops, and more ways to send through Slack, mail, and GitHub. It covers child threads too.
 - A typed request cannot approve a conditional merge, a merge that bypasses branch protection, or a review request with unnamed reviewers. New approval cards notify you through BB when notifications are available.
 - Pause protects held calls before their turns stop. You can resume after a timeout if BB cannot confirm a stop.

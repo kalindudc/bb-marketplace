@@ -60,6 +60,25 @@ it("exports stable flat tables and round-trips TOML strings, numbers, and commen
   expect(preview.unknown).toEqual([]);
 });
 
+it("round-trips adapter lists and keeps all three trust settings off disk until approval", async () => {
+  const source = '[[forges.profiles]]\nid = "extra"\nkind = "command"\nprogram = "fixture"\nsends = ["comment"]\n'
+    + '[[approvals.sendCommands]]\nprefix = "chat send"\n[[approvals.sendTools]]\npattern = "chat_send"\n';
+  const result = await h.behavior.runCli(["settings", "import", "--toml", source, "--apply"], actor);
+  const { confirmation, changed } = JSON.parse(result.stdout!);
+  expect(confirmation).toBeTypeOf("string");
+  expect(await get("forgeProfiles")).toEqual([]);
+  expect(await get("sendCommands")).toEqual([]);
+  expect(await get("sendTools")).toEqual([]);
+  await rpc("answer", { id: confirmation, version: 1, answer: { action: "approve" } });
+  const exported = (await cli("export")).stdout!;
+  expect(exported).toContain("[[forges.profiles]]");
+  expect(exported).toContain("[[approvals.sendCommands]]");
+  expect(previewToml(exported, defaultSettings()).changed).toEqual(expect.arrayContaining(changed));
+  const current = JSON.parse((await cli("get", "forgeProfiles")).stdout!);
+  await expect(rpc("write", { key: "forgeProfiles", before: current, value: [] })).resolves.toBeDefined();
+  expect(await get("forgeProfiles")).toEqual([]);
+});
+
 it("previews an import, reports unknown and invalid keys, and never partially applies an invalid import", async () => {
   const bad = '[workers]\nworkersPerQuest = -2\nworkerLongMinutes = 4\nunknown = true';
   const { stdout, exitCode } = await cli("import", "--toml", bad, "--apply");

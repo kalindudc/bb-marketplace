@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFakePluginHost, makeMessageDispatchHookContext, makeQueueEntry, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { defaultSettings } from "../../src/core/settings.ts";
+import { writeGuardPolicy } from "../../src/guard/policy-file.ts";
 import tavernGuard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
 import { grantDirectory, readGuardRecords } from "../../src/guard/grants-file.ts";
 import { TAVERN, TAVERN_LAB } from "../../src/plugin-id.ts";
@@ -29,6 +31,7 @@ let f: ReturnType<typeof setup>;
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "r262-asks-"));
   const repo = scratchRepo(root), dataDir = join(root, "tavern");
+  writeGuardPolicy(dataDir, defaultSettings());
   const host = createFakePluginHost({ pluginId: TAVERN.pluginId });
   const db = registerTavern(host.bb, TAVERN);
   const now = Date.now();

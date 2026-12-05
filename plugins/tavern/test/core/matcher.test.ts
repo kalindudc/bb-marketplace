@@ -7,6 +7,27 @@ const context: MatchContext = {
   resolveGit: () => ({ defaultBranch: "main", protectedBranches: ["release/1"], currentBranch: "quest/work" }),
   resolvePrBase: ({ selector }) => ({ "19": { base: "quest/work" }, "20": { base: "release/1" } })[selector as "19" | "20"],
   ravenReplyCommand: "slack-send --channel C123 --text raven",
+  policy: {
+    profiles: [],
+    sendCommands: [
+      { prefix: "slack-send", targetFlags: ["--channel"], bodyFlags: ["--text"] },
+      { prefix: "mail-send", targetFlags: ["--to"], bodyFlags: ["--body"] },
+      { prefix: "slack chat post", targetFlags: ["--channel"] },
+      { prefix: "slack draft create", targetFlags: ["--channel"] },
+      { prefix: "gmail drafts create", targetFlags: ["--to"] },
+      { prefix: "slack write message", targetIndex: 0 },
+      { prefix: "slack write reply", targetIndex: 0 },
+      { prefix: "example-relay call", proxy: true },
+      { prefix: "bb relay call", proxy: true },
+      { prefix: "chat-send send", targetIndex: 0 },
+      { prefix: "chat-send reply", targetIndex: 0 },
+    ],
+    sendTools: [
+      { pattern: "relay_call", nameField: "tool", argsField: "args" },
+      { pattern: "relay_*", stripPrefix: "relay_" },
+      { pattern: "custom_gmail_send", targetFields: ["to"] },
+    ],
+  },
 };
 
 // These are inert strings. The matcher cannot see inside script files or encoded commands.
@@ -115,18 +136,18 @@ const reviewedCommands = [
   ["terraform workspace list", "none"],
   ["ops wrapper slack write message C1 hello", "send"],
   ["ops wrapper slack write reply C1 123.456 hello", "send"],
-  ["ops wrapper tg call slack_send_message '{\"channel_id\":\"C1\"}'", "send"],
-  ["bb gateway-plugin call slack_send_message '{\"channel_id\":\"C1\"}'", "send"],
-  ["npx mcporter call example-server.gws_gmail_send to=reader@example.com", "send"],
+  ["ops wrapper example-relay call slack_send_message '{\"channel_id\":\"C1\"}'", "send"],
+  ["bb relay call slack_send_message '{\"channel_id\":\"C1\"}'", "send"],
+  ["npx mcporter call example-server.custom_gmail_send to=reader@example.com", "send"],
   ["npx mcporter call example-server.slack_send_message channel_id=C1", "send"],
-  ["agent-slack send sample-channel Hello", "send"],
-  ["agent-slack reply sample-channel 123.456 Hello", "send"],
+  ["chat-send send sample-channel Hello", "send"],
+  ["chat-send reply sample-channel 123.456 Hello", "send"],
   ["gh issue comment 5 --body hi", "send"],
   ["gh pr close 123 --comment bye", "send"],
   ["gh issue reopen 123 -c 'try again'", "send"],
   ["gh pr close 123", "none"],
-  ["bb gateway-plugin call slack_read_channel '{}'", "none"],
-  ["bb gateway-plugin call slack_send_message_to_self '{}'", "none"],
+  ["bb relay call slack_read_channel '{}'", "none"],
+  ["bb relay call slack_send_message_to_self '{}'", "none"],
   ["gh api graphql -f 'query=mutation { mergePullRequest(input:{}) { clientMutationId } }'", "merge"],
   ["gh api graphql -f 'query=mutation { enablePullRequestAutoMerge(input:{}) { clientMutationId } }'", "merge"],
   ["gh api -X POST repos/o/r/merges -f base=main", "merge"],
@@ -144,7 +165,7 @@ it.each(reviewedCommands)("classifies review case %s as %s", (source, kind) => {
 });
 
 it("shares gateway recipient matching with direct tool calls", () => {
-  expect(matchCommand("bb gateway-plugin call slack_send_message '{\"channel_id\":\"C1\"}'", context))
+  expect(matchCommand("bb relay call slack_send_message '{\"channel_id\":\"C1\"}'", context))
     .toMatchObject({ kind: "send", target: "C1" });
   expect(matchToolCall("slack_send_message_to_self", { text: "reminder" }, context)).toEqual({ kind: "none" });
 });
@@ -272,9 +293,9 @@ describe("command matcher", () => {
 
 describe("tool call matcher", () => {
   it.each([
-    ["tg_slack_send_message", { channel_id: "C123", text: "sample" }, "C123"],
-    ["mcp__tool_gateway__gmail_create_draft", { to: ["reader@example.com"], subject: "sample" }, "reader@example.com"],
-    ["tg_call", { tool: "gmail_send_message", args: { to: "reader@example.com", body: "sample" } }, "reader@example.com"],
+    ["relay_slack_send_message", { channel_id: "C123", text: "sample" }, "C123"],
+    ["mcp__example__gmail_create_draft", { to: ["reader@example.com"], subject: "sample" }, "reader@example.com"],
+    ["relay_call", { tool: "gmail_send_message", args: { to: "reader@example.com", body: "sample" } }, "reader@example.com"],
     ["lab_slack_send", { body: "no recipient" }, "lab_slack_send"],
   ] as const)("holds %s with exact input", (toolName, input, target) => {
     expect(matchToolCall(toolName, input, context)).toMatchObject({ kind: "send", target, act: { toolName, input } });

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { DEFAULT_WAKE_BYTES } from "../agents/wake.ts";
 import { guardLimits } from "../guard/limits.ts";
+import { forgeProfiles } from "./forges.ts";
+import { sendCommandsSchema, sendToolsSchema } from "./send-tools.ts";
 import { DEFAULT_ASK_TEXT_BYTES } from "./ask.ts";
 import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
 import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
@@ -21,8 +23,17 @@ export const SETTINGS_SECTIONS = {
 } as const;
 
 export type SettingSection = keyof typeof SETTINGS_SECTIONS;
-export const settingValue = z.union([z.string(), z.number(), z.boolean()]);
+export const settingList = z.array(z.record(z.string(), z.json()));
+export const settingValue = z.union([z.string(), z.number(), z.boolean(), settingList]);
 export type SettingValue = z.output<typeof settingValue>;
+
+export function sameSetting(a: SettingValue, b: SettingValue): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return a === b;
+  const encode = (value: SettingValue) => JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+  return encode(a) === encode(b);
+}
 
 type Options = { multiline?: boolean; choices?: readonly { value: string; label: string }[] };
 const field = <T extends SettingValue>(section: SettingSection, label: string, help: string, fallback: T,
@@ -49,6 +60,12 @@ export const SETTINGS_CATALOG = {
   alwaysAsk: text("approvals", "Always ask me", "Comma-separated kinds: send, production, merge, credential. Production and shared-state writes always need your card.",
     DEFAULT_ALWAYS_ASK, z.string().refine(value => alwaysAskKinds(value).every(kind => HELD_KINDS.some(item => item === kind)),
       "Use send, production, merge or credential.")),
+  sendCommands: field("approvals", "Send command rules", "JSON list of argv prefixes for sending as you or merging, with optional target and body flags.",
+    [], sendCommandsSchema, { multiline: true }),
+  sendTools: field("approvals", "Send tool rules", "JSON list of tool names or patterns for sending as you, with optional body, target or proxy fields.",
+    [], sendToolsSchema, { multiline: true }),
+  forgeProfiles: field("forges", "Forge profiles", "JSON list of command adapters and built-in overrides. GitHub and GitLab lookups are on by default.",
+    [], forgeProfiles, { multiline: true }),
   keeperModel: text("quests", "Keeper model", "Pi model ID, or blank for the Pi default.", ""),
   keeperReasoning: text("quests", "Keeper reasoning", "Pi reasoning level, or blank for the Pi default.", ""),
   houseRules: text("quests", "House rules", "Extra guidance for Keepers. Up to 1,000 UTF-8 bytes.", "",
@@ -89,10 +106,10 @@ export const SETTINGS_CATALOG = {
   handoffMessageBytes: bytes("Keeper handoff limit", FIRST_LEDGER_LIMITS.handoffMessageBytes, "Maximum UTF-8 bytes in a replacement Keeper's first message.", 256),
   handoffSectionBytes: bytes("Keeper handoff JSON section limit", FIRST_LEDGER_LIMITS.handoffSectionBytes, "Maximum UTF-8 bytes of JSON per handoff section. Only whole rows are included."),
   callReceiptBytes: number("advanced", "Guard call receipt log size (bytes)", "Rotate a thread's local call receipts at this size. Keep the previous log and never split a receipt.", guardLimits.callReceiptBytes),
-  prLookupTimeoutMs: number("advanced", "Pull request lookup timeout (ms)", "Time allowed for each read-only GitHub lookup. An unresolved merge stays held.", guardLimits.prLookupTimeoutMs),
+  prLookupTimeoutMs: number("advanced", "Forge lookup timeout (ms)", "Time allowed for each read-only forge lookup. An unresolved merge stays held.", guardLimits.prLookupTimeoutMs),
 };
 
-export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply"];
+export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "forgeProfiles", "sendCommands", "sendTools"];
 
 export type SettingKey = keyof typeof SETTINGS_CATALOG;
 export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };
@@ -120,7 +137,7 @@ export function listSettings(values: Settings): SettingRow[] {
 export function filterSettings(rows: SettingRow[], query: string, changedOnly: boolean): SettingRow[] {
   const terms = query.toLowerCase().trim().split(/\s+/);
   return rows.filter(({ key, section, label, help, value, default: fallback }) => {
-    if (changedOnly && value === fallback) return false;
+    if (changedOnly && sameSetting(value, fallback)) return false;
     const haystack = [key, section, SETTINGS_SECTIONS[section], label, help].join(" ").toLowerCase();
     return terms.every(term => haystack.includes(term));
   });

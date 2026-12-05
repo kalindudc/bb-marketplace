@@ -12,7 +12,7 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
         "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       ).all();
     const notOwned = new Set(["_bb_migrations", "settings", "journal_owners", "settings_history", "settings_migrated", "settings_pending", "settings_values",
-      "raven_seen", "raven_readers", "raven_pins", "raven_asks"]);
+      "raven_seen", "raven_readers", "raven_pins", "raven_asks", "forge_pins"]);
     const optionallyOwned = new Set(["journal", "ravens"]);
     expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining([
       "_bb_migrations", "asks", "guard_descendants", "held_acts", "history", "journal", "keeper_handoffs", "outbox", "plans",

@@ -1,9 +1,8 @@
-import { join } from "node:path";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { SettingChange, Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { SettingsRefusal } from "../settings/store.ts";
-import { inspectProgram, runProgram } from "./program.ts";
+import { inspectProgram, programRoots, runProgram } from "./program.ts";
 import { limits } from "./settings.ts";
 
 export const ravenCommandKeys = ["ravenSource", "ravenReply", "ravenAck"] as const;
@@ -12,12 +11,7 @@ type Pin = { path: string; sha256: string; mode: number; structured: number };
 const same = (a: Pick<Pin, "mode" | "sha256">, b: Pick<Pin, "mode" | "sha256">) => a.mode === b.mode && a.sha256 === b.sha256;
 
 export function ravenPins(bb: BbPluginApi, db: Database) {
-  async function roots() {
-    const [projects, environments] = await Promise.all([bb.sdk.projects.list(), bb.sdk.environments.list()]);
-    return [join(bb.server.experimental_dataDir, "thread-storage"), join(bb.server.experimental_dataDir, "plugins"),
-      ...projects.flatMap(project => project.sources.map(source => source.path)),
-      ...environments.flatMap(environment => environment.path ? [environment.path] : [])];
-  }
+  const roots = () => programRoots(bb);
   const read = (key: RavenCommandKey) => db.prepare<[string], Pin>("SELECT path, sha256, mode, structured FROM raven_pins WHERE key = ?").get(key);
   return {
     async prepare(changes: readonly SettingChange[], next: Readonly<Settings>) {

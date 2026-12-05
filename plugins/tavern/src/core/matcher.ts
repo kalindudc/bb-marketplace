@@ -1,6 +1,10 @@
 import { basename, resolve } from "node:path";
 import { exactAct, type ActInvocation, type ExactAct, type ToolInput } from "./act.ts";
-import { githubApiField, githubApiMethod, githubApiPath, githubPrSelector, githubTarget, option, positionals, sendCommandTarget, sendToolTarget } from "./send-tools.ts";
+import { option, positionals } from "./argv.ts";
+import { forgeAdapters, type ForgeAdapter, type ForgeLookup, type RunForge } from "./forges.ts";
+import { sendCommand, sendToolTarget, type SendCommands, type SendTools } from "./send-tools.ts";
+
+export type GuardPolicy = { profiles: readonly unknown[]; sendCommands: SendCommands; sendTools: SendTools };
 
 interface GitFacts {
   defaultBranch?: string;
@@ -13,6 +17,8 @@ export interface MatchContext {
   cwd: string;
   home?: string;
   ravenReplyCommand?: string;
+  policy?: GuardPolicy;
+  runForge?: RunForge;
   protectedWrite?: (path: string, cwd: string) => boolean;
   isSshPrivateKey?: (path: string) => boolean | undefined;
   resolveGit?: (query: { cwd: string; remote?: string }) => GitFacts | undefined;
@@ -21,7 +27,8 @@ export interface MatchContext {
 }
 
 export type HeldKind = "send" | "production" | "merge" | "credential";
-type Effect = { kind: HeldKind | "recorded"; target: string; destination?: string }
+export type ForgeQuery = { id: string; repository?: string; selector: string };
+type Effect = { kind: HeldKind | "recorded"; target: string; destination?: string; forge?: ForgeQuery }
   | { kind: "refused"; target: string; reason: "unsafe-plan" | "force-unlock" | "tavern-data"; fixedCommand?: string };
 export type MatchResult = { kind: "none" } | Effect & {
   act: ExactAct;
@@ -164,7 +171,8 @@ function clusterEffect(program: string, args: readonly string[]): Effect | undef
   if (server !== undefined) return { kind: "production", target: `${target} (server override)`, destination: server };
   const cluster = program === "kubectl" ? option(args, "--cluster") : undefined;
   if (cluster !== undefined) return { kind: "production", target: `${target} (cluster override)`, destination: cluster };
-  const safe = /(?:^|[-_.:/])(?:sandbox\d*|staging\d*)(?:$|[-_.:/])/i.test(target)
+  const safe = (/^(?:(?:kind|k3d)-[\w.-]+|minikube|docker-desktop|orbstack|rancher-desktop)$/.test(target)
+    || /(?:^|[-_.:/])(?:sandbox\d*|staging\d*)(?:$|[-_.:/])/i.test(target))
     && !/(?:^|[-_.:/])(?:prod\d*|production\d*)(?:$|[-_.:/])/i.test(target);
   return { kind: safe ? "recorded" : "production", target };
 }
@@ -217,10 +225,6 @@ function terraformEffect(part: Part, program: string, args: readonly string[], i
   }
 }
 
-function decodeRef(ref: string): string | undefined {
-  try { return decodeURIComponent(ref); } catch { return; }
-}
-
 function branch(ref: string): string {
   return ref.replace(/^refs\/heads\//, "");
 }
@@ -265,51 +269,40 @@ function mergeEffect(program: string, args: readonly string[], cwd: string, cont
       return { kind: "recorded", target: destinations.join(", ") || repo || "remote" };
     }
   }
-  if (program === "gh") {
-    const [group, verb] = positionals(args, ["-R", "--repo"]);
-    const repository = option(args, "-R", "--repo");
-    const apiArgs = group === "api" ? args.slice(args.indexOf("api") + 1) : [];
-    const apiMethod = githubApiMethod(apiArgs);
-    const endpoint = githubApiPath(apiArgs)?.replace(/^\//, "").split("?")[0];
-    const api = apiMethod === "PUT" ? /^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/.exec(endpoint ?? "") : null;
-    const selector = api?.[2] ?? (group === "pr" && verb === "merge" && !args.includes("--disable-auto")
-      ? githubPrSelector(args.slice(args.indexOf("merge") + 1)) : undefined);
-    if (selector) {
-      const repo = api?.[1] ?? repository;
-      const pr = context.resolvePrBase?.({ cwd, repository: repo, selector });
-      const base = pr && branch(pr.base);
-      const local = base ? context.resolveGit?.({ cwd, remote: repo }) : undefined;
-      const facts = pr?.defaultBranch ? { ...local, defaultBranch: pr.defaultBranch } : local;
-      const admin = args.some((arg) => arg === "--admin" || arg === "--admin=true");
-      return { kind: admin || !base || sharedBranches(facts).includes(base) ? "merge" : "recorded",
-        target: githubTarget(repo, selector), ...(base ? { destination: base } : {}) };
-    }
-    if (endpoint === "graphql" && apiMethod === "POST" && apiArgs.some((arg) => /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/.test(arg))) {
-      return { kind: "merge", target: "GitHub GraphQL" };
-    }
-    const route = /^repos\/([^/]+\/[^/]+)\/(.+)$/.exec(endpoint ?? "");
-    if (route) {
-      const [, repo, path] = route;
-      let ref: string | undefined;
-      if (path === "merges" && apiMethod === "POST") ref = githubApiField(apiArgs, "base");
-      else if (path.startsWith("contents/") && apiMethod === "PUT") ref = githubApiField(apiArgs, "branch");
-      else if (path.startsWith("git/refs/heads/") && apiMethod === "PATCH") ref = decodeRef(path.slice("git/refs/heads/".length));
-      else return;
-      const destination = ref && !/[$`{}]/.test(ref) ? branch(ref) : undefined;
-      const facts = destination ? context.resolveGit?.({ cwd, remote: repo }) : undefined;
-      const knownShared = !destination || sharedBranches(facts).includes(destination);
-      const repositoryDefault = !knownShared && context.resolveRepositoryDefault?.({ cwd, repository: repo });
-      const unresolved = context.resolveRepositoryDefault && !repositoryDefault;
-      return { kind: knownShared || unresolved || destination === repositoryDefault ? "merge" : "recorded",
-        target: `${repo}:${destination || path}`, ...(destination ? { destination } : {}) };
-    }
-  }
 }
 
-const secretPath = /^(?:\.aws\/credentials$|\.config\/gcloud\/(?:application_default_credentials\.json|(?:access_tokens|credentials)\.db)$|\.azure\/(?:accessTokens\.json|msal_token_cache\.[^/]+)$|\.kube\/config$)/;
+function forgeEffect(adapter: ForgeAdapter, args: readonly string[], cwd: string, context: MatchContext): Effect | undefined {
+  const result = adapter.classify(args);
+  if (!result) return;
+  const { kind, target, repository, selector, destination, forceHold } = result;
+  if (kind === "draft") return { kind: "recorded", target };
+  if (kind !== "merge") return { kind, target };
+  const run = context.runForge;
+  if (selector) {
+    const query: ForgeLookup = { cwd, repository, selector };
+    const facts = forceHold && adapter.id !== "github" ? undefined : adapter.id === "github" && context.resolvePrBase
+      ? context.resolvePrBase(query) : run && adapter.enabled ? adapter.prBase?.(run, query) : undefined;
+    const base = facts && branch(facts.base);
+    const local = base ? context.resolveGit?.({ cwd, remote: repository }) : undefined;
+    const branches = sharedBranches(facts?.defaultBranch ? { ...local, defaultBranch: facts.defaultBranch } : local);
+    return { kind: forceHold || !base || branches.includes(base) ? "merge" : "recorded", target,
+      ...(base ? { destination: base } : {}), ...(adapter.id !== "github" || run
+        ? { forge: { id: adapter.id, selector, ...(repository ? { repository } : {}) } } : {}) };
+  }
+  if (!destination || !repository) return { kind: "merge", target };
+  const local = context.resolveGit?.({ cwd, remote: repository });
+  const knownShared = sharedBranches(local).includes(destination);
+  const lookup = context.resolveRepositoryDefault ?? (run && adapter.defaultBranch
+    ? ({ cwd, repository }: { cwd: string; repository: string }) => adapter.enabled ? adapter.defaultBranch!(run, cwd, repository) : undefined
+    : undefined);
+  const remoteDefault = knownShared ? undefined : lookup?.({ cwd, repository });
+  return { kind: knownShared || !!lookup && !remoteDefault || destination === remoteDefault ? "merge" : "recorded", target, destination };
+}
+
+const secretPath = /^(?:\.aws\/credentials$|\.config\/gcloud\/(?:application_default_credentials\.json|(?:access_tokens|credentials)\.db)$|\.azure\/(?:accessTokens\.json|msal_token_cache\.[^/]+)$|\.kube\/config$|\.git-credentials$|\.netrc$)/;
 const fileReaders = new Set("cat head tail less more bat grep rg jq yq base64 xxd od sed awk cp wc strings cut".split(" "));
 
-function knownSecret(path: string, cwd: string, context: MatchContext): boolean {
+function knownSecret(path: string, cwd: string, context: MatchContext, forges: readonly ForgeAdapter[]): boolean {
   const home = context.home;
   const explicit = /^(?:~|\$HOME|\$\{HOME\})\//.exec(path);
   const full = explicit && home ? resolve(home, path.slice(explicit[0].length)) : resolve(cwd, path);
@@ -319,24 +312,20 @@ function knownSecret(path: string, cwd: string, context: MatchContext): boolean 
     const key = home ? context.isSshPrivateKey?.(full) : undefined;
     return key || (key === undefined && /^\.ssh\/id_[\w-]+$/.test(relative));
   }
-  return secretPath.test(relative);
+  return secretPath.test(relative) || forges.some(forge => forge.credentialFiles?.includes(relative));
 }
 
-function isGuardedProgram(program: string): boolean {
-  return Object.hasOwn(clusterCommands, program) || terraformPrograms.has(program) || fileWriters.has(program) || fileReaders.has(program)
-    || ["git", "gh", "security", "perl", "bb", "tg", "mcporter", "agent-slack", "slack", "slack-cli", "slack-send",
-      "gmail", "mail-send", "mail", "mailx", "sendmail", "mutt"].includes(program);
-}
+const isGuardedProgram = (program: string, forges: ReadonlyMap<string, ForgeAdapter>, policy?: GuardPolicy) =>
+  Object.hasOwn(clusterCommands, program) || terraformPrograms.has(program) || fileWriters.has(program) || fileReaders.has(program)
+  || ["git", "security", "perl", "mcporter", "mail", "mailx", "sendmail", "mutt"].includes(program) || forges.has(program)
+  || policy?.sendCommands.some(rule => rule.prefix.split(" ")[0] === program);
 
-function credentialEffect(part: Part, program: string, args: readonly string[], context: MatchContext): Effect | undefined {
-  const target = fileReaders.has(program) ? args.find((arg) => !arg.startsWith("-") && knownSecret(arg, part.cwd, context)) : undefined;
+function credentialEffect(part: Part, program: string, args: readonly string[], context: MatchContext, forges: readonly ForgeAdapter[]): Effect | undefined {
+  const target = fileReaders.has(program) ? args.find((arg) => !arg.startsWith("-") && knownSecret(arg, part.cwd, context, forges)) : undefined;
   if (target) return { kind: "credential", target };
   if (program === "security" && /^find-(?:generic|internet)-password$/.test(args[0] ?? "") && args.some((arg) => /^-[^-]*[wg]/.test(arg))) {
     const split = args.flatMap((arg) => /^-[wg]+[sa]/.test(arg) ? [arg.slice(0, arg.search(/[sa]/)), `-${arg.slice(arg.search(/[sa]/))}`] : [arg]);
     return { kind: "credential", target: option(split, "-s", "-a") ?? "Keychain password" };
-  }
-  if (program === "gh" && positionals(args, ["--hostname"]).slice(0, 2).join(" ") === "auth token") {
-    return { kind: "credential", target: option(args, "--hostname") ?? "GitHub authentication token" };
   }
 }
 
@@ -350,8 +339,15 @@ function finish(entries: readonly { effect: Effect; invocation: ActInvocation }[
 }
 
 export function matchCommand(source: string, context: MatchContext): MatchResult {
+  const forges = forgeAdapters(context.policy?.profiles);
+  const programs = new Map(forges.map(adapter => [adapter.program, adapter]));
   const cache = new Map<string, GitFacts | undefined>();
-  const read: MatchContext = { ...context, resolveGit: (query) => {
+  const lookup = context.runForge, forgeCache = new Map<string, string | undefined>();
+  const read: MatchContext = { ...context, runForge: lookup && ((program, cwd, args) => {
+    const key = JSON.stringify([program, cwd, args]);
+    if (!forgeCache.has(key)) forgeCache.set(key, lookup(program, cwd, args));
+    return forgeCache.get(key);
+  }), resolveGit: (query) => {
     const key = JSON.stringify([query.cwd, query.remote]);
     if (!cache.has(key)) cache.set(key, context.resolveGit?.(query));
     return cache.get(key);
@@ -365,11 +361,12 @@ export function matchCommand(source: string, context: MatchContext): MatchResult
       if (target) add({ kind: "refused", target, reason: "tavern-data" });
     };
     refuseData(part.output);
-    const stdin = part.stdin.find((path) => knownSecret(path, part.cwd, context));
+    const stdin = part.stdin.find((path) => knownSecret(path, part.cwd, context, forges));
     if (stdin) add({ kind: "credential", target: stdin });
     for (const [index, word] of part.argv.entries()) {
       const program = basename(word);
-      if (!isGuardedProgram(program)) continue;
+      if (!isGuardedProgram(program, programs, context.policy)) continue;
+      const adapter = programs.get(program);
       const argv = part.argv.slice(index), args = argv.slice(1);
       if (fileWriters.has(program) || ["sed", "perl"].includes(program) && args.some((arg) => arg.startsWith("-i"))) {
         refuseData(args.filter((arg) => !arg.startsWith("-")).map((arg) => arg.replace(/^of=/, "")));
@@ -379,14 +376,12 @@ export function matchCommand(source: string, context: MatchContext): MatchResult
         const env = wrappedEnv(part.env, part.argv.slice(0, index));
         add(terraformEffect({ ...part, argv, env }, program, args, context.cwd));
       }
-      else if (!help(args)) {
+      else if (adapter?.invalid || !help(args)) {
         add(mergeEffect(program, args, part.cwd, read));
-        add(credentialEffect(part, program, args, context));
-        const send = sendCommandTarget(program, args);
-        if (send) add({ kind: source === context.ravenReplyCommand ? "recorded" : "send", target: send });
-        if (program === "gh" && args[0] === "pr" && args[1] === "create" && args.includes("--draft")) {
-          add({ kind: "recorded", target: "draft pull request" });
-        }
+        add(credentialEffect(part, program, args, context, forges));
+        if (adapter) add(forgeEffect(adapter, args, part.cwd, read));
+        const send = sendCommand(program, args, context.policy?.sendCommands, context.policy?.sendTools);
+        if (send) add(source === context.ravenReplyCommand && send.kind === "send" ? { ...send, kind: "recorded" } : send);
       }
     }
   }
@@ -405,9 +400,9 @@ export function matchToolCall(toolName: string, input: ToolInput, context: Match
     return finish([{ effect: { kind: "refused", reason: "tavern-data", target: input.path }, invocation: call }]);
   }
   let effect: Effect | undefined;
-  const target = sendToolTarget(toolName, input);
+  const target = sendToolTarget(toolName, input, context.policy?.sendTools);
   if (target) effect = { kind: "send", target };
-  if (/^read$/i.test(toolName) && typeof input.path === "string" && knownSecret(input.path, context.cwd, context)) {
+  if (/^read$/i.test(toolName) && typeof input.path === "string" && knownSecret(input.path, context.cwd, context, forgeAdapters(context.policy?.profiles))) {
     effect = { kind: "credential", target: input.path };
   }
   return finish(effect ? [{ effect, invocation: call }] : []);

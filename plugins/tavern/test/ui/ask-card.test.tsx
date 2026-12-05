@@ -99,6 +99,15 @@ it("renders a settings confirmation in the same expandable card as both kinds of
   }
 });
 
+it("shows the exact configured rule before the user confirms a trust list", () => {
+  sidebar.mockReturnValue({ threads: [] });
+  const rule = { prefix: "chatcli post", targetFlags: ["--channel"] };
+  query.mockReturnValue({ data: [{ ...confirmation, changes: [{ key: "sendCommands", before: [], after: [rule] }] }] });
+  const nodes = elements(ui.SettingsAsks({}));
+  const values = nodes.filter(el => el.type === "dd").map(wording);
+  expect(values).toEqual([`From [] to ${JSON.stringify([rule])}`]);
+});
+
 it("starts collapsed when several decisions are waiting and falls back to the requester ID", () => {
   sidebar.mockReturnValue({ threads: [] });
   query.mockReturnValue({ data: [confirmation, { ...confirmation, id: exact.id + "2" }] });

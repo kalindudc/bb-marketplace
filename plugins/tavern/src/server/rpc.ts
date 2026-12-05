@@ -109,7 +109,9 @@ export const askRpc = defineRpcContract({
   },
 });
 
-export function registerAskRpc(bb: BbPluginApi, asks: Asks, authority: Authority) {
+type AskViewResult = ReturnType<Asks["get"]>;
+export function registerAskRpc(bb: BbPluginApi, asks: Asks, authority: Authority,
+  showForgeCheck?: (view: AskViewResult) => Promise<AskViewResult>) {
   const client = (kind: string) => {
     if (kind !== "client") throw new experimental_PluginRpcRefusal({
       code: "forbidden", message: "Use the Tavern client to view or answer an ask.",
@@ -122,7 +124,8 @@ export function registerAskRpc(bb: BbPluginApi, asks: Asks, authority: Authority
     },
     "ask.get": (input, { experimental_caller }) => {
       client(experimental_caller.kind);
-      return "id" in input ? asks.get(input.id, input.threadId) : asks.heldCard(input.heldThreadId);
+      const view = "id" in input ? asks.get(input.id, input.threadId) : asks.heldCard(input.heldThreadId);
+      return showForgeCheck ? showForgeCheck(view) : view;
     },
     "ask.answer": ({ id, version, answer }, { experimental_caller }) => {
       client(experimental_caller.kind);

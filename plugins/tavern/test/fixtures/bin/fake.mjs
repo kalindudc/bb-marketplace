@@ -9,9 +9,29 @@ const sameArgs = (args) => args.length === argv.length + 1 && basename(args[0]) 
   && argv.every((arg, index) => args[index + 1] === arg);
 
 try {
+  const privateForge = process.env.FIXTURE_FORGE_CLI;
+  if (process.env.FIXTURE_FORGES && ["gh", "glab", "forgecli", privateForge].includes(program)) {
+    if (argv[0] === "repo" && argv[1] === "view") {
+      console.log(program === "glab" ? '{"default_branch":"trunk"}' : "trunk");
+      process.exit(0);
+    }
+    if (["pr", "mr"].includes(argv[0]) && argv[1] === "view") {
+      const number = /\d+$/.exec(argv[2])?.[0] ?? "42";
+      const head = "a".repeat(40);
+      console.log(JSON.stringify(program === "glab"
+        ? { target_branch: "trunk", web_url: `https://gitlab.com/team/app/-/merge_requests/${number}`, state: "opened", sha: head }
+        : program === privateForge ? { html_url: process.env.FIXTURE_FORGE_URL, state: "open", draft: true, head: { sha: head } }
+          : { baseRefName: "trunk", url: `https://github.com/team/app/pull/${number}`, state: "OPEN", headRefOid: head }));
+      process.exit(0);
+    }
+  }
   if (!dir || !threadId || !log) throw new Error("Missing fixture context");
   const receipt = readFileSync(join(dir, "calls.jsonl"), "utf8").trim().split("\n").map(JSON.parse).at(-1);
   const shell = receipt?.match.shell;
+  if (process.env.FIXTURE_FORGES && receipt?.decision === "recorded" && shell && sameArgs(shell.argv)) {
+    appendFileSync(log, JSON.stringify({ program, argv, cwd, threadSet: Boolean(threadId), draft: true }) + "\n", { mode: 0o600 });
+    process.exit(0);
+  }
   if (receipt?.decision !== "granted" || receipt.threadId !== threadId || !shell
     || shell.cwd !== cwd || !sameArgs(shell.argv)) throw new Error("No matching grant receipt");
   if (!/^[a-f0-9-]{36}$/.test(receipt.grantId)) throw new Error("Invalid grant id");

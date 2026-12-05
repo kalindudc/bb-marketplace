@@ -1,6 +1,7 @@
 import { AskRefusal } from "../../core/ask.ts";
 import { boundConsent } from "../../core/binding.ts";
 import { approverFor, isHeld, type HeldState } from "../../core/held-acts.ts";
+import type { GuardPolicy } from "../../core/matcher.ts";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { drainProductionHolds, grantDirectory, readGuardRecords, type GuardRecord } from "../../guard/grants-file.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
@@ -19,8 +20,8 @@ import { actCardDetails, cardAnswer, exact, RUN_ONCE, type CardAnswer } from "./
 type Decision = CardAnswer | "escalate";
 type Result = { id: string; state: HeldState; next: string };
 const pending = (row: HeldAct) => row.state === "waiting" || row.state === "escalated";
-export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, askChanged, opened, warn }: {
-  db: Database; dataDir: string; identity: PluginIdentity; alwaysAsk: () => string;
+export function createAuthority({ db, dataDir, identity, alwaysAsk, policy, changed, askChanged, opened, warn }: {
+  db: Database; dataDir: string; identity: PluginIdentity; alwaysAsk: () => string; policy?: () => GuardPolicy;
   changed: (threadId: ThreadId) => void; askChanged?: (id: string) => void;
   opened: (threadId: ThreadId) => void; warn: (message: string) => void;
 }) {
@@ -138,7 +139,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
 
   function cite(row: HeldAct, threadId: ThreadId, messageId: string | undefined, at: number): TypedMessage | undefined {
     const message = messageId ? readTypedMessage(db, threadId, messageId, at) : newestTypedMessage(db, threadId, at);
-    const operation = message && boundConsent(row.match, message);
+    const operation = message && boundConsent(row.match, message, policy?.());
     if (message && operation && rememberConsent(db, row.questId, threadId, message.rowId, operation)) return message;
   }
 

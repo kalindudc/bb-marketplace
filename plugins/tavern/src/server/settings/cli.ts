@@ -65,7 +65,13 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
           const key = item.slice(0, at), raw = item.slice(at + 1);
           if (!isSettingKey(key)) throw new PluginCliError(`Unknown setting: ${key}.`);
           if (entries.has(key)) throw new PluginCliError(`Set ${key} only once per command.`);
-          const type = typeof SETTINGS_CATALOG[key].default;
+          const fallback = SETTINGS_CATALOG[key].default;
+          const type = typeof fallback;
+          if (Array.isArray(fallback)) {
+            try { entries.set(key, JSON.parse(raw)); }
+            catch { throw new PluginCliError(`${key} needs a JSON list.`); }
+            continue;
+          }
           entries.set(key, type === "number" && raw.trim() ? Number(raw)
             : type === "boolean" && /^(true|false)$/.test(raw) ? raw === "true" : raw);
         }

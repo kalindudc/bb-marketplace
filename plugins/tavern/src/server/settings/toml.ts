@@ -1,19 +1,24 @@
 import { parse, stringify } from "smol-toml";
-import { SETTINGS_CATALOG, SETTINGS_SECTIONS, isSettingKey, listSettings, settingKeys,
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, isSettingKey, listSettings, sameSetting, settingKeys,
   type SettingKey, type Settings, type SettingsPreview } from "../../core/settings.ts";
 
 export function exportToml(settings: Settings, all = false): string {
   const rows = listSettings(settings);
   const tables = Object.keys(SETTINGS_SECTIONS).flatMap(section => {
-    const entries = rows.filter(row => row.section === section && (all || row.value !== row.default));
-    return entries.length ? [`[${section}]\n` + entries.map(row =>
-      (all ? `# ${row.label}\n` : "") + stringify({ [row.key]: row.value }).trimEnd()).join("\n")] : [];
+    const entries = rows.filter(row => row.section === section && (all || !sameSetting(row.value, row.default)));
+    const keyOf = (key: string) => key === "forgeProfiles" ? "profiles" : key;
+    if (!entries.length) return [];
+    const scalar = entries.filter(row => !Array.isArray(row.value) || !row.value.length);
+    const lists = entries.filter(row => Array.isArray(row.value) && row.value.length);
+    return [[`[${section}]`, ...scalar.map(row => (all ? `# ${row.label}\n` : "") +
+      stringify({ [keyOf(row.key)]: row.value }).trimEnd()), ...lists.map(row =>
+      (all ? `# ${row.label}\n` : "") + stringify({ [section]: { [keyOf(row.key)]: row.value } }).trimEnd())].join("\n")];
   });
   return "# Tavern settings\n" + tables.map(table => `\n${table}\n`).join("");
 }
 
 const aliases: Readonly<Record<string, SettingKey>> = Object.fromEntries([
-  ["keepers.always_ask", "alwaysAsk"], ["keepers.alwaysAsk", "alwaysAsk"],
+  ["forges.profiles", "forgeProfiles"], ["keepers.always_ask", "alwaysAsk"], ["keepers.alwaysAsk", "alwaysAsk"],
   ...settingKeys.flatMap((key) => {
     const match = /^(keeper|ranger|smith|warden|wanderer)(Model|Reasoning)$/.exec(key);
     return match ? [[`classes.${match[1]}.${match[2].toLowerCase()}`, key]] : [];
@@ -51,7 +56,7 @@ export function previewToml(source: string, settings: Settings): SettingsPreview
         : value;
       const checked = SETTINGS_CATALOG[key].schema.safeParse(input);
       if (!checked.success) preview.invalid.push({ key: name, message: checked.error.issues[0].message });
-      else if (settings[key] === checked.data) preview.unchanged.push(key);
+      else if (sameSetting(settings[key], checked.data)) preview.unchanged.push(key);
       else preview.changed.push({ key, before: settings[key], after: checked.data });
       return;
     }

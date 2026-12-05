@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { ToolInput } from "../../src/core/act.ts";
 import { matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
 import { claimGrant, grantDirectory, guardPaused, recordGuardCall } from "../../src/guard/grants-file.ts";
+import { readGuardPolicy } from "../../src/guard/policy-file.ts";
 import { guardLimits, positiveInteger } from "../../src/guard/limits.ts";
 import { protectedPath } from "../../src/guard/protected-path.ts";
 import { piAgentDir } from "../../src/host/guard-install.ts";
@@ -50,40 +51,6 @@ function isSshPrivateKey(path: string): boolean | undefined {
   } catch { return; }
 }
 
-function githubFacts(env: NodeJS.ProcessEnv, timeout: number) {
-  const readGh = (cwd: string, args: string[]) => {
-    try {
-      return execFileSync("gh", args, { cwd, env, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-    } catch { return; }
-  };
-  const defaults = new Map<string, string | undefined>();
-  const resolveRepositoryDefault: NonNullable<MatchContext["resolveRepositoryDefault"]> = ({ cwd, repository }) => {
-    if (!/^(?:[\w.-]+\/)?[\w.-]+\/[\w.-]+$/.test(repository)) return;
-    const key = JSON.stringify([cwd, repository]);
-    if (!defaults.has(key)) {
-      defaults.set(key, readGh(cwd, ["repo", "view", repository, "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]) || undefined);
-    }
-    return defaults.get(key);
-  };
-  const resolvePrBase: NonNullable<MatchContext["resolvePrBase"]> = ({ cwd, repository, selector }) => {
-    if (selector.startsWith("-") || /[$`]/.test(selector)) return;
-    const args = ["pr", "view", ...(selector === "current pull request" ? [] : [selector]), "--json", "baseRefName,url"];
-    if (repository) args.push("--repo", repository);
-    const result = readGh(cwd, args);
-    if (!result) return;
-    try {
-      const { baseRefName, url } = JSON.parse(result);
-      if (typeof baseRefName !== "string" || !baseRefName || typeof url !== "string") return;
-      const { hostname, pathname } = new URL(url);
-      const repo = /^\/([\w.-]+\/[\w.-]+)\/pull\/\d+\/?$/.exec(pathname)?.[1];
-      if (!repo) return;
-      const defaultBranch = resolveRepositoryDefault({ cwd, repository: hostname === "github.com" ? repo : `${hostname}/${repo}` });
-      if (defaultBranch) return { base: baseRefName, defaultBranch };
-    } catch { /* an unresolved base keeps the merge held */ }
-  };
-  return { resolvePrBase, resolveRepositoryDefault };
-}
-
 export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, env = process.env): void {
   const dir = env[identity.guardVariable];
   if (!dir) return;
@@ -97,8 +64,16 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     const roots = [dataDir, join(piAgentDir(env), "extensions", identity.piShimFolder)];
     const variable = identity.guardVariable;
     const timeout = positiveInteger(env[`${variable}_PR_TIMEOUT_MS`], guardLimits.prLookupTimeoutMs);
+    let policy;
+    try { policy = readGuardPolicy(dataDir); }
+    catch { return { block: true, reason: "Tavern could not read the forge guard rules. Ask your Keeper to repair the Pi guard." }; }
     const match = matchToolCall(toolName, input, {
-      cwd, home, resolveGit, isSshPrivateKey, ...githubFacts(env, timeout), protectedWrite: (path, at) => protectedPath(path, at, home, roots),
+      cwd, home, policy, resolveGit, isSshPrivateKey,
+      runForge(program, cwd, args) {
+        try { return execFileSync(program, args, { cwd, env, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
+        catch { return; }
+      },
+      protectedWrite: (path, at) => protectedPath(path, at, home, roots),
     });
     if (match.kind === "none") return;
     const record = { threadId, at: Date.now(), match };

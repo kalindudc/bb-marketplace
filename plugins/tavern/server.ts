@@ -3,6 +3,7 @@ import {
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { join } from "node:path";
+import { guardPolicy, guardPolicyKeys, writeGuardPolicy } from "./src/guard/policy-file.ts";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
 import { registerAgentConfiguration } from "./src/server/agents.ts";
 import { JournalRefusal } from "./src/core/journal.ts";
@@ -11,6 +12,7 @@ import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
 import { createJournalStore } from "./src/store/journal.ts";
 import { createHome } from "./src/server/home.ts";
 import { createAsks } from "./src/server/asks.ts";
+import { createForgeService } from "./src/server/forges/state.ts";
 import { createRavens } from "./src/server/ravens/reader.ts";
 import { ravenCommandKeys, ravenPins } from "./src/server/ravens/pins.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
@@ -63,8 +65,19 @@ export function registerTavern(
     }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
   }
   const pins = ravenPins(bb, db);
+  const forges = createForgeService(bb, db);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
-    threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, { keys: ravenCommandKeys, prepare: pins.prepare });
+    threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, {
+      keys: [...ravenCommandKeys, "forgeProfiles"],
+      async prepare(changes, next) {
+        const [raven, forge] = await Promise.all([pins.prepare(changes, next), forges.prepare(changes, next)]);
+        return () => { raven?.(); forge?.(); };
+      },
+    },
+    (changes, next) => {
+      if (changes.some(({ key }) => guardPolicyKeys.some(policyKey => policyKey === key))) writeGuardPolicy(dataDir, next);
+    });
+  writeGuardPolicy(dataDir, settings.read());
   registerSettingsRpc(bb, settings);
   const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
@@ -80,7 +93,7 @@ export function registerTavern(
   const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
   registerRavenRpc(bb, ravens);
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
-  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings, home, ravens);
+  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
@@ -88,11 +101,11 @@ export function registerTavern(
   registerPauseRpc(bb, pause);
   registerQuestRpc(bb, quests, replacement);
   const authority = createAuthority({
-    db, dataDir, identity, warn, askChanged,
+    db, dataDir, identity, warn, askChanged, policy: () => guardPolicy(settings.read()),
     alwaysAsk: () => settings.read().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
     opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
   });
-  registerAskRpc(bb, asks, authority);
+  registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
   const registry = registerTavernTools(identity, bb.agents, authority, {
     store: journal,
     questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,

@@ -10,10 +10,11 @@ import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { settingsCommands } from "./settings/cli.ts";
 import type { SettingsStore } from "./settings/store.ts";
+import type { ForgeService } from "./forges/state.ts";
 import type { Ravens } from "./ravens/reader.ts";
 
 export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -59,6 +60,7 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
     summary: "Manage Tavern quests, work and settings",
     commands: {
       ...settingsCommands(bb, settings),
+      ...forges.commandsFor(settings.read),
       home: cliCommand({
         summary: "Show the home Keeper",
         options: { json: { type: "boolean", description: "Return the home status as JSON" } },

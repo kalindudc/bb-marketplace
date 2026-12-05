@@ -152,7 +152,7 @@ type SettingsDecision = z.output<typeof pendingSettingsCard>;
 
 function SettingValueText({ value, homeDir }: { value: SettingValue; homeDir?: string }) {
   if (value === "") return <em>blank</em>;
-  if (typeof value !== "string") return <code>{String(value)}</code>;
+  if (typeof value !== "string") return <code>{JSON.stringify(value)}</code>;
   const base = homeDir?.slice(0, -1);
   const path = homeDir && base && (value === base || value.startsWith(homeDir)) ? `~${value.slice(base.length)}` : value;
   return <code>{path}</code>;

@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, settingChange, settingKeys,
+import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, sameSetting, settingChange, settingKeys,
   type SettingChange, type SettingValue, type Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
@@ -32,7 +32,7 @@ function migrateLegacy(db: Database, serverDir: string, pluginId: string, apply:
         const setting = SETTINGS_CATALOG[key];
         const checked = setting.schema.safeParse(JSON.parse(value));
         if (!checked.success) throw new Error(`Invalid legacy Tavern setting ${key}: ${checked.error.issues[0].message}`);
-        if (checked.data !== setting.default) changes.push({ key, before: setting.default, after: checked.data });
+        if (!sameSetting(checked.data, setting.default)) changes.push({ key, before: setting.default, after: checked.data });
       }
     } finally { legacy.close(); }
   }
@@ -47,7 +47,9 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   programs?: {
     keys: readonly string[];
     prepare(changes: readonly SettingChange[], next: Readonly<Settings>): Promise<(() => void) | undefined>;
-  }) {
+  },
+  applied?: (changes: readonly SettingChange[], next: Readonly<Settings>) => void,
+) {
   const readOverrides = db.prepare("SELECT key, value FROM settings_values");
   const upsert = db.prepare("INSERT INTO settings_values (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const remove = db.prepare("DELETE FROM settings_values WHERE key = ?");
@@ -68,7 +70,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     const at = now();
     for (const { key, before, after } of changes) {
       if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
-      if (after === SETTINGS_CATALOG[key].default) remove.run(key);
+      if (sameSetting(after, SETTINGS_CATALOG[key].default)) remove.run(key);
       else upsert.run(key, JSON.stringify(after));
       audit.run(key, JSON.stringify(before), JSON.stringify(after), at, threadId, +confirmed, +migrated);
     }
@@ -85,9 +87,10 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   }
 
   const isStale = (changes: readonly SettingChange[]) => changes.some(({ key, before, after }) =>
-    !isSettingKey(key) || values[key] !== before || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
-  const prepare = (changes: readonly SettingChange[]) => programs?.prepare(changes,
-    { ...values, ...Object.fromEntries(changes.map(({ key, after }) => [key, after])) });
+    !isSettingKey(key) || !sameSetting(values[key], before) || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
+  const nextValues = (changes: readonly SettingChange[]) =>
+    ({ ...values, ...Object.fromEntries(changes.map(({ key, after }) => [key, after])) });
+  const prepare = (changes: readonly SettingChange[]) => programs?.prepare(changes, nextValues(changes));
 
   async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[]) {
     for (const key of Object.keys(entries)) if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
@@ -95,11 +98,11 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       if (!Object.hasOwn(entries, key)) return [];
       const checked = SETTINGS_CATALOG[key].schema.safeParse(entries[key]);
       if (!checked.success) throw new SettingsRefusal(`${key}: ${checked.error.issues[0].message}`);
-      return checked.data === values[key] && !(checked.data && expected === undefined && programs?.keys.includes(key))
+      return sameSetting(checked.data, values[key]) && !(checked.data && expected === undefined && programs?.keys.includes(key))
         ? [] : [{ key, before: values[key], after: checked.data }];
     });
     if (expected && (expected.length !== changes.length || changes.some(next =>
-      !expected.some(was => was.key === next.key && was.before === next.before && was.after === next.after)))) {
+      !expected.some(was => was.key === next.key && sameSetting(was.before, next.before) && sameSetting(was.after, next.after))))) {
       throw new SettingsRefusal("Settings changed since the preview. Review them again before saving.");
     }
     if (!changes.length) return { changed: changes, confirmation: null };
@@ -115,6 +118,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       if (isStale(changes)) throw new SettingsRefusal("Settings changed while checking the commands. Save again.");
       pin?.();
       apply(changes, threadId, false);
+      applied?.(changes, nextValues(changes));
     }).immediate();
     updateValues(changes);
     changed();
@@ -135,6 +139,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
         if (approve && !stale) {
           pin?.();
           apply(changes, pending.threadId, true);
+          applied?.(changes, nextValues(changes));
         }
         removePending.run(id);
         return stale;

@@ -4,10 +4,10 @@ The matcher classifies an agent's literal shell command or tool call. It does no
 
 | Result | Examples |
 | --- | --- |
-| Send | Recognized Slack and mail sends and provider drafts, GitHub comments and reviews, reviewer requests, and marking a pull request ready |
+| Send | Recognized Slack and mail sends and provider drafts, forge comments and reviews, reviewer requests, and marking a pull request ready |
 | Production | Production Kubernetes writes (including dry runs, exec and copy), and Terraform, OpenTofu and Terragrunt state writes in any environment |
-| Merge | A push or merge into the default branch or a protected branch |
-| Credential | Reading SSH private keys, known cloud and Kubernetes credential files, or explicitly retrieving a keychain password or GitHub token |
+| Merge | A push or merge into the default branch, or a merge whose destination could not be resolved |
+| Credential | Reading SSH private keys, known cloud, Kubernetes and forge credential files, `.git-credentials` and `.netrc`, or explicitly retrieving a keychain password or forge token |
 | Refused | A plan without both lock-free settings, a state force-unlock, or a recognized write to Tavern's own data or Pi shim |
 | Recorded or none | Reads, suitably named staging and sandbox contexts, feature branch pushes, draft pull requests and ordinary work. A pinned raven reply is recorded, not held. SSH config, known hosts and the Slack send-to-self tool pass. |
 
@@ -15,7 +15,7 @@ The strictest match wins for a shell chain or pipeline. Tavern recognizes guarde
 
 ## Host facts
 
-The adapter supplies the working directory and Git facts for the command's checkout and destination remote. The matcher asks once per checkout and remote in a call. The Pi adapter reads the current branch, locally cached remote HEAD and effective upstream push ref with `git for-each-ref`. Where the default cannot be resolved, the matcher recognizes `main` and `master`. It can accept protected branch facts from a host, but the local adapter does not discover protections from a forge. Before a GitHub PR merge, the adapter reads the base and repository default branch. Merges into a feature or quest branch are recorded, while shared or unresolved destinations and merges that bypass branch protection are held. A Kubernetes context is treated as production unless its name clearly marks it as staging or sandbox; a direct server or cluster override is also treated as production.
+The adapter supplies the working directory and Git facts for the command's checkout and destination remote. The matcher asks once per checkout and remote in a call. The Pi adapter reads the current branch, locally cached remote HEAD and effective upstream push ref with `git for-each-ref`. Where the default cannot be resolved, the matcher recognizes `main` and `master`. Local Pi does not discover protected branches from a forge. Before a GitHub or GitLab merge, the adapter checks the base against the repository's default branch. Merges into a known feature or quest branch are recorded, while unresolved destinations and GitHub merges that bypass branch protection are held. See [Forge adapters](forges.md) for other Git servers. A Kubernetes context is treated as production unless its name clearly marks it as staging, sandbox, or a recognized local context (kind, k3d, minikube, Docker Desktop, OrbStack or Rancher Desktop). A direct server or cluster override is still treated as production.
 
 ## One-use grants
 

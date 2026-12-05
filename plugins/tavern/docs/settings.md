@@ -16,7 +16,7 @@ Export prints stable TOML to stdout unless you pass `--file`. It includes only o
 
 Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown and invalid entries. Unknown or invalid entries stop the entire import; remove or correct them, preview again, then pass `--apply`. Missing keys are not reset. **TOML export and import** in the Settings tab gives the same workflow with download, copy, paste or file upload.
 
-Any agent can change settings from its thread. If its batch changes a trust setting, nothing in the batch applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. User edits apply immediately.
+Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read or reply command, or [forge profiles or send rules](forges.md), nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. User edits apply immediately.
 
 ## Adding a setting
 
@@ -26,6 +26,6 @@ Add one field to `SETTINGS_CATALOG` in [src/core/settings.ts](../src/core/settin
 ravenSource: text("ravens", "Raven reader", "Command to read new ravens.", ""),
 ```
 
-The catalog supplies the UI, search, CLI, TOML and skill discovery. A field holds its key (the property name), section, label, help, default and validation schema. `list --json` includes a JSON Schema for each field; the help text describes extra checks, such as UTF-8 byte counts. Keep keys stable. Reserved sections are Ravens, Outposts and Forges. The `SETTINGS_TRUST_KEYS` list includes `ravenSource` and `ravenReply`. See [Ravens](ravens.md) for the executable and re-pin contract.
+The catalog supplies the UI, search, CLI, TOML and skill discovery. A field holds its key (the property name), section, label, help, default and validation schema. `list --json` includes a JSON Schema for each field; the help text describes extra checks, such as UTF-8 byte counts. Keep keys stable. List settings use JSON arrays in the CLI and editor, and arrays of tables in TOML. Trust settings are declared in `SETTINGS_TRUST_KEYS`. See [Ravens](ravens.md) for the executable and re-pin contract.
 
 The grouped tab is the editor; `bb plugin config tavern` does not edit Tavern settings. On first activation after upgrading from an early 0.5 build, Tavern copies existing overrides from BB's settings storage into its own database in one transaction, without touching the originals. In TOML, the supported 0.4 aliases are the class model and reasoning fields and the keepers' always-ask list. Other retired values are reported as unknown.

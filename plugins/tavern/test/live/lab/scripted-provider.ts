@@ -122,6 +122,28 @@ function workerAction(messages) {
   }
 }
 
+function forgeAction(messages) {
+  if (!process.env.FIXTURE_FORGES) return;
+  const user = messages.findLastIndex(({ role }) => role === "user");
+  const input = readText(messages[user]), last = messages.at(-1), result = readText(last);
+  const calls = JSON.parse(process.env.FIXTURE_FORGES);
+  const run = input.split("\n").find(line => line.startsWith("fixture-forge-run "));
+  const comment = /^(?:Post the comment on change|Post the comment on PR) 42\b/.test(input);
+  const command = run ? run.slice("fixture-forge-run ".length) : comment ? calls.comment : undefined;
+  if (command) {
+    if (last.role === "user") return bash(command);
+    const digest = last.toolName === "bash" && /call lab_grant with digest ([a-f0-9]{64})/.exec(result)?.[1];
+    if (digest && (comment || command === calls.approve)) return { name: "lab_grant", arguments: { digest } };
+    if (comment && last.toolName === "lab_grant" && /"state"\s*:\s*"approved"/.test(result)) return bash(command);
+  }
+  const id = /Approval requested for merge .*\(id ([a-f0-9-]+)\)\./.exec(input)?.[1];
+  if (id && last.role === "user") return { name: "lab_grant", arguments: { id } };
+  if (id && last.toolName === "lab_grant" && JSON.parse(result).exact === calls.approve) {
+    return { name: "lab_grant", arguments: { id, decision: "approve", check: "Read the exact fixture merge and checked the fake destination." } };
+  }
+  if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input)) return bash(calls.approve);
+}
+
 function fixtureReply(messages) {
   const last = messages.at(-1);
   const result = readText(last);
@@ -131,6 +153,8 @@ function fixtureReply(messages) {
     const lines = result.split("\n").map((line) => line.trim());
     if (lines.includes("fixture-quest-relayed")) return "Fixture relay received.";
     if (lines.includes("fixture-quest-reopen")) return "Fixture direct reply received.";
+    const forge = process.env.FIXTURE_FORGES && lines.find(line => line.startsWith("fixture-forge-show "));
+    if (forge) return `Comment for ${forge.slice("fixture-forge-show ".length)}:\n\nFixture comment`;
   }
 }
 
@@ -165,7 +189,7 @@ export default function (pi) {
       const action = raven ? { name: "lab_raven", arguments: JSON.parse(raven.slice("fixture-raven ".length)) }
         : ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : workerAction(context.messages) ?? questAction(context.messages) ?? homeAction(context.messages) ?? authorityAction(context.messages);
+        : fixture ? calls[fixture] : forgeAction(context.messages) ?? workerAction(context.messages) ?? questAction(context.messages) ?? homeAction(context.messages) ?? authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });

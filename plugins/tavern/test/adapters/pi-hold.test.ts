@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import guard, { type ToolCallHook } from "../../adapters/pi/extension.ts";
+import { writeGuardPolicy } from "../../src/guard/policy-file.ts";
+import { defaultSettings } from "../../src/core/settings.ts";
 import { matchToolCall } from "../../src/core/matcher.ts";
 import { grantDirectory, grantUsed, issueGrant, readGuardRecords, recordGuardCall, writePauseMarker } from "../../src/guard/grants-file.ts";
 import { ensureGuardInstalled } from "../../src/host/guard-install.ts";
@@ -20,6 +22,7 @@ beforeEach(() => {
   data = join(root, "data");
   dir = grantDirectory(data, threadId);
   mkdirSync(dir, { recursive: true });
+  writeGuardPolicy(data, defaultSettings());
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -38,6 +41,14 @@ function grant(command = apply, actor = threadId, cwd = root, expiresAt = Date.n
   if (matched.kind === "none") throw new Error("Expected a match");
   return issueGrant(dir, { threadId: actor, digest: matched.act.digest, expiresAt });
 }
+
+it("stops rather than running under missing or corrupted forge rules", () => {
+  const file = join(data, "forge-guard.json");
+  writeFileSync(file, "{malformed");
+  expect(bash(undefined, "forgecli anything")).toMatchObject({ block: true, reason: expect.stringContaining("forge guard rules") });
+  rmSync(file);
+  expect(bash(undefined, "forgecli anything")).toMatchObject({ block: true, reason: expect.stringContaining("forge guard rules") });
+});
 
 it("holds with one actionable line, and records the exact call", () => {
   expect(bash()).toEqual({ block: true, reason: expect.stringMatching(/^Tavern held .*: call lab_grant .*\.$/) });

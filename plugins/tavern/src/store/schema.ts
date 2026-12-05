@@ -293,4 +293,12 @@ export const MIGRATIONS = [
     PRIMARY KEY (raven_id, handle)
   );
   CREATE INDEX raven_asks_open ON raven_asks(closed) WHERE sent_at IS NOT NULL;`,
+  `CREATE TABLE forge_pins (
+    profile_id TEXT NOT NULL,
+    command TEXT NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    mode INTEGER NOT NULL,
+    PRIMARY KEY (profile_id, command)
+  );`,
 ] as const;
