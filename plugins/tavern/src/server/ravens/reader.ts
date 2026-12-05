@@ -149,8 +149,9 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
                 continue;
               }
               if (raven.source !== key || raven.author !== me || (raven.thread && item.replyThread && item.replyThread !== raven.thread)) continue;
-              if (answer.handle !== undefined) {
-                try { questions.answer(raven, answer.handle, item.replyThread, me, item.typed, item.at, answer.text); }
+              const handle = answer.handle ?? questions.bareHandle(raven, item.replyThread, item.ravenAskHandles, answer.text);
+              if (handle !== undefined) {
+                try { questions.answer(raven, handle, item.replyThread, me, item.typed, item.at, answer.text); }
                 catch (error) { refusals.push({ id: raven.id, raven, text: error instanceof Error ? error.message : "This question could not be answered." }); }
               } else {
                 const quest = raven.questId ? readQuest(db, raven.questId) : undefined;

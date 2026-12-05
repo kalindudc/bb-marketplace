@@ -2,8 +2,8 @@ import { AskRefusal, type AskView } from "../../core/ask.ts";
 import type { Settings } from "../../core/settings.ts";
 import { ravenChoice, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import type { Database } from "../../store/db.ts";
-import { readAsk, requireOpenAsk } from "../../store/asks.ts";
-import { offeredRavenAsks, ravenAsk, reserveRavenAsk } from "../../store/raven-asks.ts";
+import { readAsk, readOpenAsks, requireOpenAsk } from "../../store/asks.ts";
+import { offeredRavenAsks, ravenAsk, reserveRavenAsk, threadRavenAsks } from "../../store/raven-asks.ts";
 import { newestRaven, readRaven, type Raven } from "../../store/ravens.ts";
 import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
@@ -36,6 +36,23 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (!text.trim()) throw new AskRefusal("Write an option or answer in your own words after the number.");
     if (Buffer.byteLength(text) > settings().askTextBytes) throw new AskRefusal("Shorten the answer or use bb.");
     return asks.answer(ask.id, ask.version, ravenChoice(text, ask.options), "slack");
+  }
+
+  function bareHandle(raven: Raven, thread: string | undefined, handles: readonly number[] | undefined, text: string) {
+    if (!thread || thread !== raven.thread || !raven.questId) return;
+    const listed = handles && new Set(handles);
+    // Held cards have no public handle, but their delivered bb link can still be refused.
+    const offers = threadRavenAsks(db, raven.id, thread).filter(row => row.handle < 0 || !listed || listed.has(row.handle));
+    // Keep a sole settled offer identifiable so a second reply gets the usual refusal.
+    let candidates = offers;
+    if (offers.length > 1) {
+      const open = new Map(readOpenAsks(db, raven.questId).map(ask => [ask.id, ask.version]));
+      candidates = offers.filter(row => open.get(row.askId) === row.version);
+    }
+    if (candidates.length !== 1) return;
+    const [row] = candidates;
+    const ask = readAsk(db, row.askId);
+    return ask && ravenChoice(text, ask.options).action === "option" ? row.handle : undefined;
   }
 
   async function sweep(signal?: AbortSignal) {
@@ -78,12 +95,12 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
         const result = await reply.reply(raven.id, raven, fits ? body : "Open the question in bb.", {
           cardUrl, asks: fits ? listing : [], push: ask.version > 1 ? "updated" : "new", keeper,
         });
-        if (plain && fits && result.sent) db.prepare("UPDATE raven_asks SET sent_at = ? WHERE ask_id = ?").run(now(), ask.id);
+        if (fits && result.sent) db.prepare("UPDATE raven_asks SET sent_at = ? WHERE ask_id = ?").run(now(), ask.id);
       } catch (error) {
         warn(error instanceof Error ? error.message : "Could not send a Raven question.");
       }
     }
   }
 
-  return { answer, sweep };
+  return { answer, bareHandle, sweep };
 }

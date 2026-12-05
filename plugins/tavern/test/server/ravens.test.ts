@@ -23,7 +23,7 @@ const draft = {
   options: [{ label: "Alpha", detail: "First" }, { label: "Beta", detail: "Second" }], recommendation: 2,
 };
 type Wire = { id: string; kind: "answer" | "raven"; by: string; typed: boolean; line: string; at: number; link: string;
-  links: string[]; replyThread: string; ravenIds: string[] };
+  links: string[]; replyThread?: string; ravenIds: string[]; ravenAskHandles?: number[] };
 
 function fixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "raven-test-"));
@@ -148,6 +148,133 @@ it("sends each version once, refuses stale, untyped, pre-send and duplicate answ
   expect(f.output().some(row => row.text?.includes("Answered from Slack: Beta"))).toBe(true);
 });
 
+async function routedRaven() {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
+  return id;
+}
+
+it.each([
+  { text: "bEtA", handles: [1], option: 2, label: "Beta" },
+  { text: "1", handles: undefined, option: 1, label: "Alpha" },
+])("answers the one offer with bare option $text", async ({ text, handles, option, label }) => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", draft);
+  await f.poll();
+
+  f.page([f.answer("answer", text, { ravenIds: [id], ravenAskHandles: handles })]);
+  await f.poll();
+
+  expect(f.asks.get(ask.id)?.answer).toMatchObject({ text: label, option, surface: "slack" });
+  expect(readDelivery(f.db, `ask-answer:${ask.id}`)).toMatchObject({ kind: "answer" });
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
+});
+
+it.each([
+  { text: "2", handles: [1, 2], open: 2 },
+  { text: "2", handles: undefined, open: 2 },
+  { text: "2", handles: [], open: 1 },
+  { text: "Both suites, please", handles: [1], open: 1 },
+  { text: "Beta please", handles: [1], open: 1 },
+  { text: "3", handles: [1], open: 1 },
+])("keeps $text as context with handles $handles and $open open asks", async ({ text, handles, open }) => {
+  const id = await routedRaven();
+  const asks = Array.from({ length: open }, () => f.asks.create("thr_quest", draft));
+  await f.poll();
+
+  f.page([f.answer("context", text, { ravenIds: [id], ravenAskHandles: handles })]);
+  await f.poll();
+
+  expect(asks.map(ask => f.asks.get(ask.id)?.answer)).toEqual(asks.map(() => null));
+  expect(f.db.prepare("SELECT payload FROM outbox WHERE kind = 'raven-context'").pluck().all()).toEqual([
+    expect.stringContaining(`approves nothing):\n${text}`),
+  ]);
+});
+
+it("uses the adapter's offered handles, not other open asks on the raven", async () => {
+  const id = await routedRaven();
+  const first = f.asks.create("thr_quest", draft), second = f.asks.create("thr_quest", draft);
+  await f.poll();
+
+  f.page([f.answer("answer", "2", { ravenIds: [id], ravenAskHandles: [1, 1] })]);
+  await f.poll();
+
+  expect(f.asks.get(first.id)?.answer).toMatchObject({ option: 2, surface: "slack" });
+  expect(f.asks.get(second.id)?.answer).toBeNull();
+});
+
+it("prefers the sole open offer over a previously answered offer", async () => {
+  const id = await routedRaven();
+  const first = f.asks.create("thr_quest", draft), second = f.asks.create("thr_quest", draft);
+  await f.poll();
+  f.asks.answer(first.id, 1, { action: "option", option: 1 });
+
+  f.page([f.answer("answer", "2", { ravenIds: [id], ravenAskHandles: [1, 2] })]);
+  await f.poll();
+
+  expect(f.asks.get(first.id)?.answer).toMatchObject({ option: 1, surface: "card" });
+  expect(f.asks.get(second.id)?.answer).toMatchObject({ option: 2, surface: "slack" });
+});
+
+it.each([false, true])("refuses a second bare answer across polls: %s", async acrossPolls => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", draft);
+  await f.poll();
+  const first = f.answer("first", "Beta", { ravenIds: [id], ravenAskHandles: [1] });
+  if (acrossPolls) {
+    f.page([first]); await f.poll();
+  }
+
+  f.page([first, f.answer("second", "1", { ravenIds: [id], ravenAskHandles: [1] })]);
+  await f.poll();
+
+  expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 2, text: "Beta", surface: "slack" });
+  expect(f.output().filter(row => row.text?.includes("Already answered: Beta"))).toHaveLength(1);
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
+});
+
+it.each([
+  { state: "answered", refusal: "Already answered: Beta" },
+  { state: "withdrawn", refusal: "This ask was withdrawn" },
+  { state: "closed", refusal: "The quest closed." },
+  { state: "disabled", refusal: "Raven questions are turned off." },
+  { state: "early", refusal: "That reply does not name a current offer sent before it." },
+])("uses the existing refusal for a bare reply to a $state offer", async ({ state, refusal }) => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", draft);
+  await f.poll();
+  if (state === "answered") f.asks.answer(ask.id, 1, { action: "option", option: 2 });
+  if (state === "withdrawn") f.asks.withdraw("thr_quest", ask.id, 1, "Changed plans.");
+  if (state === "closed") f.db.prepare("UPDATE quests SET state = 'closed' WHERE quest_id = ?").run(f.quest);
+  if (state === "disabled") await f.settings.write({ ravenPushAsks: "off" }, null);
+  const at = state === "early" ? f.clock() : f.clock() + 1;
+
+  f.page([f.answer("answer", "1", { ravenIds: [id], at })]);
+  await f.poll();
+
+  expect(f.asks.get(ask.id)?.answer).toEqual(state === "answered" ? expect.objectContaining({ option: 2, surface: "card" }) : null);
+  expect(f.output().filter(row => row.text?.includes(refusal))).toHaveLength(1);
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
+});
+
+it("keeps an addressed option outside the raven thread as context", async () => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", draft);
+  await f.poll();
+
+  f.page([f.answer("outside", `raven@tavern ${id} 2`, { replyThread: undefined, link: "https://chat.example/notes/44" })]);
+  await f.poll();
+
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
+  expect(f.db.prepare("SELECT payload FROM outbox WHERE kind = 'raven-context'").pluck().all()).toEqual([
+    expect.stringContaining("approves nothing):\n2"),
+  ]);
+});
+
 it("wakes a replacement Keeper with context, acknowledging each reply link only once", async () => {
   f.makeQuest("home", "thr_home");
   await f.load();
@@ -250,4 +377,11 @@ it("never publishes production cards, and lets no exact act be answered from Sla
   expect(JSON.stringify(posts)).not.toMatch(/Never transmit|production/);
   expect(() => f.asks.answer(production.id, 1, { action: "words", text: "approve" }, "slack")).toThrow(/needs you in bb/);
   expect(f.db.prepare("SELECT state FROM held_acts WHERE id = 'production'").pluck().get()).toBe("waiting");
+
+  f.page([f.answer("held", "bEtA", { ravenIds: [id], ravenAskHandles: [] })]);
+  await f.poll();
+  expect(f.output().filter(row => row.text?.includes("This ask needs you in bb."))).toHaveLength(1);
+  expect(f.asks.get(send.id)?.answer).toBeNull();
+  expect(f.db.prepare("SELECT state FROM held_acts WHERE id = 'send'").pluck().get()).toBe("waiting");
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind IN ('answer', 'raven-context')").pluck().get()).toBe(0);
 });
