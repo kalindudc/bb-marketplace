@@ -30,7 +30,7 @@ import { keeperNameUses, readSlot, recordKeeperDeletion } from "../store/slots.t
 import { cancelWakes } from "../store/wakes.ts";
 import { releaseWorker } from "../store/workers.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
-import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
+import { refuseFencedKeeper, resolveSetupIdentity, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { Settings } from "../core/settings.ts";
 import { requireBytes } from "./limit-settings.ts";
@@ -57,7 +57,7 @@ export function createQuestService(
 
   function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: ManagedStart, condition?: AutoClose) {
     return db.transaction(() => {
-      if (resolveThreadIdentity(db, threadId)) {
+      if (resolveThreadIdentity(db, threadId) || resolveSetupIdentity(db, threadId)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
       }
       const keeperName = pickKeeperName(keeperNameUses(db), null);

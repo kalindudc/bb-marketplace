@@ -5,6 +5,7 @@ import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
 import { HomeSpace } from "./home.tsx";
 import { Room } from "./room.tsx";
+import { SetupNotice } from "../setup.tsx";
 import { GlobalPauseDetail, PauseControls } from "./pause.tsx";
 import { QuestSpace } from "./quest.tsx";
 import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute } from "./sidebar.tsx";
@@ -66,6 +67,7 @@ function TavernPage({ subPath }: PluginNavPanelProps) {
       {route?.kind === "quest" ? <Quest key={route.questId} needs={query.data} {...route} />
         : route?.kind === "home" ? <Home key={subPath} needs={query.data} {...route} />
         : route?.kind === "room" ? <>
+          {!route.ask && <SetupNotice />}
           {(!query.data || query.error) && <Unavailable problem={query.error} retry={query.refetch} />}
           {query.data && <CommonRoom key={route.ask} view={query.data} unavailable={!!query.error} ask={route.ask} />}
         </> : <p className="tv-surface-empty">This Tavern page does not exist. <PageLink path="">Back to the common room</PageLink></p>}

@@ -1,7 +1,7 @@
 import { cliCommand, PluginCliError, type BbPluginApi, type PluginCliContext } from "@get-bb/plugin-sdk";
 import { posix, win32 } from "node:path";
 import { z } from "zod";
-import { SETTINGS_CATALOG, SETTINGS_SECTIONS, isSettingKey, listSettings } from "../../core/settings.ts";
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, isSettingKey, listSettings, type SettingChange } from "../../core/settings.ts";
 import { SettingsRefusal, type SettingsStore } from "./store.ts";
 import { exportToml, previewToml } from "./toml.ts";
 
@@ -10,9 +10,9 @@ const keyArg = [{ name: "key", description: "Key from settings list", required: 
 const hostOpt = { type: "string", description: "Host containing the file (defaults to your thread host, or BB's primary host)" } as const;
 
 export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
-  async function write(entries: Record<string, unknown>, ctx: PluginCliContext) {
+  async function write(entries: Record<string, unknown>, ctx: PluginCliContext, imported?: SettingChange[]) {
     ctx.signal?.throwIfAborted();
-    try { return await store.write(entries, ctx.threadId ?? null); }
+    try { return await store.write(entries, ctx.threadId ?? null, imported, imported && { import: true }); }
     catch (error) {
       if (!(error instanceof SettingsRefusal)) throw error;
       throw new PluginCliError(error.message, { code: "invalid_setting" });
@@ -123,7 +123,7 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
         const preview = previewToml(source, store.read());
         if (preview.invalid.length || preview.unknown.length) return { exitCode: 1, stdout: JSON.stringify({ ...preview, applied: false }, null, 2) };
         if (!options.apply) return success({ ...preview, applied: false });
-        const result = await write(Object.fromEntries(preview.changed.map(({ key, after }) => [key, after])), ctx);
+        const result = await write(Object.fromEntries(preview.changed.map(({ key, after }) => [key, after])), ctx, preview.changed);
         return success({ ...preview, applied: result.confirmation === null, confirmation: result.confirmation });
       },
     }),

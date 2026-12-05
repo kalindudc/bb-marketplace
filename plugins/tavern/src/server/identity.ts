@@ -4,6 +4,7 @@ import type { WorkerJob } from "../core/jobs.ts";
 import type { QuestKind } from "../core/quest.ts";
 import type { Database } from "../store/db.ts";
 import { readSlot } from "../store/slots.ts";
+import { isSetupThread } from "../store/setup.ts";
 
 type QuestScope = { questId: QuestId; questKind: QuestKind };
 type KeeperIdentity = QuestScope & { job: "keeper"; revision: number; name: string; state: "current" | "fenced" };
@@ -39,6 +40,10 @@ function prepareIdentity(db: Database) {
     const { lifecycle, ...owner } = member;
     return lifecycle === "released" ? { ...owner, state: "fenced" } : owner;
   };
+}
+
+export function resolveSetupIdentity(db: Database, threadId: ThreadId): { job: "setup" } | undefined {
+  if (isSetupThread(db, threadId)) return { job: "setup" };
 }
 
 const identityQueries = new WeakMap<Database, ReturnType<typeof prepareIdentity>>();

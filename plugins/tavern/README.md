@@ -8,7 +8,7 @@ Tavern 0.5.0 is a ground-up rebuild of 0.4.0, and it isn't released yet. [CHANGE
   <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/architecture-narrow-dark.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/architecture-narrow-light.svg">
-  <img alt="How a goal moves through Tavern, in six steps. 1: a new goal in your words, or a raven from your chat inbox, reaches the home Keeper, Tavern's front door. 2: the home Keeper starts a quest with its own Keeper. 3: the quest's Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Both Keepers write in Tavern's ledger, one per quest: plan, asks, held acts, workers, verdicts and history. 4: a risky act, such as the Smith's merge, is held at the guard's gate. 5: your approval goes straight to the held act and lets it through once; for sends and merges, the one above it can approve instead. 6: only then does it run outside Tavern. You also talk to any quest's Keeper directly, in its thread or by replying in your chat, and replies and asks come back to you. The guard holds sends as you, shared-branch merges, production and Terraform writes, and credential reads. Everything else runs and is recorded. Coming: outposts, forge adapters, remote placement and a first-run setup." src="docs/assets/architecture-light.svg" width="900">
+  <img alt="How a goal moves through Tavern, in six steps. 1: a new goal in your words, or a raven from your chat inbox, reaches the home Keeper, Tavern's front door. 2: the home Keeper starts a quest with its own Keeper. 3: the quest's Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Both Keepers write in Tavern's ledger, one per quest: plan, asks, held acts, workers, verdicts and history. 4: a risky act, such as the Smith's merge, is held at the guard's gate. 5: your approval goes straight to the held act and lets it through once; for sends and merges, the one above it can approve instead. 6: only then does it run outside Tavern. You also talk to any quest's Keeper directly, in its thread or by replying in your chat, and replies and asks come back to you. The guard holds sends as you, shared-branch merges, production and Terraform writes, and credential reads. Everything else runs and is recorded. Outposts, forge adapters and remote placement are in progress." src="docs/assets/architecture-light.svg" width="900">
 </picture>
 
 ## Install
@@ -28,7 +28,9 @@ You need:
 - The Pi provider. Keepers and workers are Pi threads.
 - Git, and bb's git worktree environment provider. Smiths and Wardens get their own worktree by default.
 
-Tavern installs its Pi guard on bb's main host by itself.
+Tavern installs its Pi guard on bb’s primary host by itself. macOS and Linux are supported; Windows is untested.
+
+In the Common room or Tavern Settings, choose **Set up with an agent** to review your choices before applying them, or import a TOML file you already have. Setup is optional. See [Set up Tavern](docs/setup.md).
 
 ## Your first quest
 
@@ -128,7 +130,7 @@ A raven is a short note from outside, delivered to the home Keeper as an unverif
 ## Limits
 
 - Keepers and workers run as Pi threads.
-- The guard covers Pi threads on bb's main host. A remote machine's own policy applies there.
+- The guard covers Pi threads on bb's primary host. A remote machine's own policy applies there.
 - The guard classifies the literal command. It can't see a command hidden in a script that runs later, or one built at runtime.
 - bb labels a button press and a direct local API call alike, and it records an unscoped command line tell like a message you typed. Tavern trusts local clients rather than trying to tell them apart.
 
@@ -139,7 +141,6 @@ These are in progress, not shipped:
 - Outposts with standing workers and rounds on events. Today the home Keeper can propose an outpost, and it opens when you choose **Open it**.
 - Forge adapters for GitHub, GitLab and any other git server through a command adapter.
 - Remote placement rollout. Leave a remote rule off until you have checked that its providers can start, verify and retire the workers.
-- A first-run setup interview that previews your settings as TOML.
 
 ## Docs
 
@@ -153,6 +154,7 @@ These are in progress, not shipped:
 - [Journal](docs/journal.md): the checklist on every thread.
 - [Pause Tavern work](docs/pause.md): pausing and resuming all work or one quest.
 - [Command matcher](docs/command-matcher.md): what the guard holds, grants, and what it can't see.
+- [Set up Tavern](docs/setup.md): the first-run interview and approval flow.
 - [Tavern settings](docs/settings.md): the settings catalog, TOML export and import, and adding a setting.
 - [Ravens](docs/ravens.md): reader, reply and acknowledgement commands, and answering from chat.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.

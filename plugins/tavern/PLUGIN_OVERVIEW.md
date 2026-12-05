@@ -16,10 +16,12 @@ On local Pi threads, the guard holds sends as you, production and Terraform stat
 
 ## Settings and ravens
 
+Choose **Set up with an agent** in the Common room or Settings to review your first settings as TOML before approving them. You can also import a file or keep the defaults.
+
 Settings have sections, search, a history, and TOML export and import for your dotfiles. Agents can tune them, but changes to Always ask me and the raven commands wait for your confirmation.
 
 [Ravens](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/docs/ravens.md) bring short notes to the home Keeper from **Send to Tavern**, the CLI, or a reader command you set up, such as one for a Slack DM to yourself. Replies and plain asks go back through a reply command, and you can answer a plain ask there. A raven never approves an act.
 
 ## Limits and what's coming
 
-Keepers and workers run as Pi threads, and the guard covers Pi on bb's main host. A remote machine's own policy applies there. Outposts with standing rounds, forge adapters for GitHub, GitLab and other git servers, placement on other machines, and a first-run setup interview are in progress. See the [README](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/README.md) for the full picture.
+Keepers and workers run on Pi, and the hold covers Pi on bb’s primary host. A remote machine’s own policy applies there. macOS and Linux are supported; Windows is untested. See the [README](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/README.md) for the full picture.

@@ -117,12 +117,13 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     const home = env.HOME || homedir();
     const roots = [dataDir, join(piAgentDir(env), "extensions", identity.piShimFolder)];
     const variable = identity.guardVariable;
+    const setup = env[`${variable}_SETUP`] === "1";
     const timeout = positiveInteger(env[`${variable}_PR_TIMEOUT_MS`], guardLimits.prLookupTimeoutMs);
     let policy;
     try { policy = readGuardPolicy(dataDir); }
     catch { return { block: true, reason: "Tavern could not read the forge guard rules. Ask your Keeper to repair the Pi guard." }; }
     const match = matchToolCall(toolName, input, {
-      cwd, home, policy, resolveGit, isSshPrivateKey, holdForgeMerges: !!token,
+      cwd, home, policy, resolveGit, isSshPrivateKey, holdForgeMerges: !!token || setup,
       runForge(program, cwd, args) {
         try { return execFileSync(program, args, { cwd, env, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
         catch { return; }
@@ -158,8 +159,9 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
         recordGuardCall(dir, { ...record, decision: "granted", grantId }, limit);
         return;
       }
-      recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" }, limit);
-      return { block: true, reason: `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
+      recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" }, limit, setup);
+      return { block: true, reason: setup ? `Tavern held ${match.kind}. Wait for the user to decide in this setup thread.`
+        : `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
     };
     if (match.kind === "send" && match.effects.length === 1 && argv && !paused() && ownReview(argv, adapters)) {
       return workReceipt(argv, undefined, timeout).then(allowed => {

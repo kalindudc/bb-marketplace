@@ -26,6 +26,7 @@ const roles = {
   smith: worker,
   warden: { ...worker, tools: 4_500 },
   wanderer: worker,
+  setup: { tools: 1_002 },
 } as const;
 
 export const AGENT_BUDGET = {
@@ -48,6 +49,7 @@ export const AGENT_BUDGET = {
     work: 1_500,
   },
   settingsPointer: 199,
+  setupPointer: 199,
   instructionFiles: {
     "src/agents/keeper.md": keeper.typeInstructions,
     "src/agents/home.md": roles.homeKeeper.homeInstructions,
@@ -63,6 +65,7 @@ export const AGENT_BUDGET = {
     "skills/worker/SKILL.md": worker.startSkill,
     "skills/journal/SKILL.md": keeper.journalSkill,
     "skills/tavern-settings/SKILL.md": 1_500,
+    "skills/tavern-setup/SKILL.md": 3_500,
   },
 } as const;
 

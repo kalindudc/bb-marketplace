@@ -24,7 +24,7 @@ import { observeWorkerTurns, recoverWorkerIdle, sweepLongWorkers } from "./src/s
 import { workerInstructions } from "./src/server/worker-instructions.ts";
 import { createWorkers } from "./src/server/workers.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
-import { createThreadAncestry, refuseFencedKeeper, resolveThreadIdentity } from "./src/server/identity.ts";
+import { createThreadAncestry, refuseFencedKeeper, resolveSetupIdentity, resolveThreadIdentity } from "./src/server/identity.ts";
 import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
 import { createSettingsStore } from "./src/server/settings/store.ts";
@@ -34,7 +34,7 @@ import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
@@ -49,6 +49,10 @@ import { registerSurfacesRpc } from "./src/server/surfaces-rpc.ts";
 import { registerThreadRpc } from "./src/server/thread-surfaces.ts";
 import { observeReceiptTurns } from "./src/server/receipts.ts";
 import { transcriptTag } from "./src/core/thread-rpc.ts";
+import { setupHoldTag } from "./src/core/setup-rpc.ts";
+import { mayNotify } from "./src/core/notifications.ts";
+import { createSetup } from "./src/server/setup.ts";
+import { createSetupHolds } from "./src/server/guard/setup-holds.ts";
 
 const rpc = defineRpcContract({
   status: { input: z.null(), output: z.object({ pluginId: z.string(), ready: z.literal(true) }) },
@@ -66,7 +70,8 @@ export function registerTavern(
   const db = openDatabase(bb.storage);
   const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
   const warn = (message: string) => bb.log.warn(message);
-  function notify(threadId: string, body: string, title = "Tavern needs your approval") {
+  function notify(threadId: string, body: string, title = "Tavern needs your approval", kind: "ask" | "failure" = "ask") {
+    if (!mayNotify(settings.read(), kind, new Date())) return;
     void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
       pluginId: "push-notifications", method: "notifications.send",
       input: { title, body, threadId },
@@ -75,6 +80,12 @@ export function registerTavern(
       if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
     }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
   }
+  const setup = createSetup(bb, db);
+  const setupHolds = createSetupHolds(db, dataDir, {
+    warn, opened: threadId => notify(threadId, "Open the Tavern setup thread to review the held act."),
+    changed: threadId => bb.rpc.experimental_invalidate([setupHoldTag(threadId)]),
+  });
+  registerSetupRpc(bb, setup, setupHolds);
   const pins = ravenPins(bb, db);
   const forges = createForgeService(bb, db);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
@@ -136,7 +147,7 @@ export function registerTavern(
   }
   const replacement = createKeeperReplacement(bb, db, identity, journal, readSettings);
   const home = createHome(bb, db, identity, quests, asks, replacement, ravens, settings.read,
-    threadId => notify(threadId, "Replace it to pick up its notes and waiting work.", "Tavern home Keeper failed"));
+    threadId => notify(threadId, "Replace it to pick up its notes and waiting work.", "Tavern home Keeper failed", "failure"));
   registerRavenRpc(bb, ravens);
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
   const readyForTick = threadReadyForTick(bb);
@@ -148,7 +159,7 @@ export function registerTavern(
       if (!signal.aborted) warn(`Tavern could not poll forges (${(error as Error)?.name ?? "error"})`);
     }
   }, signal) });
-  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller, spend);
+  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller, spend, setup);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal), Date.now, spend);
   registerJournalRpc(bb, journal);
@@ -186,7 +197,7 @@ export function registerTavern(
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
     (questId) => instructions(questId, settings.read().houseRules), workerInstructions(identity, import.meta.url),
     (questId) => readQuest(db, questId)?.state === "open" ? readSlot(db, questId)?.threadId : undefined,
-    (questId) => homeInstructions(questId, settings.read().houseRules));
+    (questId) => homeInstructions(questId, settings.read().houseRules), threadId => resolveSetupIdentity(db, threadId));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
@@ -209,12 +220,15 @@ export function registerTavern(
       bb.log.error(`Tavern dispatch hook failed: ${String(error)}`);
       // Leave unrelated threads alone, but don't let an attempted Tavern start run unguarded.
       let managed = false;
-      try { managed = resolveThreadIdentity(db, context.thread.id) !== undefined; } catch { /* unknown counts as unmanaged */ }
+      try { managed = !!(resolveThreadIdentity(db, context.thread.id) || resolveSetupIdentity(db, context.thread.id)); } catch { /* unknown counts as unmanaged */ }
       if (managed || context.thread.originPluginId === identity.pluginId || context.experimental_submission?.pluginId === identity.pluginId) throw error;
       return { action: "proceed" as const };
     }
   });
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
+    if (setup.bind(context) || resolveSetupIdentity(db, context.thread.id)) {
+      return pause.wait(context) ?? await prepareGuard(context) ?? { action: "proceed" };
+    }
     const handoff = replacement.wait(context);
     if (handoff) return handoff;
     const workerDecision = await workers.bindFirstTurn(context);
@@ -250,6 +264,7 @@ export function registerTavern(
           ["pause", () => pause.sweep(signal)],
           ["keeper handoff", () => replacement.sweep(signal)],
           ["authority", authority.sweep],
+          ["setup holds", setupHolds.sweep],
           ["ask defaults", asks.sweepDefaults],
           ["failures", () => reconcileFailures(signal)],
           ["home health", home.sweepHealth],

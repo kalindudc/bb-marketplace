@@ -4,11 +4,13 @@ import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-
 import { listSettings, sameSetting, SETTINGS_TRUST_KEYS } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
 import { transcriptTag } from "../../core/thread-rpc.ts";
+import { SETUP_TAG } from "../../core/setup-rpc.ts";
 import { SettingsRefusal, type SettingsStore } from "./store.ts";
 import { exportToml, previewToml } from "./toml.ts";
 
 export const settingsChanged = (bb: BbPluginApi, threadId?: string) =>
-  bb.rpc.experimental_invalidate(threadId ? [settingsTag, pendingSettingsTag(), pendingSettingsTag(threadId), transcriptTag(threadId)] : [settingsTag]);
+  bb.rpc.experimental_invalidate([settingsTag, SETUP_TAG,
+    ...(threadId ? [pendingSettingsTag(), pendingSettingsTag(threadId), transcriptTag(threadId)] : [])]);
 
 export function pendingSettings(store: SettingsStore, threadId?: string) {
   const home = homedir();
@@ -42,7 +44,7 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
         if (!confirmed && changes.some(({ key, before, after }) => !sameSetting(before, after) && SETTINGS_TRUST_KEYS.includes(key))) {
           throw new SettingsRefusal("Confirm the trust changes before saving.");
         }
-        return store.write(entries, null, changes, { confirmed });
+        return store.write(entries, null, changes, { draft: { confirmed } });
       });
     },
     "settings.import": ({ toml, expected }, { experimental_caller }) => {
@@ -50,7 +52,7 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
       return asConflict(() => {
         const preview = previewToml(toml, store.read());
         if (preview.unknown.length || preview.invalid.length) throw new SettingsRefusal("Fix the unknown or invalid keys before applying.");
-        return store.write(Object.fromEntries(preview.changed.map(row => [row.key, row.after])), null, expected);
+        return store.write(Object.fromEntries(preview.changed.map(row => [row.key, row.after])), null, expected, { import: true });
       });
     },
     "settings.answer": ({ id, version, answer }, { experimental_caller }) => {

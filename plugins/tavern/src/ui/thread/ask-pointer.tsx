@@ -1,5 +1,6 @@
 import { experimental_useAppPanel, useBbNavigate, useComposer } from "@get-bb/plugin-sdk/app";
 import { age } from "../../core/marks.ts";
+import { SetupHoldCard } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { PANEL_PATH, questPath } from "../page/sidebar.tsx";
 import { Decision, decisionsAt, openDecisions, useThreadDecisions } from "./provenance.tsx";
@@ -19,7 +20,10 @@ export function focusThreadAsk(document: Document, threadId: string, id: string)
 
 export function ThreadDecisionBanner() {
   const { scope } = useComposer();
-  return scope.kind === "thread" ? <DecisionBanner key={scope.threadId} threadId={scope.threadId} /> : null;
+  return scope.kind === "thread" ? <div key={scope.threadId}>
+    <DecisionBanner threadId={scope.threadId} />
+    <SetupHoldCard threadId={scope.threadId} />
+  </div> : null;
 }
 
 export function DecisionBanner({ threadId }: { threadId: string }) {

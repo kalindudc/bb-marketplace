@@ -1,11 +1,12 @@
 import { experimental_copyToClipboard, experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { z } from "zod";
 import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, type SettingChange,
   type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
 import { settingsRpc } from "../core/settings-rpc.ts";
 import { SettingsAsks, SettingsChangeDetails, SettingsDraftReview } from "./ask-card.tsx";
 import { groupedSettings, ModelField, SettingField, usePiCatalog } from "./settings-fields.tsx";
+import { SetupNotice } from "./setup.tsx";
 import "./settings.css";
 
 const showSetting = (value: SettingValue) => JSON.stringify(value);
@@ -35,7 +36,7 @@ function parseDraftValue(change: SettingChange): SettingChange {
 
 const changed = ({ before, after }: SettingChange) => !sameSetting(before, after);
 
-function TomlControls() {
+function TomlControls({ controls }: { controls: Ref<HTMLDetailsElement> }) {
   const exportRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.export" });
   const previewRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.preview" });
   const importRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.import" });
@@ -78,7 +79,7 @@ function TomlControls() {
   }
 
   const valid = !!preview?.changed.length && !preview.unknown.length && !preview.invalid.length;
-  return <details className="tv-setting-card tv-setting-fold">
+  return <details className="tv-setting-card tv-setting-fold" ref={controls}>
     <summary>TOML export and import</summary>
     <div className="tv-setting-fold-body">
       <h3>Export settings</h3>
@@ -88,7 +89,7 @@ function TomlControls() {
         <button type="button" className="btn" onClick={() => run(() => exportFile(false))} disabled={busy}>Download TOML</button>
         <button type="button" className="btn" onClick={() => run(() => exportFile(true))} disabled={busy}>Copy TOML</button>
       </div>
-      <h3>Import settings</h3>
+      <h3 id="tavern-import" tabIndex={-1}>Import settings</h3>
       <p className="m">Review the changes before applying them. Settings not in the file stay as they are.</p>
       <label>Upload TOML <input type="file" accept=".toml,application/toml,text/plain" disabled={busy}
         onChange={e => {
@@ -156,7 +157,19 @@ function HistoryRows() {
   </div>;
 }
 
+function openImport(controls: HTMLDetailsElement | null) {
+  if (!controls) return;
+  controls.open = true;
+  const section = controls.querySelector<HTMLElement>("#tavern-import");
+  section?.focus({ preventScroll: true });
+  section?.scrollIntoView({ block: "nearest" });
+}
+
 export function TavernSettings() {
+  const importControls = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (globalThis.location?.hash === "#tavern-import") openImport(importControls.current);
+  }, []);
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.list", input: {} });
   const [search, setSearch] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
@@ -251,6 +264,7 @@ export function TavernSettings() {
     }
   }
   return <div className="tavern tv-settings">
+    <SetupNotice onImport={() => openImport(importControls.current)} />
     <SettingsAsks />
     <p className="m">Find a setting, make a change, or take your settings with you.</p>
     <div className="tv-setting-tools" role="search" aria-label="Tavern settings">
@@ -269,7 +283,7 @@ export function TavernSettings() {
       {notice && <p role="status">{notice}</p>}
       {query.error && <p role="alert">Could not refresh settings. <button className="btn" onClick={() => void query.refetch()}>Retry</button></p>}
     </div>
-    <TomlControls />
+    <TomlControls controls={importControls} />
     <details className="tv-setting-card tv-setting-fold" onToggle={event => setHistory(event.currentTarget.open)}>
       <summary>Settings history</summary>
       {history && <HistoryRows />}

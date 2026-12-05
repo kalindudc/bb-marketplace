@@ -7,6 +7,7 @@ import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, isSettingKey,
 import { settingsRpc, type pendingSettingsCard } from "../core/settings-rpc.ts";
 import { askRpc } from "../server/rpc.ts";
 import { RUN_ONCE } from "../server/guard/card-reply.ts";
+import { setupRpc } from "../core/setup-rpc.ts";
 import "./ask-card.css";
 
 const stamp = (at: number) => new Date(at).toLocaleString();
@@ -55,6 +56,29 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, o
       {typeof children === "function" ? children(collapse) : children}
     </div>
   </section>;
+}
+
+export function SetupHoldCard({ threadId }: { threadId: string }) {
+  const query = experimental_useRpcQuery({ contract: setupRpc, method: "setup.hold", input: { threadId } });
+  const decision = experimental_useRpcMutation({ contract: setupRpc, method: "setup.answerHold" });
+  const [receipt, setReceipt] = useState<{ approved: boolean }>();
+  const row = query.data;
+  if (!row) return receipt ? <DecisionResult>{receipt.approved ? "Approved once. Ask the agent to retry the exact act." : "You declined."}</DecisionResult> : null;
+  const answer = (approve: boolean) => void decision.mutate({ threadId, id: row.id, approve }).then(setReceipt, () => {});
+  return <DecisionCard key={row.id} id={row.id} title="Review a held setup act" summary="review a held setup act"
+    defaultExpanded={false} byline="Tavern setup" anchorThread={threadId}>
+    <p>The act stays stopped until you decide.</p>
+    <dl className="tv-ask-details">
+      <DetailRow label="Target" align="start">{row.target}</DetailRow>
+      <DetailRow label="Working directory" align="start"><code>{row.cwd}</code></DetailRow>
+    </dl>
+    <pre className="tv-ask-command">{row.command}</pre>
+    <div className="tv-setting-actions">
+      <button className="btn pri" type="button" disabled={decision.isPending} onClick={() => answer(true)}>{RUN_ONCE}</button>
+      <button className="btn" type="button" disabled={decision.isPending} onClick={() => answer(false)}>Decline</button>
+    </div>
+    {decision.error && <p role="alert">{decision.error.message}</p>}
+  </DecisionCard>;
 }
 
 function DecisionResult({ children, error, focus, id, context }: {

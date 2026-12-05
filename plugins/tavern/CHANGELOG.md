@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Start an optional setup interview from the Common room, Settings or terminal. Review your choices as TOML before applying them. New installs use Pi’s model and reasoning defaults; existing installs keep their current choices.
 - A replacement Keeper gets a fresh name. The ledger shows who took over and why, and former Keeper threads keep their names.
 - Set an optional spend cap for a quest. At the cap, wakes, ticks and hires wait while running turns and event recording continue. Raise the cap from the ask card to resume waiting work.
 - Pause all work from the Tavern header, or hold one quest from its page or Quest tab. See which threads BB is still stopping. The command palette can pause, resume, or open the oldest ask.

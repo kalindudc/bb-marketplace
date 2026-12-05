@@ -20,6 +20,37 @@ import type { Ravens } from "./ravens/reader.ts";
 import type { Work } from "./work.ts";
 import type { Wakes } from "./wakes.ts";
 import type { Spend } from "./spend.ts";
+import { setupRpc } from "../core/setup-rpc.ts";
+import type { Setup } from "./setup.ts";
+import type { createSetupHolds } from "./guard/setup-holds.ts";
+
+export function registerSetupRpc(bb: BbPluginApi, setup: Setup, holds: ReturnType<typeof createSetupHolds>) {
+  function setupClientOnly(kind: string) {
+    if (kind !== "client") throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Only you can manage Tavern setup." });
+  }
+  bb.rpc.register(setupRpc, {
+    "setup.status": (_input, { experimental_caller }) => {
+      setupClientOnly(experimental_caller.kind);
+      return setup.status();
+    },
+    "setup.start": (_input, { experimental_caller }) => {
+      setupClientOnly(experimental_caller.kind);
+      return setup.start();
+    },
+    "setup.notNow": (_input, { experimental_caller }) => {
+      setupClientOnly(experimental_caller.kind);
+      return setup.notNow();
+    },
+    "setup.hold": ({ threadId }, { experimental_caller }) => {
+      setupClientOnly(experimental_caller.kind);
+      return holds.card(threadId);
+    },
+    "setup.answerHold": ({ threadId, id, approve }, { experimental_caller }) => {
+      setupClientOnly(experimental_caller.kind);
+      return holds.answer(threadId, id, approve);
+    },
+  });
+}
 import type { createStandingAccess, liveStanding } from "./live-standing.ts";
 
 const standingRpc = defineRpcContract({

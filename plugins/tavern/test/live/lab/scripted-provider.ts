@@ -23,6 +23,22 @@ const bash = (command) => ({ name: "bash", arguments: { command } });
 const readText = ({ content } = {}) => typeof content === "string" ? content
   : content?.filter((part) => part.type === "text").map((part) => part.text).join("\n") ?? "";
 
+function setupAction(messages) {
+  if (!process.env.FIXTURE_SETUP) return;
+  const user = messages.findLastIndex(({ role }) => role === "user");
+  const input = readText(messages[user]);
+  const last = messages.at(-1);
+  const file = '"$BB_THREAD_STORAGE"/tavern-setup/tavern.toml';
+  const preview = `bb tavern settings import --file ${file}`;
+  const state = messages.slice(0, user).some(row => readText(row).includes("Fixture reviewed the preview."));
+  if (input.includes("Set up Tavern for me for the first time") && last.role === "user") return bash("bb tavern setup discover");
+  if (input.includes("Set up Tavern for me for the first time") && last.toolName === "bash" &&
+      readText(last).includes('"forges"')) {
+    return bash(`mkdir -p "$BB_THREAD_STORAGE/tavern-setup" && cat "$FIXTURE_SETUP" > ${file} && ${preview}`);
+  }
+  if (state && input.trim().toLowerCase() === "yes" && last.role === "user") return bash(preview + " --apply");
+}
+
 function authorityAction(messages) {
   const user = messages.findLastIndex(({ role }) => role === "user");
   if (!readText(messages[user]).split("\n").some((line) => line.trim() === request)) return;
@@ -223,7 +239,7 @@ export default function (pi) {
       const action = raven ? { name: "lab_raven", arguments: JSON.parse(raven.slice("fixture-raven ".length)) }
         : ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : deployAction(messages) ?? forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
+        : fixture ? calls[fixture] : setupAction(messages) ?? deployAction(messages) ?? forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });
@@ -242,6 +258,8 @@ export default function (pi) {
       } else {
         const lines = text.split("\n").map((line) => line.trim());
         let reply = fixtureReply(messages) ?? "Fixture turn complete.";
+        if (process.env.FIXTURE_SETUP && last?.role === "toolResult" && /"applied": false/.test(readText(last)) &&
+            !/"confirmation":/.test(readText(last))) reply = "Fixture reviewed the preview. Reply yes to apply.";
         if (lines.includes("fixture-show-draft")) reply = "Here is the proposed comment for PR 123:\n\nThe tests pass on the new head.";
         if (lines.includes("fixture-journal-tools")) {
           const tools = pi.getActiveTools().filter((name) => name.startsWith("lab_")).sort();

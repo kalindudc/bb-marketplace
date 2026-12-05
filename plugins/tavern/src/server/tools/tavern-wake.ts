@@ -4,7 +4,7 @@ import type { Wakes } from "../wakes.ts";
 import type { createToolRegistry } from "./registry.ts";
 
 export function registerWakeTool(registry: ReturnType<typeof createToolRegistry>, wakes?: Wakes) {
-  registry.register("wake", Object.keys(AGENT_BUDGET.roles) as AgentRole[], {
+  registry.register("wake", (Object.keys(AGENT_BUDGET.roles) as AgentRole[]).filter(role => role !== "setup"), {
     description: "Schedule (ISO times), list or cancel your own wakes.",
     parameters: z.strictObject({
       action: z.enum(["schedule", "list", "cancel"]), at: z.string().optional(), inMinutes: z.number().optional(),

@@ -2,7 +2,7 @@
 
 Open **Settings → Installed plugins → Tavern** in BB. Search by label, help, key or section; turn on **Changed from default** to see only overrides. Edits and resets stay in a draft. Use **Save changes** to apply the whole draft or **Discard** to clear it. BB warns before closing or reloading a page with a draft; when you switch away within BB, the draft stays in the same browser session. **Settings history** records one entry per form save, with the author, time and before and after values.
 
-Use BB's Pi picker to set a model and reasoning together for each role. **Use Pi default** clears both values. **Reset to Tavern default** restores a worker's Tavern preset where one exists. The same two keys still appear in the CLI and TOML.
+Use BB's Pi picker to set a model and reasoning together for each role. **Use Pi default** clears both values. Fresh installs use Pi’s defaults for each role. Upgrades keep previous nonblank defaults as explicit overrides when you hadn’t chosen a different value. The same two keys still appear in the CLI and TOML.
 
 ```sh
 bb tavern settings list --json
@@ -19,6 +19,8 @@ Export prints stable TOML to stdout unless you pass `--file`. It includes only o
 Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown and invalid entries. Unknown or invalid entries stop the entire import; remove or correct them, preview again, then pass `--apply`. Missing keys are not reset. **TOML export and import** in the Settings tab gives the same workflow with download, copy, paste or file upload.
 
 Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read or reply command, [forge profiles or send rules](forges.md), or [placement rules](placement.md), nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. Saving your own draft with a trust setting opens the same review card before the draft is applied.
+
+Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.
 
 Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.
 

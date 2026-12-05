@@ -6,7 +6,7 @@ import { writePauseMarker } from "../../guard/grants-file.ts";
 import type { Database } from "../../store/db.ts";
 import { deliveryHeld, readGlobalPause, readQuestHold, setGlobalPause, setQuestHold } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
-import { resolveThreadIdentity } from "../identity.ts";
+import { resolveSetupIdentity, resolveThreadIdentity } from "../identity.ts";
 import { SWEEP_MS } from "../outbox.ts";
 
 export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: string, timeoutMs: () => number, changed?: () => void) {
@@ -30,9 +30,10 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
     questId?: QuestId, mode: "observe" | "stop" | "release" = "observe", signal?: AbortSignal,
     limit?: { elapsed: () => boolean; deadline: Promise<never> }, openOnly = false,
   ) {
-    const managed = db.prepare<[QuestId | null, QuestId | null, number], { threadId: ThreadId; questId: QuestId }>(`
+    const managed = db.prepare<[QuestId | null, QuestId | null, number], { threadId: ThreadId; questId: QuestId | null }>(`
       WITH managed AS (
         SELECT thread_id, quest_id FROM slot_holders
+        UNION SELECT thread_id, NULL FROM setup_threads
         UNION SELECT thread_id, quest_id FROM workers
         UNION SELECT d.thread_id, d.quest_id FROM guard_descendants d
           WHERE NOT EXISTS (SELECT 1 FROM slot_holders h WHERE h.thread_id = d.thread_id)
@@ -40,7 +41,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
       )
       SELECT thread_id AS threadId, quest_id AS questId FROM managed
       WHERE (? IS NULL OR quest_id = ?)
-      AND NOT (? AND quest_id IN (SELECT quest_id FROM quests WHERE state = 'closed'))
+      AND NOT (? AND quest_id IS NOT NULL AND quest_id IN (SELECT quest_id FROM quests WHERE state = 'closed'))
       AND (
         EXISTS (SELECT 1 FROM settings WHERE key = 'outbox.paused')
         OR quest_id IN (SELECT quest_id FROM quest_holds)
@@ -51,7 +52,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
     const held: ThreadId[] = [];
     for (const { threadId, questId: ownedBy } of managed) {
       if (signal?.aborted) break;
-      if (mode === "release" && (questId ? readGlobalPause(db) : readQuestHold(db, ownedBy))) continue;
+      if (mode === "release" && (questId ? readGlobalPause(db) : ownedBy && readQuestHold(db, ownedBy))) continue;
       try {
         if (limit?.elapsed()) {
           held.push(threadId);
@@ -61,7 +62,7 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
         const lookup = bb.sdk.threads.get({ threadId });
         const thread = await (limit ? Promise.race([lookup, limit.deadline]) : lookup);
         if (signal?.aborted) break;
-        if (!deliveryHeld(db, ownedBy) || thread.archivedAt !== null || thread.deletedAt !== null) continue;
+        if (!(ownedBy ? deliveryHeld(db, ownedBy) : readGlobalPause(db)) || thread.archivedAt !== null || thread.deletedAt !== null) continue;
         held.push(threadId);
         const display = thread.runtime.displayStatus;
         const running = thread.status === "active" || display === "starting" || display === "stopping";
@@ -154,9 +155,9 @@ export function createPauseControl(bb: BbPluginApi, db: Database, dataDir: strin
 
   function wait(context: MessageDispatchHookContext): MessageDispatchHookDecision | undefined {
     const owner = resolveThreadIdentity(db, context.thread.id);
-    if (!owner) return;
+    if (!owner && !resolveSetupIdentity(db, context.thread.id)) return;
     if (readGlobalPause(db)) return { action: "wait", reason: "Pause all is on. Your message will wait until Tavern resumes." };
-    if (readQuestHold(db, owner.questId)) return { action: "wait", reason: "This quest is paused. Your message will wait until the quest resumes." };
+    if (owner && readQuestHold(db, owner.questId)) return { action: "wait", reason: "This quest is paused. Your message will wait until the quest resumes." };
   }
 
   async function typedResume(context: MessageDispatchHookContext) {

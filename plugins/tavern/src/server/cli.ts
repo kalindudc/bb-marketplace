@@ -22,10 +22,13 @@ import type { ForgeService } from "./forges/state.ts";
 import type { ForgePoller } from "./forges/poller.ts";
 import type { Wakes } from "./wakes.ts";
 import type { Ravens } from "./ravens/reader.ts";
+import { setupCommands, type Setup } from "./setup.ts";
+import { setupHint, setupOffered } from "../core/setup-rpc.ts";
+import { firstStartSetupHint } from "../store/setup.ts";
 
 export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
   quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home,
-  ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller, spend: Spend) {
+  ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller, spend: Spend, setup: Setup) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -63,7 +66,9 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
         `${quest.kind === "home" && keeperFailed ? "home Keeper failed" : state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId} · ${spend.line}`);
       const hold = await pause.status(quest as QuestId | undefined, "observe", true);
       if (hold.global || hold.quest) lines.unshift(hold.label, hold.detail, ...hold.stopping);
-      return { exitCode: 0, stdout: lines.join("\n") || "No Tavern quests yet." };
+      if (!lines.length) lines.push("No Tavern quests yet.");
+      if (setupOffered(setup.status().state)) lines.push(setupHint);
+      return { exitCode: 0, stdout: lines.join("\n") };
     },
   });
   bb.cli.register(defineCli({
@@ -71,6 +76,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
     summary: "Manage Tavern quests, work and settings",
     commands: {
       ...settingsCommands(bb, settings),
+      ...setupCommands(bb, setup, settings.read),
       ...forges.commandsFor(settings.read),
       "forges status": cliCommand({
         summary: "Show background forge reads, retry times and hourly call counts",
@@ -202,7 +208,8 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
             goal, name: name.data, autoClose: autoClose.optional().parse(options["auto-close"]), threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
           });
           return { exitCode: 0, stdout: options.json ? JSON.stringify({ quest, keeper })
-            : `Started ${quest.name} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.` };
+            : [`Started ${quest.name} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.`,
+              ...(firstStartSetupHint(db) ? [setupHint] : [])].join("\n") };
         },
       }),
       "auto-close": cliCommand({

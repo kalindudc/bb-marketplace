@@ -482,4 +482,37 @@ export const MIGRATIONS = [
   `ALTER TABLE slot_holders ADD COLUMN name TEXT NOT NULL DEFAULT '';
   UPDATE slot_holders SET name = (SELECT name FROM slots WHERE slots.quest_id = slot_holders.quest_id);
   ALTER TABLE slots DROP COLUMN name;`,
+  `CREATE TABLE setup_threads (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    started_at INTEGER NOT NULL
+  );
+  CREATE TABLE setup (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    state TEXT NOT NULL CHECK (state IN ('not-started', 'in-progress', 'done', 'not-now')),
+    thread_id TEXT REFERENCES setup_threads(thread_id),
+    at INTEGER,
+    method TEXT CHECK (method IN ('settings', 'confirmation', 'import')),
+    start_hint_shown INTEGER NOT NULL DEFAULT 0,
+    CHECK (state <> 'in-progress' OR thread_id IS NOT NULL),
+    CHECK ((state = 'done') = (method IS NOT NULL))
+  );
+  INSERT INTO setup (id, state) VALUES (1, 'not-started');
+  CREATE TABLE setup_holds (
+    id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT NOT NULL REFERENCES setup_threads(thread_id),
+    digest TEXT NOT NULL,
+    exact_act TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'approved', 'declined')),
+    expires_at INTEGER
+  );
+  CREATE INDEX setup_holds_thread ON setup_holds (thread_id, state);
+  INSERT OR IGNORE INTO settings_values (key, value)
+    SELECT key, json_quote(value) FROM (
+      SELECT 'rangerModel' AS key, 'anthropic/claude-sonnet-5-5' AS value
+      UNION ALL SELECT 'rangerReasoning', 'high'
+      UNION ALL SELECT 'smithModel', 'openai/gpt-6.1-sol'
+      UNION ALL SELECT 'smithReasoning', 'xhigh'
+      UNION ALL SELECT 'wardenModel', 'anthropic/claude-sonnet-5-5'
+      UNION ALL SELECT 'wardenReasoning', 'high'
+    ) WHERE EXISTS (SELECT 1 FROM settings_migrated);`,
 ] as const;

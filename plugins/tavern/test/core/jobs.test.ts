@@ -3,9 +3,9 @@ import { JOBS, modelFamily } from "../../src/core/jobs.ts";
 
 it("defines exactly four worker jobs, with their default checkout and model", () => {
   expect(Object.entries(JOBS).map(([job, spec]) => [job, spec.environment, spec.model, spec.reasoning])).toEqual([
-    ["ranger", "reuse", "anthropic/claude-sonnet-5-5", "high"],
-    ["smith", "worktree", "openai/gpt-6.1-sol", "xhigh"],
-    ["warden", "worktree", "anthropic/claude-sonnet-5-5", "high"],
+    ["ranger", "reuse", "", ""],
+    ["smith", "worktree", "", ""],
+    ["warden", "worktree", "", ""],
     ["wanderer", "reuse", "", ""],
   ]);
 });

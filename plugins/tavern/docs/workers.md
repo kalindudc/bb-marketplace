@@ -6,9 +6,9 @@ All worker jobs share a name pool. Unless the Keeper supplies a name, Tavern pic
 
 | Job | Work | Default checkout | Default model and reasoning |
 | --- | --- | --- | --- |
-| Ranger | Investigate without changing files | Reuse the Keeper's environment | Claude Sonnet 5.5, high |
-| Smith | Make, test and commit changes | New local worktree | GPT-6.1 Sol, extra high |
-| Warden | Verify another maker's work | New local worktree | Claude Sonnet 5.5, high |
+| Ranger | Investigate without changing files | Reuse the Keeper's environment | Pi default |
+| Smith | Make, test and commit changes | New local worktree | Pi default |
+| Warden | Verify another maker's work | New local worktree | Pi default |
 | Wanderer | Watch for changes that matter | Reuse the Keeper's environment | Pi default |
 
 The Keeper can name an existing local environment in the quest project, or override the model at hire time. A Warden needs a checkout separate from the maker’s. If Tavern cannot bind a hire, it stops the unbound worker; your own messages can still start an ordinary turn in that thread. [Placement rules](placement.md) can choose a BB provider instead. The Pi guard applies only on BB's main host; a placed worker on another machine follows that machine's policy. The job text guides ordinary work; it does not add another command guard. Settings has a model and reasoning for each job and a worker cap per quest, initially 20.

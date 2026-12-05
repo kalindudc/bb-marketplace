@@ -3,13 +3,14 @@ import type { AgentRole } from "../agents/budget.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
-import type { ThreadIdentity } from "./identity.ts";
+import type { resolveSetupIdentity, ThreadIdentity } from "./identity.ts";
 import type { createToolRegistry } from "./tools/registry.ts";
 
 export const keeperSkill = "keeper";
 export const journalSkill = "journal";
 export const workerSkill = "worker";
 export const settingsSkill = "tavern-settings";
+export const setupPointer = "Read the tavern-setup skill and follow its preview and approval steps before changing Tavern settings.";
 export const settingsPointer = "Read the tavern-settings skill to look up, change or export Tavern settings.";
 
 function roleFor(identity: ThreadIdentity | undefined): AgentRole | undefined {
@@ -25,6 +26,7 @@ export function registerAgentConfiguration(
   worker?: (job: WorkerJob) => string,
   replacement?: (questId: QuestId) => ThreadId | undefined,
   home?: (questId: QuestId) => string,
+  setup?: (threadId: ThreadId) => ReturnType<typeof resolveSetupIdentity>,
 ) {
   const { journalTool } = identity;
   const fallback = {
@@ -33,6 +35,10 @@ export function registerAgentConfiguration(
   };
   bb.agents.configure(({ thread }) => {
     try {
+      if (setup?.(thread.id)?.job === "setup") {
+        return { ...fallback, skills: ["tavern-setup", ...fallback.skills],
+          tools: registry.forRole("setup").map(tool => tool.name), instructions: setupPointer + "\n" + fallback.instructions };
+      }
       const owner = lookup(thread.id);
       if (owner?.job === "keeper" && owner.state === "fenced") {
         const current = replacement?.(owner.questId);

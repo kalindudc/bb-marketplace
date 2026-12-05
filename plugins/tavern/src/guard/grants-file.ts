@@ -117,7 +117,7 @@ export function claimGrant(dir: string, threadId: string, digest: string): strin
   }
 }
 
-export function recordGuardCall(dir: string, record: GuardRecord, byteLimit = guardLimits.callReceiptBytes): void {
+export function recordGuardCall(dir: string, record: GuardRecord, byteLimit = guardLimits.callReceiptBytes, setup = false): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const value = JSON.stringify(record);
   const log = join(dir, "calls.jsonl");
@@ -128,17 +128,21 @@ export function recordGuardCall(dir: string, record: GuardRecord, byteLimit = gu
     if (!absent(error)) throw error;
   }
   appendFileSync(log, value + "\n", { mode: 0o600 });
-  if (record.decision === "held" && record.match.kind === "production" && record.recordId) {
-    const queue = join(dirname(dir), "production-holds");
+  if (record.decision === "held" && (setup || record.match.kind === "production") && record.recordId) {
+    const queue = join(dirname(dir), setup ? "setup-holds" : "production-holds");
     mkdirSync(queue, { recursive: true, mode: 0o700 });
     atomicWrite(join(queue, `${record.recordId}.json`), value);
   }
 }
 
-export function drainProductionHolds(
-  dataDir: string, record: (entry: GuardRecord) => void, warn: (message: string) => void,
-): void {
-  const queue = join(dataDir, "guard", "production-holds");
+type ConsumeHold = (entry: GuardRecord) => void;
+export const drainProductionHolds = (dir: string, record: ConsumeHold, warn: (message: string) => void) =>
+  drainHolds(dir, "production", record, warn);
+export const drainSetupHolds = (dir: string, record: ConsumeHold, warn: (message: string) => void) =>
+  drainHolds(dir, "setup", record, warn);
+
+function drainHolds(dataDir: string, kind: "production" | "setup", record: ConsumeHold, warn: (message: string) => void): void {
+  const queue = join(dataDir, "guard", `${kind}-holds`);
   let files: string[];
   try { files = readdirSync(queue); } catch (error) { if (absent(error)) return; throw error; }
   for (const file of files.filter((name) => idPattern.test(name))) {
@@ -148,19 +152,19 @@ export function drainProductionHolds(
       try {
         entry = JSON.parse(readFileSync(path, "utf8"));
         if (entry?.recordId !== file.slice(0, -5) || typeof entry.threadId !== "string"
-            || entry.decision !== "held" || entry.match?.kind !== "production" || !digestPattern.test(entry.match.act?.digest)) {
-          throw new SyntaxError("Invalid production receipt");
+            || entry.decision !== "held" || (kind === "production" && entry.match?.kind !== "production") || !digestPattern.test(entry.match?.act?.digest)) {
+          throw new SyntaxError(`Invalid ${kind} receipt`);
         }
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error;
         renameSync(path, `${path}.invalid`);
-        warn(`Tavern quarantined an invalid production receipt: ${file}`);
+        warn(`Tavern quarantined an invalid ${kind} receipt: ${file}`);
         continue;
       }
       record(entry);
       rmSync(path);
     } catch (error) {
-      if (!absent(error)) warn(`Tavern could not process production receipt ${file} (${(error as Error)?.name ?? "error"})`);
+      if (!absent(error)) warn(`Tavern could not process ${kind} receipt ${file} (${(error as Error)?.name ?? "error"})`);
     }
   }
 }

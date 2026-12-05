@@ -6,6 +6,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, sameSetting, settingChange, settingKeys,
   type SettingChange, type SettingValue, type Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
+import { completeSetup, isSetupThread } from "../../store/setup.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import type { historyRow } from "../../core/settings-rpc.ts";
 import { z } from "zod";
@@ -98,7 +99,9 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   const prepare = (changes: readonly SettingChange[]) => programs?.prepare(changes, nextValues(changes));
 
   async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[],
-    draft?: { confirmed: boolean }) {
+    options?: { draft?: { confirmed: boolean }; import?: boolean }) {
+    const draft = options?.draft;
+    const importedByUser = options?.import && threadId === null;
     for (const key of Object.keys(entries)) if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
     const changes = settingKeys.flatMap(key => {
       if (!Object.hasOwn(entries, key)) return [];
@@ -112,7 +115,10 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       !expectedChanges.some(was => was.key === next.key && sameSetting(was.before, next.before) && sameSetting(was.after, next.after)))))) {
       throw new SettingsRefusal("Settings changed since the preview. Review them again before saving.");
     }
-    if (!changes.length) return { changed: changes, confirmation: null };
+    if (!changes.length) {
+      if (importedByUser && completeSetup(db, "import", now())) changed();
+      return { changed: changes, confirmation: null };
+    }
     if (threadId && changes.some(({ key }) => key === "spendCapPerQuestUsd")) {
       throw new SettingsRefusal("Only you can change the spend cap. Run this outside an agent thread.");
     }
@@ -131,6 +137,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       pin?.();
       apply(changes, threadId, draft?.confirmed ?? false, false, !!draft);
       applied?.(changes, nextValues(changes));
+      if (importedByUser) completeSetup(db, "import", now());
+      else if (threadId && isSetupThread(db, threadId)) completeSetup(db, "settings", now());
     }).immediate();
     updateValues(changes);
     changed();
@@ -152,6 +160,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
           pin?.();
           apply(changes, pending.threadId, true);
           applied?.(changes, nextValues(changes));
+          if (isSetupThread(db, pending.threadId)) completeSetup(db, "confirmation", now());
         }
         removePending.run(id);
         if (pending.messageId) recordReceipt(db, { key: `settings:${id}`, threadId: pending.threadId, messageId: pending.messageId, at: now(),

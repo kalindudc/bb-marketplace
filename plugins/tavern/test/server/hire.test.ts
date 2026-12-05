@@ -81,7 +81,9 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     const kickoff = vi.fn(async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       expect(input).toMatchObject({ parentThreadId: keeper.id, parentNotifications: "off",
         environment: { type: "host", hostId: "host_test", workspace: { type: "managed-worktree" } },
-        model: "openai/gpt-6.1-sol", reasoningLevel: "xhigh", prompt: "Make it" });
+        prompt: "Make it" });
+      expect(input).not.toHaveProperty("model");
+      expect(input).not.toHaveProperty("reasoningLevel");
       expect(await dispatch(input.pluginSubmission!.data)).not.toMatchObject({ action: "reject", message: expect.stringContaining("bind") });
       expect(resolveThreadIdentity(db, worker.id)).toMatchObject({ job: "smith" });
       return worker;

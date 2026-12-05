@@ -11,6 +11,8 @@ import { placementRulesSchema } from "./placement.ts";
 import { usd } from "./spend.ts";
 import { DEFAULT_BLOCKED_MINUTES } from "./standing.ts";
 
+import { quietHours } from "./notifications.ts";
+
 export const SETTINGS_SECTIONS = {
   approvals: "Approvals",
   quests: "Quests and Keepers",
@@ -24,6 +26,7 @@ export const SETTINGS_SECTIONS = {
   forges: "Forges",
   wakes: "Wakes and ticks",
   events: "Events",
+  notifications: "Notifications",
 } as const;
 
 export type SettingSection = keyof typeof SETTINGS_SECTIONS;
@@ -59,6 +62,9 @@ const workerModels = Object.fromEntries(WORKER_JOBS.flatMap((job) => {
 })) as Record<ModelKey, ReturnType<typeof text>>;
 
 const defaultJobChoices = [{ value: "none", label: "None" }, { value: "keeper", label: "Keeper" }] as const;
+
+const notifyChoices = [{ value: "asks-and-failures", label: "Asks and failures" }, { value: "asks", label: "Asks only" },
+  { value: "none", label: "None" }] as const;
 
 export const SETTINGS_CATALOG = {
   alwaysAsk: text("approvals", "Always ask me", "Comma-separated kinds: send, production, merge, credential. Production and shared-state writes always need your card.",
@@ -110,6 +116,9 @@ export const SETTINGS_CATALOG = {
   ravenDedupeHours: number("ravens", "Remember source items (hours)", "How long to remember accepted reader item IDs.", 24),
   ravenReplyChars: number("ravens", "Reply characters", "Maximum plain-text size supported by the reply adapter.", 4000),
   ...workerModels,
+  notifyOn: text("notifications", "Notify on", "Which Tavern events can send a BB notification.", "asks-and-failures",
+    z.enum(notifyChoices.map(choice => choice.value)), { choices: notifyChoices }),
+  quietHours: text("notifications", "Quiet hours", "Suppress notifications during HH:MM-HH:MM on the BB server clock. Blank means off. Cards remain available.", "", quietHours),
   trackUnblockWakes: field("quests", "Track unblock wakes", "Wake the Keeper when all dependencies of a waiting work item are met.", true, z.boolean()),
   workBatchSize: number("quests", "Work planning batch size", "Maximum number of work items to plan in one call.", 50),
   workersPerQuest: number("workers", "Workers per quest", "How many workers a quest can have before the Keeper must release one.", 20),
