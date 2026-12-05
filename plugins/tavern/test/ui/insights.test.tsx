@@ -77,3 +77,13 @@ it("summarizes a single active attention week, not the empty weeks around it", (
   const html = renderToStaticMarkup(<AttentionChart weeks={weeks} />);
   expect(html).toMatch(/<p[^>]*>Week of [^<]*: 1 opened, 2 answered<\/p>/);
 });
+
+it("keeps durations compact and the same in KPIs and ideas", async () => {
+  const { compactDuration } = await import("../../src/core/insights.ts");
+  expect(compactDuration(144 * 60_000)).toBe("2 h 24 min");
+  expect(compactDuration(45 * 60_000)).toBe("45 min");
+  expect(compactDuration(2 * 60 * 60_000)).toBe("2 h");
+  expect(compactDuration((3 * 1440 + 4 * 60) * 60_000)).toBe("3 d 4 h");
+  expect(compactDuration(30_000)).toBe("Under a minute");
+  expect(compactDuration(null)).toBe("Not recorded");
+});

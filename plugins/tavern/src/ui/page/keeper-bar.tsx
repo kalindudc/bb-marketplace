@@ -15,8 +15,8 @@ export function Liveness({ liveness, detail }: { liveness: SurfaceStanding["live
   </span>;
 }
 
-export function KeeperIdentity({ standing: { keeper, quest, label, liveness }, unavailable, className }: {
-  standing: Pick<SurfaceStanding, "keeper" | "quest" | "label" | "liveness">; unavailable: boolean; className?: string;
+export function KeeperIdentity({ standing: { keeper, quest, label, liveness }, unavailable, className, liveness: showLiveness = true }: {
+  standing: Pick<SurfaceStanding, "keeper" | "quest" | "label" | "liveness">; unavailable: boolean; className?: string; liveness?: boolean;
 }) {
   const navigate = useBbNavigate();
   return <span className={`tv-keeper-identity ${className ?? ""}`}>
@@ -28,7 +28,7 @@ export function KeeperIdentity({ standing: { keeper, quest, label, liveness }, u
         event.preventDefault();
         navigate.toThread(keeper.threadId);
       }}>{keeper.name}</a>}
-    <Liveness liveness={liveness} />
+    {showLiveness && <Liveness liveness={liveness} />}
   </span>;
 }
 

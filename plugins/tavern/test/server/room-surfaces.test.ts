@@ -113,7 +113,7 @@ it("caps recent intake by the saved setting, pages earlier items without overlap
   const total = LEDGER_PAGE_SIZE + 7;
   const ravens = Array.from({ length: total }, (_, i) => insertRaven(db, "fixture", undefined, `Goal ${i}`, facts, i + 1)).reverse();
   expect(await call("settings.list", {})).toEqual(expect.arrayContaining([
-    expect.objectContaining({ key: "intakeItemsShown", section: "ravens", label: "Intake items shown", value: 5 }),
+    expect.objectContaining({ key: "intakeItemsShown", section: "ravens", label: "Recent items shown", value: 5 }),
   ]));
   expect(await call("home.view", {})).toMatchObject({ intakeCount: total, intake: ravens.slice(0, 5).map(({ id }) => ({ id })) });
   await expect(call("settings.write", { key: "intakeItemsShown", value: 0, before: 5 })).rejects.toThrow();

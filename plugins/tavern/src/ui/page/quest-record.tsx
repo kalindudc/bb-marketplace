@@ -67,13 +67,13 @@ export function QuestOutcome({ view, showCriteria = true, live = false, surface 
     if ((before === "open" || before === "latest") && state === "closed") motion.cue(surface, root.current, "close", quest.questId);
   });
   if (outcome && outcome.kind !== "latest") return <section ref={root} className="tv-surface-section tv-quest-record" aria-label="Quest outcome" data-motion-close-fold>
-    <header className="tv-record-meta"><h2>{outcome.kind === "dropped" ? "Dropped" : "Closed"}</h2>
+    <header className="tv-record-meta"><h2>{outcome.kind === "dropped" ? "Dropped" : quest.kind === "outpost" ? "Retired" : "Closed"}</h2>
       <span className="m">{outcome.at !== null && <Time at={outcome.at} />}
         {outcome.at !== null && outcome.decidedBy && " · "}{outcome.decidedBy}</span>
     </header>
     <p data-content>{outcome.summary ?? "No close summary was recorded."}</p>
     {outcome.notDone && <p data-content><strong>Not done:</strong> {outcome.notDone}</p>}
-    {showCriteria && <div className="tv-done-when"><strong>Done when</strong><DoneWhen {...view} /></div>}
+    {showCriteria && (outcome.criteria.length > 0 || view.plan.doneWhen.length > 0) && <div className="tv-done-when"><strong>Done when</strong><DoneWhen {...view} /></div>}
     {outcome.note && <Fold title="Read close note"><NoteBody note={{ questId: quest.questId, owner: KEEPER_NOTE_OWNER, key: "close" }} plain /></Fold>}
   </section>;
   if (!outcome && (quest.kind !== "quest" || !showCriteria)) return null;

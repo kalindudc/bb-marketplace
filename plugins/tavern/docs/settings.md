@@ -4,7 +4,7 @@ Open **Settings** in Tavern's sidebar, or go to **Settings → Installed plugins
 
 Use BB's Pi picker to set a model and reasoning together for each role. **Use Pi default** clears both values. Fresh installs use Pi’s defaults for each role. Upgrades keep previous nonblank defaults as explicit overrides when you hadn’t chosen a different value. The same two keys still appear in the CLI and TOML.
 
-Under **Ravens**, **Intake items shown** sets how many recent items appear above the **Earlier** fold on the Home Keeper page. The default is five. Use `intakeItemsShown` on the CLI or in the `[ravens]` TOML table.
+Under **Ravens**, **Recent items shown** sets how many recent items appear above the **Earlier** fold on the Home Keeper page, and how many recent ended quests the sidebar's **Ended** fold lists before **All ended quests**. The default is five. Use `intakeItemsShown` on the CLI or in the `[ravens]` TOML table.
 
 ```sh
 bb tavern settings list            # Names and sections

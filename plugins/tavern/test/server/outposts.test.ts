@@ -35,6 +35,11 @@ it("shows an inactive outpost as Idle and only retires from a client", async () 
     expect(db.prepare("SELECT state FROM workers WHERE thread_id = 'thr_worker'").pluck().get()).toBe("released");
     expect(db.prepare("SELECT state FROM wakes").pluck().get()).toBe("cancelled");
     expect(resolveThreadIdentity(db, "thr_outpost")?.state).toBe("fenced");
+    // People read a retired outpost as Retired, counted apart from completed and dropped; the agent contract keeps Done.
+    const { standings } = await harness.behavior.callRpc("needs.list", {}, { experimental_caller: { kind: "client" } }) as { standings: { quest: { questId: string }; state: string }[] };
+    expect(standings.find(row => row.quest.questId === questId)?.state).toBe("Retired");
+    expect(await harness.behavior.callRpc("quest.status", { questId })).toMatchObject([{ state: "Done" }]);
+    expect((await harness.behavior.runCli(["status"])).stdout).toMatch(/^Retired · Outpost: Watch/m);
   } finally {
     await harness.lifecycle.dispose();
   }

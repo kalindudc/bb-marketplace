@@ -27,7 +27,7 @@ const standing = z.object({
     outpostId: questId.nullable(), state: z.enum(["open", "closed"]),
   }),
   keeper: z.object({ questId, threadId, name: z.string(), revision: z.number() }),
-  label: z.string().optional(), state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
+  label: z.string().optional(), twin: z.number().int().optional(), state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
   keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
   lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(),
   keeperUpdatedAt: z.number().nullable(),
@@ -38,7 +38,7 @@ const rowIdentity = z.object({
   former: z.boolean(), formerName: z.string().optional(), descendant: z.boolean(), standing,
 });
 const needs = z.object({
-  count: z.number(), paused: z.boolean(), standings: z.array(standing), blocked: z.array(standing),
+  count: z.number(), paused: z.boolean(), working: z.number().int().nonnegative().optional(), standings: z.array(standing), blocked: z.array(standing),
   queue: z.array(z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("ask"), item: askView }),
     z.object({ kind: z.literal("settings"), item: pendingSettingsCard }),

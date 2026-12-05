@@ -1,5 +1,5 @@
 import { JOBS } from "./jobs.ts";
-import type { Standing } from "./standing.ts";
+import { isEnded, type Standing } from "./standing.ts";
 
 export const CLASS_ICON = {
   "home-keeper": { icon: "home-keeper", label: "Home Keeper", color: "blue" },
@@ -70,6 +70,7 @@ export const STATE_MARK = {
   "On track": { glyph: "●", color: "success" },
   Done: { glyph: "✓", color: "success" },
   Dropped: { glyph: "×", color: "muted-foreground" },
+  Retired: { glyph: "⚑", color: "muted-foreground" },
   Idle: { glyph: "○", color: "muted-foreground" },
   "Keeper archived": { glyph: "□", color: "muted-foreground" },
 } as const satisfies Record<Standing["state"], { glyph: string; color: string }>;
@@ -86,7 +87,7 @@ export function standingLabel(standing: Pick<Standing, "state" | "paused" | "ope
   const { state, paused, openAsks } = standing;
   return [
     state,
-    paused && state !== "Paused" && state !== "Done" && state !== "Dropped" ? "paused" : "",
+    paused && state !== "Paused" && !isEnded(state) ? "paused" : "",
     openAsks > 0 ? `${openAsks} ${openAsks === 1 ? "ask" : "asks"}` : "",
     oldest !== null ? `oldest ${age(oldest, now)}` : "",
   ].filter(Boolean).join(", ");

@@ -31,7 +31,9 @@ it("puts close facts and done-when results first, with honest empty wording", ()
   expect(text).toMatch(/Closed.*You in Tavern.*The draft is ready.*Not done.*Appendix outstanding.*Draft reviewed.*Met/);
   const empty = visibleText(<QuestOutcome view={view({ kind: "dropped", summary: "Superseded.", at: null,
     decidedBy: null, notDone: null, note: false, criteria: [] })} />);
-  expect(empty).toMatch(/Dropped.*Superseded.*No done-when criteria/);
+  expect(empty).toMatch(/Dropped.*Superseded/);
+  // No criteria were set, so the record carries no empty "Done when" block.
+  expect(empty).not.toContain("No done-when criteria");
   expect(empty).not.toContain("Not done");
   expect(visibleText(<Liveness liveness="Closed" />)).toContain("Keeper finished");
 });

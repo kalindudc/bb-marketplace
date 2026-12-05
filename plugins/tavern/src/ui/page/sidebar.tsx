@@ -1,15 +1,17 @@
 import { experimental_usePluginId, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { SETTINGS_SECTIONS, type SettingSection } from "../../core/settings.ts";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, type SettingSection } from "../../core/settings.ts";
 import { askId } from "../../core/ask.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
-import { endingCounts, projectStanding } from "../../core/standing.ts";
+import { endingCounts, isEnded, projectStanding } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
-import { Glyph } from "../kit/glyphs.tsx";
+import { Glyph, type GlyphName } from "../kit/glyphs.tsx";
+import { HearthMark, hearthWords } from "../kit/hearth.tsx";
+import { readRemembered, writeRemembered } from "../kit/remember.ts";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue } from "../view-state.ts";
 
@@ -75,7 +77,7 @@ export function PageLink({ path, children, current, className }: {
 }
 
 export function HeldTag({ state, paused }: Pick<SurfaceStanding, "state" | "paused">) {
-  return paused && state !== "Paused" && state !== "Done" && state !== "Dropped" ? <span className="tv-held">‖ paused</span> : null;
+  return paused && state !== "Paused" && !isEnded(state) ? <span className="tv-held">‖ paused</span> : null;
 }
 
 export function StateMark({ state }: Pick<SurfaceStanding, "state">) {
@@ -127,22 +129,48 @@ function useFillScrollArea(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
-export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; route: string; progress?: readonly RoomRow[] }) {
+const ENDED_MARK = {
+  Done: { glyph: "check", word: "completed" },
+  Dropped: { glyph: "close", word: "dropped" },
+  Retired: { glyph: "lowered", word: "retired" },
+} as const satisfies Record<string, { glyph: GlyphName; word: string }>;
+
+/** A quest's name with its "#16" when another quest shares the name: the name truncates, the number never does. */
+export function QuestName({ row, className = "" }: { row: Pick<SurfaceStanding, "label" | "twin" | "quest">; className?: string }) {
+  return <span className={`tv-quest-name ${className}`} title={row.label ?? row.quest.name}>
+    <span className="tv-quest-name-text">{row.quest.name}</span>
+    {row.twin !== undefined && <span className="tv-twin">#{row.twin}</span>}
+  </span>;
+}
+
+/** The quiet mark an ended row carries in place of a state word: completed, dropped or retired. */
+export function EndedMark({ state }: Pick<SurfaceStanding, "state">) {
+  const mark = ENDED_MARK[state as keyof typeof ENDED_MARK];
+  return mark ? <span className={`tv-ended-mark tv-ended-${mark.word}`}>
+    <Glyph name={mark.glyph} size={13} /><span className="sr">{mark.word}</span>
+  </span> : null;
+}
+
+const ENDED_OPEN = "nav:ended-open";
+
+export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.intakeItemsShown.default }: {
+  needs?: NeedsView; route: string; progress?: readonly RoomRow[]; recent?: number;
+}) {
   const nav = useRef<HTMLElement>(null);
   useFillScrollArea(nav);
   const ordered = useQuestList(needs);
   const current = questRoute(route)?.questId;
-  const [doneOpen, setDoneOpen] = useViewValue<boolean>("done", false);
+  const [endedOpen, setEndedOpen] = useState(() => readRemembered<unknown>(ENDED_OPEN) === true);
   const held = (row: SurfaceStanding) => row.paused && !row.closed && row.state !== "Paused";
   const stepsByQuest = new Map(progress?.map(({ questId, steps }) => [questId, steps]));
+  const crest = (row: SurfaceStanding) => <span className="tv-nav-crest"><QuestCrest {...row.quest} size={16}
+    change={{ state: JSON.stringify([row.state, row.openAsks, row.oldestAt, row.liveness]) }} /></span>;
   const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => {
     const steps = stepsByQuest.get(row.quest.questId) ?? [];
     const verified = steps.filter(step => step.status === "verified").length;
     return <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
-      <span className="tv-crest-label"><span className="tv-nav-crest"><QuestCrest {...row.quest} size={16}
-        change={{ state: JSON.stringify([row.state, row.openAsks, row.oldestAt, row.liveness]) }} /><StateMark state={row.state} /></span>
-        <span className="tv-nav-name" title={row.label ?? row.quest.name}>{row.label ?? row.quest.name}</span></span>
+      <span className="tv-crest-label">{crest(row)}<QuestName row={row} className="tv-nav-name" /></span>
       <span className="tv-nav-state"><StateWord state={row.state} />
         {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
       </span>
@@ -153,15 +181,28 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
       </>}
     </PageLink>
   </li>; })}</ul>;
+  const endedRows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
+    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest tv-nav-ended">
+      <span className="tv-crest-label">{crest(row)}<QuestName row={row} className="tv-nav-name" /></span>
+      <EndedMark state={row.state} />
+    </PageLink>
+  </li>)}</ul>;
   const home = ordered.find(row => row.quest.kind === "home");
-  const quests = ordered.filter(row => row.quest.kind === "quest");
+  const quests = ordered.filter(row => row.quest.kind === "quest" && !row.closed);
   const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);
-  const done = ordered.filter(row => row.closed && row.quest.kind !== "home");
+  const closedAt = new Map(progress?.map(row => [row.questId, row.closedAt ?? 0]));
+  const done = ordered.filter(row => row.closed && row.quest.kind !== "home")
+    .sort((a, b) => (closedAt.get(b.quest.questId) ?? 0) - (closedAt.get(a.quest.questId) ?? 0));
+  const shown = done.slice(0, Math.max(0, recent));
+  const here = done.find(row => row.quest.questId === current);
+  if (here && !shown.includes(here)) shown.push(here);
+  const working = needs?.working ?? 0;
   return <nav ref={nav} className="tavern tv-surface-nav" aria-label="Tavern">
     <PageLink path="room" current={pageRoute(route)?.kind === "room"} className="tv-nav-row tv-nav-top">
-      <Glyph name="hearth" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Common room</span>
+      <span className="tv-nav-icon" title={hearthWords(working)}><HearthMark lit={working > 0} /></span>
+      <span className="tv-nav-name">Common room<span className="sr">, {hearthWords(working).toLowerCase()}</span></span>
       {needs && <span className="tv-nav-count tv-nav-needs-count"><span aria-hidden="true">{needs.count}</span>
-        <span className="sr">{needs.count} need you</span></span>}
+        <span className="sr">, {needs.count} need you</span></span>}
     </PageLink>
     <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-row tv-nav-top">
       <ClassIcon job="home-keeper" size={16} />
@@ -170,14 +211,23 @@ export function PageSidebar({ needs, route, progress }: { needs?: NeedsView; rou
       {home?.paused && <><span className="sr">{home.state}, paused</span><span className="tv-held" aria-hidden="true">‖</span></>}
       <NavCount count={home?.openAsks ?? 0} />
     </PageLink>
-    <h2>Quests</h2>
-    {rows(quests.filter(row => !row.closed))}
+    {quests.length ? <><h2>Quests</h2>{rows(quests)}</>
+      : <p className="tv-nav-calm"><Glyph name="board-quest" size={14} /> No open quests</p>}
     {outposts.length > 0 && <><h2 className="tv-identity"><Glyph name="standing" size={14} /> Outposts</h2>{rows(outposts)}</>}
-    {done.length > 0 && <details className="tv-nav-done" open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
-      <summary className="tv-nav-row">
-        <span className="tv-nav-name" title={endingCounts(done)}>Ended</span><span className="tv-nav-count">{done.length}</span></summary>
-      <PageLink path="done" current={route === "done"} className="tv-nav-row">Open ended quests</PageLink>
-      {rows(done)}
+    {done.length > 0 && <details className="tv-nav-done" open={endedOpen} onToggle={event => {
+      const open = event.currentTarget.open;
+      setEndedOpen(open);
+      writeRemembered(ENDED_OPEN, open);
+    }}>
+      <summary className="tv-nav-row tv-nav-fold" title={endingCounts(done)}>
+        <span className="tv-nav-icon"><Glyph name="chevron" size={11} className="tv-nav-chevron" /></span>
+        <span className="tv-nav-name">Ended</span>
+        <span className="tv-nav-count"><span aria-hidden="true">{done.length}</span><span className="sr">: {endingCounts(done)}</span></span>
+      </summary>
+      {endedRows(shown)}
+      <PageLink path="done" current={route === "done"} className="tv-nav-row tv-nav-all">
+        <Glyph name="archive" size={14} className="tv-nav-icon" /><span className="tv-nav-name">All ended quests</span>
+      </PageLink>
     </details>}
     <PageLink path="insights" current={route === "insights"} className="tv-nav-row tv-nav-insights">
       <Glyph name="tick" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Insights</span>
@@ -207,7 +257,7 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
       <option value="home">{home && (home.paused || home.state === "Keeper archived") ? navWording(home, "Home Keeper") : `Home Keeper${home?.openAsks ? ` (${home.openAsks})` : ""}`}</option>
       <optgroup label="Quests">{quests.filter(row => !row.closed).map(option)}</optgroup>
       {outposts.length > 0 && <optgroup label="Outposts">{outposts.map(option)}</optgroup>}
-      {done.length > 0 && <optgroup label={`Ended (${endingCounts(done)})`}><option value="done">Open ended quests</option>{done.map(option)}</optgroup>}
+      {done.length > 0 && <optgroup label={`Ended (${endingCounts(done)})`}><option value="done">All ended quests</option>{done.map(option)}</optgroup>}
       <option value="insights">Insights</option>
       <option value="settings">Settings</option>
     </select>

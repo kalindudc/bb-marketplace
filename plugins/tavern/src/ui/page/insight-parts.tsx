@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { DAY_MS, type InsightOverview, type InsightView } from "../../core/insights.ts";
+import { compactDuration, DAY_MS, type InsightOverview, type InsightView } from "../../core/insights.ts";
 
 const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
 const chartDollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" });
@@ -9,15 +9,7 @@ const chartDate = (value: string) => utc.format(new Date(value));
 const color = (index: number) => `var(--chart-${index + 1}, var(--ansi-${[4, 3, 2, 5, 6][index]}, var(--foreground)))`;
 const percent = (share: number) => new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 }).format(share);
 
-export function duration(ms: number | null) {
-  if (ms === null) return "Not recorded";
-  if (ms < 60_000) return "Under a minute";
-  const minutes = Math.round(ms / 60_000);
-  const unit = (n: number, name: string) => `${n} ${name}${n === 1 ? "" : "s"}`;
-  if (minutes < 60) return unit(minutes, "minute");
-  if (minutes < 1440) return [unit(Math.floor(minutes / 60), "hour"), minutes % 60 ? unit(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
-  return [unit(Math.floor(minutes / 1440), "day"), Math.floor(minutes % 1440 / 60) ? unit(Math.floor(minutes % 1440 / 60), "hour") : ""].filter(Boolean).join(" ");
-}
+export const duration = compactDuration;
 
 export function Panel({ title, caption, children }: { title: string; caption: string; children: ReactNode }) {
   return <section className="tv-insight-panel tv-surface-section" aria-label={title}>

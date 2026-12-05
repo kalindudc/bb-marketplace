@@ -16,6 +16,7 @@ import { GoTo, PANEL_PATH, PageLink, PageSidebar, pageRoute, rememberablePath, r
 import { closeTalkTabs, talkTab } from "./talk-tab.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { useMinute } from "../surface-clock.ts";
+import { settingsRpc } from "../../core/settings-rpc.ts";
 import "./page.css";
 
 const useNeeds = () => experimental_useRpcQuery({ contract: surfacesRpc, method: "needs.list", input: {} });
@@ -133,7 +134,10 @@ function Sidebar({ subPath }: PluginNavPanelProps) {
   const plugin = experimental_usePluginId();
   const path = useTavernPath(subPath, data);
   const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
-  return <ViewScope.Provider value={`${plugin}:view:sidebar`}><PageSidebar route={path} needs={data} progress={progress.data} /></ViewScope.Provider>;
+  const settings = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.list", input: {} });
+  const recent = settings.data?.find(row => row.key === "intakeItemsShown")?.value;
+  return <ViewScope.Provider value={`${plugin}:view:sidebar`}><PageSidebar route={path} needs={data} progress={progress.data}
+    recent={typeof recent === "number" ? recent : undefined} /></ViewScope.Provider>;
 }
 
 function useBadge() {

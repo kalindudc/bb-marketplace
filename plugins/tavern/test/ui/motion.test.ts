@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arrivals, trackChanges } from "../../src/ui/kit/live-motion.ts";
-import { MotionBaseline, TYPING_HOLD_MS, motion } from "../../src/ui/kit/motion.ts";
+import { MotionBaseline, OWN_PER_WINDOW_MS, TYPING_HOLD_MS, motion } from "../../src/ui/kit/motion.ts";
 
 function target() {
   const classes = new Set<string>();
@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const cues = ["arrival", "settle", "working", "verified", "close", "feedback", "icon-event"] as const;
+const cues = ["arrival", "settle", "working", "verified", "close", "feedback", "icon-event", "hearth"] as const;
 
 describe.each(cues)("%s", kind => {
   it("plays only paint-layer classes and removes them after the cue", () => {
@@ -88,4 +88,19 @@ it("distinguishes newly working steps and real verification from already settled
   expect(verified.map(step => step.id)).toEqual(["second"]);
   expect(started.map(step => step.id)).toEqual(["first"]);
   expect(trackChanges(now, now, new Set(["first"]), new Set()).started).toEqual([]);
+});
+
+it("gives the hearth its own budget: it plays when the party's budget is spent and stops at its own", () => {
+  const { el } = target();
+  expect(motion.cue("room", el, "working", "first")).toBe(true);
+  vi.advanceTimersByTime(3000);
+  expect(motion.cue("room", el, "working", "second")).toBe(false);
+  const hearth = target();
+  const played = [1, 2, 3].map(turn => {
+    const ok = motion.cue("room", hearth.el, "hearth", `hearth:${turn}`);
+    vi.advanceTimersByTime(1600);
+    return ok;
+  });
+  expect(OWN_PER_WINDOW_MS).toBeLessThan(3 * 1500);
+  expect(played).toEqual([true, true, false]);
 });

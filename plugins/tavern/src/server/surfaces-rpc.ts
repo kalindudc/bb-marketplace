@@ -41,6 +41,8 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     if (!quest) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
     return quest;
   }
+  const workersRunning = db.prepare<[], number>(`SELECT COUNT(*) FROM worker_activity a JOIN quests q USING (quest_id)
+    WHERE a.running_since IS NOT NULL AND q.state = 'open' AND q.retired_at IS NULL`).pluck();
   const close = db.prepare<[QuestId], { at: number; dropped: number }>(`
     SELECT at, COALESCE(json_extract(detail, '$.dropped'), 0) AS dropped
     FROM history WHERE quest_id = ? AND kind IN ('quest-closed', 'outpost-retired') ORDER BY id DESC LIMIT 1`);
@@ -92,7 +94,8 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     async "needs.list"(_, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const standings = await quests.standing();
-      return { ...projectNeeds(asks.list(), await pendingSettings(settings), standings), standings, paused: !!readGlobalPause(db) };
+      const working = standings.filter(row => !row.closed && row.keeperActive).length + workersRunning.get()!;
+      return { ...projectNeeds(asks.list(), await pendingSettings(settings), standings), standings, working, paused: !!readGlobalPause(db) };
     },
     "room.view"(_, { experimental_caller }) {
       clientOnly(experimental_caller.kind);

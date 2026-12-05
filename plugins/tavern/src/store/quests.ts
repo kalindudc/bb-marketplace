@@ -37,13 +37,23 @@ const fields = `quest_id AS questId, kind, name, short_name AS shortName, title,
   COALESCE(json_extract(outpost_charter, '$.instructions'), mandate) AS mandate, outpost_id AS outpostId,
   CASE WHEN retired_at IS NOT NULL THEN 'closed' ELSE state END AS state`;
 
-export function displayName(db: Database, questId: QuestId): string | undefined {
-  const row = db.prepare<[QuestId], { name: string; number: number; shared: number }>(`
+function nameParts(db: Database, questId: QuestId) {
+  return db.prepare<[QuestId], { name: string; number: number; shared: number }>(`
     SELECT q.name, q.display_number AS number, EXISTS (
       SELECT 1 FROM quests other WHERE other.name = q.name COLLATE NOCASE AND other.quest_id <> q.quest_id
     ) AS shared FROM quests q WHERE q.quest_id = ?
   `).get(questId);
+}
+
+export function displayName(db: Database, questId: QuestId): string | undefined {
+  const row = nameParts(db, questId);
   return row && (row.shared ? `${row.name} · Quest ${row.number}` : row.name);
+}
+
+/** The quest's number when another quest shares its name: the part that tells them apart. */
+export function questTwin(db: Database, questId: QuestId): number | undefined {
+  const row = nameParts(db, questId);
+  return row?.shared && row.number != null ? row.number : undefined;
 }
 
 export function readQuest(db: Database, questId: QuestId): Quest | undefined {

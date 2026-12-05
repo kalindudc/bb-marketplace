@@ -75,9 +75,10 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
   const verified = view.steps.filter(step => step.status === "verified").length;
   const claimed = view.steps.filter(step => step.status === "done").length;
   const keeper = <KeeperBar standing={view.standing} unavailable={unavailable} now={now} />;
-  const asks = <section className="tv-surface-section">
-    <h2 className="tv-col-head">Asks</h2>
-    {!view.asks.length && <p className="m">No open asks.</p>}
+  // An ended quest has no open asks: its panel holds only past decisions, and hides when there are none.
+  const asks = <section className={`tv-surface-section tv-panel${facts.closed ? " tv-decisions-panel" : ""}`}>
+    {!facts.closed && <h2 className="tv-col-head">Asks</h2>}
+    {!view.asks.length && !facts.closed && <p className="m">No open asks.</p>}
     <AskRows items={view.asks.map(item => ({ kind: "ask", item }))} unavailable={unavailable}
       expanded={opened} focusAsk={byRoute} standings={[view.standing]} motionReady={motionReady}
       stepByQuest={new Map([[quest.questId, heldStepNumber(view.steps)]])} />
@@ -89,6 +90,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
     {asks}
   </>;
   return <>
+    <section className="tv-panel tv-quest-story" aria-label="Quest">
     <header className="tv-surface-heading tv-quest-goal">
       <QuestMenu key={action ?? "default"} view={view} unavailable={unavailable} initialAction={action}
         title={<h1 className="tv-crest-label"><QuestCrest {...quest} size={40}
@@ -96,7 +98,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         controls={!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />} />
       {quest.kind === "outpost" && <p className="m">Standing outpost</p>}
       <ReadMore text={quest.mandate} viewKey="goal" source />
-      <p className="tv-quest-standing">
+      {facts.closed ? view.spend.usd !== null && <p className="tv-quest-standing"><span>{view.spend.line}</span></p> : <p className="tv-quest-standing">
         <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord state={state} />
           {state === "Blocked" && ` · ${blockedReason(facts)}`}
         </span>
@@ -105,12 +107,13 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         {view.steps.length ? <TrailCaption verified={verified} claimed={claimed} total={view.steps.length} /> : !facts.closed && <span>No steps yet</span>}
         {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
         <span>{view.spend.line}</span>
-      </p>
+      </p>}
       <KeeperChange change={view.takeover} now={now} />
     </header>
     <QuestOutcome view={view} live={motionReady} />
     {keeper}
-    {view.steps.length > 0 && <section className="tv-surface-section">
+    </section>
+    {view.steps.length > 0 && <section className="tv-surface-section tv-panel">
       <h2>Trail</h2><Trail steps={view.steps} hasAsk={openAsks > 0} live={motionReady}
         motionKey={quest.questId} keeperThreadId={view.standing.keeper.threadId} paused={facts.paused || facts.closed} />
     </section>}
@@ -119,7 +122,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
       <div className="tv-page-stack">
         {asks}
         {(view.steps.length > 0 || view.plan.deliverables.length > 0 || !!view.progress?.workers.length) &&
-          <section className="tv-surface-section"><h2>Progress</h2><QuestProgress {...view} /></section>}
+          <section className="tv-surface-section tv-panel"><h2>Progress</h2><QuestProgress {...view} /></section>}
         <QuestHistory questId={quest.questId} />
       </div>
       <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerAnchor ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerAnchor={ledgerAnchor}

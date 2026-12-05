@@ -3,7 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requireScratch } from '../support.ts';
-import { checkHeaders, checkInsights, settleHost } from './composition.mjs';
+import { checkHeaders, checkInsights, checkSidebar, settleHost } from './composition.mjs';
 
 const { url, bb } = await requireScratch({ sandboxed: process.platform === 'darwin' });
 const [manifest, screenshotDir] = process.argv.slice(2);
@@ -217,6 +217,7 @@ const stats = await (async () => {
         if (reducedMotion === 'no-preference') {
           await checkInsights(page, fixture.insights, palette, save, note, true);
         }
+        if (palette === 'gruve-dark') await checkSidebar(page, fixture, save, note, reducedMotion);
         if (screenshotDir && palette.startsWith('gruve-') && reducedMotion === 'no-preference') {
           for (const width of [1000, 1400]) {
             await page.setViewportSize({ width, height: 900 });

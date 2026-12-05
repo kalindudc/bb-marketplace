@@ -3,6 +3,7 @@ import { experimental_usePanelTabs, experimental_usePluginId, experimental_useRp
 import { useId, useMemo, type ReactNode } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
+import { isEnded } from "../../core/standing.ts";
 import { plainWords } from "../../core/plain-words.ts";
 import { surfacesRpc, type QuestView } from "../../core/surfaces-rpc.ts";
 import { threadRpc } from "../../core/thread-rpc.ts";
@@ -191,7 +192,7 @@ function ThreadLedger({ threadId }: { threadId: string }) {
             state: JSON.stringify([data.state, data.openAsks, data.keeperActive, data.steps.filter(step => step.status === "verified").length]),
             ready: visible && !isFetching && !error }} /><span>{data.name}</span></h1>
           <div className="tv-title-actions">
-            {data.state !== "Done" && data.state !== "Dropped" && <PauseControls questId={data.questId} unavailable={!!error} compact />}
+            {!isEnded(data.state) && <PauseControls questId={data.questId} unavailable={!!error} compact />}
             <PageLink className="btn ghost" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>
               <Glyph name="external" size={12} />{data.job === "home-keeper" ? "Open home" : "Open quest"}
             </PageLink>

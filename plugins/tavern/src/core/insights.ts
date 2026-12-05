@@ -39,3 +39,14 @@ export const insightView = z.object({
 });
 export type InsightView = z.output<typeof insightView>;
 export type InsightOverview = NonNullable<InsightView["overview"]>;
+
+/** A duration in compact units ("2 h 24 min", "3 d 4 h") so a KPI value never wraps; ideas use the same words. */
+export function compactDuration(ms: number | null) {
+  if (ms === null) return "Not recorded";
+  if (ms < 60_000) return "Under a minute";
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1440) return [`${Math.floor(minutes / 60)} h`, minutes % 60 ? `${minutes % 60} min` : ""].filter(Boolean).join(" ");
+  const hours = Math.floor(minutes % 1440 / 60);
+  return [`${Math.floor(minutes / 1440)} d`, hours ? `${hours} h` : ""].filter(Boolean).join(" ");
+}

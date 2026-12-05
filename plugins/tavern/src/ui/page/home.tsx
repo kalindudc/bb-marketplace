@@ -18,7 +18,7 @@ import { AskRows } from "./needs.tsx";
 import { PauseControls } from "./pause.tsx";
 import { ReadMore } from "./read-more.tsx";
 import { Trail } from "./trail.tsx";
-import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
+import { EndedMark, HeldTag, PageLink, QuestName, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
 function StartHome({ unavailable }: { unavailable: boolean }) {
   const { projects, status } = experimental_useSidebarThreads();
@@ -76,15 +76,15 @@ function StandingTable({ rows, progress, unavailable, showPlan, live = false }: 
     <tbody>{rows.map(row => {
       const { quest, keeper, label, state, paused, openAsks, closed } = row;
       return <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
-      <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />
-        {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
-      <th scope="row"><PageLink path={questPath(quest.questId)}><QuestCrest {...quest} size={18}
-        change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /> {label ?? quest.name}</PageLink>
+      <td className="tv-home-standing">{closed ? <EndedMark state={state} /> : <><StateMark state={state} /> <StateWord state={state} />
+        {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></>}</td>
+      <th scope="row"><PageLink path={questPath(quest.questId)} className="tv-crest-label"><QuestCrest {...quest} size={18}
+        change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /><QuestName row={{ label, twin: row.twin, quest }} /></PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}
         <div className="m tv-home-origin-small">Started by: {progress.get(quest.questId)?.startedBy ?? "Not recorded"}</div></th>
-      {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
-        paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} /></td>}
-      <td><KeeperIdentity standing={row} unavailable={unavailable} /></td>
+      {showPlan && <td className="tv-home-plan">{!closed && <Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
+        paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} />}</td>}
+      <td><KeeperIdentity standing={row} unavailable={unavailable} liveness={!closed} /></td>
       <td className="tv-home-origin">{progress.get(quest.questId)?.startedBy ?? "Not recorded"}</td>
     </tr>; })}</tbody>
   </table>;
@@ -136,12 +136,12 @@ export function HomeStandings({ quests, progress, unavailable, showPlan = !!prog
   useCloseRows(doneFold, [...onPage.map(({ quest }) => ({ id: quest.questId, closed: false })),
     ...done.filter(row => closedAt(row) !== null && !byQuest.get(row.quest.questId)?.dropped).map(({ quest }) => ({ id: quest.questId, closed: true }))], motionReady);
   return <>
-    <h2>All quests <span className="m">{led.length}</span></h2>
+    <h2>Quests {live.length > 0 && <span className="m">{live.length}</span>}</h2>
     {live.length ? <StandingTable {...table} rows={onPage} live={motionReady} />
-      : <p className="m">{done.length ? "No open work." : "No quests or outposts yet."}</p>}
+      : <p className="m">{done.length ? "No open quests." : "No quests or outposts yet."}</p>}
     <HomePageControls label="Open work" {...livePage} />
     {done.length > 0 && <details ref={doneFold} className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary data-motion-close-fold>Ended <strong>{done.length}</strong><span className="m">: {endingCounts(done)} · {doneToday} today</span></summary>
+      <summary data-motion-close-fold>Ended <strong>{done.length}</strong><span className="m">· {endingCounts(done)}{doneToday > 0 && ` · ${doneToday} today`}</span></summary>
       {open && <div className="tv-fold-body">
         <StandingTable {...table} rows={done.slice(donePage.offset, donePage.end)} />
         <HomePageControls label="Ended quests" {...donePage} />
@@ -158,8 +158,8 @@ function HomeAsks({ view, standing, unavailable, ask, motionReady }: {
     focusIndex < 0 ? 0 : Math.floor(focusIndex / LEDGER_PAGE_SIZE) * LEDGER_PAGE_SIZE, focusIndex >= 0);
   // Keep the page mounted when its final ask is answered, so the receipt stays in view.
   const page = homePage(offset, view.asks.length, change);
-  return <section className="tv-surface-section" aria-label="Asks for the home Keeper">
-    <h2>Needs you from {standing.keeper.name} <span className="m">{view.asks.length}</span></h2>
+  return <section className="tv-surface-section tv-panel" aria-label="Asks for the home Keeper">
+    <h2>Needs you from {standing.keeper.name} {view.asks.length > 0 && <span className="m">{view.asks.length}</span>}</h2>
     {offset >= view.asks.length && <p className="m">{view.asks.length ? "No open asks on this page." : "No open asks."}</p>}
     <AskRows key={page.offset} items={view.asks.slice(page.offset, page.end).map(item => ({ kind: "ask", item }))} unavailable={unavailable}
       expanded={ask} focusAsk={ask} standings={[standing]} motionReady={motionReady} />
@@ -203,7 +203,7 @@ function EarlierIntake({ count, previous }: { count: number; previous?: number }
 export function HomeIntake({ view, intakeId, live = false }: { view: HomeView; intakeId?: string; live?: boolean }) {
   const [open, setOpen] = useViewValue<boolean>("intake-earlier", false);
   const earlier = view.intakeCount - view.intake.length;
-  return <section className="tv-surface-section tv-top tv-intake" aria-label="Intake">
+  return <section className="tv-surface-section tv-top tv-intake tv-panel" aria-label="Intake">
     <h2 id="tv-home-intake" tabIndex={-1} ref={intakeId ? node => node?.focus() : undefined}>Intake</h2>
     {!view.intake.length && (intakeId ? <p className="m">This intake item is no longer available.</p>
       : <div className="tv-page-stack">
@@ -244,7 +244,7 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
   return <>
     <h1 className="sr">Home Keeper</h1>
     {start && standing.keeperFailed && <StartHome unavailable={unavailable} />}
-    <section className="tv-surface-section" aria-labelledby="tv-home-goal">
+    <section className="tv-surface-section tv-panel" aria-labelledby="tv-home-goal">
       <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal}
         homeHeading={<h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>}
         homeActions={<>
@@ -255,7 +255,7 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
     </section>
     <div className="tv-room-grid">
       <div className="tv-page-stack">
-        <section className="tv-surface-section" aria-label="All quests">
+        <section className="tv-surface-section tv-panel" aria-label="Quests">
           <HomeStandings quests={quests} progress={progress} unavailable={unavailable} motionReady={standingsReady && !!needs} />
         </section>
         <HomeAsks view={view} standing={standing} unavailable={unavailable} ask={ask} motionReady={motionReady} />

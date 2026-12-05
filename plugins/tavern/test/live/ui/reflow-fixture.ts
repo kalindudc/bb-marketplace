@@ -60,7 +60,17 @@ await work(watch.keeper.threadId, "report", { status: "done",
   summary: "Checked all station reviews. No action is needed before the next round.", evidence: "The reports still match the field log." });
 await until("watch report", () => view(watch.quest.questId), row => row.outcome?.kind === "latest");
 
+// Ended quests in the shapes the sidebar must keep apart: two dropped quests sharing a long name, and a retired outpost.
+const twinName = "Northern calibration acceptance";
+for (const goal of ["Check the first calibration batch.", "Check the second calibration batch."]) {
+  const twin = await start(twinName, goal);
+  await rpc("quest.drop", { questId: twin.quest.questId, reason: "Superseded by the next calibration run." });
+}
+const old = await start("Old station watch", "Watch the old station's readings until the new station takes over.");
+
 using db = new DatabaseSync(join(root, "data/plugins/tavern/data.db"));
+db.prepare("UPDATE quests SET kind = 'outpost' WHERE quest_id = ?").run(old.quest.questId);
+await bb("tavern", "retire", old.quest.questId);
 const chair = "Morning watch: compare current reviews with the station log before posting the handoff. Keep this watch read-only.";
 const paths = ["station/reports/**", "station/readings/**"];
 const links = ["https://example.com/station/reviews/annual-northern-field-calibrations/recheck-morning-and-evening-readings"];

@@ -31,7 +31,7 @@ import type { PluginIdentity } from "../plugin-id.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
-import { createQuest, displayName, listQuests, readHome, readQuest } from "../store/quests.ts";
+import { createQuest, displayName, listQuests, questTwin, readHome, readQuest } from "../store/quests.ts";
 import { keeperNameUses, readSlot, recordKeeperDeletion, reserveKeeperName } from "../store/slots.ts";
 import { configuredNamePool } from "../store/member-names.ts";
 import { createMemberTitles, keeperTask, memberTitle, rememberMemberTitle } from "./member-titles.ts";
@@ -684,6 +684,8 @@ export function createQuestService(
   const lastClose = db.prepare<[QuestId], number>(`SELECT COALESCE(json_extract(detail, '$.dropped'), 0) FROM history
     WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`).pluck();
 
+  // RPC results carry no undefined values: a quest without a twin has no field.
+  const twinOf = (id: QuestId) => { const twin = questTwin(db, id); return twin === undefined ? {} : { twin }; };
   async function standing(questId?: QuestId, page?: { offset: number; size: number }) {
     const { blockedMinutes } = await settings();
     const rows = questId ? [requireQuest(questId)] : listQuests(db);
@@ -717,13 +719,13 @@ export function createQuestService(
       });
       const liveness = facts.keeperFailed ? archived ? "Archived" as const : "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
         : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
-      return { quest, keeper, ...facts, label: displayName(db, id) ?? quest.name, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
+      return { quest, keeper, ...facts, label: displayName(db, id) ?? quest.name, ...twinOf(id), blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
     }));
   }
 
   async function status(questId?: QuestId, page?: { offset: number; size: number }) {
     return (await standing(questId, page)).map(({ label, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, ...row }) =>
-      row.state === "Dropped" ? { ...row, state: "Done" as const } : row);
+      row.state === "Dropped" || row.state === "Retired" ? { ...row, state: "Done" as const } : row);
   }
 
   async function projectLedger(questId: QuestId, section: "work" | "progress" | "forge", offset: number, filters: WorkFilters) {

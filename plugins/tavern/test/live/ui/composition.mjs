@@ -151,7 +151,7 @@ export async function checkHeaders(page, fixture, save, note, baseline = false) 
           const reference = gap(home, '.tv-class-icon', '.tv-nav-name');
           const rows = isRoom ? [...document.querySelectorAll('.tv-room-name, .tv-surface-nav .tv-nav-quest .tv-crest-label')]
             : [...document.querySelectorAll('.tv-title-row h1.tv-crest-label')];
-          return { reference, rows: rows.map(element => gap(element, '.tv-quest-crest', '.tv-nav-name, strong, h1 > span')).filter(Boolean) };
+          return { reference, rows: rows.map(element => gap(element, '.tv-quest-crest', '.tv-nav-name, .tv-quest-name, strong, h1 > span')).filter(Boolean) };
         }, name === 'common-room');
         if (!baseline) note(gaps.rows.length > 0, 'No visible crest and label measured', { kind: 'composition', name, width });
         for (const row of gaps.rows) {
@@ -162,5 +162,62 @@ export async function checkHeaders(page, fixture, save, note, baseline = false) 
       }
       await save(page, `header-${name}-gruve-dark-${width}`);
     }
+  }
+}
+
+/** The sidebar on real data shapes: one-line rows, a fixed Ended header, quiet ended rows, numbers that never clip and the hearth's name. */
+export async function checkSidebar(page, fixture, save, note, reducedMotion) {
+  for (const width of [1000, 1400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(fixture.room);
+    const nav = page.locator('nav.tv-surface-nav');
+    await nav.waitFor({ state: 'attached' });
+    // The phone width collapses bb's sidebar and bb keeps it collapsed; open it again for the desktop check.
+    const toggle = page.getByRole('button', { name: /^Toggle sidebar/i }).first();
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    await nav.waitFor({ state: 'visible' });
+    await settleHost(nav);
+    const fold = nav.locator('details.tv-nav-done');
+    await fold.waitFor({ state: 'attached' });
+    if (await fold.getAttribute('open') === null) await fold.locator('summary').click();
+    await nav.locator('.tv-nav-ended').first().waitFor({ state: 'visible' });
+    await settleHost(nav);
+    const facts = await nav.evaluate(element => {
+      const lines = node => {
+        const style = getComputedStyle(node);
+        const height = Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.45;
+        return Math.round(node.getBoundingClientRect().height / height);
+      };
+      const names = [...element.querySelectorAll('.tv-nav-row .tv-nav-name')].map(name => ({ text: name.textContent.trim(),
+        lines: lines(name), width: Math.round(name.getBoundingClientRect().width) }));
+      const ended = [...element.querySelectorAll('.tv-nav-ended')].map(row => {
+        const box = row.getBoundingClientRect();
+        const twin = row.querySelector('.tv-twin');
+        const tb = twin?.getBoundingClientRect();
+        return { text: row.textContent.trim(), progress: !!row.querySelector('.tv-nav-progress'), state: !!row.querySelector('.tv-nav-state'),
+          mark: !!row.querySelector('.tv-ended-mark'), badge: !!row.querySelector('.tv-nav-crest .tv-state'),
+          twin: twin && { clipped: twin.scrollWidth > twin.clientWidth + 1 || tb.left < box.left - 1 || tb.right > box.right + 1, text: twin.textContent } };
+      });
+      const room = element.querySelector('.tv-nav-top');
+      const hearth = room?.querySelector('.tv-hearth-mark');
+      const summary = element.querySelector('.tv-nav-done > summary .tv-nav-name');
+      return { names, ended, summary: summary && { text: summary.textContent, width: Math.round(summary.getBoundingClientRect().width) },
+        hearth: hearth && { lit: hearth.dataset.lit, name: room.textContent.replace(/\s+/g, ' ').trim(),
+          animating: hearth.getAnimations({ subtree: true }).length } };
+    });
+    const base = { kind: 'sidebar', width, reducedMotion };
+    for (const name of facts.names) note(name.lines <= 1 && name.width >= 40, 'Sidebar row text wraps or sits in the icon column', { ...base, ...name });
+    note(facts.summary?.text === 'Ended' && facts.summary.width >= 40, 'Ended fold header is clipped', { ...base, summary: facts.summary });
+    note(facts.ended.length > 0, 'No ended rows to check', base);
+    for (const row of facts.ended) {
+      note(!row.progress && !row.state && !row.badge && row.mark, 'Ended row repeats state or carries progress', { ...base, ...row });
+      if (row.twin) note(!row.twin.clipped, 'Quest number is clipped', { ...base, ...row });
+    }
+    note(facts.ended.filter(row => row.twin).length >= 2, 'Shared names are missing their numbers', base);
+    note(facts.ended.some(row => /retired/.test(row.text)), 'Retired outpost is not marked retired', base);
+    note(!!facts.hearth && /hearth (lit|unlit)/.test(facts.hearth.name), 'Common room hearth has no accessible state', { ...base, hearth: facts.hearth });
+    if (reducedMotion === 'reduce') note(facts.hearth?.animating === 0, 'Hearth moves under reduced motion', { ...base, hearth: facts.hearth });
+    console.log(JSON.stringify({ ...base, ...facts }));
+    if (reducedMotion !== 'reduce') await save(page, `sidebar-gruve-dark-${width}`);
   }
 }

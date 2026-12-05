@@ -140,7 +140,7 @@ export const SETTINGS_CATALOG = {
   noteBytes: number("notes", "Note size (bytes)", "Maximum combined UTF-8 bytes of a note’s title and text.", 30_000),
   planNotesBytes: number("notes", "Plan notes total (bytes)", "Maximum combined UTF-8 bytes in the quest’s plan note bodies.", DEFAULT_PLAN_NOTES_BYTES),
   saveCloseSummaryAsNote: field("notes", "Save close summary as a note", "Save the quest’s close summary as a Keeper status note.", true, z.boolean()),
-  intakeItemsShown: number("ravens", "Intake items shown", "Recent goals and ravens shown before the Earlier fold on the Home Keeper page.", 5),
+  intakeItemsShown: number("ravens", "Recent items shown", "Recent goals and ravens on the Home Keeper page, and recent ended quests in the sidebar, shown before the rest fold away.", 5),
   ravenSource: text("ravens", "Read incoming ravens using this command", "Absolute path to the trusted reader. Verify its author claims before using it.", ""),
   ravenReply: text("ravens", "Send raven replies using this command", "Absolute path to the trusted reply program. It chooses the destination.", ""),
   ravenAck: text("ravens", "Acknowledge ravens using this command", "Send the sender a receipt when Tavern records their raven. Enter the trusted program's absolute path, or leave it blank to skip acknowledgements.", ""),

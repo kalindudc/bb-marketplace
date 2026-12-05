@@ -9,6 +9,11 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Added
 
 - Open Insights for quest time, asks, spend and Tavern’s automatic activity. Choose 7, 30 or 90 days, and follow an idea to its quest or Settings. The Home Keeper page links to Insights from this week’s completions and answers.
+- The Common room's hearth is back, in enamel. It is lit with a gentle flicker while any Keeper or worker is at work and unlit when all is idle, stays still with reduced motion on, and tells screen readers whether it is lit and how many asks need you.
+- A retired outpost now reads Retired, with its own mark, and ended counts list completed, dropped and retired separately.
+- The sidebar is calmer. Ended is a fixed fold, closed until you open it and remembered on this device, showing the most recent few (Recent items shown, formerly Intake items shown) and All ended quests. Ended rows carry one quiet mark instead of a state word and no progress line. Quests that share a name show their number, such as #16, and the name shortens first. Crests carry no badge, and an empty Quests heading becomes one calm line.
+- Insights shows durations in compact units, such as 2 h 24 min, in its figures and its ideas alike, so a value never wraps.
+- Pages read in soft sections: the quest's story, trail, decisions and progress, and the Common room and Home Keeper columns, each sit on a card surface. Zero counts, empty asks lines on ended quests, empty done-when blocks and zero trail key entries are gone; the Ended quests page lists newest first with the day each ended.
 - Brass-rimmed enamel icons identify members by job. Quests have round-footed crests that stay the same when a Keeper or name changes. Larger marks catch a slow, soft glint, and live changes flash the rim once. Set the glint interval under Appearance or use 0 to turn it off. Reduced motion keeps both still.
 - Find Tavern commands in BB's command palette. Open the oldest ask, pick a quest or Keeper, or jump to the Common room or Home Keeper.
 - A quiet Common room shows today's closures and answers. Empty Home Keeper intake shows how to send a goal. The sidebar shows verified progress, and you can expand the evidence for any completion check marked met.

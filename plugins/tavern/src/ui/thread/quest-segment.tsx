@@ -1,5 +1,6 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, type ExperimentalThreadContextSegmentInput, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
 import { STATE_MARK } from "../../core/marks.ts";
+import { isEnded } from "../../core/standing.ts";
 import { threadRpc, type ThreadContext } from "../../core/thread-rpc.ts";
 import { useRetainedAsks } from "../retained-asks.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
@@ -29,7 +30,7 @@ export function QuestSegmentLabel({ context, askCount, threadId }: {
   const mark = <><ClassIcon job={job} size={16} mark={former ? "former" : undefined} /><QuestCrest {...context} size={16} change={change} /></>;
   if (former) return <>{mark}<span className="tv-thread-name">{context.holderName} · no longer leads</span></>;
   if (!keeperJob) return <>{mark}<span className="tv-thread-name" title={name}>{name}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span>
-    {paused && state !== "Done" && state !== "Dropped" && <span><StateMark state={state} /> <StateWord state={state} /> <HeldTag state={state} paused /></span>}</>;
+    {paused && !isEnded(state) && <span><StateMark state={state} /> <StateWord state={state} /> <HeldTag state={state} paused /></span>}</>;
   return <>{mark}
     <strong className="tv-thread-name" title={job === "keeper" ? name : undefined}>{job === "home-keeper" ? `Home · ${homeCount} ${homeCount === 1 ? "quest" : "quests"}` : name} · {keeper.name}</strong>
     {(job === "keeper" || askCount > 0 || paused) && <span className={`tv-segment-state tv-state-${STATE_MARK[state].color}`} title={state}>

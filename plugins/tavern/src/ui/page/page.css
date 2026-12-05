@@ -101,7 +101,6 @@
 .tv-nav-state { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; }
 .tv-surface-nav .tv-crest-label, .tv-surface .tv-room-name.tv-crest-label { column-gap: 14px; }
 .tv-nav-crest { display: inline-flex; position: relative; flex: none; }
-.tv-nav-crest > .tv-state { position: absolute; inset-inline-end: -2px; inset-block-end: -1px; font-size: 9px; line-height: 1; text-shadow: 0 0 2px var(--sidebar); }
 .tavern :is(.tv-nav-row, .tv-room-row) > .tv-state { font-size: 15px; line-height: 1; }
 .tv-surface-nav .tv-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .tv-surface-nav .tv-nav-keeper { font-weight: 400; color: var(--tavern-muted); }
@@ -121,6 +120,19 @@
 .tv-surface-nav details.tv-nav-done[open] > summary { margin-block-end: 2px; }
 .tv-surface-nav .tv-nav-insights { margin-block-start: auto; }
 .tv-surface-nav > :has(+ .tv-nav-insights) { margin-block-end: 16px; }
+.tv-surface-nav .tv-nav-ended { grid-template-columns: minmax(0, 1fr) auto; }
+.tv-surface-nav .tv-nav-fold .tv-nav-icon { display: inline-flex; }
+.tv-surface-nav .tv-nav-all { color: var(--tavern-muted); }
+.tv-surface-nav .tv-nav-all .tv-nav-name { font-weight: 500; }
+.tv-surface-nav .tv-nav-calm {
+  display: flex; align-items: center; gap: 8px; min-block-size: var(--tavern-control-standard);
+  margin-block-start: 10px; padding: 3px 8px; color: var(--tavern-muted);
+}
+.tavern .tv-quest-name { display: inline-flex; align-items: baseline; gap: 6px; min-inline-size: 0; max-inline-size: 100%; }
+.tavern .tv-quest-name-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tavern .tv-twin { flex: none; white-space: nowrap; font-weight: 400; color: var(--tavern-muted); font-variant-numeric: tabular-nums; }
+.tavern .tv-ended-mark { display: inline-flex; align-items: center; justify-self: end; color: var(--tavern-muted); }
+.tavern .tv-ended-completed { color: color-mix(in oklab, var(--success-text, var(--success)) 44%, var(--foreground)); }
 .tv-mobile-navigation { display: none; }
 .tv-go-to { display: none; gap: 4px; }
 .tv-go-to select { width: 100%; }
@@ -197,6 +209,24 @@
 }
 .tv-top { align-content: start; }
 .tv-page-stack > *, .tv-room-grid > *, .tv-quest-grid > * { min-inline-size: 0; }
+/* Soft sections: each part of a page sits on the card surface, so text never floats on the page background (Kalindu, 5 Dec).
+   Inside a panel, rows keep their dividers but nothing draws a second box. */
+.tv-panel {
+  min-inline-size: 0;
+  background: var(--card);
+  border: 1px solid var(--tavern-line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+.tv-panel.tv-quest-story { display: grid; gap: 12px; }
+.tv-panel :is(.tv-room-rows > .tv-room-row:first-child) { border-block-start: 0; }
+.tv-panel .tv-home-chip { padding: 0; }
+.tv-room-head[hidden] { display: none; }
+.tv-decisions-panel:not(:has(.tv-quest-record, [role=alert], li)) { display: none; }
+.tv-surface-nav .tv-nav-chevron { transition: rotate .15s var(--tavern-ease); }
+.tv-surface-nav .tv-nav-done[open] > .tv-nav-fold .tv-nav-chevron { rotate: 90deg; }
+@media (prefers-reduced-motion: reduce) { .tv-surface-nav .tv-nav-chevron { transition: none; } }
+@container (max-width: 520px) { .tv-panel { padding: 10px; } }
 .tv-home-card, .tv-pane-content, .tv-since {
   background: var(--card);
   border: 1px solid var(--border);
@@ -233,7 +263,7 @@
 .tv-intake-text .tv-goal-text { color: var(--foreground); }
 .tavern .tv-intake .tv-goal-more { min-block-size: var(--tavern-control-standard); }
 .tv-quest-record { display: grid; gap: 6px; min-inline-size: 0; }
-.tv-record-text, .tv-quest-record [data-content] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-record-text, .tv-quest-record [data-content], .tv-records > li > [data-content] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tv-record-new { color: var(--attention); font-weight: 600; }
 .tv-record-meta time, .tv-room-progress, .tv-room-item > span {
   font-size: 12px;

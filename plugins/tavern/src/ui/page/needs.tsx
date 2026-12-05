@@ -11,6 +11,7 @@ import { useRetainedAsks } from "../retained-asks.ts";
 import { useArrivalRows } from "../kit/live-motion.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
+import { HearthMark, hearthWords } from "../kit/hearth.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import type { QuestKind } from "../../core/quest.ts";
 import { useMinute } from "../surface-clock.ts";
@@ -121,13 +122,15 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
     .filter(row => row.state === "Blocked" && row.openAsks === 0);
   const quiet = inRoom && !unavailable && view.count === 0 && blocked.length === 0;
   return <>
-    {inRoom ? !quiet && <h2 className="tv-col-head"><span>Needs you <span className="tv-count-pill">{view.count}</span> {view.count > 0 && <span className="tv-col-note">oldest first</span>}</span></h2> : <header className="tv-surface-heading">
+    {inRoom ? !quiet && <h2 className="tv-col-head"><span>Needs you {view.count > 0 && <><span className="tv-count-pill">{view.count}</span> <span className="tv-col-note">oldest first</span></>}</span></h2> : <header className="tv-surface-heading">
       <h1>{view.count === 0 ? "Decision queue" : `${view.count} ${view.count === 1 ? "decision" : "decisions"} waiting`}</h1>
       {view.paused && <span className="tv-held">‖ Pause all is on</span>}
     </header>}
-    {quiet ? <p className="tv-quiet-line"><Glyph name="hearth" size={20} /><strong>Nothing needs you right now.</strong>
+    {quiet ? <p className="tv-quiet-line"><span title={hearthWords(view.working ?? 0)}><HearthMark lit={(view.working ?? 0) > 0} size={20} /></span><strong>Nothing needs you right now.</strong>
       {quietTally && <span className="m">Today: {quietTally.closed} {quietTally.closed === 1 ? "quest" : "quests"} closed, {quietTally.answered} {quietTally.answered === 1 ? "ask" : "asks"} answered.</span>}
-    </p> : view.count === 0 && !unavailable && <p className="tv-surface-empty">{blocked.length ? "No decisions waiting. Some work is blocked." : "Nothing needs you right now."}</p>}
+    </p> : view.count === 0 && !unavailable && <p className="tv-surface-empty">{blocked.length
+      ? `No decisions waiting. Blocked: ${blocked.slice(0, 2).map(row => `${row.quest.kind === "home" ? "the Home Keeper" : row.label ?? row.quest.name} (${blockedReason(row).toLowerCase()})`).join(", ")}${blocked.length > 2 ? ` and ${blocked.length - 2} more` : ""}.`
+      : "Nothing needs you right now."}</p>}
     <AskRows items={view.queue} unavailable={unavailable} standings={view.standings} stepByQuest={stepByQuest}
       expanded={focusAsk} focusAsk={focusAsk} motionReady={motionReady} />
     {view.more.length > 0 && <ul className="tv-more-asks">{view.more.map(group => <li key={group.questId}>

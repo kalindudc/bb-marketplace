@@ -77,7 +77,8 @@ export function Trail({ steps, hasAsk, compact = false, live = false, paused = f
     }
   });
   if (!steps.length) return null;
-  const marks = (Object.keys(labels) as Mark[]).filter(mark => mark !== "blocked" || counts.blocked > 0);
+  // The key names only what the trail holds: a zero count draws nothing, so it says nothing.
+  const marks = (Object.keys(labels) as Mark[]).filter(mark => counts[mark] > 0);
   const words = marks.map(mark => `${counts[mark]} ${labels[mark]}`).join(", ");
   return <>
     <span ref={root} className={grouped ? "tv-trail tv-trail-grouped" : "tv-trail"} role="img"

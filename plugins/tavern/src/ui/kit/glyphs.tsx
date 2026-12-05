@@ -58,11 +58,14 @@ const PATHS = {
   "external": "M13.5 4.5h6v6M19.5 4.5 11 13M17.5 13.5v6h-13v-13h6",
   "sliders": "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
   "hearth": "M4 11 12 4.5l8 6.5v9H4ZM9.5 20v-5h5v5",
+  // A pennant lowered down its pole: the mark of a retired outpost.
+  "lowered": "M6.5 3.5v17M6.5 11.5h11l-3.25 3.75 3.25 3.75h-11",
 } as const;
 export type GlyphName = keyof typeof PATHS;
 
 /** Solid parts drawn under a glyph's lines, for marks whose meaning is a filled area. */
-const FILLS: Partial<Record<GlyphName, string>> = { "st-work": "M12 6.75a5.25 5.25 0 0 1 0 10.5Z", "st-busy": "M12 6.75a5.25 5.25 0 0 1 0 10.5Z" };
+const FILLS: Partial<Record<GlyphName, string>> = { "st-work": "M12 6.75a5.25 5.25 0 0 1 0 10.5Z", "st-busy": "M12 6.75a5.25 5.25 0 0 1 0 10.5Z",
+  lowered: "M6.5 11.5h11l-3.25 3.75 3.25 3.75h-11Z" };
 
 export const Glyph = memo(function Glyph({ name, size = 14, className = "" }: { name: GlyphName; size?: number; className?: string }) {
   const dots = name === "more";

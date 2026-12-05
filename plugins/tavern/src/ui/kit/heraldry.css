@@ -96,3 +96,29 @@ html.dark .tv-quest-crest {
 @media (prefers-reduced-motion: reduce) {
   :is(.tv-class-icon, .tv-quest-crest) :is(.tv-enamel-band, .tv-motion-icon-event) { display: none; }
 }
+
+/* The Common room's hearth (hearth.tsx): slate enamel arch, brass rim and hearthstone; lit, a fire in the opening. */
+.tv-hearth-mark {
+  --tv-hearth-surface: var(--tv-icon-surface, var(--sidebar, var(--background)));
+  --tv-hearth-fire: color-mix(in oklab, var(--warning) 55%, var(--attention));
+  --tv-hearth-core: color-mix(in oklab, var(--attention) 55%, var(--background));
+  --tv-hearth-glow: color-mix(in oklab, var(--attention) 26%, var(--tv-hearth-surface));
+}
+html.dark .tv-hearth-mark { --tv-hearth-core: color-mix(in oklab, var(--attention) 50%, var(--foreground)); }
+.tv-hearth-mark .tv-hearth-opening { fill: color-mix(in oklab, var(--foreground) 10%, var(--tv-hearth-surface)); }
+.tv-hearth-mark.tv-hearth-lit .tv-hearth-opening { fill: var(--tv-hearth-glow); }
+.tv-hearth-mark .tv-flame { fill: var(--tv-hearth-fire); }
+.tv-hearth-mark .tv-flame-core { fill: var(--tv-hearth-core); }
+.tv-hearth-mark :is(.tv-flame, .tv-flame-core) { transform-box: fill-box; transform-origin: 50% 100%; }
+.tv-hearth-mark .tv-hearth-ember { fill: none; stroke: var(--muted-foreground); stroke-width: 1.8; stroke-linecap: round; }
+.tv-hearth-flames.tv-motion-hearth .tv-flame { animation: tavern-hearth-flicker 1500ms ease-in-out both; }
+.tv-hearth-flames.tv-motion-hearth .tv-flame-side { animation-delay: 120ms; animation-duration: 1380ms; }
+@keyframes tavern-hearth-flicker {
+  0%, 100% { transform: none; }
+  22% { transform: scale(1.05, .9) skewX(-3deg); }
+  48% { transform: scale(.97, 1.08) skewX(2deg); }
+  74% { transform: scale(1.02, .95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-hearth-flames .tv-flame { animation: none !important; }
+}

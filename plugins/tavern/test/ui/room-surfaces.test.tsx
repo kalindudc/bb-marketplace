@@ -15,7 +15,7 @@ import { ReadMore } from "../../src/ui/page/read-more.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { QuestSpace } from "../../src/ui/page/quest.tsx";
-import { StateWord, PageLink, PageSidebar, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
+import { StateWord, PageLink, PageSidebar, QuestName, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
 import { KeeperBar, KeeperIdentity, Liveness } from "../../src/ui/page/keeper-bar.tsx";
 import { PauseControls } from "../../src/ui/page/pause.tsx";
 import { closeTalkTabs, TALK_TAB } from "../../src/ui/page/talk-tab.tsx";
@@ -73,7 +73,11 @@ it("keeps the full display name, visible state, pause and ask count in the deskt
   const view = { count: 3, queue: [], more: [], standings: [{ ...standing, quest, paused: true, openAsks: 3 }],
     paused: false, blocked: [] };
   const tree = nodes(PageSidebar({ needs: view, route: "" }));
-  expect(tree.find(node => node.props.children === quest.name)?.props).toMatchObject({ title: quest.name });
+  const name = tree.find(node => node.type === QuestName)!;
+  expect((name.props as { row: SurfaceStanding }).row.quest.name).toBe(quest.name);
+  const rendered = nodes(QuestName((name.props as { row: SurfaceStanding })));
+  expect(rendered[0].props).toMatchObject({ title: quest.name });
+  expect(rendered.some(node => node.props.children === quest.name)).toBe(true);
   expect(tree.find(node => node.type === StateWord)?.props).toMatchObject({ state: "Needs you" });
   expect(tree.find(node => (node.props as { className?: string }).className === "tv-held")?.props.children).toEqual([expect.objectContaining({ props: { "aria-hidden": "true", children: "‖" } }), expect.objectContaining({ props: { className: "sr", children: "paused" } })]);
   expect(tree.some(node => (node.props as { count?: number }).count === 3)).toBe(true);
@@ -191,13 +195,14 @@ it("keeps archived Keepers live and remembers the paged Done fold, newest first"
   fixture.viewScope = "tavern:view:home";
   try {
     const folded = nodes(HomeStandings(props));
-    expect(nodes(folded.find(node => node.type === "h2")).some(node => node.props.children === done.length + 1)).toBe(true);
+    // The heading counts open work only; the ended count lives on the fold.
+    expect(nodes(folded.find(node => node.type === "h2")).some(node => node.props.children === 1)).toBe(true);
     const fold = folded.find(node => node.type === "details")!;
     expect(fold.props).toHaveProperty("open", false);
     const summary = nodes(fold).find(node => node.type === "summary")!;
     expect(nodes(summary).find(node => node.type === "strong")?.props.children).toBe(done.length);
     const caption = nodes(summary).find(node => node.type === "span")?.props.children;
-    expect(caption).toEqual([": ", "20 completed, 1 dropped", " · ", 1, " today"]);
+    expect(caption).toEqual(["· ", "20 completed, 1 dropped", " · 1 today"]);
     expectPlainWords([(caption as string[]).join("")]);
     const toggle = (fold.props as { onToggle(event: { currentTarget: { open: boolean } }): void }).onToggle;
     toggle({ currentTarget: { open: true } });
@@ -322,7 +327,7 @@ it("keeps all-clear and failure-without-ask distinct", () => {
   const messages = (view: typeof clear) => nodes(NeedsPage({ view, unavailable: false, inRoom: true }))
     .filter(node => node.type === "p" || node.type === "strong").map(node => node.props.children);
   expect(messages(clear)).toContain("Nothing needs you right now.");
-  expect(messages({ ...clear, standings: [failed] })).toContain("No decisions waiting. Some work is blocked.");
+  expect(messages({ ...clear, standings: [failed] })).toContain("No decisions waiting. Blocked: Report (keeper failed).");
   expect(nodes(Room({ view: { ...clear, standings: [failed] }, progress: [], unavailable: false }))
     .find(node => node.type === QuestRows)?.props).toMatchObject({ rows: [failed] });
 });
@@ -399,7 +404,7 @@ it("counts the archived Keeper after live quests and offers a replacement or dro
   const view = { count: 0, queue: [], more: [], standings: [archived, live], blocked: [], paused: false };
   const tree = nodes(Room({ view, progress: [], unavailable: false }));
   const words = tree.flatMap(node => [node.props.children].flat()).filter(child => typeof child === "string" || typeof child === "number").join("");
-  expect(words).toContain("0 blocked");
+  expect(words).not.toContain("0 blocked");
   expect(words).toContain("1 keeper archived");
   const list = tree.find(node => node.type === QuestRows);
   expect(list?.props).toMatchObject({ rows: [live, archived] });

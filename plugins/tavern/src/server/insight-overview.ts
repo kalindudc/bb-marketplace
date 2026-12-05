@@ -1,4 +1,4 @@
-import { DAY_MS, type InsightOverview } from "../core/insights.ts";
+import { compactDuration, DAY_MS, type InsightOverview } from "../core/insights.ts";
 import { JOBS, type WorkerJob } from "../core/jobs.ts";
 import { plainWords } from "../core/plain-words.ts";
 
@@ -127,7 +127,7 @@ export function ideas({ view, ravenEnabled, repeated, probe, largest }: {
     detail: "Review which commands need you and which a Keeper can decide. Opening Settings does not change the guard.",
     label: "Open approvals", path: "settings/approvals" });
   if (!ravenEnabled && view.answerMs !== null && view.answerMs > SLOW_ANSWER_MS) ideas.push({ id: "raven-wait",
-    title: `Your median answer took ${Math.round(view.answerMs / 60_000)} minutes with ravens off.`,
+    title: `Your median answer took ${compactDuration(view.answerMs)} with ravens off.`,
     detail: "Set up ravens to answer ordinary asks from Slack.", label: "Open raven settings", path: "settings/ravens" });
   if (probe) ideas.push({ id: "outpost-probe", title: `${probe.name} ran ${probe.rounds} model ${probe.rounds === 1 ? "check" : "checks"} and has no probe configured.`,
     detail: "Use a read-only probe for a check that does not need a model, such as counting new reports.",

@@ -1,14 +1,16 @@
-const DURATION = { arrival: 1500, settle: 240, working: 2800, verified: 260, close: 1500, feedback: 120, "icon-event": 360 } as const;
+const DURATION = { arrival: 1500, settle: 240, working: 2800, verified: 260, close: 1500, feedback: 120, "icon-event": 360, hearth: 1500 } as const;
 export type Cue = keyof typeof DURATION;
 export const TYPING_HOLD_MS = 2000;
 const WINDOW_MS = 30_000;
 const MOTION_PER_WINDOW_MS = 5000;
+/** The hearth's flicker counts only against its own budget per window, so it never takes motion time from the party's cues. */
+export const OWN_PER_WINDOW_MS = 3600;
 const slots = (surface: string) => surface.startsWith("thread:") ? 1 : 3;
 const TEXT_FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable=''], [contenteditable=true]";
 const HOLD = "[data-motion-hold], .tavern [role=alert], .tavern[role=alert]";
 const FEEDBACK = ".btn, .ibtn, a.tv-nav-row, .tv-ask-toggle, .tv-quest-segment";
 
-type Span = { surface: string; id: string; start: number; end: number };
+type Span = { surface: string; id: string; start: number; end: number; own: boolean };
 type Playing = { el: Element; kind: Cue; span: Span; timer: ReturnType<typeof setTimeout> };
 
 export function inView(el: Element): boolean {
@@ -121,20 +123,21 @@ class Coordinator {
 
     const id = JSON.stringify([surface, kind, key]);
     const duration = DURATION[kind];
-    const span = { surface, id, start: now, end: now + duration };
+    const own = kind === "hearth";
+    const span = { surface, id, start: now, end: now + duration, own };
     if (kind !== "feedback") {
       if ([...this.playing].filter(cue => cue.kind !== "feedback" && cue.span.surface === surface).length >= slots(surface)) return false;
       if ([...this.playing].filter(cue => cue.kind !== "feedback").length >= slots("page") + slots("thread:")) return false;
       const start = now - WINDOW_MS;
       this.history = this.history.filter(previous => previous.end > start);
-      const spans = this.history.filter(previous => previous.surface === surface);
-      if (spans.some(previous => previous.id === id)) return false;
+      if (this.history.some(previous => previous.surface === surface && previous.id === id)) return false;
+      const spans = this.history.filter(previous => previous.surface === surface && previous.own === own);
       let end = start, used = 0;
       for (const prior of [...spans, span]) {
         used += Math.max(0, prior.end - Math.max(end, prior.start));
         end = Math.max(end, prior.end);
       }
-      if (used > MOTION_PER_WINDOW_MS) return false;
+      if (used > (own ? OWN_PER_WINDOW_MS : MOTION_PER_WINDOW_MS)) return false;
       this.history.push(span);
     } else if ([...this.playing].some(cue => cue.kind === "feedback")) {
       this.stop(undefined, "feedback");
