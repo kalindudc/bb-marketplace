@@ -71,6 +71,17 @@ it("opens an outpost only after a yes, passes a raven through a linked quest, an
     await sweep();
     expect(readCharter(db, outpostId)).toMatchObject({ paths: ["docs/**"], links: ["https://example.com/manual"] });
 
+    await tool(outpost, "plan", { section: "charter", basedOn: 2, id: "ownership", text: '{"paths":["docs/new/**"]}' });
+    const [staleCard] = await rpc("ask.list", { questId: outpostId }) as { id: string; version: number }[];
+    await tool(outpost, "plan", { section: "charter", basedOn: 2, id: "instructions", text: "Watch only docs and examples" });
+    await rpc("ask.answer", { id: staleCard.id, version: staleCard.version, answer: { action: "option", option: 1 } });
+    await sweep();
+    expect(await rpc("ask.get", { id: staleCard.id })).toMatchObject({
+      status: "answered", effectFailure: expect.stringContaining("charter changed"),
+    });
+    expect(db.prepare("SELECT state FROM outbox WHERE kind = 'ask-effect' AND payload = ?").pluck().get(staleCard.id)).toBe("cancelled");
+    expect(readCharter(db, outpostId).paths).toEqual(["docs/**"]);
+
     const { id: ravenId } = await rpc("raven.send", { text: "Check docs/index.md" }) as { id: string };
     expect(await tool(home, "ledger", { section: "ravens" })).toContain(outpostId);
     await sweep();

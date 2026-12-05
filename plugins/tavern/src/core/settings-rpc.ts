@@ -13,9 +13,16 @@ export const historyRow = settingChange.extend({
 
 const decision = z.strictObject({ action: z.enum(["approve", "decline"]) });
 const previewInput = z.strictObject({ toml: z.string() });
+const fingerprint = z.object({ sha256: z.string(), mode: z.number().int() });
+export const pinReviewFile = z.object({
+  key: z.string(), path: z.string(), before: fingerprint.nullable(), after: fingerprint.nullable(), problem: z.string().optional(),
+});
 export const pendingSettingsCard = askView.pick({
-  id: true, version: true, threadId: true, createdAt: true,
-}).extend({ changes: z.array(settingChange), homeDir: z.string().optional() });
+  id: true, version: true, createdAt: true,
+}).extend({
+  threadId: z.string().nullable(), changes: z.array(settingChange), homeDir: z.string().optional(),
+  pinReview: z.hash("sha256").optional(), files: z.array(pinReviewFile).optional(),
+});
 
 export const settingsRpc = defineRpcContract({
   "settings.list": { input: z.strictObject({}), output: z.array(settingRow), tags: () => [settingsTag] },
@@ -41,8 +48,9 @@ export const settingsRpc = defineRpcContract({
     input: z.strictObject({ threadId: z.string().min(1).optional() }),
     output: z.array(pendingSettingsCard), tags: ({ threadId }) => [pendingSettingsTag(threadId)],
   },
+  "settings.recheckPins": { input: z.strictObject({}), output: pendingSettingsCard.nullable() },
   "settings.answer": {
-    input: z.strictObject({ id: askId, version: askVersion, answer: decision }),
+    input: z.strictObject({ id: askId, version: askVersion, pinReview: z.hash("sha256").optional(), answer: decision }),
     output: z.object({ applied: z.boolean() }),
   },
 });

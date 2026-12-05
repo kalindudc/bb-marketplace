@@ -31,7 +31,7 @@ Pause all stops background reads and wakes. A quest pause skips only that quest'
 
 ## Configuring pinned commands
 
-Set `events` and/or `deploys` to absolute executable paths in the command forge profile. As with `open` and `state`, keep them outside checkouts and thread storage. Tavern checks each executable with `--help` before it pins its bytes and mode; help must contain a line exactly `tavern-forge-events: 1` or `tavern-forge-deploys: 1`, respectively. A changed executable is refused until an explicit save re-pins it. Treat scripts, interpreters and anything they call as trusted operator code. The executable runs with no shell wrapper and no arguments during reads.
+Set `events` and/or `deploys` to absolute executable paths in the command forge profile. As with `open` and `state`, keep them outside checkouts and thread storage. Tavern checks each executable with `--help` before it pins its bytes and mode; help must contain a line exactly `tavern-forge-events: 1` or `tavern-forge-deploys: 1`, respectively. A changed executable is refused until you re-pin it with **Re-check pins** in Tavern Settings or explicitly save the profile again from the CLI. Treat scripts, interpreters and anything they call as trusted operator code. The executable runs with no shell wrapper and no arguments during reads.
 
 The following environment variables are set on every read:
 

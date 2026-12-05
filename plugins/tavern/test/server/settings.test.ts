@@ -10,7 +10,8 @@ import { SETTINGS_CATALOG, SETTINGS_SECTIONS, defaultSettings, filterSettings, l
 import { exportToml, previewToml } from "../../src/server/settings/toml.ts";
 
 const actor = { threadId: "thr_agent" };
-const host = () => createFakePluginHost({ pluginId: TAVERN.pluginId });
+const host = () => createFakePluginHost({ pluginId: TAVERN.pluginId,
+  sdk: { projects: { list: async () => [] }, environments: { list: async () => [] } } });
 let h: ReturnType<typeof host>["harness"];
 beforeEach(() => {
   const fake = host();
@@ -35,6 +36,15 @@ it("lists one validated catalog, grouped without BB's flat editor", async () => 
 });
 
 it("searches label, help, key and section, and intersects with changed-only", () => {
+  for (const [term, key, section, value] of [
+    ["charter size", "outpostCharterBytes", "outposts", 2048],
+    ["invalid or unsuccessful", "probeFailureRuns", "outposts", 2],
+    ["setupReuseMinutes", "setupReuseMinutes", "setup", 2],
+  ] as const) {
+    expect(filterSettings(listSettings(defaultSettings()), term, false)).toMatchObject([
+      { key, section, value, requiresConfirmation: false },
+    ]);
+  }
   expect(filterSettings(listSettings(defaultSettings()), "ASK TEXT LIMIT", false).map(r => r.key)).toEqual(["askTextBytes"]);
   expect(filterSettings(listSettings(defaultSettings()), "quiet quest", false).map(r => r.key)).toEqual(["blockedMinutes"]);
   expect(filterSettings(listSettings(defaultSettings()), "workerLongMinutes", false).map(r => r.key)).toEqual(["workerLongMinutes"]);

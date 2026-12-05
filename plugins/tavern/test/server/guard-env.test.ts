@@ -23,7 +23,10 @@ function fixture() {
     log: { error: vi.fn() },
   } as unknown as BbPluginApi;
   const db = {
-    prepare: (sql: string) => ({ get: (id: string) => !sql.includes("setup_threads") && id === "thr_owned" ? { job: "smith" } : undefined }),
+    prepare: (sql: string) => ({
+      get: (id: string) => !sql.includes("setup_threads") && id === "thr_owned" ? { job: "smith" } : undefined,
+      pluck: () => ({ get: () => undefined }),
+    }),
     transaction: (fn: unknown) => fn,
   } as unknown as Database;
   const prepare = registerGuardEnv(bb, db, TAVERN_LAB);

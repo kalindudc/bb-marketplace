@@ -22,10 +22,11 @@ export function registerGuardEnv(
     if (!threadId) return [];
     const extra = labEnv?.(context);
     let owner = resolveThreadIdentity(db, threadId);
-    const setup = resolveSetupIdentity(db, threadId);
+    let setup = resolveSetupIdentity(db, threadId);
     if (!owner && !setup && !extra) {
       const resolve = resolveAncestry ??= createThreadAncestry(bb, db).resolve;
       owner = await resolve(threadId);
+      setup = resolveSetupIdentity(db, threadId);
     }
     if ((!owner && !setup && !extra) || hostId !== await primaryHost()) return [];
     const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);

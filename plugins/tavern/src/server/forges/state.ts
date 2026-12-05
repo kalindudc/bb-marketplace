@@ -10,7 +10,7 @@ import type { SettingChange, Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk } from "../../store/asks.ts";
 import { readHeld } from "../../store/held-acts.ts";
-import { inspectProgram, programRoots, runProgram } from "../ravens/program.ts";
+import { inspectProgram, inspectReviewedProgram, programRoots, runProgram, type ReviewedPins } from "../ravens/program.ts";
 import { SettingsRefusal } from "../settings/store.ts";
 
 export type ForgePollControl = { beforeCall(): void; rateLimited(until: number): void };
@@ -82,16 +82,18 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
   const deletePins = db.prepare("DELETE FROM forge_pins");
   const insertPin = db.prepare("INSERT INTO forge_pins VALUES (?, ?, ?, ?, ?)");
 
-  async function prepare(changes: readonly SettingChange[], next: Readonly<Settings>) {
+  const scripts = (settings: Readonly<Settings>) => forgeAdapters(settings.forgeProfiles).flatMap(adapter => commands.flatMap(command => {
+    const path = adapter.profile?.[command];
+    return path ? [{ id: adapter.id, command, path }] : [];
+  }));
+
+  async function prepare(changes: readonly SettingChange[], next: Readonly<Settings>, reviewed?: ReviewedPins) {
     if (!changes.some(({ key }) => key === "forgeProfiles")) return;
-    const scripts = forgeAdapters(next.forgeProfiles).flatMap(adapter => commands.flatMap(command => {
-      const path = adapter.profile?.[command];
-      return path ? [{ id: adapter.id, command, path }] : [];
-    }));
+    const targets = scripts(next);
     try {
-      const roots = scripts.length ? await programRoots(bb) : [];
-      const pending = await Promise.all(scripts.map(async ({ id, command, path }) => {
-        const pin = { path, ...inspectProgram(path, roots) };
+      const roots = targets.length ? await programRoots(bb) : [];
+      const pending = await Promise.all(targets.map(async ({ id, command, path }) => {
+        const pin = { path, ...inspectReviewedProgram(path, roots, reviewed) };
         const help = await runProgram(path, limits(next), { namespace: "FORGE_", help: true });
         const marker = `tavern-forge-${command}: 1`;
         if (versioned(command) && !help.split(/\r?\n/).includes(marker)) throw new Error(`Forge command help must include ${marker}.`);
@@ -375,7 +377,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       },
     }),
   });
-  return { prepare, state, openDraft, watch, deploys, find, ownership, reviewTarget, showCheck, commandsFor, adapterFor, runner };
+  return { prepare, scripts, readPin: (id: string, command: Script) => readPin.get(id, command), state, openDraft, watch, deploys, find, ownership, reviewTarget, showCheck, commandsFor, adapterFor, runner };
 }
 
 export type ForgeService = ReturnType<typeof createForgeService>;

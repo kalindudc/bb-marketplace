@@ -117,19 +117,19 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       check(experimental_caller.kind);
       const owner = resolveThreadIdentity(db, threadId);
       if (owner && (owner.job !== "keeper" || owner.state === "fenced")) return [];
-      const read = () => {
+      const read = async () => {
         const localHeld = owner ? heldByThread.all(threadId) : [];
-        const settingsAsks = owner ? pendingSettings(settings).filter(row =>
-          resolveThreadIdentity(db, row.threadId)?.questId === owner.questId) : pendingSettings(settings, threadId);
+        const settingsAsks = (await pendingSettings(settings, owner ? undefined : threadId)).filter(row =>
+          !owner || row.threadId && resolveThreadIdentity(db, row.threadId)?.questId === owner.questId);
         return { localHeld, settingsAsks };
       };
-      const { localHeld, settingsAsks } = read();
+      const { localHeld, settingsAsks } = await read();
       const ids = await anchors(bb, threadId, [
         ...localHeld.flatMap(row => row.callAt === null || row.messageId ? [] : [row.callAt]),
         ...settingsAsks.flatMap(row => row.threadId === threadId && !settingAnchor.get(row.id) ? [row.createdAt] : []),
       ]);
       if (owner && resolveThreadIdentity(db, threadId)?.state !== "current") return [];
-      const all = read();
+      const all = await read();
       const byId = new Map((owner ? asks.list(owner.questId) : []).map(item => [item.id, item]));
       for (const row of all.localHeld) {
         const item = asks.get(row.id, threadId);

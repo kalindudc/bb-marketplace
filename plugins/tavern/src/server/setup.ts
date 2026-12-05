@@ -11,9 +11,7 @@ import { readGlobalPause } from "../store/pause.ts";
 import { beginSetup, dismissSetup, latestSetupThread, setupStatus } from "../store/setup.ts";
 
 const prompt = "Set up Tavern for me for the first time. Use the tavern-setup skill you were given. Show me the settings preview, and apply it only after I approve.";
-const reuseForMs = 2 * 60_000;
-
-export function createSetup(bb: BbPluginApi, db: Database, now = Date.now) {
+export function createSetup(bb: BbPluginApi, db: Database, settings: () => Readonly<Settings>, now = Date.now) {
   let inFlight: Promise<{ threadId: string }> | undefined;
   let pending: { token: string; projectId: string; threadId?: string } | undefined;
   const changed = () => bb.rpc.experimental_invalidate([SETUP_TAG]);
@@ -28,7 +26,7 @@ export function createSetup(bb: BbPluginApi, db: Database, now = Date.now) {
         throw error;
       });
       if (thread && thread.archivedAt === null && thread.deletedAt === null &&
-          (now() - recent.startedAt < reuseForMs || ["pending", "active"].includes(thread.status) ||
+          (now() - recent.startedAt < settings().setupReuseMinutes * 60_000 || ["pending", "active"].includes(thread.status) ||
            ["starting", "stopping"].includes(thread.runtime.displayStatus))) return { threadId: thread.id };
     }
     if (readGlobalPause(db)) throw new Error("Resume Tavern before starting setup.");

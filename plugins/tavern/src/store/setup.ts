@@ -11,7 +11,7 @@ export function isSetupThread(db: Database, threadId: string): boolean {
 
 export function latestSetupThread(db: Database) {
   return db.prepare<[], { threadId: string; startedAt: number }>(
-    "SELECT thread_id AS threadId, started_at AS startedAt FROM setup_threads ORDER BY rowid DESC LIMIT 1").get();
+    "SELECT thread_id AS threadId, started_at AS startedAt FROM setup_threads WHERE root_thread_id IS NULL ORDER BY rowid DESC LIMIT 1").get();
 }
 
 export function beginSetup(db: Database, threadId: string, at: number): void {

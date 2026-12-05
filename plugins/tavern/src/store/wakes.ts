@@ -53,9 +53,9 @@ export function insertWake(db: Database, owner: WakeOwner, id: string, spec: Wak
   return db.transaction(() => {
     const { questId, ownerThreadId } = owner;
     const counts = db.prepare<[ThreadId | null, QuestId], { member: number | null; quest: number }>(`
-      SELECT SUM(owner_thread_id IS ?) AS member, COUNT(*) AS quest FROM wakes WHERE quest_id = ? AND ${active}
+      SELECT SUM(owner_thread_id IS ? AND id NOT LIKE 'probe:%') AS member, COUNT(*) AS quest FROM wakes WHERE quest_id = ? AND ${active}
     `).get(ownerThreadId, questId)!;
-    if ((counts.member ?? 0) >= caps.wakesPerMember) throw new Error("Wakes per member limit reached; cancel a wake first.");
+    if (!id.startsWith("probe:") && (counts.member ?? 0) >= caps.wakesPerMember) throw new Error("Wakes per member limit reached; cancel a wake first.");
     if (counts.quest >= caps.wakesPerQuest) throw new Error("Wakes per quest limit reached; wait or cancel a wake.");
     const { kind, nextAt, deadline, intervalMs, remaining, condition, note } = spec;
     db.prepare(`INSERT INTO wakes (id, quest_id, owner_thread_id, kind, next_at, interval_ms, remaining,

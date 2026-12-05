@@ -26,7 +26,7 @@ A command adapter matches argv prefixes after the CLI name, including verbs prec
 
 Typed consent understands English instructions that name the exact change and body. If a reply uses a short number, the preceding message must identify the matching repository when the act specifies one. GitLab also recognizes `group/project!42` and `MR 42`. For other phrasing, use the normal approval path.
 
-Optional `state` and `open` values name one absolute executable each, outside project checkouts and thread storage. They must accept `--help`. Tavern checks and pins the executable's bytes and permissions when the setting is saved. If either changes, explicitly save again with `bb tavern settings set 'forgeProfiles=[...]'` to re-pin. Review the executable and anything it calls first.
+Optional `state` and `open` values name one absolute executable each, outside project checkouts and thread storage. They must accept `--help`. Tavern checks and pins the executable's bytes and permissions when the setting is saved. If either changes, use **Re-check pins** in Tavern Settings or save again with `bb tavern settings set 'forgeProfiles=[...]'` to re-pin. Review the executable and anything it calls first.
 
 - `state` receives `FORGE_URL` and `FORGE_PR_NUMBER`. It prints `draft`, `open`, `merged` or `closed` on its final line, optionally followed by the full head commit. A held merge can show whether that head matches a recorded verdict for the quest. This is information, not a grant.
 - `open` receives `FORGE_REMOTE`, `FORGE_BASE`, `FORGE_HEAD`, `FORGE_TITLE`, and `FORGE_DRAFT=1`. It reads the body from stdin and prints the draft URL. Placement may use it when opening drafts on the primary host.

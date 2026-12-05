@@ -75,6 +75,13 @@ export function createThreadAncestry(bb: BbPluginApi, db: Database) {
     INSERT INTO guard_descendants (thread_id, quest_id, root_thread_id) VALUES (?, ?, ?)
     ON CONFLICT (thread_id) DO NOTHING
   `);
+  const setupRoot = db.prepare<[ThreadId], ThreadId>(
+    "SELECT COALESCE(root_thread_id, thread_id) FROM setup_threads WHERE thread_id = ?",
+  ).pluck();
+  const saveSetup = db.prepare("INSERT OR IGNORE INTO setup_threads (thread_id, started_at, root_thread_id) VALUES (?, ?, ?)");
+  const rememberSetup = db.transaction((path: ThreadId[], index: number, root: ThreadId) => {
+    for (let i = 0; i < index; i++) saveSetup.run(path[i], Date.now(), root);
+  });
   const remember = db.transaction((path: ThreadId[], index: number, owner: ThreadIdentity) => {
     const root = owner.job === "descendant" ? owner.rootThreadId : path[index];
     for (let i = 0; i < index; i++) save.run(path[i], owner.questId, root);
@@ -83,7 +90,7 @@ export function createThreadAncestry(bb: BbPluginApi, db: Database) {
   async function resolve(threadId: ThreadId, known?: ParentLink): Promise<ThreadIdentity | undefined> {
     const identity = resolveThreadIdentity(db, threadId);
     // Persisted descendants keep their existing quest guard even when moved.
-    if (identity) return identity;
+    if (identity || isSetupThread(db, threadId)) return identity;
     let path = paths.get(threadId);
     if (!path) {
       const version = generation;
@@ -97,7 +104,7 @@ export function createThreadAncestry(bb: BbPluginApi, db: Database) {
           break;
         }
         visited.add(id);
-        if (resolveThreadIdentity(db, id)) break;
+        if (resolveThreadIdentity(db, id) || isSetupThread(db, id)) break;
         link = await bb.sdk.threads.get({ threadId: id });
       }
       if (version !== generation) return resolve(threadId);
@@ -107,6 +114,8 @@ export function createThreadAncestry(bb: BbPluginApi, db: Database) {
     // An ordinary parent can become a Keeper without being reparented.
     for (const [i, id] of path.entries()) {
       const owner = resolveThreadIdentity(db, id);
+      const root = setupRoot.get(id);
+      if (root) { rememberSetup(path, i, root); return; }
       if (!owner) continue;
       if (i === 0) return owner;
       remember(path, i, owner);

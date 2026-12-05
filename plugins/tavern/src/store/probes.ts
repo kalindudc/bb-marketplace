@@ -13,6 +13,8 @@ export function readCharter(db: Database, questId: QuestId): Charter {
 export function writeCharter(db: Database, questId: QuestId, charter: Charter) {
   db.prepare("UPDATE quests SET outpost_charter = ? WHERE quest_id = ? AND kind = 'outpost' AND retired_at IS NULL")
     .run(JSON.stringify(charter), questId);
+  db.prepare("DELETE FROM probe_skips WHERE quest_id = ? AND path NOT IN (SELECT value FROM json_each(?))")
+    .run(questId, JSON.stringify(charter.probes));
 }
 
 export function ravenOutpostLookup(db: Database) {
@@ -41,19 +43,23 @@ export function readProbePin(db: Database, path: string) {
 export function replaceProbePins(db: Database, pins: readonly ProbePin[]) {
   db.prepare("DELETE FROM probe_pins").run();
   const insert = db.prepare("INSERT INTO probe_pins VALUES (@path, @sha256, @mode)");
-  for (const pin of pins) insert.run(pin);
+  const clearSkip = db.prepare("DELETE FROM probe_skips WHERE path = ?");
+  for (const pin of pins) {
+    insert.run(pin);
+    clearSkip.run(pin.path);
+  }
 }
 
 export type ProbeStatus = "ok" | "warn" | "fail";
 
 export function recordProbe(db: Database, questId: QuestId, path: string, at: number,
-  observed: ProbeStatus | null, summary: string) {
+  observed: ProbeStatus | null, summary: string, failureRuns: number) {
   const previous = db.prepare<[QuestId, string], { status: ProbeStatus; failures: number }>(`
     SELECT status, failures FROM probe_results WHERE quest_id = ? AND path = ? ORDER BY id DESC LIMIT 1
   `).get(questId, path);
   const before = previous?.status ?? "ok";
   const failures = observed === null ? (previous?.failures ?? 0) + 1 : 0;
-  const status = observed ?? (failures >= 2 ? "fail" : before);
+  const status = observed ?? (failures >= failureRuns ? "fail" : before);
   const { lastInsertRowid } = db.prepare(`
     INSERT INTO probe_results (quest_id, path, at, observed, status, failures, summary) VALUES (?, ?, ?, ?, ?, ?, ?)
   `).run(questId, path, at, observed, status, failures, summary);

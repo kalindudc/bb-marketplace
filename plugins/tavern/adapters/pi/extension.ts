@@ -128,7 +128,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
         try { return execFileSync(program, args, { cwd, env, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
         catch { return; }
       },
-      protectedWrite: (path, at) => protectedPath(path, at, home, roots),
+      protectedWrite: (path, at) => protectedPath(path, at, home, [...roots, ...policy.pinnedPrograms]),
     });
     if (match.kind === "none") return;
     const record = { threadId, at: Date.now(), match };
@@ -138,7 +138,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     if (match.kind === "refused") {
       recordGuardCall(dir, { ...record, decision: "refused" }, limit);
       const reason = match.fixedCommand ? `Run the lock-free plan instead: ${match.fixedCommand.replace(/\s*\n\s*/g, " ")}`
-        : match.reason === "tavern-data" ? "Tavern data and guard files cannot be changed by agent tools."
+        : match.reason === "tavern-data" ? "Tavern data, guard files and pinned programs cannot be changed by agent tools."
         : "State force-unlock is not allowed.";
       return { block: true, reason };
     }

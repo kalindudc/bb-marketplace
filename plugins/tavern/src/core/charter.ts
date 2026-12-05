@@ -9,20 +9,20 @@ export const charterInput = z.union([z.string(), z.strictObject({
 })]);
 export type Charter = Exclude<z.output<typeof charterInput>, string>;
 
-export function parseCharter(input: unknown): Charter {
+export function parseCharter(input: unknown, bytes?: number): Charter {
   const value = charterInput.parse(input);
   const charter: Charter = typeof value === "string"
     ? { instructions: value.trim(), paths: [], links: [], projects: [], probes: [] }
     : { ...value, instructions: value.instructions.trim(), probes: [...new Set(value.probes)] };
   if (!charter.instructions) throw new Error("Write the standing instructions for the outpost.");
-  if (new TextEncoder().encode(JSON.stringify(charter)).length > 2048) {
-    throw new Error("The entire outpost charter must fit in 2,048 UTF-8 bytes.");
+  if (bytes !== undefined && new TextEncoder().encode(JSON.stringify(charter)).length > bytes) {
+    throw new Error(`The entire outpost charter must fit in ${bytes.toLocaleString("en-US")} UTF-8 bytes.`);
   }
   return charter;
 }
 
-export function parseCharterText(text: string) {
-  return parseCharter(text.trimStart().startsWith("{") ? JSON.parse(text) : text);
+export function parseCharterText(text: string, bytes?: number) {
+  return parseCharter(text.trimStart().startsWith("{") ? JSON.parse(text) : text, bytes);
 }
 
 export const charterOwnership = z.strictObject({

@@ -102,7 +102,8 @@ function receipt(ask: AskView) {
     : ask.exact?.state === "approved" ? `You approved once · until ${decisionTime(ask.exact.expiresAt!)}`
     : ask.exact?.state === "declined" ? "You declined"
     : `${prefix}: ${answer.text}`;
-  return <>{label}{answer.note && <> · {answer.note}</>} · {decisionTime(answer.at)}{answer.surface === "slack" && " · answered from Slack"}</>;
+  return <>{label}{answer.note && <> · {answer.note}</>} · {decisionTime(answer.at)}{answer.surface === "slack" && " · answered from Slack"}
+    {ask.effectFailure && <> · Not applied: {ask.effectFailure}</>}</>;
 }
 
 function MergeWhy({ ask }: { ask: AskView }) {
@@ -252,7 +253,15 @@ function Requester({ threadId, thread, label }: { threadId: string; thread?: { t
   }}>{label || thread?.title?.trim() || threadId}</a>;
 }
 
-export function SettingsChangeDetails({ changes, homeDir }: { changes: SettingChange[]; homeDir?: string }) {
+function PinChange({ file }: { file: NonNullable<SettingsDecision["files"]>[number] }) {
+  const { path, before, after, problem } = file;
+  if (!after) return <p><code>{path}</code> could not be checked: {problem} Apply cannot re-pin it yet.</p>;
+  if (!before) return <p><code>{path}</code> is not pinned: {after.sha256.slice(0, 8)}, mode {after.mode.toString(8)}; Apply pins it.</p>;
+  return <p><code>{path}</code> changed since it was pinned: {before.sha256.slice(0, 8)} to {after.sha256.slice(0, 8)}
+    {before.mode !== after.mode && <> (mode {before.mode.toString(8)} to {after.mode.toString(8)})</>}; Apply re-pins it.</p>;
+}
+
+export function SettingsChangeDetails({ changes, homeDir, files }: { changes: SettingChange[]; homeDir?: string; files?: SettingsDecision["files"] }) {
   const first = changes[0]?.after;
   const shareValue = first !== undefined && changes.length > 1 && changes.every(({ after }) => sameSetting(after, first));
   return <dl className="tv-ask-details tv-ask-changes">
@@ -263,6 +272,7 @@ export function SettingsChangeDetails({ changes, homeDir }: { changes: SettingCh
           {SETTINGS_TRUST_KEYS.includes(key) && <span className="tv-ask-trust">trust setting</span>}</>}>
           From <SettingValueText value={before} homeDir={homeDir} />
           {!shareValue && <> to <SettingValueText value={after} homeDir={homeDir} /></>}
+          {files?.filter(file => file.key === key).map((file, index) => <PinChange key={index} file={file} />)}
         </DetailRow>;
       })}
       {shareValue && first !== undefined && <DetailRow align="start" label="New value for all changes">
@@ -290,17 +300,18 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
 }) {
   const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.answer" });
   const confirm = (action: "approve" | "decline") =>
-    void mutation.mutate({ id: ask.id, version: ask.version, answer: { action } }).then(
+    void mutation.mutate({ id: ask.id, version: ask.version, pinReview: ask.pinReview, answer: { action } }).then(
       ({ applied }) => settled(applied ? "Settings changes applied." : "Settings changes declined."),
       (error: unknown) => settled(error instanceof Error ? error.message : String(error), true));
   const count = ask.changes.length;
   const subject = count === 1 ? "1 Tavern setting" : `${count} Tavern settings`;
   const blocked = mutation.isPending || unavailable;
   return <DecisionCard id={ask.id} title={`Apply ${subject}?`} summary={`apply ${count} ${count === 1 ? "setting" : "settings"}`}
-    byline={row ? null : <>Requested by <Requester threadId={ask.threadId} thread={thread} /> · <RelativeTime at={ask.createdAt} /></>}
+    byline={row ? null : <>{ask.threadId
+      ? <>Requested by <Requester threadId={ask.threadId} thread={thread} /></> : "Re-check pins"} · <RelativeTime at={ask.createdAt} /></>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel}>
-    {row && <p><Requester threadId={ask.threadId} thread={thread} label="Open requesting thread" /></p>}
-    <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} />
+    {row && ask.threadId && <p><Requester threadId={ask.threadId} thread={thread} label="Open requesting thread" /></p>}
+    <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} files={ask.files} />
     <div className="tv-ask-actions">
       <button type="button" className="btn pri" disabled={blocked} onClick={() => confirm("approve")}>Apply changes</button>
       <button type="button" className="btn" disabled={blocked} onClick={() => confirm("decline")}>Decline</button>
@@ -318,7 +329,7 @@ export function SettingsAsks({ threadId }: { threadId?: string }) {
   const defaultExpanded = decisions.length === 1;
   return <div className="tv-ask-list">
     {decisions.map(ask => <SettingsAsk key={ask.id} ask={ask} unavailable={!!query.error}
-      thread={threads.find(thread => thread.id === ask.threadId)} defaultExpanded={defaultExpanded}
+      thread={threads.find(thread => thread.id === ask.threadId)} defaultExpanded={defaultExpanded || !ask.threadId}
       settled={(message, error = false) => setNotice({ id: ask.id, message, error })} />)}
     {query.error && <p className="tavern tv-ask-result" role="alert">Could not load pending settings changes. <button type="button" className="btn" onClick={() => void query.refetch()}>Retry</button></p>}
     {notice && <DecisionResult key={notice.id} id={notice.error ? undefined : notice.id} error={notice.error} focus>{notice.message}</DecisionResult>}

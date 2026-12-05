@@ -72,6 +72,17 @@ it("records the successful draft URL with the pre-call timestamp before notifyin
   } finally { rpc.mockRestore(); }
 });
 
+it("refuses edits and shell writes to every pinned program without blocking other files", () => {
+  const paths = ["probe", "reader", "reply", "ack", "forge"].map(name => join(root, name));
+  writeGuardPolicy(data, defaultSettings(), paths);
+  const call = hook()!;
+  for (const path of paths) {
+    expect(call({ toolName: "edit", input: { path } }, { cwd: root })).toMatchObject({ block: true });
+    expect(bash(call, `cp incoming "${path}"`)).toMatchObject({ block: true });
+  }
+  expect(bash(call, "cp incoming unrelated")).toBeUndefined();
+});
+
 it("stops rather than running under missing or corrupted forge rules", () => {
   const file = join(data, "forge-guard.json");
   writeFileSync(file, "{malformed");

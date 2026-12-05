@@ -12,7 +12,7 @@ type Insert = Pick<StoredAsk, "questId" | "threadId" | "asker" | "createdAt" | "
 
 const fields = `id, quest_id AS questId, asker_thread_id AS threadId, asker, created_at AS createdAt,
   question, why, options, CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
-  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer, effect`;
+  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer, effect, effect_failure AS effectFailure`;
 type Row = Omit<StoredAsk, "options" | "answer" | "custom" | "effect"> & { options: string; answer: string | null; effect: string | null };
 const decode = (row: Row): StoredAsk => ({
   ...row, options: JSON.parse(row.options), answer: row.answer === null ? null : JSON.parse(row.answer), custom: OWN_WORDS,
@@ -20,6 +20,16 @@ const decode = (row: Row): StoredAsk => ({
 });
 const open = "answer IS NULL AND withdrawn_reason IS NULL";
 const deadlineId = (id: string) => `ask-default:${id}`;
+
+export function failAskEffect(db: Database, ask: StoredAsk, reason: string, at: number) {
+  return db.transaction(() => {
+    if (!db.prepare("UPDATE outbox SET state = 'cancelled' WHERE kind = 'ask-effect' AND payload = ? AND state = 'pending'").run(ask.id).changes) return false;
+    db.prepare("UPDATE asks SET effect_failure = ? WHERE id = ?").run(reason, ask.id);
+    appendHistory(db, { questId: ask.questId, at, kind: "ask-effect-failed",
+      detail: { askId: ask.id, effect: ask.effect?.kind, reason } });
+    return true;
+  }).immediate();
+}
 
 export function readAsk(db: Database, id: string): StoredAsk | undefined {
   const row = db.prepare<[string], Row>(`SELECT ${fields} FROM asks WHERE id = ?`).get(id);

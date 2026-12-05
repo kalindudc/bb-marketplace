@@ -2,7 +2,9 @@ import { expect, it } from "vitest";
 import { matchingOutposts, parseCharter } from "../../src/core/charter.ts";
 
 it("caps the whole charter and matches paths, links and projects only as hints", () => {
-  expect(() => parseCharter({ instructions: "é".repeat(1024), paths: ["docs/**"] })).toThrow(/2,048/);
+  expect(() => parseCharter({ instructions: "é".repeat(1024), paths: ["docs/**"] }, 2048)).toThrow(/2,048/);
+  expect(() => parseCharter({ instructions: "é".repeat(50) }, 100)).toThrow(/100 UTF-8/);
+  expect(parseCharter({ instructions: "é".repeat(50) }, 500).instructions).toHaveLength(50);
   expect(() => parseCharter({ instructions: "Watch", probes: ["relative"] })).toThrow();
   expect(parseCharter("Legacy instructions").instructions).toBe("Legacy instructions");
   const charter = parseCharter({ instructions: "Watch", paths: ["docs/**"], links: ["https://example.test/docs"], projects: ["proj_manual"] });

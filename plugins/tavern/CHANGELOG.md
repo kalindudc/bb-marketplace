@@ -8,6 +8,10 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Re-check pins in Settings to review changed probe, raven and forge executables. An approval pins only the fingerprints and modes shown on its card; if a file changes again, Tavern refreshes the card without applying it.
+- Set the charter size and consecutive probe failures under Outposts, and the setup reuse window under Setup.
+- Probe ticks no longer use the outpost Keeper's personal wake allowance. Tavern logs a probe's first skipped run after it loses approval and shows why an approved outpost change couldn't apply.
+- The Pi guard protects pinned program files, and setup descendants send held acts straight to you.
 - Start an optional setup interview from the Common room, Settings or terminal. Review your choices as TOML before applying them. New installs use Pi’s model and reasoning defaults; existing installs keep their current choices.
 - A replacement Keeper gets a fresh name. The ledger shows who took over and why, and former Keeper threads keep their names.
 - Set an optional spend cap for a quest. At the cap, wakes, ticks and hires wait while running turns and event recording continue. Raise the cap from the ask card to resume waiting work.

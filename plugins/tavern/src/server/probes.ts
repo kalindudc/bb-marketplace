@@ -9,13 +9,14 @@ import { cleanRavenText } from "../core/raven.ts";
 import { sameSetting, type SettingChange, type Settings } from "../core/settings.ts";
 import { TAVERN, type PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
+import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readCharter, readProbePin, recordProbe, replaceProbePins, type ProbePin, type ProbeStatus } from "../store/probes.ts";
 import { readQuest } from "../store/quests.ts";
 import { readSpendHold } from "../store/spend.ts";
 import { cancelWakes, insertWake } from "../store/wakes.ts";
-import { inspectProgram, programRoots, runProgram } from "./ravens/program.ts";
+import { inspectProgram, inspectReviewedProgram, programRoots, runProgram, type ReviewedPins } from "./ravens/program.ts";
 import { limits } from "./ravens/settings.ts";
 import { SettingsRefusal } from "./settings/store.ts";
 
@@ -65,19 +66,19 @@ export function createProbes(bb: BbPluginApi, db: Database, settings: () => Read
   const runnable = (questId: QuestId) => !deliveryHeld(db, questId) && !readSpendHold(db, questId) && readQuest(db, questId)?.state === "open";
   const active = new Map<QuestId, AbortController>();
   return {
-    async prepare(changes: readonly SettingChange[], next: Readonly<Settings>) {
+    async prepare(changes: readonly SettingChange[], next: Readonly<Settings>, reviewed?: ReviewedPins) {
       const change = changes.find(({ key }) => key === "outpostProbes");
       if (!change) return;
       try {
         const paths = configured(next);
-        const retained = sameSetting(change.before, change.after) ? [] : configured(settings());
+        const retained = reviewed || sameSetting(change.before, change.after) ? [] : configured(settings());
         let blocked: string[] | undefined;
         const pins: ProbePin[] = [];
         for (const path of paths) {
           const existing = retained.includes(path) && readProbePin(db, path);
           if (existing) { pins.push(existing); continue; }
           blocked ??= await programRoots(bb);
-          const fingerprint = inspectProgram(path, blocked);
+          const fingerprint = inspectReviewedProgram(path, blocked, reviewed);
           const help = await runProgram(path, limits(next), { namespace: "PROBE_", help: true });
           if (!help.split(/\r?\n/).includes("tavern-probe: 1")) throw new Error("Probe --help must print tavern-probe: 1.");
           if (!same(fingerprint, inspectProgram(path, blocked))) throw new Error("Probe changed during its help check.");
@@ -100,8 +101,16 @@ export function createProbes(bb: BbPluginApi, db: Database, settings: () => Read
         const paths = readCharter(db, questId).probes;
         let blocked: string[] | undefined;
         for (const path of paths) {
-          const current = () => !abort.aborted && runnable(questId) && readCharter(db, questId).probes.includes(path) &&
-            configured(settings()).includes(path);
+          const current = () => {
+            if (abort.aborted || !runnable(questId) || !readCharter(db, questId).probes.includes(path)) return false;
+            if (configured(settings()).includes(path) && readProbePin(db, path)) return true;
+            db.transaction(() => {
+              if (db.prepare("INSERT OR IGNORE INTO probe_skips VALUES (?, ?)").run(questId, path).changes) {
+                appendHistory(db, { questId, at: now(), kind: "probe-skipped", detail: { path, reason: "probe not approved, skipped" } });
+              }
+            }).immediate();
+            return false;
+          };
           if (!current()) continue;
           const before = readProbePin(db, path);
           let observed: ProbeStatus | null = null;
@@ -113,7 +122,7 @@ export function createProbes(bb: BbPluginApi, db: Database, settings: () => Read
             let inspected: ReturnType<typeof inspectProgram> | undefined;
             try { inspected = inspectProgram(path, blocked); } catch { /* An unreadable or unsafe file cannot run. */ }
             if (!before || !pin || !same(before, pin) || !inspected || !same(pin, inspected)) {
-              throw new Error("Probe changed since it was pinned. Review it and save the probe list again.");
+              throw new Error("Probe changed since it was pinned. Review it, then use Re-check pins in Tavern Settings or run bb tavern settings set outpostProbes='<approved JSON list>'.");
             }
             const output = (await runProgram(path, limits(settings()), { namespace: "PROBE_", signal: abort })).replace(/\r?\n$/, "");
             const result = /[\r\n]/.test(output) ? undefined : wire.safeParse(JSON.parse(output));
@@ -127,7 +136,7 @@ export function createProbes(bb: BbPluginApi, db: Database, settings: () => Read
           if (!current()) continue;
           db.transaction(() => {
             const at = now();
-            const { id, before, status } = recordProbe(db, questId, path, at, observed, summary);
+            const { id, before, status } = recordProbe(db, questId, path, at, observed, summary, settings().probeFailureRuns);
             if (before === status) return;
             const header = `Outpost probe changed from ${before} to ${status} (unverified, approves nothing): `;
             const bytes = wakeEventBytes(identity, questId, settings().wakeBytes) - Buffer.byteLength(header);

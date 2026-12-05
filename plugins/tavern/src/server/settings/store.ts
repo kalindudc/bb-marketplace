@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,11 @@ type StoredHistory = Omit<z.output<typeof historyRow>, "before" | "after" | "con
   { before: string; after: string; confirmed: number; migrated: number; additionalChanges: string | null };
 import { recordReceipt } from "../receipts.ts";
 
-type PendingRow = { id: string; threadId: string; at: number; changes: string; messageId: string | null };
+import type { ReviewedPins } from "../ravens/program.ts";
+import { changedPin, type PinReviewFile, type reviewPrograms } from "./programs.ts";
+
+type PendingRow = { id: string; threadId: string | null; at: number; changes: string; messageId: string | null };
+const pinDigest = (id: string, files: PinReviewFile[]) => createHash("sha256").update(JSON.stringify([id, files])).digest("hex");
 const parseChanges = (value: string) => z.array(settingChange).parse(JSON.parse(value));
 const settingVersion = 1;
 
@@ -49,7 +53,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   opened: (threadId: string) => void, now = Date.now,
   programs?: {
     keys: readonly string[];
-    prepare(changes: readonly SettingChange[], next: Readonly<Settings>): Promise<(() => void) | undefined>;
+    prepare(changes: readonly SettingChange[], next: Readonly<Settings>, reviewed?: ReviewedPins): Promise<(() => void) | undefined>;
+    review?: ReturnType<typeof reviewPrograms>;
   },
   applied?: (changes: readonly SettingChange[], next: Readonly<Settings>) => void,
 ) {
@@ -63,6 +68,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   const threadPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE thread_id = ? ORDER BY at, rowid`);
   const allPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending ORDER BY at, rowid`);
   const removePending = db.prepare("DELETE FROM settings_pending WHERE id = ?");
+  const removeRecheck = db.prepare("DELETE FROM settings_pending WHERE thread_id IS NULL");
   const requestApproval = db.prepare("INSERT INTO settings_pending (id, thread_id, at, changes) VALUES (?, ?, ?, ?)");
   const historyFields = "id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated, additional_changes AS additionalChanges";
   const readHistory = db.prepare(`SELECT ${historyFields} FROM settings_history WHERE id < ? ORDER BY id DESC LIMIT ?`);
@@ -96,7 +102,39 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     !isSettingKey(key) || !sameSetting(values[key], before) || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
   const nextValues = (changes: readonly SettingChange[]) =>
     ({ ...values, ...Object.fromEntries(changes.map(({ key, after }) => [key, after])) });
-  const prepare = (changes: readonly SettingChange[]) => programs?.prepare(changes, nextValues(changes));
+  const prepare = (changes: readonly SettingChange[], reviewed?: ReviewedPins) => programs?.prepare(changes, nextValues(changes), reviewed);
+
+  async function inspect(changes: readonly SettingChange[]) {
+    const keys = changes.map(change => change.key).filter(key => programs?.keys.includes(key));
+    if (keys.length) return programs?.review?.(keys, nextValues(changes));
+  }
+
+  async function card({ id, at, threadId, changes: raw }: PendingRow) {
+    const changes = parseChanges(raw);
+    const snapshot = (await inspect(changes))?.();
+    return { id, threadId, at, changes, version: settingVersion, ...(snapshot?.length && {
+      files: snapshot.filter(changedPin), pinReview: pinDigest(id, snapshot),
+    }) };
+  }
+
+  async function recheckPins() {
+    const current = { ...values };
+    const keys = programs?.keys ?? [];
+    const files = (await programs?.review?.(keys, current))?.() ?? [];
+    const changedKeys = new Set(files.filter(changedPin).map(file => file.key));
+    const changes = keys.flatMap(key => isSettingKey(key) && changedKeys.has(key)
+      ? [{ key, before: current[key], after: current[key] }] : []);
+    if (isStale(changes)) throw new SettingsRefusal("Settings changed during the pin check. Check again.");
+    const id = randomUUID(), at = now();
+    db.transaction(() => {
+      removeRecheck.run();
+      if (changes.length) requestApproval.run(id, null, at, JSON.stringify(changes));
+    }).immediate();
+    changed();
+    const snapshot = files.filter(file => changedKeys.has(file.key));
+    return changes.length ? { id, threadId: null, at, version: settingVersion, changes,
+      files: snapshot.filter(changedPin), pinReview: pinDigest(id, snapshot) } : null;
+  }
 
   async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[],
     options?: { draft?: { confirmed: boolean }; import?: boolean }) {
@@ -146,29 +184,45 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   }
 
   const applying = new Set<string>();
-  async function answer(id: string, version: number, approve: boolean) {
+  async function answer(id: string, version: number, approve: boolean, pinReview?: string) {
     const pending = readPending.get(id) as PendingRow | undefined;
     if (!pending || version !== settingVersion || applying.has(id))
       throw new SettingsRefusal("This settings change is no longer pending or is already being applied.");
     const changes = parseChanges(pending.changes);
     applying.add(id);
     try {
-      const pin = approve && !isStale(changes) ? await prepare(changes) : undefined;
+      const inspectFiles = approve && !isStale(changes) ? await inspect(changes) : undefined;
+      const reviewed = inspectFiles?.();
+      const check = (files = inspectFiles?.()) => {
+        if ((files?.length || pinReview) && (!files || pinReview !== pinDigest(id, files))) {
+          changed(pending.threadId ?? undefined);
+          throw new SettingsRefusal("An executable changed since this card was shown. Nothing was applied. Review the refreshed card.");
+        }
+      };
+      check(reviewed);
+      const fingerprints = reviewed && new Map(reviewed.flatMap(({ path, after }) => after ? [[path, after] as const] : []));
+      let pin: (() => void) | undefined;
+      if (approve && !isStale(changes)) {
+        try { pin = await prepare(changes, fingerprints); }
+        catch (error) { check(); throw error; }
+      }
       const stale = db.transaction(() => {
+        if (!readPending.get(id)) throw new SettingsRefusal("This settings change is no longer pending.");
         const stale = approve && isStale(changes);
         if (approve && !stale) {
+          check();
           pin?.();
           apply(changes, pending.threadId, true);
           applied?.(changes, nextValues(changes));
-          if (isSetupThread(db, pending.threadId)) completeSetup(db, "confirmation", now());
+          if (pending.threadId && isSetupThread(db, pending.threadId)) completeSetup(db, "confirmation", now());
         }
         removePending.run(id);
-        if (pending.messageId) recordReceipt(db, { key: `settings:${id}`, threadId: pending.threadId, messageId: pending.messageId, at: now(),
+        if (pending.messageId && pending.threadId) recordReceipt(db, { key: `settings:${id}`, threadId: pending.threadId, messageId: pending.messageId, at: now(),
           label: stale ? "Settings changed before this confirmation · nothing applied" : approve ? "Settings changes applied" : "Settings changes declined" });
         return stale;
       }).immediate();
       if (approve && !stale) updateValues(changes);
-      changed(pending.threadId);
+      changed(pending.threadId ?? undefined);
       if (stale) throw new SettingsRefusal("A setting changed since this card opened. Nothing was applied; ask for a fresh change.");
       return { applied: approve };
     } finally { applying.delete(id); }
@@ -187,10 +241,10 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
 
   return {
     read: (): Readonly<Settings> => values,
-    write, answer, history,
-    pending: (threadId?: string) => ((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[]).map(({ messageId: _messageId, ...row }) => ({
-      ...row, changes: parseChanges(row.changes), version: settingVersion,
-    })),
+    write, answer, history, recheckPins,
+    pending: (threadId?: string, includeRecheck = false) => Promise.all(
+      ((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[])
+        .filter(row => includeRecheck || row.threadId !== null).map(card)),
   };
 }
 

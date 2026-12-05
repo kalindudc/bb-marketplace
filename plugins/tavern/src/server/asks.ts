@@ -168,7 +168,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   }
 
   return {
-    create, revise, withdraw, get, answer, reply, sweepDefaults,
+    create, revise, withdraw, get, answer, reply, sweepDefaults, refresh: changed,
     heldCard: (threadId: ThreadId) => {
       const held = openCard(db, threadId);
       const ask = held ? latestHeldAsk(db, held.id) : lastHeldAsk(db, threadId);

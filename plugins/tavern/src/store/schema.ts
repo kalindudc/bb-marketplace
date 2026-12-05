@@ -533,4 +533,23 @@ export const MIGRATIONS = [
     summary TEXT NOT NULL
   );
   CREATE INDEX probe_results_latest ON probe_results (quest_id, path, id DESC);`,
+  `DROP INDEX settings_pending_thread;
+  ALTER TABLE settings_pending RENAME TO settings_pending_old;
+  CREATE TABLE settings_pending (
+    id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT,
+    at INTEGER NOT NULL,
+    changes TEXT NOT NULL,
+    message_id TEXT
+  );
+  INSERT INTO settings_pending SELECT id, thread_id, at, changes, message_id FROM settings_pending_old;
+  DROP TABLE settings_pending_old;
+  CREATE INDEX settings_pending_thread ON settings_pending(thread_id, at);
+  ALTER TABLE setup_threads ADD COLUMN root_thread_id TEXT REFERENCES setup_threads(thread_id);
+  ALTER TABLE asks ADD COLUMN effect_failure TEXT;
+  CREATE TABLE probe_skips (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    path TEXT NOT NULL,
+    PRIMARY KEY (quest_id, path)
+  );`,
 ] as const;

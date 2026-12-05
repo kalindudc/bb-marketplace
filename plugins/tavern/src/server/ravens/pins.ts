@@ -2,7 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { SettingChange, Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { SettingsRefusal } from "../settings/store.ts";
-import { inspectProgram, programRoots, runProgram } from "./program.ts";
+import { inspectProgram, inspectReviewedProgram, programRoots, runProgram, type ReviewedPins } from "./program.ts";
 import { limits } from "./settings.ts";
 
 export const ravenCommandKeys = ["ravenSource", "ravenReply", "ravenAck"] as const;
@@ -14,7 +14,8 @@ export function ravenPins(bb: BbPluginApi, db: Database) {
   const roots = () => programRoots(bb);
   const read = (key: RavenCommandKey) => db.prepare<[string], Pin>("SELECT path, sha256, mode, structured FROM raven_pins WHERE key = ?").get(key);
   return {
-    async prepare(changes: readonly SettingChange[], next: Readonly<Settings>) {
+    read,
+    async prepare(changes: readonly SettingChange[], next: Readonly<Settings>, reviewed?: ReviewedPins) {
       const touched = ravenCommandKeys.filter(key => changes.some(change => change.key === key));
       if (!touched.length) return;
       try {
@@ -22,7 +23,7 @@ export function ravenPins(bb: BbPluginApi, db: Database) {
         const pending = await Promise.all(touched.map(async key => {
           const path = next[key];
           if (!path) return { key };
-          const fingerprint = inspectProgram(path, blocked);
+          const fingerprint = inspectReviewedProgram(path, blocked, reviewed);
           const help = await runProgram(path, limits(next), { help: true });
           if (!same(fingerprint, inspectProgram(path, blocked))) throw new Error("Raven command changed during its help check.");
           return { key, pin: { path, ...fingerprint, structured: +(key === "ravenReply" && help.split(/\r?\n/).includes("tavern-raven-reply: json")) } };

@@ -66,14 +66,47 @@ it("starts a single visible setup thread in Personal, binds before the Pi turn a
   thread = { ...thread, status: "active" };
   expect(await launch()).toEqual({ threadId: thread.id });
   expect(spawn).toHaveBeenCalledOnce();
+  await harness.behavior.runCli(["settings", "set", "setupReuseMinutes=1"]);
+  db.prepare("UPDATE setup_threads SET started_at = ?").run(Date.now() - 90_000);
+  thread = { ...thread, id: "thr_second_setup", status: "pending" };
+  harness.sdk.stub("threads.get", async ({ threadId }) => threadId === actor.threadId
+    ? { ...thread, id: actor.threadId, status: "idle", runtime: { ...thread.runtime, displayStatus: "idle" } } : thread);
+  expect(await launch()).toEqual({ threadId: thread.id });
+  expect(spawn).toHaveBeenCalledTimes(2);
   const role = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread }));
   expect(role.tools.map(({ name }) => name)).toEqual(["journal"]);
   expect(role.skills).toEqual(expect.arrayContaining(["journal", "tavern-settings", "tavern-setup"]));
-  expect(setupStatus(db)).toMatchObject({ state: "in-progress", threadId: actor.threadId });
+  expect(setupStatus(db)).toMatchObject({ state: "in-progress", threadId: thread.id });
+}));
+
+it("sets up the same user-only hold for children and grandchildren of setup", async () => fixture(async ({ bb, db, harness }) => {
+  db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(actor.threadId, 10);
+  const child = makeThreadResponse({ id: "thr_child_setup", parentThreadId: actor.threadId, providerId: "pi" });
+  const grandchild = makeThreadResponse({ id: "thr_grandchild_setup", parentThreadId: child.id, providerId: "pi" });
+  harness.sdk.stub("system.config", async () => ({ primaryHostId: "host_main" }) as never);
+  harness.sdk.stub("threads.get", async ({ threadId }) => threadId === child.id ? child : grandchild);
+  const dispatch = harness.inspection.registrations.hooks["message.dispatch"]!;
+  expect(await dispatch(makeMessageDispatchHookContext({ thread: grandchild, attempt: "start-turn",
+    requestedExecution: { providerId: "pi" } }))).toEqual({ action: "proceed" });
+  const entries = await harness.behavior.resolveProviderEnv("pi", { threadId: grandchild.id, projectId: grandchild.projectId, hostId: "host_main" });
+  expect(entries).toContainEqual(expect.objectContaining({ name: TAVERN.guardVariable + "_SETUP", value: "1" }));
+
+  const dataDir = join(bb.server.experimental_dataDir, "plugins", "tavern");
+  const match = matchCommand("gh pr merge 123", { cwd: "/tmp", holdForgeMerges: true });
+  if (!isHeld(match)) throw new Error("Expected a merge hold.");
+  const dir = grantDirectory(dataDir, grandchild.id);
+  const id = randomUUID();
+  recordGuardCall(dir, { threadId: grandchild.id, match, decision: "held", recordId: id, at: Date.now() }, undefined, true);
+  const holds = createSetupHolds(db, dataDir, { opened: vi.fn(), changed: vi.fn(), warn: console.warn });
+  holds.sweep();
+  expect(holds.card(grandchild.id)).toMatchObject({ id });
+  expect(holds.card(actor.threadId)).toBeNull();
+  expect(holds.answer(grandchild.id, id, true)).toEqual({ approved: true });
+  expect(claimGrant(dir, grandchild.id, match.act.digest)).toBe(id);
 }));
 
 it("hides setup only after a successful setup write, a confirmed setup import or an explicit user import", async () => fixture(async ({ db, harness }) => {
-  db.prepare("INSERT INTO setup_threads VALUES (?, ?)").run(actor.threadId, 10);
+  db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(actor.threadId, 10);
   await harness.behavior.callRpc("setup.notNow", {});
   expect(setupStatus(db)).toMatchObject({ state: "not-now" });
   const importFrom = (toml: string, apply: boolean, ctx = actor) =>
@@ -97,11 +130,12 @@ it("does not serialize setup state in TOML; an explicit user import can finish s
   await harness.behavior.callRpc("settings.import", { toml: plain, expected: changed });
   expect(setupStatus(db)).toMatchObject({ state: "done", method: "import" });
   const exported = await harness.behavior.callRpc("settings.export", { all: true });
-  expect(exported).not.toMatch(/\[setup\]|in-progress|not-started/);
+  expect(exported).toMatch(/\[setup\][\s\S]*setupReuseMinutes = 2/);
+  expect(exported).not.toMatch(/in-progress|not-started|threadId/);
 }));
 
 it("marks a directly applied setup-thread change done, but not a no-op", async () => fixture(async ({ db, harness }) => {
-  db.prepare("INSERT INTO setup_threads VALUES (?, ?)").run(actor.threadId, 10);
+  db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(actor.threadId, 10);
   await harness.behavior.runCli(["settings", "reset", "houseRules"], actor);
   expect(setupStatus(db).state).toBe("not-started");
   await harness.behavior.runCli(["settings", "set", "houseRules=Use the notes tool."], actor);
@@ -111,7 +145,7 @@ it("marks a directly applied setup-thread change done, but not a no-op", async (
 it("a setup hold opens only in setup, even with a home Keeper, and its grant is exact and single use", async () => fixture(async ({ bb, db }) => {
   createQuest(db, { kind: "home", title: "Home", shortName: "home", mandate: "Route goals",
     keeper: { name: "Ash", threadId: "thr_home" } }, 0);
-  db.prepare("INSERT INTO setup_threads VALUES (?, ?)").run(actor.threadId, 10);
+  db.prepare("INSERT INTO setup_threads (thread_id, started_at) VALUES (?, ?)").run(actor.threadId, 10);
   const dataDir = join(bb.server.experimental_dataDir, "plugins", "tavern");
   const match = matchCommand("gh pr merge 123", { cwd: "/tmp", holdForgeMerges: true });
   if (!isHeld(match)) throw new Error("Expected a merge hold.");

@@ -9,7 +9,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import { ledgerPage, LEDGER_PAGE_SIZE, type HomeLedgerSection } from "../core/ledger.ts";
 import type { Settings } from "../core/settings.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
-import { readAsk } from "../store/asks.ts";
+import { failAskEffect, readAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { readLedger, standingDetail } from "../store/ledger.ts";
@@ -107,7 +107,7 @@ export function createHome(
         ravenId: input.ravenId });
     }
     if (input.charter && !input.goal && !input.name && !input.outpostId && !input.ravenId) {
-      const charter = parseCharterText(input.charter);
+      const charter = parseCharterText(input.charter, settings().outpostCharterBytes);
       checkCharterProbes(db, charter, settings());
       return propose(threadId, { kind: "open-outpost", projectId, charter: JSON.stringify(charter) },
         "Open this outpost?", JSON.stringify(charter, null, 2), "Open it");
@@ -200,6 +200,8 @@ export function createHome(
         throw new Error("A queued ask effect must refer to an approved proposal.");
       }
       const effect = ask.effect;
+      const outpost = effect.kind === "open-outpost" || effect.kind === "outpost-charter";
+      const failOutpost = (reason: string) => { if (failAskEffect(db, ask, reason, now())) asks.refresh(ask.id); };
       try {
         let target: string;
         let applied = true;
@@ -220,6 +222,10 @@ export function createHome(
         } else {
           throw new Error("Spend cap effects are applied with the answer, not queued.");
         }
+        if (!applied && outpost) {
+          failOutpost("The outpost, its Keeper or its charter changed before the decision could apply.");
+          continue;
+        }
         db.transaction(() => {
           const state = applied ? "sent" : "cancelled";
           if (!db.prepare("UPDATE outbox SET state = ? WHERE id = ? AND state = 'pending'").run(state, id).changes) return;
@@ -227,6 +233,10 @@ export function createHome(
             detail: { askId: ask.id, effect: effect.kind, target } });
         }).immediate();
       } catch (error) {
+        if (outpost) {
+          failOutpost(error instanceof Error ? error.message : "Tavern could not apply the confirmed outpost change.");
+          continue;
+        }
         db.prepare("UPDATE outbox SET attempts = attempts + 1, not_before = ? WHERE id = ? AND state = 'pending'")
           .run(now() + SWEEP_MS * (row.attempts + 1), id);
         bb.log.warn(`Tavern could not apply ask ${ask.id}: ${String(error)}`);

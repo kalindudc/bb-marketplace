@@ -16,7 +16,7 @@ import { createAsks } from "./src/server/asks.ts";
 import { createForgeService } from "./src/server/forges/state.ts";
 import { createForgePoller } from "./src/server/forges/poller.ts";
 import { createRavens } from "./src/server/ravens/reader.ts";
-import { ravenCommandKeys, ravenPins } from "./src/server/ravens/pins.ts";
+import { ravenPins } from "./src/server/ravens/pins.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeCompactions, observeFailures, observeHomeQuestStarts } from "./src/server/events.ts";
@@ -30,6 +30,7 @@ import { createPauseControl } from "./src/server/guard/pause.ts";
 import { createAuthority } from "./src/server/guard/route.ts";
 import { createSettingsStore } from "./src/server/settings/store.ts";
 import { registerSettingsRpc, settingsChanged } from "./src/server/settings/rpc.ts";
+import { pinnedProgramPaths, programKeys, reviewPrograms } from "./src/server/settings/programs.ts";
 import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
@@ -82,7 +83,7 @@ export function registerTavern(
       if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
     }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
   }
-  const setup = createSetup(bb, db);
+  const setup = createSetup(bb, db, (): Readonly<Settings> => settings.read());
   const setupHolds = createSetupHolds(db, dataDir, {
     warn, opened: threadId => notify(threadId, "Open the Tavern setup thread to review the held act."),
     changed: threadId => bb.rpc.experimental_invalidate([setupHoldTag(threadId)]),
@@ -93,18 +94,23 @@ export function registerTavern(
   const probes = createProbes(bb, db, (): Readonly<Settings> => settings.read(), Date.now, identity);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
     threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, {
-      keys: [...ravenCommandKeys, "forgeProfiles", "outpostProbes"],
-      async prepare(changes, next) {
-        const [raven, forge, outpost] = await Promise.all([pins.prepare(changes, next), forges.prepare(changes, next), probes.prepare(changes, next)]);
+      keys: programKeys,
+      review: reviewPrograms(bb, db, pins, forges),
+      async prepare(changes, next, reviewed) {
+        const [raven, forge, outpost] = await Promise.all([
+          pins.prepare(changes, next, reviewed), forges.prepare(changes, next, reviewed), probes.prepare(changes, next, reviewed),
+        ]);
         return () => { raven?.(); forge?.(); outpost?.(); };
       },
     },
     (changes, next) => {
-      if (changes.some(({ key }) => guardPolicyKeys.some(policyKey => policyKey === key))) writeGuardPolicy(dataDir, next);
+      if (changes.some(({ key }) => [...guardPolicyKeys, ...programKeys].some(policyKey => policyKey === key))) {
+        writeGuardPolicy(dataDir, next, pinnedProgramPaths(db));
+      }
       if (changes.some(({ key }) => key === "spendCapPerQuestUsd")) spend.clearInheritedHolds();
       if (changes.some(({ key }) => key === "costSourcePlugin")) invalidateSurfaces();
     });
-  writeGuardPolicy(dataDir, settings.read());
+  writeGuardPolicy(dataDir, settings.read(), pinnedProgramPaths(db));
   registerSettingsRpc(bb, settings);
   const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
@@ -238,7 +244,12 @@ export function registerTavern(
     if (handoff) return handoff;
     const workerDecision = await workers.bindFirstTurn(context);
     if (workerDecision) return workerDecision;
-    if (context.thread.parentThreadId) await ancestry.resolve(context.thread.id, context.thread);
+    if (context.thread.parentThreadId) {
+      await ancestry.resolve(context.thread.id, context.thread);
+      if (resolveSetupIdentity(db, context.thread.id)) {
+        return pause.wait(context) ?? await prepareGuard(context) ?? { action: "proceed" };
+      }
+    }
     const refused = quests.bindFirstTurn(context);
     if (refused) return refused;
     await quests.adoptOnFirstMessage(context);

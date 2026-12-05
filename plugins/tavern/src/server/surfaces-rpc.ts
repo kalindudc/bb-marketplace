@@ -118,7 +118,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     async "needs.list"(_, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const standings = await quests.standing();
-      return { ...projectNeeds(asks.list(), pendingSettings(settings), standings), standings, paused: !!readGlobalPause(db) };
+      return { ...projectNeeds(asks.list(), await pendingSettings(settings), standings), standings, paused: !!readGlobalPause(db) };
     },
     "room.view"(_, { experimental_caller }) {
       clientOnly(experimental_caller.kind);

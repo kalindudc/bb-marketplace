@@ -58,6 +58,20 @@ export function inspectProgram(path: string, blockedRoots: readonly string[]) {
   } finally { closeSync(fd); }
 }
 
+export type Fingerprint = ReturnType<typeof inspectProgram>;
+export const sameFingerprint = (a: Fingerprint, b: Fingerprint) => a.sha256 === b.sha256 && a.mode === b.mode;
+
+export type ReviewedPins = ReadonlyMap<string, Fingerprint>;
+
+export function inspectReviewedProgram(path: string, blocked: readonly string[], reviewed?: ReviewedPins) {
+  const current = inspectProgram(path, blocked);
+  if (reviewed) {
+    const expected = reviewed.get(path);
+    if (!expected || !sameFingerprint(expected, current)) throw new Error("The executable changed after review.");
+  }
+  return current;
+}
+
 type Run = { env?: Record<string, string>; text?: string; help?: boolean; signal?: AbortSignal;
   namespace?: "TAVERN_RAVEN_" | "FORGE_" | "PROBE_"; cwd?: string };
 export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderrBytes }: Pick<RavenLimits, "commandTimeoutMs" | "outputBytes" | "stderrBytes">,

@@ -48,6 +48,14 @@ beforeEach(() => {
   mocks.sdk.providers.models.mockReturnValue(new Promise(() => {}));
 });
 
+it("checks saved program pins through the Settings action", async () => {
+  mocks.mutate.mockResolvedValueOnce(null);
+  button(render(), "Re-check pins").props.onClick();
+  expect(mocks.mutate).toHaveBeenCalledWith({});
+  await Promise.resolve();
+  expect(render().some(node => node.props.children === "All configured program files match their pins.")).toBe(true);
+});
+
 it("finds one model row by role, model, reasoning and both catalog keys", () => {
   const rows = listSettings({ ...defaultSettings(), rangerReasoning: "low" });
   for (const term of ["ranger model", "ranger reasoning", "rangerModel", "rangerReasoning", "rangermodel rangerreasoning"]) {

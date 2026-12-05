@@ -171,6 +171,8 @@ export function TavernSettings() {
     if (globalThis.location?.hash === "#tavern-import") openImport(importControls.current);
   }, []);
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.list", input: {} });
+  const checkPins = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.recheckPins" });
+  const [pinStatus, setPinStatus] = useState<{ text: string; error?: boolean }>();
   const [search, setSearch] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
   const [history, setHistory] = useState(false);
@@ -265,6 +267,15 @@ export function TavernSettings() {
   }
   return <div className="tavern tv-settings">
     <SetupNotice onImport={() => openImport(importControls.current)} />
+    <div className="tv-setting-actions">
+      <button className="btn" type="button" disabled={checkPins.isPending} onClick={() => {
+        setPinStatus(undefined);
+        void checkPins.mutate({}).then(card => {
+          if (!card) setPinStatus({ text: "All configured program files match their pins." });
+        }, error => setPinStatus({ text: error instanceof Error ? error.message : String(error), error: true }));
+      }}>Re-check pins</button>
+      {pinStatus && <p role={pinStatus.error ? "alert" : "status"}>{pinStatus.text}</p>}
+    </div>
     <SettingsAsks />
     <p className="m">Find a setting, make a change, or take your settings with you.</p>
     <div className="tv-setting-tools" role="search" aria-label="Tavern settings">

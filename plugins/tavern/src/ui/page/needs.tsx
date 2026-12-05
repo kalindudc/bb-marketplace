@@ -67,7 +67,7 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
     {shown.map(({ kind, item }) => {
       const settled = results[item.id];
       if (kind === "settings") {
-        const thread = sidebar.get(item.threadId);
+        const thread = item.threadId ? sidebar.get(item.threadId) : undefined;
         const title = `Apply ${item.changes.length} Tavern ${item.changes.length === 1 ? "setting" : "settings"}?`;
         const row = <AskSummary who={thread?.title?.trim() || "Tavern settings"} at={item.createdAt}
           title={title} tag="Confirmation" />;

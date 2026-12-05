@@ -9,17 +9,19 @@ import { SettingsRefusal, type SettingsStore } from "./store.ts";
 import { exportToml, previewToml } from "./toml.ts";
 
 export const settingsChanged = (bb: BbPluginApi, threadId?: string) =>
-  bb.rpc.experimental_invalidate([settingsTag, SETUP_TAG,
-    ...(threadId ? [pendingSettingsTag(), pendingSettingsTag(threadId), transcriptTag(threadId)] : [])]);
+  bb.rpc.experimental_invalidate([settingsTag, SETUP_TAG, pendingSettingsTag(),
+    ...(threadId ? [pendingSettingsTag(threadId), transcriptTag(threadId)] : [])]);
 
-export function pendingSettings(store: SettingsStore, threadId?: string) {
+function settingsCard({ at, ...row }: Awaited<ReturnType<SettingsStore["pending"]>>[number]) {
   const home = homedir();
   const homeDir = home.endsWith(sep) ? home : home + sep;
   const isHomePath = (value: unknown) => typeof value === "string" && (value === home || value.startsWith(homeDir));
-  return store.pending(threadId).map(({ id, version, threadId, at, changes }) => ({
-    id, version, threadId, createdAt: at, changes,
-    ...(changes.some(({ before, after }) => isHomePath(before) || isHomePath(after)) && { homeDir }),
-  }));
+  return { ...row, createdAt: at,
+    ...(row.changes.some(({ before, after }) => isHomePath(before) || isHomePath(after)) && { homeDir }) };
+}
+
+export async function pendingSettings(store: SettingsStore, threadId?: string, includeRecheck = false) {
+  return (await store.pending(threadId, includeRecheck)).map(settingsCard);
 }
 
 export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
@@ -30,7 +32,7 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     "settings.history": ({ before }) => store.history(before),
     "settings.pending": ({ threadId }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return pendingSettings(store, threadId);
+      return pendingSettings(store, threadId, true);
     },
     "settings.write": ({ key, value, before }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
@@ -55,9 +57,16 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
         return store.write(Object.fromEntries(preview.changed.map(row => [row.key, row.after])), null, expected, { import: true });
       });
     },
-    "settings.answer": ({ id, version, answer }, { experimental_caller }) => {
+    "settings.recheckPins": (_, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return asConflict(() => store.answer(id, version, answer.action === "approve"));
+      return asConflict(async () => {
+        const card = await store.recheckPins();
+        return card && settingsCard(card);
+      });
+    },
+    "settings.answer": ({ id, version, pinReview, answer }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return asConflict(() => store.answer(id, version, answer.action === "approve", pinReview));
     },
   });
 }

@@ -21,7 +21,7 @@ import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { questSlug } from "../core/quest-name.ts";
 import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
-import { readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
+import { failAskEffect, readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { voidKeeperGrants } from "../store/grants.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
@@ -147,7 +147,7 @@ export function createQuestService(
       const { keeperModel, keeperReasoning, wakeBytes } = limits;
       const { goal: body, kind, outpostId } = options;
       if (kind === "outpost") {
-        const charter = pending.charter = parseCharter(options.charter ?? body);
+        const charter = pending.charter = parseCharter(options.charter ?? body, limits.outpostCharterBytes);
         checkCharterProbes(db, charter, limits);
       }
       const outpost = outpostId ? requireQuest(outpostId) : undefined;
@@ -277,7 +277,7 @@ export function createQuestService(
       if (basedOn !== plan.changeCount) throw new Error("The plan changed. Read the charter again before editing.");
       const previous = readCharter(db, questId);
       const next = parseCharter(id === "instructions" ? { ...previous, instructions: text }
-        : { ...previous, ...charterOwnership.partial().parse(JSON.parse(text)) });
+        : { ...previous, ...charterOwnership.partial().parse(JSON.parse(text)) }, config.outpostCharterBytes);
       if (JSON.stringify(previous) === JSON.stringify(next)) return { changeCount: basedOn };
       if (id === "instructions") {
         saveCharter(questId, threadId, next, plan, config);
@@ -411,7 +411,7 @@ export function createQuestService(
         const plan = readPlan(db, questId);
         if (quest?.kind !== "outpost" || quest.state !== "open" || plan.changeCount !== effect.basedOn ||
             readSlot(db, questId)?.revision !== effect.revision || ask.answer?.by !== "user" || ask.answer.option !== 1) return false;
-        const charter = parseCharter(JSON.parse(effect.charter));
+        const charter = parseCharter(JSON.parse(effect.charter), config.outpostCharterBytes);
         checkCharterProbes(db, charter, config);
         saveCharter(questId, ask.threadId, charter, plan, config, ask.id);
         return true;
@@ -536,14 +536,20 @@ export function createQuestService(
       for (const ask of openAsks) if (!ask.heldActId) withdrawAsk(db, ask, "The outpost retired", at);
       voidKeeperGrants(db, keeper.threadId, at);
       cancelWakes(db, { questId }, "outpost retired", at);
+      const failedAsks = db.prepare<[QuestId], string>(
+        "SELECT payload FROM outbox WHERE quest_id = ? AND kind = 'ask-effect' AND state = 'pending'",
+      ).pluck().all(questId).filter(id => {
+        const ask = readAsk(db, id);
+        return ask && failAskEffect(db, ask, "The outpost retired before the decision could apply.", at);
+      });
       db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state = 'pending'").run(questId);
       const workers = db.prepare<[QuestId], ThreadId>("SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'").pluck().all(questId);
       for (const threadId of workers) releaseWorker(db, questId, threadId, at);
       appendHistory(db, { questId, at, kind: "outpost-retired", detail: { threadId: keeper.threadId, workers } });
-      return { keeper, workers, openAsks };
+      return { keeper, workers, openAsks, failedAsks };
     }).immediate();
     if (retired) {
-      for (const ask of retired.openAsks) askChanged?.(ask.id);
+      for (const id of [...retired.openAsks.map(ask => ask.id), ...retired.failedAsks]) askChanged?.(id);
       for (const threadId of [retired.keeper.threadId, ...retired.workers]) {
         try { await bb.sdk.threads.stop({ threadId }); }
         catch (error) { bb.log.warn(`Tavern retired the outpost but could not stop ${threadId}: ${String(error)}`); }
