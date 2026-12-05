@@ -289,7 +289,20 @@ it.each(["failed", "gone", "requested", "healthy"])("handles %s Keeper replaceme
     await expect(retry()).rejects.toThrow(/Already answered/);
     await sweepUntil(() => expect(readSlot(db, quest.questId)?.revision).toBe(2));
   }
-  expect(readSlot(db, quest.questId)?.revision).toBe(2);
+  const after = readSlot(db, quest.questId)!;
+  expect(after.revision).toBe(2);
+  expect(after.name).not.toBe(before.name);
+  expect(after.name).not.toBe(readSlot(db, home.questId)!.name);
+});
+
+it("gives the replacement home Keeper its own name and identifies its predecessor in the prompt", async () => {
+  const { db, start, harness, spawnInputs } = setup();
+  const { quest } = await start();
+  const old = readSlot(db, quest.questId)!;
+  expect((await harness.behavior.runCli(["home", "replace", "--reason", "Fresh start"])).exitCode).toBe(0);
+  const current = readSlot(db, quest.questId)!;
+  expect(current.name).not.toBe(old.name);
+  expect(spawnInputs.at(-1)?.prompt).toContain(`Your Keeper name is ${current.name}. You are taking over from ${old.name} (${old.threadId}).`);
 });
 
 it("refuses a timed default for an effect at the store boundary", async () => {

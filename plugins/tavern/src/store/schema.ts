@@ -479,4 +479,7 @@ export const MIGRATIONS = [
     PRIMARY KEY (quest_id, command),
     FOREIGN KEY (quest_id, item, deployment) REFERENCES work_deployments(quest_id, item, deployment)
   );`,
+  `ALTER TABLE slot_holders ADD COLUMN name TEXT NOT NULL DEFAULT '';
+  UPDATE slot_holders SET name = (SELECT name FROM slots WHERE slots.quest_id = slot_holders.quest_id);
+  ALTER TABLE slots DROP COLUMN name;`,
 ] as const;

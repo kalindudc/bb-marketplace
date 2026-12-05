@@ -52,7 +52,7 @@ Tavern installs its Pi guard on bb's main host by itself.
 
 ### Quests and Keepers
 
-Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history. Together they are the quest's ledger. A quest has exactly one Keeper. The Keeper can do small work itself, but its own checks count as author evidence, not independent checks. If a Keeper fails or runs out of room, replace it with `bb tavern replace <quest-id> --reason "..."`. The new Keeper gets the plan, the asks, the workers and the history, so the quest stays whole. See [Quests and Keepers](docs/quests.md).
+Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history. Together they are the quest's ledger. A quest has exactly one Keeper. The Keeper can do small work itself, but its own checks count as author evidence, not independent checks. If a Keeper fails or runs out of room, replace it with `bb tavern replace <quest-id> --reason "..."`. The replacement gets a fresh name and takes over the plan, asks, workers and history, so the quest stays whole. The ledger shows who took over and why. See [Quests and Keepers](docs/quests.md).
 
 ### The home Keeper
 

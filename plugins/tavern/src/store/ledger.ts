@@ -82,7 +82,7 @@ export function readFirstLedgerMessage(
   if (quest.kind === "home") {
     const open = listQuests(db).filter(({ kind, state }) => kind !== "home" && state === "open");
     return firstHomeMessage(quest, readPlan(db, questId).notes, open, limits,
-      { count: countPendingRavens(db), items: pendingRavens(db, 0, LEDGER_PAGE_SIZE) });
+      { count: countPendingRavens(db), items: pendingRavens(db, 0, LEDGER_PAGE_SIZE) }, handoff);
   }
   const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
     .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));

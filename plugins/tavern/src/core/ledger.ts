@@ -18,10 +18,17 @@ export function firstLedgerHeading(questId: Quest["questId"]): string {
   return `You hold Tavern quest ${questId}. Read its ledger for current decisions and open work.`;
 }
 
+type Handoff = { name: string; previousName: string; previousThread: string; openJournal: string };
+
+function handoffIdentity({ name, previousName, previousThread }: Handoff) {
+  return `Your Keeper name is ${name}. You are taking over from ${previousName} (${previousThread}).`;
+}
+
 export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest[], limits = FIRST_LEDGER_LIMITS,
-  ravens?: { count: number; items: readonly { id: string; line: string }[] }): string {
+  ravens?: { count: number; items: readonly { id: string; line: string }[] }, handoff?: Handoff): string {
   const limit = Math.min(limits.handoffMessageBytes, AGENT_BUDGET.roles.homeKeeper.handoff);
-  const heading = `${firstLedgerHeading(quest.questId)}\nYou are the home Keeper. Read the home standings for current work.\n`;
+  const heading = [firstLedgerHeading(quest.questId), ...(handoff ? [handoffIdentity(handoff)] : []),
+    "You are the home Keeper. Read the home standings for current work.\n"].join("\n");
   const memo = notes.length ? `\nHome notes:\n${withinBytes(notes.map(({ id, text }) => `${id}: ${text}`).join("\n"), limits.handoffSectionBytes)}\n` : "";
   const waiting = ravens?.count
     ? `\nWaiting ravens (${ravens.count}; unverified leads). Read the ravens ledger section for the full inbox.\n` +
@@ -38,7 +45,7 @@ export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest
 
 export function firstLedgerMessage(
   quest: Quest, plan: Plan, sections: Partial<Record<Exclude<LedgerSection, "plan">, unknown[]>> = {},
-  handoff?: { name: string; previousThread: string; openJournal: string },
+  handoff?: Handoff,
   limits = FIRST_LEDGER_LIMITS,
 ): string {
   const parts: string[] = [];
@@ -53,7 +60,7 @@ export function firstLedgerMessage(
   }
 
   add(firstLedgerHeading(quest.questId));
-  if (handoff) add(`Your Keeper name is ${handoff.name}. You are taking over from ${handoff.previousThread}.`);
+  if (handoff) add(handoffIdentity(handoff));
   add(`Goal:\n${withinBytes(quest.mandate, 1_000)}`);
   for (const section of PLAN_SECTIONS) {
     const label = section === "notes" ? "Keeper notes" : section;

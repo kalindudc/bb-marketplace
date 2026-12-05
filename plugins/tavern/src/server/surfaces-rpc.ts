@@ -55,8 +55,11 @@ function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRo
       return { ...source, label, text: word("text") ?? row.ravenText ?? label,
         ...(link && { link }), ...(intakeId && { intakeId }) };
     }
-    case "keeper-replaced":
-      return { ...source, label: "Keeper replaced", text: word("reason") ?? row.title, threadId: word("oldThreadId") ?? null };
+    case "keeper-replaced": {
+      const line = word("line"), reason = word("reason");
+      return { ...source, label: "Keeper replaced", text: line && reason ? `${line}: ${reason}` : reason ?? row.title,
+        threadId: word("oldThreadId") ?? null };
+    }
     case "worker-report": {
       const verdict = detail.verdict as { result?: string } | undefined;
       return { ...source, label: verdict?.result === "verified" ? "Warden verified" : "Warden rejected", text: word("summary") ?? row.title };
@@ -107,6 +110,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
           threadId, questId: owner.questId, kind: owner.questKind,
           job: root.job === "keeper" && owner.questKind === "home" ? "home-keeper" : root.job,
           former: root.job === "keeper" && root.state === "fenced",
+          ...(root.job === "keeper" && root.state === "fenced" && { formerName: root.name }),
           descendant: owner.job === "descendant", standing,
         }];
       });
@@ -159,9 +163,9 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
           : display === "stopping" ? "Stopping" : display === "pending" ? "Waiting" : "Idle";
         return { ...row, step, liveness };
       }));
-      const former = db.prepare<[QuestId], { threadId: string; name: string; endedAt: number; reason: string | null }>(`
-        SELECT h.thread_id AS threadId, s.name, h.ended_at AS endedAt, h.reason
-        FROM slot_holders h JOIN slots s USING (quest_id)
+      const former = db.prepare<[QuestId], { threadId: string; name: string; successorName: string | null; endedAt: number; reason: string | null }>(`
+        SELECT h.thread_id AS threadId, h.name, NULLIF(next.name, h.name) AS successorName, h.ended_at AS endedAt, h.reason
+        FROM slot_holders h LEFT JOIN slot_holders next ON next.quest_id = h.quest_id AND next.revision = h.revision + 1
         WHERE h.quest_id = ? AND h.ended_at IS NOT NULL ORDER BY h.revision DESC`).all(questId);
       return { workers, former, ledgerCount: ledgerCounts(db, questId).all,
         dropped: quest.state === "closed" && !!close.get(questId)?.dropped };

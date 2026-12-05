@@ -1,5 +1,6 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useId, useState, type ReactNode } from "react";
+import { keeperTakeoverLine } from "../../core/slot.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { JOBS } from "../../core/jobs.ts";
@@ -110,7 +111,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery }: {
       {data && <Fold title="Keepers" count={data.former.length}>
         {!data.former.length && <p className="m">No former Keepers.</p>}
         <ul className="tv-records">{data.former.map(holder => <li key={holder.threadId}>
-          <span className="tv-record-meta"><strong>{holder.name} · Former Keeper</strong>
+          <span className="tv-record-meta"><strong>{holder.successorName ? keeperTakeoverLine(holder.successorName, holder.name) : `${holder.name} · Former Keeper`}</strong>
             <time dateTime={new Date(holder.endedAt).toISOString()}>{decisionTime(holder.endedAt)}</time></span>
           {holder.reason && <span className="m">{holder.reason}</span>}
           <button type="button" className="btn ghost" onClick={() => {

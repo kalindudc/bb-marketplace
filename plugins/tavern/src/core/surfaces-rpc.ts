@@ -31,7 +31,7 @@ const standing = z.object({
 });
 const rowIdentity = z.object({
   threadId, questId, job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]), kind: questKind,
-  former: z.boolean(), descendant: z.boolean(), standing,
+  former: z.boolean(), formerName: z.string().optional(), descendant: z.boolean(), standing,
 });
 const needs = z.object({
   count: z.number(), paused: z.boolean(), standings: z.array(standing), blocked: z.array(standing),
@@ -97,7 +97,7 @@ const homeView = z.object({
 });
 const detailsView = z.object({
   workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable() })),
-  former: z.array(z.object({ threadId, name: z.string(), endedAt: z.number(), reason: z.string().nullable() })),
+  former: z.array(z.object({ threadId, name: z.string(), successorName: z.string().nullable(), endedAt: z.number(), reason: z.string().nullable() })),
   ledgerCount: pageIndex, dropped: z.boolean(),
 });
 export type HomeView = z.output<typeof homeView>;

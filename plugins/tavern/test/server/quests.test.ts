@@ -132,8 +132,8 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
       keeper: { name: "Wren", threadId: keeper.id } }, 0);
     db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', 'active')").run(quest.questId);
-    db.prepare(`INSERT INTO slot_holders (quest_id, revision, thread_id, started_at, ended_at, reason)
-      VALUES (?, 2, 'thr_former', 0, 1, 'fenced')`).run(quest.questId);
+    db.prepare(`INSERT INTO slot_holders (quest_id, revision, thread_id, name, started_at, ended_at, reason)
+      VALUES (?, 2, 'thr_former', 'Pine', 0, 1, 'fenced')`).run(quest.questId);
     const call = (tool: string, params: object, threadId = keeper.id) =>
       harness.behavior.callAgentTool(`tavern_${tool}`, params, { threadId });
     for (const [tool, params] of [["plan", setCheck], ["ledger", { section: "plan" }], ["close", closure]] as const) {

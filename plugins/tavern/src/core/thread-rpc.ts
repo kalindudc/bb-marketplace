@@ -13,6 +13,7 @@ const keeper = z.object({ threadId, name: z.string() });
 const context = z.object({
   questId: surfaceQuestId, name: z.string(), shortName: z.string(), keeper,
   job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]),
+  holderName: z.string().nullable(), takeover: z.object({ line: z.string(), reason: z.string() }).nullable(),
   former: z.boolean(), failure: z.object({ replacing: z.boolean(), home: keeper.nullable() }).nullable(),
   state: z.enum(STANDINGS), paused: z.boolean(),
   steps: z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) })),

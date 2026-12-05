@@ -1,5 +1,6 @@
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { KEEPER_NAMES } from "../../src/core/names.ts";
 import { resolveThreadIdentity } from "../../src/server/identity.ts";
 import { openDatabase, type Database } from "../../src/store/db.ts";
 import { readHistory } from "../../src/store/history.ts";
@@ -15,10 +16,10 @@ beforeEach(() => {
 });
 afterEach(() => dispose());
 
-function quest(kind: "home" | "quest" | "outpost" = "quest", threadId = "thr_keeper") {
+function quest(kind: "home" | "quest" | "outpost" = "quest", threadId = "thr_keeper", name = "Wren") {
   return createQuest(db, {
     kind, shortName: "sample", title: "Sample quest", mandate: "Done when checked",
-    keeper: { name: "Wren", threadId },
+    keeper: { name, threadId },
   }, 100);
 }
 
@@ -34,21 +35,32 @@ it("advances the slot, fences the old Keeper and records the replacement in its 
     { kind: "void-unused-grants", issuerThreadId: "thr_keeper" },
     { kind: "route-deliveries-to-slot", threadId: "thr_keeper", questId },
   ]);
-  expect(readSlot(db, questId)).toEqual({ questId, name: "Wren", revision: 2, threadId: "thr_new" });
+  expect(KEEPER_NAMES).toContain(result.slot.name);
+  expect(readSlot(db, questId)).toEqual({ questId, name: result.slot.name, revision: 2, threadId: "thr_new" });
   expect(resolveThreadIdentity(db, "thr_keeper")).toEqual({
-    questId, questKind: "quest", job: "keeper", revision: 1, state: "fenced",
+    questId, questKind: "quest", job: "keeper", revision: 1, name: "Wren", state: "fenced",
   });
   expect(resolveThreadIdentity(db, "thr_new")).toEqual({
-    questId, questKind: "quest", job: "keeper", revision: 2, state: "current",
+    questId, questKind: "quest", job: "keeper", revision: 2, name: result.slot.name, state: "current",
   });
   expect(resolveThreadIdentity(db, "thr_worker")).toEqual({ questId, questKind: "quest", job: "smith" });
   expect(resolveThreadIdentity(db, "thr_unrelated")).toBeUndefined();
   expect(readHistory(db, questId, 10)).toEqual([{
     questId, at: 200, kind: "keeper-replaced",
-    detail: { oldThreadId: "thr_keeper", newThreadId: "thr_new", reason: "Context spent", revision: 2 },
+    detail: { oldThreadId: "thr_keeper", newThreadId: "thr_new", oldName: "Wren", newName: result.slot.name,
+      line: `${result.slot.name} took over from Wren`, reason: "Context spent", revision: 2 },
   }]);
   expect(readHistory(db, other.questId, 10)).toEqual([]);
   expect(readQuest(db, questId)).toMatchObject({ title: "Sample quest", state: "open" });
+});
+
+it("skips live names and this quest’s former names even when the word pool is exhausted", () => {
+  const [first, second, ...live] = KEEPER_NAMES;
+  const { questId } = quest("quest", "thr_keeper", first);
+  for (const name of live) quest("quest", `thr_${name.toLowerCase()}`, name);
+  expect(replaceKeeper(db, questId, 1, "thr_new", "First handoff", 200).slot.name).toBe(second);
+  expect(replaceKeeper(db, questId, 2, "thr_next", "Second handoff", 300).slot.name).toBe(`${first} 2`);
+  expect(replaceKeeper(db, questId, 3, "thr_latest", "Third handoff", 400).slot.name).toBe(`${second} 2`);
 });
 
 it("rolls back the fence and new holder if the history write fails", () => {

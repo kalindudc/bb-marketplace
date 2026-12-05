@@ -6,7 +6,7 @@ import type { ThreadIdentity } from "../../src/server/identity.ts";
 import { registerTavernTools } from "../../src/server/tools/registry.ts";
 
 const scope = { questId: "qst_example", questKind: "quest" } as const;
-const keeper = { ...scope, job: "keeper", revision: 1, state: "current" } as const;
+const keeper = { ...scope, job: "keeper", revision: 1, name: "Moss", state: "current" } as const;
 
 const skills = ["journal", "tavern-settings"];
 

@@ -76,6 +76,26 @@ it("keeps ownership only for drafts Tavern opened before the receipt fix", async
   }
 });
 
+it("backfills each existing Keeper holder from the slot without changing the current name", async () => {
+  const { bb, harness } = createFakePluginHost();
+  try {
+    const db = bb.storage.database();
+    db.function("tavern_derive_quest_name", deriveQuestName);
+    db.function("tavern_quest_slug", questSlug);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, 41)]);
+    db.exec(`INSERT INTO quests (quest_id, kind, title, short_name, mandate, state)
+      VALUES ('qst_fixture', 'quest', 'Fixture', 'fixture', 'Test', 'open');
+      INSERT INTO slots (quest_id, name, revision) VALUES ('qst_fixture', 'Wren', 2);
+      INSERT INTO slot_holders (quest_id, revision, thread_id, started_at, ended_at, reason) VALUES
+        ('qst_fixture', 1, 'thr_old', 1, 2, 'Context spent'), ('qst_fixture', 2, 'thr_active', 2, NULL, NULL);`);
+    openDatabase(bb.storage);
+    expect(db.prepare("SELECT name FROM slot_holders ORDER BY revision").pluck().all()).toEqual(["Wren", "Wren"]);
+    expect(db.prepare("PRAGMA table_info(slots)").all()).not.toContainEqual(expect.objectContaining({ name: "name" }));
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
 it("keeps the initial migration hashes as an append-only prefix", () => {
   expect(MIGRATIONS.slice(0, 13).map((sql) => createHash("sha256").update(sql).digest("hex")))
     .toMatchSnapshot();

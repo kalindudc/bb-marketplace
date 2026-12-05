@@ -19,7 +19,7 @@ import { insertAsk } from "../../src/store/asks.ts";
 import { readDelivery } from "../../src/store/outbox.ts";
 import { readRaven, routeRaven } from "../../src/store/ravens.ts";
 import { createQuest } from "../../src/store/quests.ts";
-import { replaceKeeper } from "../../src/store/slots.ts";
+import { readSlot, replaceKeeper } from "../../src/store/slots.ts";
 import { sweepOutbox } from "../../src/server/outbox.ts";
 import { setGlobalPause } from "../../src/store/pause.ts";
 
@@ -622,9 +622,10 @@ it("wakes a replacement Keeper with context, acknowledging each reply link only 
   f.page([f.wire("raven")]); await f.poll();
   const [id] = f.ids();
   await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
-  replaceKeeper(f.db, f.quest, 1, "thr_replacement", "Fixture replacement", f.clock());
+  const oldName = readSlot(f.db, f.quest)!.name;
+  expect(replaceKeeper(f.db, f.quest, 1, "thr_replacement", "Fixture replacement", f.clock()).slot.name).not.toBe(oldName);
   const link = "https://chat.example/replies/43", outside = "https://chat.example/notes/44";
-  f.page([f.answer("unbound", "approve", { ravenIds: [id], link }),
+  f.page([f.answer("unbound", `${oldName}, please read this`, { ravenIds: [id], link }),
     f.answer("outside", `raven@tavern ${id} more context`, { replyThread: undefined, link: outside })]);
   await f.poll();
   // Even after the reader forgets an item, the outbox must not enqueue or acknowledge it twice.
@@ -638,6 +639,7 @@ it("wakes a replacement Keeper with context, acknowledging each reply link only 
   expect(sent).toHaveLength(3);
   expect(sent.every(([threadId]) => threadId === "thr_replacement")).toBe(true);
   expect(sent[1][1]).toContain("approves nothing");
+  expect(sent[1][1]).toContain(`${oldName}, please read this`);
   expect(sent[2][1]).toContain("more context");
   expect(f.db.prepare("SELECT count(*) FROM consent_uses").pluck().get()).toBe(0);
   expect(f.output().filter(row => row.ack)).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }, { ack: id, link: outside }]);

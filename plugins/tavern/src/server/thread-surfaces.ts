@@ -6,7 +6,7 @@ import { threadRpc, type ThreadContext, type ThreadDecision } from "../core/thre
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { listQuests, readHome, readQuest } from "../store/quests.ts";
-import { listKeeperHandoffs, readSlot } from "../store/slots.ts";
+import { listKeeperHandoffs, readKeeperTakeover, readSlot } from "../store/slots.ts";
 import { workerBrief } from "../store/workers.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
@@ -89,7 +89,8 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const { questId, questKind } = owner;
       const [standing] = await quests.standing(questId);
       const { quest, keeper, state, paused, keeperFailed } = standing;
-      const former = owner.job === "keeper" && owner.state === "fenced";
+      const holder = resolveThreadIdentity(db, threadId);
+      const former = holder?.job === "keeper" && holder.state === "fenced";
       const home = readHome(db);
       const failure = owner.job === "keeper" && !former && keeperFailed ? {
         replacing: listKeeperHandoffs(db).some(handoff => handoff.previousThreadId === threadId),
@@ -100,6 +101,8 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const workerStep = (owned.find(step => step.status === "doing") ?? owned[0])?.index ?? null;
       return {
         questId, name: quest.name, shortName: quest.shortName, keeper, former, failure, state, paused,
+        holderName: holder?.job === "keeper" ? holder.name : null,
+        takeover: holder?.job === "keeper" ? readKeeperTakeover(db, threadId, former) : null,
         job: owner.job === "keeper" && questKind === "home" ? "home-keeper" : owner.job,
         steps: owner.job === "keeper" && questKind !== "home" && !former ? steps.map(({ id, status }) => ({ id, status })) : [],
         homeCount: questKind === "home" && !former ? listQuests(db).filter(row => row.kind !== "home" && row.state === "open").length : 0,
@@ -136,7 +139,7 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const choices: ThreadDecision[] = [...byId.values()].map(item => {
         const row = held.get(item.id);
         const issuer = row?.issuer && resolveThreadIdentity(db, row.issuer);
-        const via = issuer && readQuest(db, issuer.questId)?.kind === "home" ? readSlot(db, issuer.questId)?.name : undefined;
+        const via = issuer && issuer.job === "keeper" && issuer.questKind === "home" ? issuer.name : undefined;
         const found = row?.callAt != null && !row.messageId ? ids.get(row.callAt) : undefined;
         if (row && found) saveHoldAnchor.run(found, row.heldId);
         return { kind: "ask", item, messageId: row?.messageId ?? found ?? null, ...(via && { via }) };

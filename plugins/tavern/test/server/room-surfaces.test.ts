@@ -80,12 +80,14 @@ it("shows no home, then a failed home and waiting, routed, started and set-aside
 
 it("reads real workers, former Keeper and ledger count, and treats Drop as a recorded close", async () => {
   const { db, call, questId, insert } = fixture();
-  replaceKeeper(db, questId, 1, "thr_new", "New holder", 2);
+  const { slot } = replaceKeeper(db, questId, 1, "thr_new", "New holder", 2);
+  const line = `${slot.name} took over from Birch`;
   insertWorker(db, { threadId: "thr_worker", questId, job: "smith", name: "Forge", family: "fixture", brief: "Review" });
   insert("Open question", 3);
   createJournalStore(db, () => {}).add("thr_new", { text: "Worker's step", owner: "thr_worker" }, questId);
   expect(await call("quest.details", { questId })).toMatchObject({ workers: [{ name: "Forge", job: "smith", liveness: "Idle", step: 1 }],
-    former: [{ threadId: "thr_report", reason: "New holder" }], ledgerCount: 1 });
+    former: [{ threadId: "thr_report", name: "Birch", successorName: slot.name, reason: "New holder" }], ledgerCount: 1 });
+  expect(await call("since.list", { questId })).toMatchObject({ rows: [{ text: `${line}: New holder` }] });
   await expect(call("quest.rename", { questId, name: "symbols ##" })).rejects.toThrow(/validation failed/);
   await call("quest.rename", { questId, name: "New name" });
   expect(await call("quest.view", { questId })).toMatchObject({ standing: { quest: { shortName: "new-name" } } });
@@ -98,7 +100,7 @@ it("reads real workers, former Keeper and ledger count, and treats Drop as a rec
 it("reads role-specific thread identity and the worker's own brief", async () => {
   const { db, call, questId, addQuest } = fixture();
   const home = addQuest("home", "home");
-  replaceKeeper(db, questId, 1, "thr_current", "Fixture handoff", 2);
+  const { slot } = replaceKeeper(db, questId, 1, "thr_current", "Fixture handoff", 2);
   insertWorker(db, { threadId: "thr_worker", questId, job: "smith", name: "Forge", family: "fixture", brief: "Read the report." });
   for (const [threadId, job, quest, former] of [
     ["thr_current", "keeper", questId, false],
@@ -106,6 +108,9 @@ it("reads role-specific thread identity and the worker's own brief", async () =>
     ["thr_home", "home-keeper", home.questId, false],
     ["thr_report", "keeper", questId, true],
   ]) expect(await call("thread.quest", { threadId })).toMatchObject({ questId: quest, job, former });
+  expect(await call("thread.quest", { threadId: "thr_report" })).toMatchObject({ holderName: "Birch", keeper: { name: slot.name },
+    takeover: { line: `${slot.name} took over from Birch`, reason: "Fixture handoff" } });
+  expect(await call("thread.quest", { threadId: "thr_current" })).toMatchObject({ holderName: slot.name });
   expect(await call("thread.quest", { threadId: "thr_unrelated" })).toBeNull();
   expect(await call("thread.workerBrief", { threadId: "thr_worker" })).toBe("Read the report.");
   expect(await call("thread.workerBrief", { threadId: "thr_current" })).toBeNull();

@@ -87,7 +87,9 @@ function ThreadLedger({ threadId }: { threadId: string }) {
         <div>
           <h1>{data.name}</h1>
           <p><StateMark state={data.state} /> <StateWord state={data.state} /> <HeldTag {...data} />
+            {data.holderName && <span> · {data.holderName}</span>}
             {data.former && <span className="m"> · Former Keeper, no longer leads</span>}</p>
+          {data.takeover && <p className="m">{data.takeover.line}: {data.takeover.reason}</p>}
         </div>
         <div className="tv-inline-actions">
           {data.state !== "Done" && <PauseControls questId={data.questId} unavailable={!!error} />}

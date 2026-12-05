@@ -22,11 +22,11 @@ export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadC
   const state = askCount ? "Needs you" : context.state;
   const completed = steps.filter(({ status }) => status === "verified" || status === "done").length;
   const mark = <ClassIcon job={job} size={16} />;
-  if (former) return <>{mark}<span className="tv-thread-name">{shortName} · no longer leads</span></>;
+  if (former) return <>{mark}<span className="tv-thread-name">{context.holderName} · no longer leads</span></>;
   if (!keeperJob) return <>{mark}<span className="tv-thread-name">{shortName}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span>
     {paused && state !== "Done" && <span><StateMark state={state} /> <StateWord state={state} /> <HeldTag state={state} paused /></span>}</>;
   return <>{mark}
-    <strong className="tv-thread-name">{job === "home-keeper" ? `Home · ${homeCount} ${homeCount === 1 ? "quest" : "quests"}` : shortName}</strong>
+    <strong className="tv-thread-name">{job === "home-keeper" ? `Home · ${homeCount} ${homeCount === 1 ? "quest" : "quests"}` : shortName} · {keeper.name}</strong>
     {(job === "keeper" || askCount > 0 || paused) && <span className={`tv-segment-state tv-state-${STATE_MARK[state].color}`} title={state}>
       <StateMark state={state} /><span className={paused ? undefined : "sr"}>{state}</span>
       {askCount > 0 && <><span aria-hidden="true">{askCount}</span><span className="sr">{askCount} {askCount === 1 ? "ask" : "asks"}</span></>}

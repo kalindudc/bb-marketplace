@@ -104,7 +104,7 @@ async function prepare(): Promise<Run> {
       VALUES ('replacement-fixture-wake', ?, ?, 'tell', ?, ?, 'pending')`).run(questId, old, marker, Date.now() + (phase === "cases" ? 5_000 : 0));
     const replacement = await rpc<{ threadId: string; name: string; revision: number }>("quest.replaceKeeper", { questId, reason: "Start fresh" });
     const next = replacement.threadId;
-    assert.equal(replacement.name, started.keeper.name);
+    assert.notEqual(replacement.name, started.keeper.name);
     assert.equal(replacement.revision, 2);
     assert.equal(state(approved), "expired");
     assert.equal(state(waiting), "waiting");

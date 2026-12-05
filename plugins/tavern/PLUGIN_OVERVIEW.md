@@ -2,7 +2,7 @@ Hand a goal to one lead agent, a Keeper, and keep the decisions that matter. The
 
 ## Quests, Keepers and workers
 
-Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history, which together are the quest's ledger. A quest has exactly one Keeper. One home Keeper takes your goals, starts quests, replaces a Keeper that failed, and asks you before opening an outpost or replacing a healthy Keeper. Replacing a Keeper keeps the quest whole, workers included.
+Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history, which together are the quest's ledger. A quest has exactly one Keeper. One home Keeper takes your goals, starts quests, replaces a Keeper that failed, and asks you before opening an outpost or replacing a healthy Keeper. A replacement gets a fresh name and takes over the whole quest, workers included. The ledger shows who took over and why.
 
 Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, a Warden checks another maker's commit from a clean checkout, and a Wanderer does side work. Keepers wake when something is delivered to them, never on a timer, and deliveries wait in a durable outbox while work is paused.
 

@@ -22,7 +22,7 @@ export function rowMark(row: RowIdentity, now: number) {
   const lead = !descendant && (job === "keeper" || job === "home-keeper");
   const { name, title } = standing.quest;
   const label = [
-    `${former ? "Former " : ""}${CLASS_ICON[job].label}${lead ? ` ${standing.keeper.name}` : ""}${descendant ? " subthread" : ""}`,
+    `${former ? "Former " : ""}${CLASS_ICON[job].label}${lead ? ` ${row.formerName ?? standing.keeper.name}` : ""}${descendant ? " subthread" : ""}`,
     !lead && name !== title ? name : "",
     title,
     !former ? standingLabel(projected, standing.oldestAt, now) : "",

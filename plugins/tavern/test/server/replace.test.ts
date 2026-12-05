@@ -51,7 +51,7 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
     const spawn = vi.fn(async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       expect(input).toMatchObject({ title: "Check the build", projectId: old.projectId,
         environment: { type: "reuse", environmentId: old.environmentId } });
-      expect(input.prompt).toContain("Wren");
+      expect(input.prompt).toContain(`You are taking over from Wren (${old.id}).`);
       expect(input.prompt).toContain("Former open work");
       expect(input.prompt).toContain("Tests passed");
       expect(input.prompt).toContain("Rerun review");
@@ -70,7 +70,10 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
       effects.push(`move:${threadId}:${parentThreadId}`);
       return { ...worker, parentThreadId: parentThreadId! };
     });
-    expect(await replace()).toEqual({ questId, threadId: next.id, name: "Wren", revision: 2 });
+    const replacement = await replace() as { name: string };
+    expect(replacement).toMatchObject({ questId, threadId: next.id, revision: 2 });
+    expect(replacement.name).not.toBe("Wren");
+    expect(spawn.mock.calls[0][0].prompt).toContain(`Your Keeper name is ${replacement.name}.`);
     expect(readDelivery(db, "due")).toMatchObject({ threadId: null, state: "pending" });
     expect(readHistory(db, questId, 1)[0]).toMatchObject({ kind: "keeper-replaced", detail: { reason: "Context spent" } });
     const send = vi.fn<BbPluginApiSend>().mockResolvedValue({ ok: true, delivery: "sent", messageSequence: 1 });
@@ -100,6 +103,27 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
     expect(await call("tavern_ledger", { section: "asks" }, next.id)).toContain("Careful");
     expect(spawn).toHaveBeenCalledTimes(1);
   } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
+it("reserves a handoff name until the replacement thread is bound", async () => {
+  const { bb, db, harness, replace } = setup();
+  const random = vi.spyOn(Math, "random").mockReturnValue(0);
+  try {
+    const other = createQuest(db, { kind: "quest", title: "Another quest", mandate: "Verify the report",
+      keeper: { name: "Cove", threadId: "thr_other" }, projectId: "proj_test" }, 0);
+    let otherName: string;
+    harness.sdk.stub("threads.spawn", async ({ title }: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
+      if (title === other.title) return { ...next, id: "thr_other_next" };
+      const handoff = await harness.behavior.callRpc("quest.replaceKeeper", { questId: other.questId, reason: "Context spent" }) as { name: string };
+      otherName = handoff.name;
+      return next;
+    });
+    await expect(replace()).resolves.toMatchObject({ name: "Alder" });
+    expect(otherName!).toBe("Basalt");
+  } finally {
+    random.mockRestore();
     await harness.lifecycle.dispose();
   }
 });

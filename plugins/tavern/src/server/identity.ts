@@ -6,14 +6,14 @@ import type { Database } from "../store/db.ts";
 import { readSlot } from "../store/slots.ts";
 
 type QuestScope = { questId: QuestId; questKind: QuestKind };
-type KeeperIdentity = QuestScope & { job: "keeper"; revision: number; state: "current" | "fenced" };
+type KeeperIdentity = QuestScope & { job: "keeper"; revision: number; name: string; state: "current" | "fenced" };
 type WorkerIdentity = QuestScope & { job: WorkerJob; state?: "fenced" };
 type DescendantIdentity = QuestScope & { job: "descendant"; rootThreadId: ThreadId; state: "current" | "fenced" };
 export type ThreadIdentity = KeeperIdentity | WorkerIdentity | DescendantIdentity;
 
 function prepareIdentity(db: Database) {
   const holder = db.prepare<[ThreadId], KeeperIdentity>(`
-    SELECT h.quest_id AS questId, q.kind AS questKind, 'keeper' AS job, h.revision,
+    SELECT h.quest_id AS questId, q.kind AS questKind, 'keeper' AS job, h.revision, h.name,
       CASE WHEN h.revision = s.revision AND h.ended_at IS NULL THEN 'current' ELSE 'fenced' END AS state
     FROM slot_holders h JOIN slots s USING (quest_id) JOIN quests q USING (quest_id)
     WHERE h.thread_id = ?

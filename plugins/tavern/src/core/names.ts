@@ -40,7 +40,7 @@ function numberedName(pool: readonly string[], used: ReadonlySet<string>): strin
   }
 }
 
-export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | null, random: Draw = Math.random): string {
+export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | null, random: Draw = Math.random, previousName?: string): string {
   const used = new Set<string>();
   const reserved = new Set<string>();
   const retired = new Map<string, number>();
@@ -63,7 +63,8 @@ export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | 
     oldest = lastRetired;
     eligible.push(name);
   }
-  return eligible.length ? draw(eligible, random) : numberedName(KEEPER_NAMES, used);
+  const previousBase = previousName?.toLowerCase().replace(/ \d+$/, "");
+  return eligible.length ? draw(eligible, random) : numberedName(KEEPER_NAMES.filter(name => name.toLowerCase() !== previousBase), used);
 }
 
 export function pickWorkerName(uses: Iterable<string>, random: Draw = Math.random): string {

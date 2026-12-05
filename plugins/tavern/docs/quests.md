@@ -15,7 +15,7 @@ Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. 
 
 The [home Keeper](home.md) can also start quests and propose outposts.
 
-Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement inherits the quest's name.
+Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement gets a name no Keeper on that quest has used. Former threads keep the names they held.
 
 The **Keeper model** and **Keeper reasoning** [settings](settings.md) control threads Tavern creates. When you start a quest from the composer, bb uses the Pi model and reasoning selected there. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
 
@@ -25,7 +25,7 @@ The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the
 
 See [Workers and verdicts](workers.md) for hiring, reports and commit checks.
 
-Run `bb tavern replace <quest-id> --reason "Why the Keeper needs replacing"` from outside an agent thread. Tavern reuses the Keeper's project, environment and name, keeps the plan, asks and history on the quest, and gives the new Keeper a short handoff with the old Keeper's open journal steps. It stops but does not archive the old thread, moves live workers to the new one and voids unused grants the old Keeper issued. Pending messages for the Keeper follow the quest. The former Keeper names the current one and forwards new typed messages there as notes, never as approval. Reopen a closed quest before replacing its Keeper. A replacement already underway must finish before another can start.
+Run `bb tavern replace <quest-id> --reason "Why the Keeper needs replacing"` from outside an agent thread. Tavern reuses the old Keeper's project and environment, gives the replacement a fresh name, and keeps the plan, asks and history on the quest. The handoff names both Keepers and includes the old Keeper's open journal steps. The ledger records “<new Keeper> took over from <former Keeper>” with the reason. It stops but does not archive the old thread, moves live workers to the new one and voids unused grants the old Keeper issued. Pending messages for the Keeper follow the quest. The former Keeper names the current one and forwards new typed messages there as notes, never as approval. Reopen a closed quest before replacing its Keeper. A replacement already underway must finish before another can start.
 
 The **Limits** settings cap plan items, close summaries, evidence, ledger pages, and the new Keeper's first message and ledger excerpts in UTF-8 bytes. Oversized inputs and ledger pages are refused. Handoff excerpts include only whole entries, with the plan before the ledger excerpts.
 

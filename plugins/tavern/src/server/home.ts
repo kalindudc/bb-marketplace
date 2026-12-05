@@ -161,7 +161,7 @@ export function createHome(
         const detail = standingDetail(db, quest.questId, at);
         const whoseMove = state === "Done" ? null : openAsks ? "user" : keeperFailed ? "home" : "keeper";
         return { questId: quest.questId, kind: quest.kind, title: quest.title, outpostId: quest.outpostId,
-          keeper: keeper.threadId, state, whoseMove, openAsks, ...detail };
+          keeper: keeper.threadId, keeperName: keeper.name, state, whoseMove, openAsks, ...detail };
       }), offset, LEDGER_PAGE_SIZE);
     } else if (section === "ravens" && !target) {
       const rows = pendingRavens(db, offset, LEDGER_PAGE_SIZE + 1).map(({ id, line, link }) => ({ id, line, link }));

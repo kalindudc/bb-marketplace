@@ -28,7 +28,8 @@ const markup = (node: ReactNode): string => {
 const base = {
   questId: "qst_sample", name: "Envoy", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
   state: "Needs you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
-  homeCount: 4, workerStep: null, former: false, failure: null,
+  homeCount: 4, workerStep: null, former: false, failure: null, holderName: "Birch",
+  takeover: { line: "Wren took over from Birch", reason: "Fresh context" },
 } as const;
 
 it("registers the quest before the journal, with native expanded details and no floating header row", async () => {
@@ -71,7 +72,7 @@ it("gives workers, home and former Keepers their own short labels", () => {
   expect(heldWorker).toContain("reports to Wren");
   expect(heldWorker).toContain("‖ paused");
   expect(label({ ...base, job: "home-keeper" })).toContain("Home · 4 quests");
-  expect(label({ ...base, job: "keeper", former: true })).toBe("envoy · no longer leads");
+  expect(label({ ...base, job: "keeper", former: true })).toBe("Birch · no longer leads");
 });
 
 it.each(["keeper", "smith", "home-keeper", "former"] as const)("opens the quest tab from a %s segment", kind => {
@@ -95,6 +96,7 @@ it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appr
   const tree = renderThreadBody(body);
   expect(markup(tree)).toContain("Open quest page");
   expect(markup(tree)).toContain("Envoy");
+  expect(markup(tree)).toContain("Wren took over from Birch: Fresh context");
   expect(findComponent(tree, "StateWord")?.props.state).toBe("Needs you");
   const components = markupComponents(tree);
   expect(components).toContain("OpenAsks");

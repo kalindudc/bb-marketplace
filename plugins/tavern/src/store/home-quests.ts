@@ -18,8 +18,8 @@ export function homeQuestStanding(db: Database, home: QuestId) {
     counts.unpaused = 0;
   }
   const started = db.prepare<{ home: QuestId; limit: number }, { questId: QuestId; name: string; keeper: string; threadId: ThreadId }>(`
-    SELECT q.quest_id AS questId, q.name, s.name AS keeper, holder.thread_id AS threadId
-    FROM history h JOIN quests q USING (quest_id) JOIN slots s USING (quest_id)
+    SELECT q.quest_id AS questId, q.name, holder.name AS keeper, holder.thread_id AS threadId
+    FROM history h JOIN quests q USING (quest_id)
     JOIN slot_holders holder ON holder.quest_id = q.quest_id AND holder.ended_at IS NULL
     WHERE h.id > ${visibility("seen_through")} AND ${externalStarts}
     ORDER BY h.id DESC LIMIT @limit
