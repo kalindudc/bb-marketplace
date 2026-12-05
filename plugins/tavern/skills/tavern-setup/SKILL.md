@@ -9,7 +9,7 @@ STOP unless this is the Tavern setup thread or the user explicitly asked for fir
 
 Run `bb plugin list`, `bb tavern settings list --json`, `bb tavern setup status`, and `bb tavern setup discover`. On a rerun, summarize current choices and ask what to revisit before changing them. Confirm discovered matches, not raw IDs.
 
-Before approval, use only these read-only probes: BB reads and stdout settings export; `git remote -v` and `git config --get` only with credential-bearing URL parts stripped before tool output; `command -v`, known built-in CLI `--version`, `gh auth status` or `glab auth status` without token flags; `kubectl config get-contexts -o name`; `test -x` and `ls`. Probe only sources on this host. Never print tokens, read credential files, log in, install, send, comment, post, create machines, or execute a command profile's or raven command's scripts yourself. No writes outside thread storage and Tavern settings without a new explicit yes.
+Before approval, use only these read-only probes: BB reads and stdout settings export; `git remote -v` and `git config --get` only with credential-bearing URL parts stripped before tool output; `command -v`, known built-in CLI `--version`, `gh auth status` or `glab auth status` without token flags; `kubectl config get-contexts -o name`; `test -x` and `ls`. Probe only sources on this host. Never print tokens, read credential files, log in, install, send, comment, post, create machines, or execute adapter scripts yourself. No writes outside thread storage and Tavern settings without a new explicit yes.
 
 ## Ask once
 
@@ -19,8 +19,8 @@ Ask all eight in one message, with the default you found for each. "Yes to all" 
 2. Machines: Keep everything local, or match jobs and projects to known BB providers and inputs? Do not ask for credentials.
 3. Models: Use Pi's default unless the current choices are in its catalog. Offer model and reasoning per Keeper and job. Suggest a different family for the Warden and Smith if available.
 4. Approvals: Confirm Always ask me (production and credentials by default). List found send CLIs and send tools already held or proposed. Classify cluster context names without reading credentials.
-5. Memory: Ask whether to use a skill, CLI, folder or nothing. Find notes, memory and task skills by name and description. Tavern stores no durable notes. Put one line in House rules naming their tool and when to use it.
-6. House rules: Keep or edit the current rules, including that memory line, within 1,000 UTF-8 bytes.
+5. Memory: Keep Markdown only or ask for an absolute Notes command path outside checkouts, thread storage and plugin storage. Ask before changing the Notes folder. Verify with `test -x` only. Tavern checks help and pins on approval.
+6. House rules: Keep or edit the rules within 1,000 UTF-8 bytes.
 7. Ravens: Keep them off unless wanted. Ask for trusted read, reply and optional acknowledgement paths outside checkouts and thread storage. Verify with `test -x` only. Tavern checks help and pins programs when applying.
 8. Notifications: Keep current settings, or choose asks and failures, asks only or none, and quiet hours. The user sends any test.
 

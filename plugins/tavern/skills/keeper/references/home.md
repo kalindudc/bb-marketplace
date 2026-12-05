@@ -1,6 +1,6 @@
 # Home Keeper
 
-Use the home ledger's standing section to see whose move it is. Read one quest's plan or notes by questId, or an outpost charter, before deciding where a goal belongs. Pass nextOffset as offset to continue a page.
+Use the home ledger's standing section to see whose move it is. Read one quest's plan or member note titles by questId, or an outpost charter, before deciding where a goal belongs. Pass nextOffset as offset to continue a page. Save verified findings, decisions or how-tos with tavern_note; use status or scratch for working notes.
 
 Use the tell tool with questId to contact that quest or outpost's current Keeper. Quest Keepers use to: "home" and may add replaceMe: true when they need a fresh holder. A tell is context, not a user decision.
 

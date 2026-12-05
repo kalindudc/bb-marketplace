@@ -4,6 +4,7 @@ import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
 import { listQuests, readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
+import { noteTitles } from "./notes.ts";
 import { readCharter } from "./probes.ts";
 import { countPendingRavens, pendingRavens } from "./ravens.ts";
 import { independence } from "./verdicts.ts";
@@ -29,7 +30,7 @@ const sections = {
     result, evidence, journal_entry AS journalEntry, deliverable
     FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
   history: "SELECT at, kind, detail FROM history WHERE quest_id = ? ORDER BY id DESC",
-} satisfies Record<Exclude<LedgerSection, "plan" | "wakes">, string>;
+} satisfies Record<Exclude<LedgerSection, "plan" | "wakes" | "notes">, string>;
 
 export function readLedger(
   db: Database, questId: QuestId, section: LedgerSection | "charter", offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
@@ -42,6 +43,7 @@ export function readLedger(
   if (section === "wakes") {
     return { section, ...listWakes(db, { questId, ownerThreadId: worker }, offset, size) };
   }
+  if (section === "notes") return { section, ...ledgerPage(noteTitles(db, questId, offset, size + 1).map(note => ({ ...note, id: note.key })), offset, size) };
   if (section === "plan") {
     const plan = readPlan(db, questId);
     const items = PLAN_SECTIONS.flatMap((key) => plan[key].map((item) => ({ section: key, ...item })));
@@ -74,8 +76,8 @@ export function readLedger(
 }
 
 export function readWorkerLedger(db: Database, threadId: ThreadId, questId: QuestId, section: LedgerSection | "charter", offset: number) {
-  if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes" && section !== "charter") {
-    throw new Error("Workers can read their brief, plan, open asks, held acts, their wakes, their work and the charter.");
+  if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes" && section !== "charter" && section !== "notes") {
+    throw new Error("Workers can read their brief, plan, member notes, open asks, held acts, their wakes, their work and the charter.");
   }
   return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true, threadId) };
 }
@@ -85,14 +87,15 @@ export function readFirstLedgerMessage(
 ): string {
   const quest = readQuest(db, questId);
   if (!quest) throw new Error("Quest not found.");
+  const titles = handoff ? noteTitles(db, questId, 0, LEDGER_PAGE_SIZE) : [];
   if (quest.kind === "home") {
     const open = listQuests(db).filter(({ kind, state }) => kind !== "home" && state === "open");
     return firstHomeMessage(quest, readPlan(db, questId).notes, open, limits,
-      { count: countPendingRavens(db), items: pendingRavens(db, 0, LEDGER_PAGE_SIZE) }, handoff);
+      { count: countPendingRavens(db), items: pendingRavens(db, 0, LEDGER_PAGE_SIZE) }, handoff, titles);
   }
   const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
     .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));
-  return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff, limits);
+  return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff, limits, titles);
 }
 
 export function readStandingAsks(db: Database, questId: QuestId, includeAnswers: boolean) {

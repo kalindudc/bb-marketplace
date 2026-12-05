@@ -41,6 +41,7 @@ import { classifyDispatch } from "./provenance.ts";
 import type { Settings } from "../core/settings.ts";
 import { requireBytes } from "./limit-settings.ts";
 import type { Ravens } from "./ravens/reader.ts";
+import type { Notes } from "./notes.ts";
 import { ravenLead } from "../core/raven.ts";
 import { ravenPending, readRaven, routeRaven } from "../store/ravens.ts";
 
@@ -51,7 +52,7 @@ type CloseInput = CloseClaims | { dropped: string };
 export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
   settings: () => Readonly<Settings>, ravens: Pick<Ravens, "routed" | "result">, now = Date.now, askChanged?: (id: string) => void,
-  asks?: Asks, recipesFor?: Work["recipes"],
+  asks?: Asks, recipesFor?: Work["recipes"], saveCloseNote?: Notes["saveClose"],
 ) {
   const starting = new Map<string, ManagedStart & { bound?: ReturnType<typeof bind> }>();
   bb.events.on("thread.deleted", ({ thread }) => { recordKeeperDeletion(db, thread.id, thread.deletedAt ?? now()); });
@@ -231,7 +232,7 @@ export function createQuestService(
   }
 
   async function plan(threadId: ThreadId, change: PlanChange) {
-    const { planItemBytes } = await settings();
+    const { planItemBytes, planNotesBytes } = await settings();
     return db.transaction(() => {
       const questId = keeperQuest(threadId);
       const quest = requireQuest(questId);
@@ -239,7 +240,7 @@ export function createQuestService(
       if (quest.kind === "home" && change.section !== "notes") throw new Error("The home plan holds notes only.");
       requireBytes("Plan item text", change.text?.trim(), planItemBytes);
       const previous = readPlan(db, questId);
-      const next = changePlan(previous, change);
+      const next = changePlan(previous, change, planNotesBytes);
       if (previous === next) return { changeCount: previous.changeCount };
       const condition = change.section === "doneWhen" && readAutoClose(questId);
       if (condition) {
@@ -430,10 +431,11 @@ export function createQuestService(
       return true;
     }
     if (effect.kind === "auto-close-criteria") {
+      const limits = await settings();
       return db.transaction(() => {
         const previous = readPlan(db, questId);
         if (readAutoClose(questId) !== effect.condition || previous.changeCount !== effect.change.basedOn) return false;
-        applyPlan(questId, ask.threadId, effect.change, changePlan(previous, effect.change));
+        applyPlan(questId, ask.threadId, effect.change, changePlan(previous, effect.change, limits.planNotesBytes));
         return true;
       }).immediate();
     }
@@ -505,6 +507,13 @@ export function createQuestService(
     }).immediate();
     if (!closing) return;
     const { result, openAsks, workers, closed, summary } = closing;
+    const savingNote = closed && saveCloseNote ? Promise.resolve(saveCloseNote(questId, summary)).then(
+      note => note && "warning" in note ? note.warning : undefined,
+      error => `The quest closed but its close note could not be saved: ${String(error)}`,
+    ).then(warning => {
+      if (warning) bb.log.warn(`Tavern closed ${questId}: ${warning}`);
+      return warning;
+    }) : undefined;
     for (const ask of openAsks) askChanged?.(ask.id);
     if (closed) {
       const origin = approval.source === "ask" && approval.askId ? readAsk(db, approval.askId) : undefined;
@@ -522,7 +531,8 @@ export function createQuestService(
         throw new Error(`The quest is closed, but placed worker ${threadId} was not archived; retry close. ${String(error)}`);
       }
     }
-    return result;
+    const noteWarning = await savingNote;
+    return noteWarning ? { ...result, noteWarning } : result;
   }
 
   async function retire(questId: QuestId) {

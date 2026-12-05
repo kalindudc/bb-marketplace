@@ -18,17 +18,19 @@ Export prints stable TOML to stdout unless you pass `--file`. It includes only o
 
 Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown and invalid entries. Unknown or invalid entries stop the entire import; remove or correct them, preview again, then pass `--apply`. Missing keys are not reset. **TOML export and import** in the Settings tab gives the same workflow with download, copy, paste or file upload.
 
-Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read, reply or acknowledgement command, [forge profiles, send commands or send tools](forges.md), [placement rules](placement.md), [Approved probe executables](outposts.md), **Shortest tick** or **Probe interval**, nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. Saving your own draft with a trust setting opens the same review card before the draft is applied.
+Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read, reply or acknowledgement command, [Notes folder and Notes command](notes.md), [forge profiles, send commands or send tools](forges.md), [placement rules](placement.md), [Approved probe executables](outposts.md), **Shortest tick** or **Probe interval**, nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. Saving your own draft with a trust setting opens the same review card before the draft is applied.
 
 Tavern queues only one new settings card at a time, including draft reviews and **Re-check pins**. A new trust request from the same thread withdraws all its older cards and replaces them. If another thread's request or your own card is waiting, the new request is refused until you apply or decline the pending one. An agent can also run `bb tavern settings withdraw <confirmation-id>` from the requesting thread to remove just that card. It cannot withdraw another thread's card or your draft. Withdrawal applies nothing, updates the open surfaces live and records a receipt when the original card was anchored to a message. Older cards that were already pending before this rule stay available until settled or withdrawn.
 
-Use **Re-check pins** to find changed files for the raven reader, reply and acknowledgment commands, forge scripts, and approved probe executables. The card shows the affected settings, paths, and changes in fingerprint or permissions. **Apply changes** re-pins only the file versions shown. If a file changes again, review the refreshed card before applying.
+Use **Re-check pins** to find changed files for the raven reader, reply and acknowledgment commands, the notes command, forge scripts, and approved probe executables. The card shows the affected settings, paths, and changes in fingerprint or permissions. **Apply changes** re-pins only the file versions shown. If a file changes again, review the refreshed card before applying.
 
 Under **Forges**, **Forge clock skew (seconds)** (`forgeClockSkewSeconds`) allows the forge clock to be behind Tavern's by up to 5 seconds when checking draft ownership. Set an integer from 0 to 60. This is an ordinary setting, not a trust setting.
 
 Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.
 
 Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.
+
+Use **Notes** to set the Markdown folder, configure the optional notes command and its limits, and choose whether to save close summaries. See [Member notes](notes.md).
 
 ## Member names
 

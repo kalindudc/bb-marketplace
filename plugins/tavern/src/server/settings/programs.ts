@@ -7,18 +7,22 @@ import { readProbePin } from "../../store/probes.ts";
 import type { ForgeService } from "../forges/state.ts";
 import { ravenCommandKeys, type RavenPins } from "../ravens/pins.ts";
 import { inspectProgram, programRoots, sameFingerprint, type Fingerprint } from "../ravens/program.ts";
+import type { NotesCommand } from "./notes-command.ts";
 
-export const programKeys = [...ravenCommandKeys, "forgeProfiles", "outpostProbes"] as const;
+export const programKeys = [...ravenCommandKeys, "forgeProfiles", "outpostProbes", "notesCommand"] as const;
 export type PinReviewFile = z.output<typeof pinReviewFile>;
 export const changedPin = ({ before, after }: PinReviewFile) => !before || !after || !sameFingerprint(before, after);
 
-export function reviewPrograms(bb: BbPluginApi, db: Database, raven: RavenPins, forge: ForgeService) {
+export function reviewPrograms(bb: BbPluginApi, db: Database, raven: RavenPins, forge: ForgeService, notes: NotesCommand) {
   type Target = { key: string; path: string; saved?: Fingerprint & { path: string } };
   return async (keys: readonly string[], next: Readonly<Settings>) => {
     const targets: Target[] = [];
     for (const key of ravenCommandKeys) {
       const path = next[key];
       if (keys.includes(key) && path) targets.push({ key, path, saved: raven.read(key) });
+    }
+    if (keys.includes("notesCommand") && next.notesCommand) {
+      targets.push({ key: "notesCommand", path: next.notesCommand, saved: notes.read() });
     }
     if (keys.includes("forgeProfiles")) for (const { id, command, path } of forge.scripts(next)) {
       targets.push({ key: "forgeProfiles", path, saved: forge.readPin(id, command) });
@@ -40,5 +44,5 @@ export function reviewPrograms(bb: BbPluginApi, db: Database, raven: RavenPins, 
 }
 
 export function pinnedProgramPaths(db: Database) {
-  return db.prepare<[], string>("SELECT path FROM probe_pins UNION SELECT path FROM raven_pins UNION SELECT path FROM forge_pins").pluck().all();
+  return db.prepare<[], string>("SELECT path FROM probe_pins UNION SELECT path FROM raven_pins UNION SELECT path FROM forge_pins UNION SELECT path FROM notes_pin").pluck().all();
 }

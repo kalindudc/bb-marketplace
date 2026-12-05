@@ -557,4 +557,29 @@ export const MIGRATIONS = [
   CREATE INDEX deployments_by_source ON deployments (forge, repository, source_id) WHERE source_id IS NOT NULL;`,
   `ALTER TABLE held_acts ADD COLUMN keeper_review TEXT;
   ALTER TABLE held_acts ADD COLUMN refused_reason TEXT;`,
+  `CREATE TABLE member_notes (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    owner TEXT NOT NULL,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('finding', 'decision', 'howto', 'status', 'scratch')),
+    path TEXT NOT NULL UNIQUE,
+    external_id TEXT,
+    external_url TEXT,
+    command TEXT,
+    author_thread TEXT NOT NULL,
+    author_role TEXT NOT NULL,
+    author_name TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    updated INTEGER NOT NULL,
+    local_only INTEGER NOT NULL CHECK (local_only IN (0, 1)),
+    PRIMARY KEY (quest_id, owner, key)
+  );
+  CREATE INDEX member_notes_latest ON member_notes (quest_id, updated DESC);
+  CREATE TABLE notes_pin (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    mode INTEGER NOT NULL
+  );`,
 ] as const;

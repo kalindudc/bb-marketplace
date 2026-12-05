@@ -11,6 +11,7 @@ import { WorkFold } from "../page/work.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/sidebar.tsx";
 import { OpenAsks, useThreadQuest } from "./quest-segment.tsx";
 import { QUEST_TAB } from "./tabs.ts";
+import { MemberNotes } from "./member-notes.tsx";
 
 function ReadError({ message, retry }: { message: string; retry: () => unknown }) {
   return <p role="alert">{message} <button type="button" className="btn" onClick={retry}>Retry</button></p>;
@@ -38,13 +39,14 @@ function QuestLedger({ questId }: { questId: QuestId }) {
       </Fold>
       <Fold title="Done when" count={data.plan.doneWhen.length}><div className="tv-done-when"><DoneWhen {...data} /></div></Fold>
       <RulesAndNotes plan={data.plan} />
+      <MemberNotes questId={questId} />
       <WorkFold questId={questId} counts={data.workCounts} keeperThreadId={data.standing.keeper.threadId} />
       <LedgerFold title="Decision history" questId={questId} count={data.ledgerCount} />
     </>}
   </section>;
 }
 
-function HomeLedger() {
+function HomeLedger({ questId }: { questId: QuestId }) {
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "needs.list", input: {} });
   const quests = homeQuests(data);
   return <section className="tv-pane tv-pane-content" aria-label="Quest standings">
@@ -53,6 +55,7 @@ function HomeLedger() {
     {data && <Fold title="Quest standings" count={quests.length} initiallyOpen>
       <HomeStandings quests={quests} unavailable={!!error} />
     </Fold>}
+    <MemberNotes questId={questId} />
   </section>;
 }
 
@@ -85,7 +88,7 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           <Fold title="Worker brief" initiallyOpen><WorkerBrief threadId={threadId} /></Fold>
         </section>}
       <OpenAsks context={data} />
-      {data.job === "home-keeper" && !data.former ? <HomeLedger /> : <QuestLedger key={data.questId} questId={data.questId} />}
+      {data.job === "home-keeper" && !data.former ? <HomeLedger questId={data.questId} /> : <QuestLedger key={data.questId} questId={data.questId} />}
     </>}
   </div>;
 }

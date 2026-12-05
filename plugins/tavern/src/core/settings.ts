@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_PLAN_NOTES_BYTES } from "./plan.ts";
 import { DEFAULT_WAKE_BYTES } from "../agents/wake.ts";
 import { guardLimits } from "../guard/limits.ts";
 import { forgeProfiles } from "./forge-profile.ts";
@@ -31,6 +32,7 @@ export const SETTINGS_SECTIONS = {
   wakes: "Wakes and ticks",
   events: "Events",
   notifications: "Notifications",
+  notes: "Notes",
 } as const;
 
 export type SettingSection = keyof typeof SETTINGS_SECTIONS;
@@ -126,6 +128,16 @@ export const SETTINGS_CATALOG = {
   outpostCharterBytes: number("outposts", "Charter size limit (bytes)", "Maximum UTF-8 bytes for a new or revised outpost charter, including instructions and ownership.", 2048),
   probeFailureRuns: number("outposts", "Consecutive probe failures", "Number of invalid or unsuccessful probe runs in a row before the probe status becomes fail.", 2),
   setupReuseMinutes: number("setup", "Reuse recent setup (minutes)", "How long to reopen an idle setup thread instead of starting a new one. Running setup threads are always reused.", 2),
+  notesFolder: text("notes", "Notes folder", "Absolute directory for new quest note folders. Blank uses notes in Tavern’s plugin storage.", "",
+    z.string().refine(value => value === "" || /^(?:\/|[A-Za-z]:[/\\])[^\r\n\0]*$/.test(value), "Use an absolute notes folder without newlines or NUL.")),
+  notesCommand: text("notes", "Notes command", "Absolute path to an optional trusted notes executable. Tavern always saves a Markdown copy.", ""),
+  notesCommandTimeoutSeconds: number("notes", "Notes command timeout (seconds)", "Stop an external notes command after this many seconds.", 15),
+  notesCommandOutputBytes: number("notes", "Notes command output (bytes)", "Maximum UTF-8 bytes of standard output from the notes command.", 65_536),
+  noteSearchResults: number("notes", "Note search results", "Maximum results returned by a member’s note search.", 10),
+  noteKeyLength: number("notes", "Note key length (characters)", "Maximum length of the key when saving a member note.", 80),
+  noteBytes: number("notes", "Note size (bytes)", "Maximum combined UTF-8 bytes of a note’s title and text.", 30_000),
+  planNotesBytes: number("notes", "Plan notes total (bytes)", "Maximum combined UTF-8 bytes in the quest’s working plan notes.", DEFAULT_PLAN_NOTES_BYTES),
+  saveCloseSummaryAsNote: field("notes", "Save close summary as a note", "Save the quest’s close summary as a Keeper status note.", true, z.boolean()),
   ravenSource: text("ravens", "Read command", "Absolute path to the trusted reader. Verify its author claims before using it.", ""),
   ravenReply: text("ravens", "Reply command", "Absolute path to the trusted reply program. It chooses the destination.", ""),
   ravenAck: text("ravens", "Acknowledgement command", "Absolute path to the optional acknowledgement program.", ""),
@@ -182,7 +194,7 @@ export const SETTINGS_CATALOG = {
 };
 
 export const SETTINGS_TRUST_KEYS: readonly string[] = ["alwaysAsk", "ravenSource", "ravenReply", "ravenAck", "forgeProfiles", "sendCommands", "sendTools",
-  "placementRules", "outpostProbes", "shortestTickMinutes", "probeIntervalMinutes"];
+  "placementRules", "outpostProbes", "shortestTickMinutes", "probeIntervalMinutes", "notesCommand", "notesFolder"];
 
 export type SettingKey = keyof typeof SETTINGS_CATALOG;
 export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };

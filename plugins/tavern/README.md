@@ -8,7 +8,7 @@ Tavern 0.5.0 is a ground-up rebuild of 0.4.0, and it isn't released yet. [CHANGE
   <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/architecture-narrow-dark.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/architecture-narrow-light.svg">
-  <img alt="How a goal moves through Tavern, in six steps. 1: a new goal in your words, or a raven from your chat inbox, reaches the home Keeper, Tavern's front door. 2: the home Keeper starts a quest with its own Keeper. 3: the quest's Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Both Keepers write in Tavern's ledger, one per quest: plan, asks, held acts, workers, verdicts and history. 4: a risky act, such as the Smith's merge, is held at the guard's gate. 5: your approval goes straight to the held act and lets it through once; for sends and merges, the one above it can approve instead. 6: only then does it run outside Tavern. You also talk to any quest's Keeper directly, in its thread or by replying in your chat, and replies and asks come back to you. The guard holds sends as you, shared-branch merges, production and Terraform writes, and credential reads. Ordinary work is not held. Optional first-run setup, ravens and outposts are built in. bb providers place workers on local or remote machines. Forge adapters watch changes and deploys. Pause and optional spend caps hold work." src="docs/assets/architecture-light.svg" width="900">
+  <img alt="How a goal moves through Tavern, in six steps. 1: a new goal in your words, or a raven from your chat inbox, reaches the home Keeper, Tavern's front door. 2: the home Keeper starts a quest with its own Keeper. 3: the quest's Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Both Keepers write in Tavern's ledger, one per quest: plan, asks, held acts, workers, verdicts and history. 4: a risky act, such as the Smith's merge, is held at the guard's gate. 5: your approval goes straight to the held act and lets it through once; for sends and merges, the one above it can approve instead. 6: only then does it run outside Tavern. You also talk to any quest's Keeper directly, in its thread or by replying in your chat, and replies and asks come back to you. The guard holds sends as you, shared-branch merges, production and Terraform writes, and credential reads. Ordinary work is not held. Optional first-run setup, ravens and outposts are built in. bb providers place workers on local or remote machines. Forge adapters watch changes and deploys. Pause and optional spend caps hold work. Tavern keeps a Markdown copy of member notes per quest and can sync them through an optional notes command." src="docs/assets/architecture-light.svg" width="900">
 </picture>
 
 ## Install
@@ -85,6 +85,10 @@ A Keeper asks when a decision is yours. Every ask has the same shape: a question
 
 Every bb thread gets a journal, a checklist of steps, blockers and evidence, including threads outside Tavern. Open it from the thread's context card or with Command-Shift-L, tick or reopen entries, and add one from a message or the composer without sending a turn. See [Journal](docs/journal.md).
 
+### Member notes
+
+Keepers and workers save findings, decisions, how-tos and working notes with `tavern_note`. Open **Notes** in the thread's **Quest** tab to read them. Tavern always keeps Markdown copies and can sync them through a notes command you approve. See [Member notes](docs/notes.md).
+
 ### Pause
 
 Use **Pause all** in Tavern’s header, or **Pause quest** on the quest page or the thread’s Quest tab. Tavern stops its turns and holds their messages. **Resume all** picks up again without lifting any individual quest’s hold. See [Pause Tavern work](docs/pause.md).
@@ -158,6 +162,7 @@ The quest page shows recorded spend. There is no cap unless you set one. At a ca
 - [Workers and verdicts](docs/workers.md): the four jobs, hiring, reports and Warden verdicts.
 - [Asks](docs/asks.md): answering decisions and exact-act cards.
 - [Journal](docs/journal.md): the checklist on every thread.
+- [Member notes](docs/notes.md): quest Markdown, handoffs and optional sync.
 - [Pause Tavern work](docs/pause.md): pausing and resuming all work or one quest.
 - [Command matcher](docs/command-matcher.md): what the guard holds, grants, and what it can't see.
 - [Set up Tavern](docs/setup.md): the first-run interview and approval flow.

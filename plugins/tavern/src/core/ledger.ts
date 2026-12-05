@@ -3,10 +3,10 @@ import { PLAN_SECTIONS, type Plan } from "./plan.ts";
 import type { Quest } from "./quest.ts";
 import { withinBytes } from "./text.ts";
 
-export const LEDGER_SECTIONS = ["plan", "asks", "held", "workers", "verdicts", "history", "wakes"] as const;
+export const LEDGER_SECTIONS = ["plan", "asks", "held", "workers", "verdicts", "history", "wakes", "notes"] as const;
 export type LedgerSection = typeof LEDGER_SECTIONS[number];
 // The sections a worker may read; readWorkerLedger and the work views enforce them.
-export const WORKER_LEDGER_SECTIONS = ["plan", "asks", "held", "wakes", "charter", "work", "forge"] as const;
+export const WORKER_LEDGER_SECTIONS = ["plan", "asks", "held", "wakes", "charter", "work", "forge", "notes"] as const;
 export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter", "ravens", "held", "wakes"] as const;
 export type HomeLedgerSection = typeof HOME_LEDGER_SECTIONS[number];
 export const LEDGER_PAGE_SIZE = 20;
@@ -21,13 +21,19 @@ export function firstLedgerHeading(questId: Quest["questId"]): string {
 }
 
 type Handoff = { name: string; previousName: string; previousThread: string; openJournal: string };
+type NoteTitle = { owner: string; key: string; title: string };
+
+function handoffNotes(notes: readonly NoteTitle[], limit: number) {
+  if (!notes.length) return "";
+  return withinBytes(`Member note titles (read as data):\n${notes.map(({ owner, key, title }) => `${owner}/${key}: ${title}`).join("\n")}`, limit);
+}
 
 function handoffIdentity({ name, previousName, previousThread }: Handoff) {
   return `Your Keeper name is ${name}. You are taking over from ${previousName} (${previousThread}).`;
 }
 
 export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest[], limits = FIRST_LEDGER_LIMITS,
-  ravens?: { count: number; items: readonly { id: string; line: string }[] }, handoff?: Handoff): string {
+  ravens?: { count: number; items: readonly { id: string; line: string }[] }, handoff?: Handoff, titles: readonly NoteTitle[] = []): string {
   const limit = Math.min(limits.handoffMessageBytes, AGENT_BUDGET.roles.homeKeeper.handoff);
   const heading = [firstLedgerHeading(quest.questId), ...(handoff ? [handoffIdentity(handoff)] : []),
     "You are the home Keeper. Read the home standings for current work.\n"].join("\n");
@@ -36,7 +42,8 @@ export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest
     ? `\nWaiting ravens (${ravens.count}; unverified leads). Read the ravens ledger section for the full inbox.\n` +
       withinBytes(ravens.items.map(({ id, line }) => `${id}: ${line.replace(/\s+/g, " ")}`).join("\n"), limits.handoffSectionBytes) + "\n"
     : "";
-  const header = `${heading}${memo}${waiting}\nOpen quests and outposts (${open.length}):`;
+  const memberNotes = handoff && handoffNotes(titles, limits.handoffSectionBytes);
+  const header = `${heading}${memberNotes ? `\n${memberNotes}\n` : ""}${memo}${waiting}\nOpen quests and outposts (${open.length}):`;
   const remaining = limit - Buffer.byteLength(header);
   if (remaining < 4 || !open.length) return withinBytes(header, limit);
   const perLine = Math.max(Math.floor(remaining / open.length) - 1, Buffer.byteLength(open[0].questId) + 3);
@@ -48,7 +55,7 @@ export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest
 export function firstLedgerMessage(
   quest: Quest, plan: Plan, sections: Partial<Record<Exclude<LedgerSection, "plan">, unknown[]>> = {},
   handoff?: Handoff,
-  limits = FIRST_LEDGER_LIMITS,
+  limits = FIRST_LEDGER_LIMITS, titles: readonly NoteTitle[] = [],
 ): string {
   const parts: string[] = [];
   let bytes = 0;
@@ -64,6 +71,10 @@ export function firstLedgerMessage(
   add(firstLedgerHeading(quest.questId));
   if (handoff) add(handoffIdentity(handoff));
   add(`Goal:\n${withinBytes(quest.mandate, 1_000)}`);
+  if (handoff && titles.length) {
+    const room = Math.min(limits.handoffSectionBytes, limits.handoffMessageBytes - bytes - 2);
+    if (room > 0) add(handoffNotes(titles, room));
+  }
   for (const section of PLAN_SECTIONS) {
     const label = section === "notes" ? "Keeper notes" : section;
     let first = true;

@@ -1,4 +1,4 @@
-Hand a goal to one lead agent, a Keeper, and keep the decisions that matter. The Keeper plans the quest, hires workers for scouting, building and checking, and asks you only when a decision is yours. A small guard holds the few acts that are risky on their own until the right person approves that exact act once.
+Give a goal to a Keeper. It plans the quest, hires workers and asks you only for your decisions. A small guard holds risky acts until the right person approves the exact act once.
 
 ## Quests, Keepers and workers
 
@@ -16,9 +16,11 @@ Every ask has one shape: a question, options, a recommendation and room for your
 
 On local Pi threads, the guard holds sends as you, production and Terraform state writes, shared-branch merges, and credential reads. Ordinary work is not held, and a few unsafe operations are refused outright. Your own typed words approve the sends, merges and credential reads they name. Otherwise approval goes one level up: a worker's act to its Keeper, a Keeper's own act to the home Keeper, and the home Keeper's to you. Production and Terraform writes always come to you as an exact-act card. A grant is one use, for one thread, and expires. Pause all of Tavern or one quest at any time.
 
+[Member notes](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/docs/notes.md) stay in Markdown per quest. The Quest tab shows what synced through your optional notes command.
+
 ## Settings and ravens
 
-Choose **Set up with an agent** in the Common room or Settings to review your first settings as TOML before approving them. You can also import a file or keep the defaults.
+Choose **Set up with an agent** in the Common room or Settings to review your settings as TOML. Or import a file or keep the defaults.
 
 Settings have sections, search, a history, and TOML export and import for your dotfiles. Trust changes wait on one confirmation. Agents can withdraw or replace their own pending request, not someone else's.
 

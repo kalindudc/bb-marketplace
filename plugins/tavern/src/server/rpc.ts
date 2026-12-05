@@ -117,9 +117,9 @@ export const questRpc = defineRpcContract({
     "quest.replaceKeeper": {
       input: z.strictObject({ questId, reason: z.string().trim().min(1), revision: z.number().int().positive().optional() }), output: started.keeper,
     },
-    "quest.close": { input: z.strictObject({ questId, ...closeFields }), output: z.object({ questId, state: questState }) },
+    "quest.close": { input: z.strictObject({ questId, ...closeFields }), output: z.object({ questId, state: questState, noteWarning: z.string().optional() }) },
     "quest.rename": { input: z.strictObject({ questId, name: questName }), output: z.object({ questId }) },
-    "quest.drop": { input: z.strictObject({ questId, reason: z.string().trim().min(1) }), output: z.object({ questId, state: questState }) },
+    "quest.drop": { input: z.strictObject({ questId, reason: z.string().trim().min(1) }), output: z.object({ questId, state: questState, noteWarning: z.string().optional() }) },
     "quest.status": { input: scope, output: z.array(z.object({
       ...started, state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(),
       keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),

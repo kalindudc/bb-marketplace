@@ -56,6 +56,10 @@ import { setupHoldTag } from "./src/core/setup-rpc.ts";
 import { mayNotify } from "./src/core/notifications.ts";
 import { createSetup } from "./src/server/setup.ts";
 import { createSetupHolds } from "./src/server/guard/setup-holds.ts";
+import { notesTag } from "./src/core/notes.ts";
+import { createNotes } from "./src/server/notes.ts";
+import { registerNotesRpc } from "./src/server/notes-rpc.ts";
+import { notesCommand } from "./src/server/settings/notes-command.ts";
 
 const rpc = defineRpcContract({
   status: { input: z.null(), output: z.object({ pluginId: z.string(), ready: z.literal(true) }) },
@@ -90,17 +94,19 @@ export function registerTavern(
   });
   registerSetupRpc(bb, setup, setupHolds);
   const pins = ravenPins(bb, db);
+  const noteCommand = notesCommand(bb, db);
   const forges = createForgeService(bb, db);
   const probes = createProbes(bb, db, (): Readonly<Settings> => settings.read(), Date.now, identity);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
     threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, {
       keys: programKeys,
-      review: reviewPrograms(bb, db, pins, forges),
+      review: reviewPrograms(bb, db, pins, forges, noteCommand),
       async prepare(changes, next, reviewed) {
-        const [raven, forge, outpost] = await Promise.all([
+        const prepared = await Promise.all([
           pins.prepare(changes, next, reviewed), forges.prepare(changes, next, reviewed), probes.prepare(changes, next, reviewed),
+          noteCommand.prepare(changes, next, reviewed),
         ]);
-        return () => { raven?.(); forge?.(); outpost?.(); };
+        return () => { for (const apply of prepared) apply?.(); };
       },
     },
     (changes, next) => {
@@ -109,6 +115,7 @@ export function registerTavern(
       }
       if (changes.some(({ key }) => key === "spendCapPerQuestUsd")) spend.clearInheritedHolds();
       if (changes.some(({ key }) => key === "costSourcePlugin")) invalidateSurfaces();
+      if (changes.some(({ key }) => key === "notesCommand")) queueMicrotask(() => bb.rpc.experimental_invalidate(["notes-settings"]));
     });
   writeGuardPolicy(dataDir, settings.read(), pinnedProgramPaths(db));
   registerSettingsRpc(bb, settings);
@@ -148,7 +155,9 @@ export function registerTavern(
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
   const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read);
-  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes);
+  const notes = createNotes(bb, db, dataDir, settings.read, noteCommand, questId => bb.rpc.experimental_invalidate([notesTag(questId)]));
+  registerNotesRpc(bb, notes);
+  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
       if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {
@@ -202,7 +211,7 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes, work, db);
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes, work, db, notes);
   const instructions = keeperInstructions(identity, import.meta.url);
   const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
   const outpostInstructions = keeperInstructions(identity, import.meta.url, "outpost");

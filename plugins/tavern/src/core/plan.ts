@@ -1,3 +1,4 @@
+export const DEFAULT_PLAN_NOTES_BYTES = 2_048;
 export const PLAN_SECTIONS = ["doneWhen", "deliverables", "rules", "notes"] as const;
 
 type PlanItem = { id: string; text: string };
@@ -21,7 +22,7 @@ export function emptyPlan(): Plan {
   return { doneWhen: [], deliverables: [], rules: [], notes: [], changeCount: 0 };
 }
 
-export function changePlan(plan: Plan, { basedOn, section, id, text, remove }: PlanChange): Plan {
+export function changePlan(plan: Plan, { basedOn, section, id, text, remove }: PlanChange, notesBytes = DEFAULT_PLAN_NOTES_BYTES): Plan {
   if (basedOn !== plan.changeCount) {
     throw new Error(`The plan changed. Read the plan in the ledger and retry with basedOn: ${plan.changeCount}.`);
   }
@@ -35,8 +36,8 @@ export function changePlan(plan: Plan, { basedOn, section, id, text, remove }: P
   const item = { id, text: body!, ...(section === "deliverables" ? { state: "claimed" } : {}) };
   const next = remove ? list.filter((row) => row !== existing) : existing
     ? list.map((row) => row === existing ? item : row) : [...list, item];
-  if (section === "notes" && next.reduce((size, note) => size + Buffer.byteLength(note.text), 0) > 2_048) {
-    throw new Error("Plan notes may contain at most 2,048 bytes. Shorten or remove a note first.");
+  if (section === "notes" && !remove && next.reduce((size, note) => size + Buffer.byteLength(note.text), 0) > notesBytes) {
+    throw new Error(`Plan notes may contain at most ${notesBytes.toLocaleString("en-US")} bytes. Shorten or remove a note first.`);
   }
   return { ...plan, [section]: next, changeCount: basedOn + 1 };
 }

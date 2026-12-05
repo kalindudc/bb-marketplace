@@ -47,6 +47,7 @@ export const AGENT_BUDGET = {
     journal: 1_000,
     wake: 700,
     work: 1_500,
+    note: 750,
   },
   settingsPointer: 199,
   setupPointer: 199,

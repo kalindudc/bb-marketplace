@@ -15,7 +15,6 @@ import { appendHistory } from "../store/history.ts";
 import { readLedger, standingDetail } from "../store/ledger.ts";
 import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
-import { readPlan } from "../store/plans.ts";
 import { questProject, readHome, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
 import { readSpendHold } from "../store/spend.ts";
@@ -187,10 +186,8 @@ export function createHome(
         id: raven.id, line: raven.line, link: raven.link, possibleOutposts: hints(raven),
       }));
       page = ledgerPage(rows, offset, LEDGER_PAGE_SIZE);
-    } else if (section === "plan" || ((section === "held" || section === "wakes") && !target)) {
+    } else if (section === "plan" || section === "notes" || ((section === "held" || section === "wakes") && !target)) {
       page = readLedger(db, questId, section, offset);
-    } else if (section === "notes") {
-      page = ledgerPage(readPlan(db, questId).notes.slice(offset, offset + LEDGER_PAGE_SIZE + 1), offset, LEDGER_PAGE_SIZE);
     } else if (section === "charter" && quest.kind === "outpost") {
       page = readLedger(db, questId, "charter", offset);
     } else {

@@ -6,6 +6,7 @@ import { newQuestId } from "../../src/core/ids.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { readFirstLedgerMessage, readLedger, readWorkerLedger } from "../../src/store/ledger.ts";
 import { writePlan } from "../../src/store/plans.ts";
+import { putNote } from "../../src/store/notes.ts";
 import { createQuest } from "../../src/store/quests.ts";
 
 it("retains waiting ravens, home notes and all 50 open quest ids in the handoff ceiling", () => {
@@ -36,6 +37,9 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
       const id = quest.shortName;
       const plan = changePlan(emptyPlan(), { basedOn: 0, section: "notes", id, text: id });
       writePlan(db, quest.questId, plan);
+      putNote(db, { questId: quest.questId, owner: "keeper", key: id, title: id, kind: "status", path: `/${id}.md`,
+        authorThread: `thr_${id}`, authorRole: "keeper", authorName: id, bytes: 0, updated: 0,
+        localOnly: 1, command: null, url: null, externalId: null });
       db.prepare("INSERT INTO asks (id, quest_id, question, options, recommendation, meanwhile, held_act_id, version, answer) VALUES (?, ?, ?, '[]', NULL, NULL, NULL, 1, NULL)").run(id, quest.questId, id);
       db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
         VALUES (?, ?, ?, 'production', '{}', ?, 'user', 'waiting')`).run(id, quest.questId, id, id);

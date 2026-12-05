@@ -12,6 +12,6 @@ const sections = (role: Parameters<ReturnType<typeof createToolRegistry>["forRol
 };
 
 it("offers each worker only the ledger sections it may read", () => {
-  for (const job of WORKER_JOBS) expect(sections(job)).toEqual(["plan", "asks", "held", "wakes", "charter", "work", "forge"]);
+  for (const job of WORKER_JOBS) expect(sections(job)).toEqual(["plan", "asks", "held", "wakes", "charter", "work", "forge", "notes"]);
   expect(sections("questKeeper")).toEqual(expect.arrayContaining(["history", "workers", "verdicts", "charter", "progress"]));
 });

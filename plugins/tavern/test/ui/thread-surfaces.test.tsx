@@ -4,13 +4,18 @@ import type { PluginAppBuilder, PluginAppSetup } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
 import { OpenAsks, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
+import { NoteRow } from "../../src/ui/thread/member-notes.tsx";
 import { HeldTag } from "../../src/ui/page/sidebar.tsx";
 import { DecisionBanner, focusThreadAsk } from "../../src/ui/thread/ask-pointer.tsx";
 import { decisionsAt, ThreadProvenance } from "../../src/ui/thread/provenance.tsx";
 
-const hooks = vi.hoisted(() => ({ query: vi.fn(), openTab: vi.fn(), navigate: vi.fn(), state: vi.fn((value: unknown) => [value, vi.fn()]) }));
+const hooks = vi.hoisted(() => ({
+  query: vi.fn(), openTab: vi.fn(), navigate: vi.fn(), mutate: vi.fn(),
+  state: vi.fn((value: unknown) => [value, vi.fn()]),
+}));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: hooks.query,
+  experimental_useRpcMutation: () => ({ isPending: false, mutate: hooks.mutate }),
   experimental_useAppPanel: () => ({ openTab: hooks.openTab }), useBbNavigate: () => ({ toPluginPanel: hooks.navigate }),
   useBbContext: () => ({ threadId: "thr_fixture" }),
 }));
@@ -114,6 +119,34 @@ it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appr
   expect(findComponent(open, "Decision")?.props.expanded).toBe(kind === "keeper" || kind === "home-keeper");
   expect(hooks.query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "thread.decisions", input: { threadId: "thr_keeper" } }));
 });
+
+it("labels local notes and only sends an identified note when Re-send is clicked", () => {
+  const note = { questId: base.questId, owner: "keeper", key: "release", title: "Release evidence", kind: "finding" as const,
+    localOnly: true, externalId: null, url: null, updated: 1 };
+  hooks.mutate.mockClear().mockResolvedValue({});
+  const first = NoteRow({ note, canResend: false });
+  expect(markup(first)).toContain("Local only");
+  expect(markup(first)).not.toContain("Re-send");
+  const row = NoteRow({ note, canResend: true });
+  expect(markup(row)).toContain("Release evidence");
+  expect(findElement(row, "summary")?.props).toMatchObject({ tabIndex: 0 });
+  const button = findElement(row, "button") as ReactElement<{ onClick(): void; "aria-label": string }>;
+  expect(button.props["aria-label"]).toBe("Re-send Release evidence");
+  expect(hooks.mutate).not.toHaveBeenCalled();
+  button.props.onClick();
+  expect(hooks.mutate).toHaveBeenCalledWith({ questId: base.questId, owner: "keeper", key: "release" });
+  const synced = NoteRow({ note: { ...note, localOnly: false, url: "https://example.com/note" }, canResend: true });
+  expect(markup(synced)).toContain("Synced");
+  expect(markup(synced)).toContain("Open in notes store");
+  expect(findElement(synced, "button")).toBeUndefined();
+});
+
+function findElement(node: ReactNode, tag: string): ReactElement | undefined {
+  if (Array.isArray(node)) return node.map(item => findElement(item, tag)).find(Boolean);
+  if (!node || typeof node !== "object" || !("props" in node)) return;
+  const element = node as ReactElement<{ children?: ReactNode }>;
+  return element.type === tag ? element : findElement(element.props.children, tag);
+}
 
 function renderThreadBody(element: ReactElement): ReactNode {
   return typeof element.type === "function" ? (element.type as (props: unknown) => ReactNode)(element.props) : element;

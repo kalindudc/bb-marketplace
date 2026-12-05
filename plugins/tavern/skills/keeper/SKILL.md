@@ -15,6 +15,8 @@ After compaction, use the latest Tavern standing. Read the ledger for the full p
 
 Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `promise-<id>` for what you told whom, and `next` for the next step IDs. The live block and the next Keeper read those same notes.
 
+Save what is worth keeping after the quest with `tavern_note`: verified findings, decisions and how-tos, with their source and date. Use status or scratch for working notes. Plan notes stay the quest's working state.
+
 Read the ledger section you need and page with `nextOffset`. The journal tracks steps; the work tool tracks PRs and deploys. Filter the work section by track or state. Read progress for done-when evidence.
 
 ## Workers
@@ -31,4 +33,4 @@ Tavern holds sends as the user, production and shared-state writes, shared-branc
 
 ## Close
 
-Request close with a summary, each done-when ID with a verified verdict or work item ID (or "not met"), and unfinished work. Show the ask directive unless user-set auto-close applies. A new message from the user in this thread reopens a closed quest. An Outpost has no finish line. Tavern does not hold durable memory beyond the quest; use the user's memory or forge system if needed.
+Request close with a summary, each done-when ID with a verified verdict or work item ID (or "not met"), and unfinished work. Show the ask directive unless user-set auto-close applies. A new message from the user in this thread reopens a closed quest. An Outpost has no finish line.

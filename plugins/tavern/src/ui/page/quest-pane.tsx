@@ -62,7 +62,7 @@ export function Fold({ title, count, children, initiallyOpen = false, forceOpen 
   const [open, setOpen] = useViewValue(`fold:${title}`, initiallyOpen || forceOpen, forceOpen);
   useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
   return <details className="tv-detail-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><strong>{title}</strong>{count !== undefined && <span className="m">{count}</span>}</summary>
+    <summary tabIndex={0}><strong>{title}</strong>{count !== undefined && <span className="m">{count}</span>}</summary>
     {open && <div className="tv-fold-body">{children}</div>}
   </details>;
 }
@@ -82,7 +82,7 @@ function Items({ items, empty }: { items: { id: string; text: string }[]; empty:
 export function RulesAndNotes({ plan }: { plan: QuestView["plan"] }) {
   return <>
     <Fold title="Rules" count={plan.rules.length}><Items items={plan.rules} empty="No quest rules yet." /></Fold>
-    <Fold title="Notes" count={plan.notes.length}><Items items={plan.notes} empty="No notes yet." /></Fold>
+    <Fold title="Plan notes" count={plan.notes.length}><Items items={plan.notes} empty="No plan notes yet." /></Fold>
   </>;
 }
 
