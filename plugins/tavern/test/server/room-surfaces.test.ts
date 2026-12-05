@@ -15,7 +15,7 @@ import { insertVerdict } from "../../src/store/verdicts.ts";
 
 function fixture() {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: { threads: {
-    get: async ({ threadId }) => makeThreadResponse({ id: threadId, archivedAt: threadId === "thr_home" ? 1 : null }),
+    get: async ({ threadId }) => makeThreadResponse({ id: threadId, archivedAt: ["thr_home", "thr_archived"].includes(threadId) ? 1 : null }),
   } } });
   disposals.push(() => harness.lifecycle.dispose());
   const db = registerTavern(bb, TAVERN);
@@ -75,7 +75,7 @@ it("shows no home, then an archived home and waiting, routed, started and set-as
   routeRaven(db, started.id, questId);
   appendHistory(db, { questId, at: 7, kind: "quest-started", detail: { ravenId: started.id, startedBy: "thr_home", threadId: "thr_report" } });
   setRavenAside(db, aside.id, "Duplicate");
-  expect(await call("home.view", {})).toMatchObject({ standing: { quest: { questId: home.questId }, liveness: "Archived", keeperFailed: true },
+  expect(await call("home.view", {})).toMatchObject({ standing: { quest: { questId: home.questId }, liveness: "Archived", keeperFailed: true, state: "Keeper archived" },
     intake: [{ id: aside.id, outcome: "Set aside", reason: "Duplicate" }, { id: started.id, outcome: "Started" },
       { id: routed.id, outcome: "Routed" }, { id: waiting.id, outcome: "Waiting" }] });
 });
@@ -97,6 +97,19 @@ it("reads real workers, former Keeper and ledger count, and treats Drop as a rec
   expect(await call("quest.view", { questId })).toMatchObject({ standing: { closed: true }, asks: [] });
   expect(await call("room.view", {})).toMatchObject([{ questId, dropped: true, steps: [{ status: "todo" }] }]);
   expect(await call("since.list", { questId })).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ text: "No longer needed" })]) });
+});
+
+it("keeps an archived quest out of blocked and drops it from the client without its Keeper", async () => {
+  const { call, addQuest, harness } = fixture();
+  const { questId } = addQuest("archived");
+  expect(await call("needs.list", {})).toMatchObject({
+    blocked: [], standings: expect.arrayContaining([expect.objectContaining({ quest: expect.objectContaining({ questId }), state: "Keeper archived" })]),
+  });
+  await expect(call("quest.drop", { questId, reason: "No longer needed" }, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/client/);
+  const reads = harness.inspection.sdk.callsTo("threads.get").length;
+  expect(await call("quest.drop", { questId, reason: "No longer needed" })).toMatchObject({ state: "closed" });
+  expect(harness.inspection.sdk.callsTo("threads.get")).toHaveLength(reads);
+  expect(await call("room.view", {})).toEqual(expect.arrayContaining([expect.objectContaining({ questId, dropped: true })]));
 });
 
 it("reads role-specific thread identity and the worker's own brief", async () => {

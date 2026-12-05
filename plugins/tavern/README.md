@@ -8,7 +8,7 @@ Tavern 0.5.0 is a ground-up rebuild of 0.4.0, and it isn't released yet. [CHANGE
   <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/architecture-narrow-dark.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/architecture-narrow-light.svg">
-  <img alt="How a goal moves through Tavern, in six steps. 1: a new goal in your words, or a raven from your chat inbox, reaches the home Keeper, Tavern's front door. 2: the home Keeper starts a quest with its own Keeper. 3: the quest's Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Both Keepers write in Tavern's ledger, one per quest: plan, asks, held acts, workers, verdicts and history. 4: a risky act, such as the Smith's merge, is held at the guard's gate. 5: your approval goes straight to the held act and lets it through once; for sends and merges, the one above it can approve instead. 6: only then does it run outside Tavern. You also talk to any quest's Keeper directly, in its thread or by replying in your chat, and replies and asks come back to you. The guard holds sends as you, shared-branch merges, production and Terraform writes, and credential reads. Everything else runs and is recorded. Outposts, forge adapters and remote placement are in progress." src="docs/assets/architecture-light.svg" width="900">
+  <img alt="How a goal moves through Tavern, in six steps. 1: a new goal in your words, or a raven from your chat inbox, reaches the home Keeper, Tavern's front door. 2: the home Keeper starts a quest with its own Keeper. 3: the quest's Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Both Keepers write in Tavern's ledger, one per quest: plan, asks, held acts, workers, verdicts and history. 4: a risky act, such as the Smith's merge, is held at the guard's gate. 5: your approval goes straight to the held act and lets it through once; for sends and merges, the one above it can approve instead. 6: only then does it run outside Tavern. You also talk to any quest's Keeper directly, in its thread or by replying in your chat, and replies and asks come back to you. The guard holds sends as you, shared-branch merges, production and Terraform writes, and credential reads. Ordinary work is not held. Optional first-run setup, ravens and outposts are built in. bb providers place workers on local or remote machines. Forge adapters watch changes and deploys. Pause and optional spend caps hold work." src="docs/assets/architecture-light.svg" width="900">
 </picture>
 
 ## Install
@@ -37,8 +37,8 @@ In the Common room or Tavern Settings, choose **Set up with an agent** to review
 1. Start the home Keeper once: `bb tavern home start --project <project-id>`. Run `bb tavern home` to find its thread.
 2. Give it a goal in its thread. It starts a quest with its own Keeper. You can also start one yourself from the new-thread Send menu with **Start as a Tavern quest**, or run `bb tavern start "Fix the flaky sync test" --project <project-id>`.
 3. Talk to the quest's Keeper in its thread. It edits the plan, hires workers and folds their reports.
-4. Open **Tavern → Needs you** to answer asks from all your quests. The first answer wins.
-5. Open a quest from Tavern's sidebar to see its goal, steps and current Keeper. The [surface guide](docs/surfaces.md) explains the thread icons. The CLI equivalent is `bb tavern status`, and Command-Shift-L still opens any thread's journal.
+4. Open **Needs you** in Tavern's Common room to answer asks from all your quests. In a thread, **Answer ask** jumps to the card or opens it at the composer. The first answer wins.
+5. Open a quest from Tavern's sidebar to see its goal, steps and current Keeper. The [surface guide](docs/surfaces.md) explains the thread icons. Tavern remembers your page, folds and scroll when you leave and return. On the command line, `bb tavern status` lists standings. Command-Shift-L opens any thread's journal.
 6. The Keeper asks you to close the quest, showing the verified evidence for each done-when and what is still open. You can opt into automatic close. Write in its thread to reopen it.
 
 ## How it works
@@ -47,18 +47,18 @@ In the Common room or Tavern Settings, choose **Set up with an agent** to review
   <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/quest-narrow-dark.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quest-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/quest-narrow-light.svg">
-  <img alt="How a quest works, in six steps. 1: you give a goal with its done-when, and the quest's Keeper writes the plan into the quest's ledger. The ledger holds the plan, asks, held acts, workers, verdicts and history, and it is the quest's memory, not the Keeper's context. 2: the Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Their reports go to the quest's outbox, which wakes the Keeper on events and folds reports into one wake. 3: each step moves along a track in its thread's journal: to do, doing, done when the maker says so, and verified only by a Warden's verdict on the exact commit and tree, which is written to the ledger. No one verifies their own work. 4: when a decision is yours, an ask waits in Needs you until you answer. The first answer wins, and it goes through the outbox to the Keeper. 5: when a Keeper fails, the home Keeper starts a new one, which reads the ledger first. 6: the Keeper asks you to close the quest, naming every done-when with verified evidence or 'not met'. Nothing is forgotten: after the Keeper's context is compacted, every wake points back to the ledger; a worker that runs long wakes its Keeper once, after an hour by default; and every thread keeps a journal of steps, blockers and evidence." src="docs/assets/quest-light.svg" width="900">
+  <img alt="How a quest works, in six steps. 1: you give a goal with its done-when, and the quest's Keeper writes the plan into the quest's ledger. The ledger holds the plan, asks, held acts, workers, verdicts and history, and it is the quest's memory, not the Keeper's context. 2: the Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Their reports go to the quest's outbox, which wakes the Keeper on events and folds reports into one wake. 3: each step moves along a track in its thread's journal: to do, doing, done when the maker says so, and verified only by a Warden's verdict on the exact commit and tree, which is written to the ledger. No one verifies their own work. 4: when a decision is yours, an ask waits in Needs you until you answer. The first answer wins, and it goes through the outbox to the Keeper. 5: when a Keeper fails, the home Keeper starts a new one, which reads the ledger first. 6: the Keeper asks you to close the quest, naming every done-when with verified evidence or 'not met'. After compaction, local Pi calls load live quest standing and wakes on remote machines carry a snapshot. A worker that runs long wakes its Keeper once, after an hour by default. Every thread keeps a journal of steps, blockers and evidence." src="docs/assets/quest-light.svg" width="900">
 </picture>
 
 *How a quest works*
 
 ### Quests and Keepers
 
-Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history. Together they are the quest's ledger. A quest has exactly one Keeper. The Keeper can do small work itself, but its own checks count as author evidence, not independent checks. If a Keeper fails or runs out of room, replace it with `bb tavern replace <quest-id> --reason "..."`. The replacement gets a fresh name and takes over the plan, asks, workers and history, so the quest stays whole. The ledger shows who took over and why. See [Quests and Keepers](docs/quests.md).
+Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history. Together they are the quest's ledger. A quest has exactly one Keeper. The Keeper can do small work itself, but its own checks count as author evidence, not independent checks. If a Keeper fails or runs out of room, replace it with `bb tavern replace <quest-id> --reason "..."`. An archived Keeper has its own standing, not **Blocked**. Start a new Keeper or drop the quest from its row without involving the archived thread. The replacement gets a fresh name and takes over the plan, asks, workers and history, so the quest stays whole. The ledger shows who took over and why. See [Quests and Keepers](docs/quests.md).
 
 ### The home Keeper
 
-The home Keeper is the chief. It takes your goals and every raven, starts quests, and replaces a Keeper that failed. It asks you before it opens an outpost or replaces a healthy Keeper. If the home Keeper itself fails, Tavern tells you, and you replace it with `bb tavern home replace`. See [The home Keeper](docs/home.md).
+The home Keeper is the chief. It takes your goals and every raven, starts quests, and replaces a Keeper that failed. It asks you before it opens an outpost or replaces a healthy Keeper. If the home Keeper is unavailable, the Common room warns you. Start it from that notice or use **Replace Home Keeper** in the home panel to hand off to a fresh Keeper. See [The home Keeper](docs/home.md).
 
 ### Workers
 
@@ -73,9 +73,9 @@ A Keeper hires workers in four jobs, and a worker's job never changes:
 
 Workers report done, blocked or a question, and Tavern folds their reports into one wake for the Keeper. A Warden's verdict records the commit and tree it checked. [Placement rules](docs/placement.md) let you choose where each job runs in a project. See [Workers and verdicts](docs/workers.md).
 
-### Events, not timers
+### Events and scheduled wakes
 
-Keepers wake when something is delivered to them: your message, a report, an answer, a raven. They never wake on a timer. Deliveries wait in a durable outbox, follow a replaced Keeper, and wait while work is paused.
+Keepers wake when something is delivered to them: your message, a report, an answer, a raven or a wake they scheduled. Deliveries wait in a durable outbox, follow a replaced Keeper and wait while work is paused. See [Wakes and ticks](docs/wakes.md).
 
 ### Asks
 
@@ -91,7 +91,7 @@ Use **Pause all** in Tavern’s header, or **Pause quest** on the quest page or 
 
 ## Safety
 
-On local Pi threads, the guard holds four kinds of act before they run. Everything else runs and is recorded.
+On local Pi threads, the guard holds four kinds of act before they run. Ordinary work is not held.
 
 | Held | For example |
 | --- | --- |
@@ -112,7 +112,7 @@ A few things are refused outright, like a Terraform plan that would take a lock 
 
 ## Settings
 
-Tavern's settings live in **Settings → Installed plugins → Tavern**, in sections you can search by label, help or key. **Settings history** shows who changed what and when.
+Open **Settings** in Tavern's sidebar or **Settings → Installed plugins → Tavern** in bb, in sections you can search by label, help or key. **Settings history** shows who changed what and when.
 
 ```sh
 bb tavern settings list
@@ -121,7 +121,7 @@ bb tavern settings export --file /absolute/path/tavern.toml
 bb tavern settings import --file /absolute/path/tavern.toml --apply
 ```
 
-Export and import keep your settings in your dotfiles. Agents can tune settings from their threads too. A change to a trust key waits until you choose **Apply changes** on the Tavern decision card. The trust keys are Always ask me, the raven reader command and the raven reply command. See [Tavern settings](docs/settings.md).
+Export and import keep your settings in your dotfiles. Agents can tune settings from their threads too. A change to a trust key waits until you choose **Apply changes** on the Tavern decision card. Tavern opens one new settings card at a time. An agent can replace or withdraw its own request but cannot replace another thread's card or your draft. The card labels each trust key. See [Tavern settings](docs/settings.md).
 
 ## Ravens
 
@@ -138,16 +138,18 @@ Give ongoing work to an [outpost](docs/outposts.md). Its workers check on ticks 
 - The guard classifies the literal command. It can't see a command hidden in a script that runs later, or one built at runtime.
 - bb labels a button press and a direct local API call alike, and it records an unscoped command line tell like a message you typed. Tavern trusts local clients rather than trying to tell them apart.
 
-## Coming
+## Forges, placement and spend
 
-These are in progress, not shipped:
+Tavern watches pull requests, review events and deployments through its built-in GitHub and GitLab adapters or a pinned command adapter. Link work by track and dependency so a merge or successful deploy can unblock the next item. Use bb providers to place workers on another checkout or machine. Check that the provider can start, verify and retire its workers before enabling a remote rule.
 
-- Forge adapters for GitHub, GitLab and any other git server through a command adapter.
-- Remote placement rollout. Leave a remote rule off until you have checked that its providers can start, verify and retire the workers.
+The quest page shows recorded spend. There is no cap unless you set one. At a cap, Tavern holds new hires, wakes and ticks rather than interrupting a running turn.
 
 ## Docs
 
 - [Quests and Keepers](docs/quests.md): starting, replacing and closing quests, and quest standings.
+- [Tavern in bb](docs/surfaces.md): Common room, quest pages, Settings, and thread controls.
+- [Forge adapters](docs/forges.md), [forge reads](docs/forge-events.md) and [work items](docs/work.md): connect a forge, follow changes and deploys, and recover from failures.
+- [Worker placement](docs/placement.md): choose bb checkout and machine providers.
 - [Outposts](docs/outposts.md): standing duties, worker rounds and optional pinned probes.
 - [Wakes and ticks](docs/wakes.md): schedule, list and cancel your own reminders.
 - [Quest spend](docs/spend.md): read spend and set an optional cap.

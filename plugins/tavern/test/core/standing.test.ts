@@ -14,6 +14,12 @@ it("puts Done and Needs you first and keeps the separate pause fact", () => {
   expect(projectStanding({ ...facts, paused: true, openSteps: false }).state).toBe("Paused");
 });
 
+it("reports an archived Keeper separately, even with blocked steps or open asks", () => {
+  const archived = { ...facts, liveness: "Archived", keeperFailed: true, openAsks: 1, blockedSteps: 1 };
+  expect(projectStanding(archived).state).toBe("Keeper archived");
+  expect(projectStanding({ ...archived, closed: true }).state).toBe("Done");
+});
+
 it("distinguishes quiet, blocked and active from the same facts", () => {
   expect(projectStanding({ ...facts, now: 10 * 60_000 })).toMatchObject({ state: "On track", quiet: true });
   expect(projectStanding({ ...facts, now: 1_000, blockedSteps: 1 })).toMatchObject({ state: "Blocked" });

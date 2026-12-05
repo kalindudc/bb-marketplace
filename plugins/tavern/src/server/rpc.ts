@@ -163,6 +163,7 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
 }
 export const homeRpc = defineRpcContract({
     "home.start": { input: z.strictObject({ projectId: z.string().trim().min(1) }), output: z.object(started) },
+    "home.replace": { input: z.strictObject({ revision: z.int().positive() }), output: started.keeper },
     "home.status": { input: z.strictObject({}), output: started.keeper.extend({ failed: z.boolean() }).nullable() },
     "home.sendGoal": { input: z.strictObject({ goal: z.string().trim().min(1) }), output: z.null() },
 });
@@ -174,6 +175,12 @@ export function registerHomeRpc(bb: BbPluginApi, home: Home) {
         code: "forbidden", message: "Use the Tavern client to start the home Keeper.",
       });
       return home.start(projectId);
+    },
+    "home.replace": ({ revision }, { experimental_caller }) => {
+      if (experimental_caller.kind !== "client") throw new experimental_PluginRpcRefusal({
+        code: "forbidden", message: "Use the Tavern client to replace the home Keeper.",
+      });
+      return home.replaceHome("Replaced from Tavern", revision);
     },
     "home.status": () => home.status(),
     "home.sendGoal": async ({ goal }, { experimental_caller }) => {

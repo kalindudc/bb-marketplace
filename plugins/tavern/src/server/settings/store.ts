@@ -68,7 +68,6 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   const threadPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE thread_id = ? ORDER BY at, rowid`);
   const allPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending ORDER BY at, rowid`);
   const removePending = db.prepare("DELETE FROM settings_pending WHERE id = ?");
-  const removeRecheck = db.prepare("DELETE FROM settings_pending WHERE thread_id IS NULL");
   const requestApproval = db.prepare("INSERT INTO settings_pending (id, thread_id, at, changes) VALUES (?, ?, ?, ?)");
   const historyFields = "id, key, before_value AS before, after_value AS after, at, thread_id AS threadId, confirmed, migrated, additional_changes AS additionalChanges";
   const readHistory = db.prepare(`SELECT ${historyFields} FROM settings_history WHERE id < ? ORDER BY id DESC LIMIT ?`);
@@ -118,6 +117,40 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     }) };
   }
 
+  function queue(changes: SettingChange[], threadId: string | null) {
+    const id = randomUUID(), at = now();
+    db.transaction(() => {
+      const pending = allPending.all() as PendingRow[];
+      const other = pending.find(row => !threadId || row.threadId !== threadId);
+      if (other) {
+        const who = other.threadId ? ` from thread ${other.threadId}` : "";
+        throw new SettingsRefusal(`A Tavern settings change${who} is waiting for the user to apply or decline it first.`);
+      }
+      for (const row of pending) withdrawRow(row, at, " · replaced by a newer request");
+      requestApproval.run(id, threadId, at, JSON.stringify(changes));
+    }).immediate();
+    changed(threadId ?? undefined);
+    if (threadId) opened(threadId);
+    return { id, at };
+  }
+
+  function withdrawRow(pending: PendingRow, at: number, reason = "") {
+    removePending.run(pending.id);
+    if (pending.threadId && pending.messageId) recordReceipt(db, { key: `settings:${pending.id}`,
+      threadId: pending.threadId, messageId: pending.messageId, at, label: `Settings changes withdrawn${reason}` });
+  }
+
+  function withdraw(id: string, threadId: string | null) {
+    if (!threadId) throw new SettingsRefusal("Withdraw this change from the agent thread that requested it, or decline it in Tavern.");
+    db.transaction(() => {
+      const pending = readPending.get(id) as PendingRow | undefined;
+      if (!pending) throw new SettingsRefusal("This settings change is no longer pending.");
+      if (pending.threadId !== threadId) throw new SettingsRefusal("An agent can withdraw only a settings change requested by its own thread.");
+      withdrawRow(pending, now());
+    }).immediate();
+    changed(threadId);
+  }
+
   async function recheckPins() {
     const current = { ...values };
     const keys = programs?.keys ?? [];
@@ -126,19 +159,15 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     const changes = keys.flatMap(key => isSettingKey(key) && changedKeys.has(key)
       ? [{ key, before: current[key], after: current[key] }] : []);
     if (isStale(changes)) throw new SettingsRefusal("Settings changed during the pin check. Check again.");
-    const id = randomUUID(), at = now();
-    db.transaction(() => {
-      removeRecheck.run();
-      if (changes.length) requestApproval.run(id, null, at, JSON.stringify(changes));
-    }).immediate();
-    changed();
+    if (!changes.length) return null;
+    const { id, at } = queue(changes, null);
     const snapshot = files.filter(file => changedKeys.has(file.key));
-    return changes.length ? { id, threadId: null, at, version: settingVersion, changes,
-      files: snapshot.filter(changedPin), pinReview: pinDigest(id, snapshot) } : null;
+    return { id, threadId: null, at, version: settingVersion, changes,
+      files: snapshot.filter(changedPin), pinReview: pinDigest(id, snapshot) };
   }
 
   async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[],
-    options?: { draft?: { confirmed: boolean }; import?: boolean }) {
+    options?: { draft?: boolean; import?: boolean }) {
     const draft = options?.draft;
     const importedByUser = options?.import && threadId === null;
     for (const key of Object.keys(entries)) if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
@@ -165,12 +194,9 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       const label = spendSetting.key === "spendCapPerQuestUsd" ? "spend cap" : "cost source plugin";
       throw new SettingsRefusal(`Only you can change the ${label}. Run this outside an agent thread.`);
     }
-    if (threadId && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
-      const id = randomUUID();
-      requestApproval.run(id, threadId, now(), JSON.stringify(changes));
-      changed(threadId);
-      opened(threadId);
-      return { changed: changes, confirmation: id };
+    if ((threadId || draft) && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
+      const { id } = queue(changes, threadId);
+      return { changed: draft ? [] : changes, confirmation: id };
     }
     const pin = await prepare(changes);
     db.transaction(() => {
@@ -178,7 +204,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
         ? "Settings changed while preparing the update. Review and save again."
         : "Settings changed while checking the commands. Save again.");
       pin?.();
-      apply(changes, threadId, draft?.confirmed ?? false, false, !!draft);
+      apply(changes, threadId, false, false, !!draft);
       applied?.(changes, nextValues(changes));
       if (importedByUser) completeSetup(db, "import", now());
       else if (threadId && isSetupThread(db, threadId)) completeSetup(db, "settings", now());
@@ -217,7 +243,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
         if (approve && !stale) {
           check();
           pin?.();
-          apply(changes, pending.threadId, true);
+          apply(changes, pending.threadId, true, false, pending.threadId === null);
           applied?.(changes, nextValues(changes));
           if (pending.threadId && isSetupThread(db, pending.threadId)) completeSetup(db, "confirmation", now());
         }
@@ -246,10 +272,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
 
   return {
     read: (): Readonly<Settings> => values,
-    write, answer, history, recheckPins,
-    pending: (threadId?: string, includeRecheck = false) => Promise.all(
-      ((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[])
-        .filter(row => includeRecheck || row.threadId !== null).map(card)),
+    write, answer, withdraw, history, recheckPins,
+    pending: (threadId?: string) => Promise.all(((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[]).map(card)),
   };
 }
 

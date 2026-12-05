@@ -367,19 +367,6 @@ export function SettingsChangeDetails({ changes, homeDir, files }: { changes: Se
     </dl>;
 }
 
-export function SettingsDraftReview({ changes, busy, onApply, onBack }: {
-  changes: SettingChange[]; busy: boolean; onApply: () => void; onBack: () => void;
-}) {
-  return <DecisionCard id="settings-draft" title="Confirm changes to trust settings" summary="review settings changes"
-    byline="Review the whole draft before applying it. Nothing has been saved yet." defaultExpanded>
-    <SettingsChangeDetails changes={changes} />
-    <div className="tv-ask-actions">
-      <button type="button" className="btn pri" disabled={busy} onClick={onApply}>Apply changes</button>
-      <button type="button" className="btn" disabled={busy} onClick={onBack}>Back to editing</button>
-    </div>
-  </DecisionCard>;
-}
-
 export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded, row, anchorThread, panel, focusOnOpen }: {
   ask: SettingsDecision; unavailable: boolean; settled: (message: string, error?: boolean) => void;
   thread?: ComponentProps<typeof Requester>["thread"]; defaultExpanded: boolean; row?: ReactNode; anchorThread?: string; panel?: boolean; focusOnOpen?: boolean;
@@ -397,7 +384,7 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   const subject = count === 1 ? "1 Tavern setting" : `${count} Tavern settings`;
   return <DecisionCard id={ask.id} title={`Apply ${subject}?`} summary={`apply ${count} ${count === 1 ? "setting" : "settings"}`}
     byline={row ? null : <>{ask.threadId
-      ? <>Requested by <Requester threadId={ask.threadId} thread={thread} /></> : "Re-check pins"} · <RelativeTime at={ask.createdAt} /></>}
+      ? <>Requested by <Requester threadId={ask.threadId} thread={thread} /></> : ask.files?.length && ask.changes.every(({ before, after }) => sameSetting(before, after)) ? "Re-check pins" : "Tavern settings draft"} · <RelativeTime at={ask.createdAt} /></>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel} focusOnOpen={focusOnOpen}>
     {row && ask.threadId && <p><Requester threadId={ask.threadId} thread={thread} label="Open requesting thread" /></p>}
     <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} files={ask.files} />
@@ -410,7 +397,7 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   </DecisionCard>;
 }
 
-export function SettingsAsks({ threadId }: { threadId?: string }) {
+export function SettingsAsks({ threadId, focusAsk }: { threadId?: string; focusAsk?: string }) {
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.pending", input: threadId ? { threadId } : {} });
   const [notice, setNotice] = useState<{ id: string; message: string; error: boolean }>();
   const { threads } = experimental_useSidebarThreads();
@@ -420,7 +407,7 @@ export function SettingsAsks({ threadId }: { threadId?: string }) {
   return <div className="tv-ask-list">
     {decisions.map(ask => <SettingsAsk key={ask.id} ask={ask} unavailable={!!query.error}
       thread={threads.find(thread => thread.id === ask.threadId)} defaultExpanded={defaultExpanded || !ask.threadId}
-      settled={(message, error = false) => setNotice({ id: ask.id, message, error })} />)}
+      focusOnOpen={ask.id === focusAsk} settled={(message, error = false) => setNotice({ id: ask.id, message, error })} />)}
     {query.error && <p className="tavern tv-ask-result" role="alert">Could not load pending settings changes. <button type="button" className="btn" onClick={() => void query.refetch()}>Retry</button></p>}
     {notice && <DecisionResult key={notice.id} id={notice.error ? undefined : notice.id} error={notice.error} focus>{notice.message}</DecisionResult>}
   </div>;

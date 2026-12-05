@@ -4,7 +4,7 @@ import { defaultSettings, listSettings } from "../../src/core/settings.ts";
 import { groupedSettings, ModelField, SettingField } from "../../src/ui/settings-fields.tsx";
 import { NameListField } from "../../src/ui/name-list-field.tsx";
 import { TavernSettings } from "../../src/ui/settings.tsx";
-import { SettingsDraftReview } from "../../src/ui/ask-card.tsx";
+import { SettingsAsks } from "../../src/ui/ask-card.tsx";
 
 const mocks = vi.hoisted(() => ({ mutate: vi.fn(), effect: vi.fn(), sdk: { providers: { models: vi.fn() } } }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
@@ -22,6 +22,7 @@ let cursor = 0;
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useId: () => "settings-id",
+  useContext: () => "",
   useRef: (current: unknown) => ({ current }),
   useEffect: mocks.effect,
   useState: (initial: unknown) => {
@@ -151,7 +152,7 @@ it("stages edits, keeps one save and a dirty count, warns on unload, restores on
   await button(tree, "Save changes").props.onClick();
   expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({ changes: [
     { key: "workersPerQuest", before: 20, after: 9 }, { key: "defaultJob", before: "none", after: "keeper" },
-  ], confirmed: false });
+  ] });
   tree = render();
   tree.find(el => el.type === SettingField && el.props.row.key === "defaultJob")!.props.stage("keeper");
   tree = render();
@@ -173,7 +174,6 @@ it("keeps unfinished list text, refuses invalid JSON, and reviews the exact arra
   button(tree, "Save changes").props.onClick();
   tree = render();
   expect(tree.find(el => el.props.role === "alert")?.props.children).toContain("JSON list of objects");
-  expect(tree.some(el => el.type === SettingsDraftReview)).toBe(false);
   expect(mocks.mutate).not.toHaveBeenCalled();
 
   const rules = [{ prefix: "fixture send", targetFlags: ["--to"] }];
@@ -182,26 +182,18 @@ it("keeps unfinished list text, refuses invalid JSON, and reviews the exact arra
   field(tree, "defaultJob").props.stage("keeper");
   expect(field(render(), "sendCommands").props.value).toBe(typed);
   button(render(), "Save changes").props.onClick();
-  const review = render().find(el => el.type === SettingsDraftReview)!;
-  expect(review.props.changes).toEqual([
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({ changes: [
     { key: "sendCommands", before: [], after: rules },
     { key: "defaultJob", before: "none", after: "keeper" },
-  ]);
-  review.props.onApply();
-  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({ changes: review.props.changes, confirmed: true });
+  ] });
 });
 
-it("shows the shared decision card before saving a draft with a trust change", () => {
-  let tree = render();
-  tree.find(el => el.type === SettingField && el.props.row.key === "alwaysAsk")!.props.stage("merge");
-  tree = render();
-  button(tree, "Save changes").props.onClick();
-  expect(mocks.mutate).not.toHaveBeenCalled();
-  const review = render().find(el => el.type === SettingsDraftReview)!;
-  expect(review.props.changes).toEqual([{ key: "alwaysAsk", before: defaultSettings().alwaysAsk, after: "merge" }]);
-  review.props.onBack();
-  expect(render().some(el => el.type === SettingsDraftReview)).toBe(false);
-  button(render(), "Save changes").props.onClick();
-  render().find(el => el.type === SettingsDraftReview)!.props.onApply();
-  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({ changes: review.props.changes, confirmed: true });
+it("focuses the shared settings card when the server queues a trust draft", async () => {
+  mocks.mutate.mockResolvedValueOnce({ changed: [], confirmation: "fixture-ask" });
+  render().find(el => el.type === SettingField && el.props.row.key === "alwaysAsk")!.props.stage("merge");
+  await button(render(), "Save changes").props.onClick();
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    changes: [{ key: "alwaysAsk", before: defaultSettings().alwaysAsk, after: "merge" }],
+  });
+  expect(render().find(el => el.type === SettingsAsks)?.props.focusAsk).toBe("fixture-ask");
 });

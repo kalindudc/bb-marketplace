@@ -11,7 +11,7 @@ You can pass plain instructions instead of JSON. A charter holds instructions, p
 
 The outpost Keeper reads the charter in `tavern_ledger` with `section: "charter"`. It can edit instructions with `tavern_plan` using `section: "charter"`, `id: "instructions"` and the ledger's `changeCount` as `basedOn`. Notes are ordinary plan notes. To change ownership or the assigned probes, give the plan tool `id: "ownership"` and a JSON object as text. Only the fields supplied change, and nothing applies until you confirm the charter on the card.
 
-The home Keeper can start a finite quest with an outpost ID. The quest Keeper gets a copy of the outpost's instructions. The outpost Keeper hears when that quest starts and closes. An outpost without open work shows **Idle**; a failed Keeper shows **Blocked**.
+The home Keeper can start a finite quest with an outpost ID. The quest Keeper gets a copy of the outpost's instructions. The outpost Keeper hears when that quest starts and closes. An outpost without open work shows **Idle**; a failed Keeper shows **Blocked** and an archived one shows **Keeper archived**.
 
 ## Standing rounds
 

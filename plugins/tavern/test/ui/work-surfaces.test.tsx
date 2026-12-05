@@ -9,7 +9,8 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread: vi.fn() }),
 }));
 vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, vi.fn()],
+  ...await original<typeof import("react")>(), useContext: () => "",
+  useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, vi.fn()],
 }));
 
 it("summarizes 300 work items without fetching them, then renders only the first page", () => {

@@ -25,6 +25,17 @@ export function trailParts(steps: readonly Step[], hasAsk: boolean) {
   return { parts, counts, notch, grouped };
 }
 
+export function TrailCaption({ verified, claimed, total, compact = false }: { verified: number; claimed: number; total: number; compact?: boolean }) {
+  return <span title="Verified and claimed steps">
+    <span className="tv-trail-caption" aria-hidden="true">
+      <span className="tv-trail-pair">{verified} <span>✓</span></span>
+      <span className="tv-trail-pair">{claimed} <span>○</span></span>
+      <span>of {total}{!compact && (total === 1 ? " step" : " steps")}</span>
+    </span>
+    <span className="sr">{verified} verified, {claimed} Keeper says done, {total} total steps</span>
+  </span>;
+}
+
 export function Trail({ steps, hasAsk, compact = false }: { steps: readonly Step[]; hasAsk: boolean; compact?: boolean }) {
   if (!steps.length) return null;
   const { parts, counts, notch, grouped } = trailParts(steps, hasAsk);

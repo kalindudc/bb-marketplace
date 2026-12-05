@@ -83,7 +83,7 @@ export default definePluginApp((app) => {
     { id: "keeper-state", chrome: "bare", component: KeeperBanner },
     { id: "ask-pointer", chrome: "bare", component: ThreadDecisionBanner },
   ] });
-  app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: TavernSettings });
+  app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: () => <TavernSettings /> });
   app.slots.experimental_appOverlay({ id: "journal-client", component: JournalClient });
   for (const [id, title, method] of [
     ["pause-all", "Tavern: Pause all", "pause.pause"],

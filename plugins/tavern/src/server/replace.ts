@@ -32,7 +32,9 @@ export function createKeeperReplacement(
   }
 
   async function replace(questId: QuestId, rawReason: string,
-    { expectedRevision, requestedBy, fromClient }: { expectedRevision?: number; requestedBy?: ThreadId; fromClient?: boolean } = {}) {
+    { expectedRevision, requestedBy, fromClient, projectId: newProject }: {
+      expectedRevision?: number; requestedBy?: ThreadId; fromClient?: boolean; projectId?: string;
+    } = {}) {
     const reason = rawReason.trim();
     if (!reason) throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Give a reason for replacing the Keeper." });
     const slot = readSlot(db, questId);
@@ -61,7 +63,7 @@ export function createKeeperReplacement(
         if (!retiredThread(error)) throw error;
         return undefined;
       });
-      const projectId = old?.projectId ?? questProject(db, questId);
+      const projectId = newProject ?? old?.projectId ?? questProject(db, questId);
       if (!projectId) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "The old Keeper has no recorded project or environment." });
       }
@@ -73,7 +75,7 @@ export function createKeeperReplacement(
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
       reserved = reserveReplacementName(db, slot, configuredNamePool(db, options, quest.kind === "home" ? "homeKeeperNames" : "keeperNames"));
       const thread = await bb.sdk.threads.spawn({
-        projectId, environment: old?.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
+        projectId, environment: old?.projectId === projectId && old.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
         title: quest.title, prompt: readFirstLedgerMessage(db, questId, {
           name: reserved.name, previousName: slot.name, previousThread: slot.threadId, openJournal,
         }, options),
@@ -86,7 +88,7 @@ export function createKeeperReplacement(
         if (requestedBy && resolveThreadIdentity(db, requestedBy)?.state !== "current") {
           throw new Error("The home Keeper changed during the handoff.");
         }
-        return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), reserved).slot;
+        return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), { ...reserved, projectId: newProject }).slot;
       } catch (error) {
         try { await bb.sdk.threads.stop({ threadId: thread.id }); }
         catch (stopError) { bb.log.warn(`Tavern could not stop unbound Keeper ${thread.id}: ${String(stopError)}`); }
@@ -122,8 +124,14 @@ export function createKeeperReplacement(
           }
           continue;
         }
-        try { await bb.sdk.threads.stop({ threadId: handoff.previousThreadId, signal }); }
-        catch (error) { if (!retiredThread(error)) throw error; }
+        try {
+          const threadId = handoff.previousThreadId;
+          await bb.sdk.threads.stop({ threadId, signal });
+          if (readQuest(db, handoff.questId)?.kind === "home") {
+            const previous = await bb.sdk.threads.get({ threadId, signal });
+            if (previous.archivedAt === null && previous.deletedAt === null) await bb.sdk.threads.archive({ threadId, signal });
+          }
+        } catch (error) { if (!retiredThread(error)) throw error; }
         const workers = db.prepare<[QuestId], string>(
           "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released' ORDER BY rowid",
         ).pluck().all(handoff.questId);

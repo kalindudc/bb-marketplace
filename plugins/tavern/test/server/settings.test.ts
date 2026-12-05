@@ -13,10 +13,11 @@ const actor = { threadId: "thr_agent" };
 const host = () => createFakePluginHost({ pluginId: TAVERN.pluginId,
   sdk: { projects: { list: async () => [] }, environments: { list: async () => [] } } });
 let h: ReturnType<typeof host>["harness"];
+let db: ReturnType<typeof registerTavern>;
 beforeEach(() => {
   const fake = host();
   h = fake.harness;
-  registerTavern(fake.bb, TAVERN);
+  db = registerTavern(fake.bb, TAVERN);
 });
 afterEach(async () => h.lifecycle.dispose());
 
@@ -158,12 +159,12 @@ it("saves a model, reasoning and another edit in one history entry, without chan
     { key: "keeperReasoning", before: "", after: "high" },
     { key: "workersPerQuest", before: 20, after: 8 },
   ];
-  await expect(rpc("writeDraft", { changes, confirmed: false })).resolves.toEqual({ changed: changes });
+  await expect(rpc("writeDraft", { changes })).resolves.toEqual({ changed: changes, confirmation: null });
   expect(await rpc("history", {})).toMatchObject({ rows: [{ ...changes[0], additionalChanges: changes.slice(1) }] });
   const toml = await rpc("export", { all: false });
   expect(toml).toBe('# Tavern settings\n\n[quests]\nkeeperModel = "fixture/model"\nkeeperReasoning = "high"\n\n[workers]\nworkersPerQuest = 8\n');
   expect(await rpc("preview", { toml })).toMatchObject({ changed: [], unchanged: changes.map(row => row.key) });
-  await rpc("writeDraft", { changes: changes.slice(0, 2).map(({ key, before, after }) => ({ key, before: after, after: before })), confirmed: false });
+  await rpc("writeDraft", { changes: changes.slice(0, 2).map(({ key, before, after }) => ({ key, before: after, after: before })) });
   expect(await get("keeperModel")).toBe("");
   expect(await get("keeperReasoning")).toBe("");
   expect(await get("workersPerQuest")).toBe(8);
@@ -178,12 +179,12 @@ it("requires confirmation for a trust edit and refuses a stale draft without sav
     { key: "keeperModel", before: "", after: "fixture/model" },
     { key: "keeperReasoning", before: "", after: "" },
   ];
-  await expect(rpc("writeDraft", { changes, confirmed: false })).rejects.toThrow(/confirm/i);
-  expect(await get("keeperModel")).toBe("");
   await rpc("write", { key: "keeperReasoning", before: "", value: "low" });
-  await expect(rpc("writeDraft", { changes, confirmed: true })).rejects.toThrow(/changed since/);
+  await expect(rpc("writeDraft", { changes })).rejects.toThrow(/changed since/);
   expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
-  await rpc("writeDraft", { changes: changes.slice(0, 2), confirmed: true });
+  const { confirmation } = await rpc("writeDraft", { changes: changes.slice(0, 2) }) as { confirmation: string };
+  expect(await get("keeperModel")).toBe("");
+  await rpc("answer", { id: confirmation, version: 1, answer: { action: "approve" } });
   expect(await get("alwaysAsk")).toBe("merge");
   expect(await get("keeperModel")).toBe("fixture/model");
 });
@@ -196,14 +197,14 @@ it("saves typed trust lists with structurally equal snapshots and groups the his
     { key: "sendTools", before: [], after: [{ pattern: "fixture_send" }] },
     { key: "forgeProfiles", before: [], after: [{ enabled: false, id: "gitlab" }] },
   ];
-  await expect(rpc("writeDraft", { changes, confirmed: false })).rejects.toThrow(/confirm/i);
+  const { confirmation } = await rpc("writeDraft", { changes }) as { confirmation: string };
   expect(await get("sendCommands")).toEqual(initial);
-  await rpc("writeDraft", { changes, confirmed: true });
+  await rpc("answer", { id: confirmation, version: 1, answer: { action: "approve" } });
   expect(await get("sendCommands")).toEqual([]);
   expect(await get("sendTools")).toEqual(changes[1].after);
   expect(await get("forgeProfiles")).toEqual(changes[2].after);
   await rpc("writeDraft", { changes: [{ key: "forgeProfiles", before: [{ id: "gitlab", enabled: false }],
-    after: [{ enabled: false, id: "gitlab" }] }], confirmed: false });
+    after: [{ enabled: false, id: "gitlab" }] }] });
   expect(await rpc("history", {})).toMatchObject({ rows: [
     { key: "sendCommands", after: [], confirmed: true, additionalChanges: changes.slice(1) },
     { key: "sendCommands", after: initial },
@@ -247,6 +248,81 @@ it("holds the whole agent batch on one card, accepts only the client answer and 
   expect(await rpc("pending", {})).toEqual([]);
   expect(await rpc("history", {})).toMatchObject({ rows: [{ threadId: actor.threadId, confirmed: true }, { threadId: actor.threadId, confirmed: true }] });
   await expect(rpc("answer", answer)).rejects.toThrow(/no longer pending/);
+});
+
+it("supersedes the same thread’s card and publishes one replacement to all three surfaces", async () => {
+  const command = (...args: string[]) => h.behavior.runCli(["settings", ...args], actor);
+  const first = JSON.parse((await command("set", "alwaysAsk=merge", "workerLongMinutes=4")).stdout!).confirmation;
+  db.prepare("UPDATE settings_pending SET message_id = ? WHERE id = ?").run("fixture-message", first);
+  db.prepare("INSERT INTO settings_pending SELECT '816984d5-2a85-4b56-8b4b-fcf0e4b90e54', thread_id, at, changes, 'legacy-message' FROM settings_pending WHERE id = ?").run(first);
+  expect(await rpc("pending", {})).toHaveLength(2);
+  const second = JSON.parse((await command("import", "--toml", '[approvals]\nalwaysAsk = "send"', "--apply")).stdout!).confirmation;
+  expect(second).not.toBe(first);
+  const pending = await rpc("pending", {});
+  expect(pending).toMatchObject([{ id: second, changes: [{ key: "alwaysAsk", after: "send" }] }]);
+  expect(await h.behavior.callRpc("needs.list", {})).toMatchObject({ count: 1, queue: [{ kind: "settings", item: { id: second } }] });
+  expect(await h.behavior.callRpc("thread.decisions", actor)).toMatchObject([{ kind: "settings", item: { id: second } }]);
+  expect(await h.behavior.callRpc("thread.receipts", actor)).toMatchObject([
+    { messageId: "fixture-message", label: expect.stringMatching(/withdrawn/) },
+    { messageId: "legacy-message", label: expect.stringMatching(/withdrawn/) },
+  ]);
+  await expect(rpc("answer", { id: first, version: 1, answer: { action: "approve" } })).rejects.toThrow(/no longer pending/);
+  await rpc("answer", { id: second, version: 1, answer: { action: "approve" } });
+  expect(await get("workerLongMinutes")).toBe(60);
+  expect(await get("alwaysAsk")).toBe("send");
+});
+
+it("refuses another requesting thread from settings set and import without applying any settings", async () => {
+  await h.behavior.runCli(["settings", "set", "alwaysAsk=merge"], actor);
+  for (const args of [["set", "alwaysAsk=send"], ["import", "--toml", '[approvals]\nalwaysAsk = "send"', "--apply"]]) {
+    const { exitCode, stderr } = await h.behavior.runCli(["settings", ...args], { threadId: "thr_other" });
+    expect(exitCode).toBe(1);
+    expect(stderr).toMatch(/thr_agent.*apply or decline/);
+  }
+  expect(await rpc("pending", {})).toMatchObject([{ threadId: actor.threadId }]);
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+});
+
+it("reserves the shared confirmation for a user draft until it is declined", async () => {
+  const changes = [{ key: "alwaysAsk", before: defaultSettings().alwaysAsk, after: "merge" }];
+  const { confirmation } = await rpc("writeDraft", { changes }) as { confirmation: string };
+  expect(await rpc("pending", {})).toMatchObject([{ id: confirmation, threadId: null, changes }]);
+  expect(await h.behavior.callRpc("needs.list", {})).toMatchObject({ count: 1, queue: [{ kind: "settings", item: { id: confirmation } }] });
+  const refused = await h.behavior.runCli(["settings", "set", "alwaysAsk=send"], actor);
+  expect(refused.exitCode).toBe(1);
+  expect(refused.stderr).toMatch(/waiting.*apply or decline/);
+  await rpc("answer", { id: confirmation, version: 1, answer: { action: "decline" } });
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+  expect((await h.behavior.runCli(["settings", "set", "alwaysAsk=send"], actor)).exitCode).toBe(0);
+});
+
+it("lets the requesting agent withdraw one card but not someone else’s or a user draft", async () => {
+  const first = JSON.parse((await h.behavior.runCli(["settings", "set", "alwaysAsk=merge"], actor)).stdout!).confirmation;
+  db.prepare("UPDATE settings_pending SET message_id = 'fixture-message' WHERE id = ?").run(first);
+  const withdraw = (id: string, threadId?: string) => h.behavior.runCli(["settings", "withdraw", id], threadId ? { threadId } : {});
+  expect((await withdraw(first, "thr_other")).stderr).toMatch(/own thread/);
+  expect((await withdraw(first)).exitCode).toBe(1);
+  expect((await withdraw(first, actor.threadId)).exitCode).toBe(0);
+  expect(await rpc("pending", {})).toEqual([]);
+  expect(await h.behavior.callRpc("needs.list", {})).toMatchObject({ queue: [], count: 0 });
+  expect(await h.behavior.callRpc("thread.decisions", actor)).toEqual([]);
+  expect(await h.behavior.callRpc("thread.receipts", actor)).toMatchObject([{ messageId: "fixture-message", label: "Settings changes withdrawn" }]);
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
+  const { confirmation } = await rpc("writeDraft", { changes: [{ key: "alwaysAsk", before: defaultSettings().alwaysAsk, after: "merge" }] }) as { confirmation: string };
+  expect((await withdraw(confirmation, actor.threadId)).stderr).toMatch(/own thread/);
+  expect(await rpc("pending", {})).toMatchObject([{ id: confirmation }]);
+});
+
+it("leaves old cards in place on reload and withdraws only the selected legacy card", async () => {
+  const first = JSON.parse((await h.behavior.runCli(["settings", "set", "alwaysAsk=merge"], actor)).stdout!).confirmation;
+  const older = "ef50c761-7d96-4345-b2c0-898c4e0172b1";
+  db.prepare("INSERT INTO settings_pending SELECT ?, thread_id, at - 1, changes, NULL FROM settings_pending WHERE id = ?")
+    .run(older, first);
+  ({ harness: h } = await h.lifecycle.reload(bb => { db = registerTavern(bb, TAVERN); }));
+  expect(await rpc("pending", {})).toMatchObject([{ id: older }, { id: first }]);
+  expect((await h.behavior.runCli(["settings", "withdraw", older], actor)).exitCode).toBe(0);
+  expect(await rpc("pending", {})).toMatchObject([{ id: first }]);
+  expect(await get("alwaysAsk")).toBe(defaultSettings().alwaysAsk);
 });
 
 it("provides a matching home prefix for settings display without changing saved values", async () => {

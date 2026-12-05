@@ -86,6 +86,19 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
         return success(await write({ [key]: SETTINGS_CATALOG[key].default }, ctx));
       },
     }),
+    "settings withdraw": cliCommand({
+      summary: "Withdraw a pending settings change requested by this agent thread",
+      positionals: [{ name: "confirmation", description: "Confirmation ID returned by settings set or import", required: true }],
+      run({ positionals: { confirmation } }, ctx) {
+        ctx.signal?.throwIfAborted();
+        try { store.withdraw(confirmation, ctx.threadId ?? null); }
+        catch (error) {
+          if (!(error instanceof SettingsRefusal)) throw error;
+          throw new PluginCliError(error.message, { code: "invalid_setting" });
+        }
+        return success({ withdrawn: confirmation });
+      },
+    }),
     "settings export": cliCommand({
       summary: "Export changed settings as TOML",
       options: {

@@ -8,7 +8,7 @@ import { HeldTag } from "../../src/ui/page/sidebar.tsx";
 import { DecisionBanner, focusThreadAsk } from "../../src/ui/thread/ask-pointer.tsx";
 import { decisionsAt, ThreadProvenance } from "../../src/ui/thread/provenance.tsx";
 
-const hooks = vi.hoisted(() => ({ query: vi.fn(), openTab: vi.fn(), navigate: vi.fn() }));
+const hooks = vi.hoisted(() => ({ query: vi.fn(), openTab: vi.fn(), navigate: vi.fn(), state: vi.fn((value: unknown) => [value, vi.fn()]) }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: hooks.query,
   experimental_useAppPanel: () => ({ openTab: hooks.openTab }), useBbNavigate: () => ({ toPluginPanel: hooks.navigate }),
@@ -16,7 +16,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
-  useRef: (current: unknown) => ({ current }), useState: (value: unknown) => [value, vi.fn()], useEffect() {},
+  useRef: (current: unknown) => ({ current }), useState: hooks.state, useEffect() {},
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 180_000 }));
 
@@ -145,7 +145,7 @@ it("jumps to and focuses a rendered ask, opening a collapsed card before scrolli
   expect(card.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
 });
 
-it("points to the oldest decision, including held and settings asks, and opens the Ask tab when there is no card", () => {
+it("points to the oldest decision, including held and settings asks", () => {
   const exact = { id: "hold", threadId: "thr_keeper", questId: "qst_sample", status: "open", createdAt: 60_000,
     exact: { summary: "Run the production check?", canReply: true } };
   hooks.query.mockReturnValue({ data: [{ kind: "ask", item: { ...exact, status: "answered" } }] });
@@ -157,6 +157,7 @@ it("points to the oldest decision, including held and settings asks, and opens t
   ] });
   const pointer = DecisionBanner({ threadId: "thr_keeper" })!;
   const words = markup(pointer).replace(/<[^>]+>/g, "");
+  expect(markup(pointer)).toContain("tv-ask-pointer rounded-xl");
   expect(words).toContain("Run the production check?");
   expect(words).toContain("2m");
   expect(words).toContain("+1 more");
@@ -166,13 +167,37 @@ it("points to the oldest decision, including held and settings asks, and opens t
   vi.stubGlobal("document", { querySelectorAll: () => [] });
   try { button.props.onClick(); }
   finally { vi.unstubAllGlobals(); }
-  expect(hooks.openTab).toHaveBeenCalledWith({ tab: expect.objectContaining({ id: "ask" }), params: { id: "hold", kind: "ask" } });
+  expect(hooks.openTab).not.toHaveBeenCalledWith({ tab: expect.objectContaining({ id: "ask" }), params: { id: "hold", kind: "ask" } });
   expect(hooks.navigate).not.toHaveBeenCalled();
 
   hooks.query.mockReturnValue({ data: [{ kind: "settings", item: { id: "setting", threadId: "thr_keeper", createdAt: 120_000 }, messageId: null }] });
   const docked = markup(DecisionBanner({ threadId: "thr_keeper" }));
   expect(docked).not.toContain("tv-ask-pointer");
   expect(docked).toContain("tv-composer-docked");
+});
+
+it.each([
+  ["a non-member settings change", "settings", "thr_outside"],
+  ["a Keeper settings change", "settings", "thr_keeper"],
+  ["settings requested by a worker", "settings", "thr_worker"],
+  ["a held act", "ask", "thr_keeper"],
+  ["a plain ask", "ask", "thr_keeper"],
+] as const)("opens the full card from Answer ask for %s when the source message is not mounted", (_, kind, issuer) => {
+  const threadId = issuer === "thr_worker" ? "thr_keeper" : issuer;
+  const item = { id: "decision", threadId: issuer, questId: "qst_sample", status: "open", createdAt: 60_000, question: "Choose" };
+  const decision = { kind, item, messageId: issuer === threadId ? "not-loaded" : null };
+  hooks.query.mockReturnValue({ data: [decision] });
+  let selected: unknown;
+  hooks.state.mockImplementation(value => [selected ?? value, (next: unknown) => { selected = next; }]);
+  vi.stubGlobal("document", { querySelectorAll: () => [] });
+  try {
+    const pointer = DecisionBanner({ threadId })!;
+    pointer.props.children[0].props.children[1].props.children[1].props.onClick();
+    expect(findComponent(DecisionBanner({ threadId }), "Decision")?.props).toMatchObject({ decision, focusOnOpen: true });
+  } finally {
+    hooks.state.mockReset().mockImplementation(value => [value, vi.fn()]);
+    vi.unstubAllGlobals();
+  }
 });
 
 it("keeps one refusal in the transcript after the retry receipt is anchored", () => {

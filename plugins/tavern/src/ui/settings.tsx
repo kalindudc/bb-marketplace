@@ -1,12 +1,14 @@
 import { experimental_copyToClipboard, experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { z } from "zod";
-import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, type SettingChange,
-  type SettingsPreview, type SettingRow, type SettingValue } from "../core/settings.ts";
+import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, type SettingChange,
+  type SettingsPreview, type SettingRow, type SettingSection, type SettingValue } from "../core/settings.ts";
 import { settingsRpc } from "../core/settings-rpc.ts";
-import { SettingsAsks, SettingsChangeDetails, SettingsDraftReview } from "./ask-card.tsx";
+import { SettingsAsks, SettingsChangeDetails } from "./ask-card.tsx";
 import { groupedSettings, ModelField, SettingField, usePiCatalog } from "./settings-fields.tsx";
+import { useViewValue } from "./view-state.ts";
 import { SetupNotice } from "./setup.tsx";
+import { ResetHomeNotice } from "./page/home-notice.tsx";
 import "./settings.css";
 
 const showSetting = (value: SettingValue) => JSON.stringify(value);
@@ -37,6 +39,7 @@ function parseDraftValue(change: SettingChange): SettingChange {
 const changed = ({ before, after }: SettingChange) => !sameSetting(before, after);
 
 function TomlControls({ controls }: { controls: Ref<HTMLDetailsElement> }) {
+  const [open, setOpen] = useViewValue<boolean>("toml", false);
   const exportRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.export" });
   const previewRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.preview" });
   const importRpc = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.import" });
@@ -79,7 +82,7 @@ function TomlControls({ controls }: { controls: Ref<HTMLDetailsElement> }) {
   }
 
   const valid = !!preview?.changed.length && !preview.unknown.length && !preview.invalid.length;
-  return <details className="tv-setting-card tv-setting-fold" ref={controls}>
+  return <details className="tv-setting-card tv-setting-fold" ref={controls} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>TOML export and import</summary>
     <div className="tv-setting-fold-body">
       <h3>Export settings</h3>
@@ -165,7 +168,8 @@ function openImport(controls: HTMLDetailsElement | null) {
   section?.scrollIntoView({ block: "nearest" });
 }
 
-export function TavernSettings() {
+export function TavernSettings({ section }: { section?: SettingSection } = {}) {
+  const sectionRef = useRef<HTMLElement>(null);
   const importControls = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (globalThis.location?.hash === "#tavern-import") openImport(importControls.current);
@@ -173,25 +177,30 @@ export function TavernSettings() {
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.list", input: {} });
   const checkPins = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.recheckPins" });
   const [pinStatus, setPinStatus] = useState<{ text: string; error?: boolean }>();
-  const [search, setSearch] = useState("");
-  const [changedOnly, setChangedOnly] = useState(false);
-  const [history, setHistory] = useState(false);
+  const [search, setSearch] = useViewValue<string>("search", "", !!section);
+  const [changedOnly, setChangedOnly] = useViewValue<boolean>("changed-only", false, !!section);
+  const [history, setHistory] = useViewValue<boolean>("history", false);
+  const loaded = !!query.data;
+  useEffect(() => {
+    if (!section || !loaded) return;
+    sectionRef.current?.focus({ preventScroll: true });
+    sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [section, loaded]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [storageIssue, setStorageIssue] = useState(false);
   const [draft, setDraft] = useState(readDraft);
-  const [review, setReview] = useState(false);
+  const [focusAsk, setFocusAsk] = useState<string>();
   const [revision, setRevision] = useState(0);
   const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.writeDraft" });
   const searchBox = useRef<HTMLInputElement>(null);
-  const reviewCard = useRef<HTMLDivElement>(null);
   const id = useId();
   const rows = groupedSettings(query.data ?? [], search, changedOnly);
   const catalog = usePiCatalog(rows.some(row => row.reasoning));
   const byKey = new Map(draft.map(change => [change.key, change.after]));
   const changes = draft.map(parseDraftValue);
   const dirty = changes.filter(changed);
-  const busy = mutation.isPending || review;
+  const busy = mutation.isPending;
   const clear = () => { setSearch(""); searchBox.current?.focus(); };
 
   useEffect(() => {
@@ -215,8 +224,6 @@ export function TavernSettings() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [hasChanges]);
 
-  useEffect(() => { if (review) reviewCard.current?.focus(); }, [review]);
-
   function stage(...edits: [SettingRow, SettingValue][]) {
     setError("");
     setNotice("");
@@ -238,12 +245,11 @@ export function TavernSettings() {
 
   function discard() {
     setDraft([]);
-    setReview(false);
     setError("");
     setRevision(version => version + 1);
   }
 
-  async function save(confirmed = false) {
+  async function save() {
     if (!hasChanges || mutation.isPending) return;
     const invalidList = changes.find(({ before, after }) => Array.isArray(before) && !Array.isArray(after));
     if (invalidList && isSettingKey(invalidList.key)) {
@@ -251,13 +257,10 @@ export function TavernSettings() {
       return;
     }
     setError("");
-    if (!confirmed && dirty.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
-      setReview(true);
-      return;
-    }
     try {
-      const { changed } = await mutation.mutate({ changes, confirmed });
+      const { changed, confirmation } = await mutation.mutate({ changes });
       discard();
+      if (confirmation) { setFocusAsk(confirmation); return; }
       setNotice(`${changed.length} ${changed.length === 1 ? "setting" : "settings"} saved.`);
       if (changedOnly) searchBox.current?.focus();
       void query.refetch();
@@ -271,12 +274,14 @@ export function TavernSettings() {
       <button className="btn" type="button" disabled={checkPins.isPending} onClick={() => {
         setPinStatus(undefined);
         void checkPins.mutate({}).then(card => {
-          if (!card) setPinStatus({ text: "All configured program files match their pins." });
+          if (card) setFocusAsk(card.id);
+        else setPinStatus({ text: "All configured program files match their pins." });
         }, error => setPinStatus({ text: error instanceof Error ? error.message : String(error), error: true }));
       }}>Re-check pins</button>
+      <ResetHomeNotice />
       {pinStatus && <p role={pinStatus.error ? "alert" : "status"}>{pinStatus.text}</p>}
     </div>
-    <SettingsAsks />
+    <SettingsAsks focusAsk={focusAsk} />
     <p className="m">Find a setting, make a change, or take your settings with you.</p>
     <div className="tv-setting-tools" role="search" aria-label="Tavern settings">
       <label htmlFor={`${id}-search`}>Search settings</label>
@@ -295,14 +300,15 @@ export function TavernSettings() {
       {query.error && <p role="alert">Could not refresh settings. <button className="btn" onClick={() => void query.refetch()}>Retry</button></p>}
     </div>
     <TomlControls controls={importControls} />
-    <details className="tv-setting-card tv-setting-fold" onToggle={event => setHistory(event.currentTarget.open)}>
+    <details className="tv-setting-card tv-setting-fold" open={history} onToggle={event => setHistory(event.currentTarget.open)}>
       <summary>Settings history</summary>
       {history && <HistoryRows />}
     </details>
-    {Object.entries(SETTINGS_SECTIONS).map(([section, title]) => {
-      const group = rows.filter(row => row.section === section);
-      return !!group.length && <section key={section} className="tv-setting-card" aria-labelledby={`${id}-${section}`}>
-        <h3 id={`${id}-${section}`}>{title}</h3>
+    {Object.entries(SETTINGS_SECTIONS).map(([key, title]) => {
+      const group = rows.filter(row => row.section === key);
+      return !!group.length && <section key={key} className="tv-setting-card" aria-labelledby={`${id}-${key}`}
+        ref={key === section ? sectionRef : undefined} tabIndex={key === section ? -1 : undefined}>
+        <h3 id={`${id}-${key}`}>{title}</h3>
         {group.map(row => {
           const value = byKey.get(row.key) ?? row.value;
           const reasoning = row.reasoning;
@@ -313,9 +319,6 @@ export function TavernSettings() {
         })}
       </section>;
     })}
-    {review && <div ref={reviewCard} tabIndex={-1}>
-      <SettingsDraftReview changes={dirty} busy={mutation.isPending} onApply={() => void save(true)} onBack={() => setReview(false)} />
-    </div>}
     {hasChanges && <div className="tv-setting-draft" aria-label="Settings draft">
       <span role="status">{dirty.length} unsaved {dirty.length === 1 ? "change" : "changes"}</span>
       <div className="tv-setting-actions">

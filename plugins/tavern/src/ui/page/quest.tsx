@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { age, STATE_MARK } from "../../core/marks.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
+import { useViewValue } from "../view-state.ts";
 import { useMinute } from "../surface-clock.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
 import { AskRows } from "./needs.tsx";
@@ -10,7 +11,7 @@ import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
 import { Since } from "./since.tsx";
 import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
-import { heldStepNumber, Trail } from "./trail.tsx";
+import { heldStepNumber, Trail, TrailCaption } from "./trail.tsx";
 
 type Step = QuestView["steps"][number];
 function StepItem({ step, work = [] }: { step: Step; work?: { id: string; state: string }[] }) {
@@ -27,17 +28,19 @@ function StepItem({ step, work = [] }: { step: Step; work?: { id: string; state:
 export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps" | "plan" | "progress">) {
   const done = steps.filter(({ status }) => status === "verified" || status === "done");
   const open = steps.filter(step => step.status !== "verified" && step.status !== "done");
+  const [doneOpen, setDoneOpen] = useViewValue<boolean>("done-steps", false);
+  const [workersOpen, setWorkersOpen] = useViewValue<boolean>("worker-journals", false);
   const workByStep = new Map(progress?.steps.map(({ id, work }) => [id, work]));
   return <>
     {!steps.length && !plan.deliverables.length && !progress?.workers.length && <p className="m">No plan steps or deliverables yet.</p>}
     {open.length > 0 && <ul className="tv-plan-steps">{open.map(step => <StepItem key={step.id} step={step}
       work={workByStep.get(step.id)} />)}</ul>}
-    {done.length > 0 && <details>
+    {done.length > 0 && <details open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
       <summary>Done steps ({done.length})</summary>
       <ul className="tv-plan-steps">{done.map(step => <StepItem key={step.id} step={step}
         work={workByStep.get(step.id)} />)}</ul>
     </details>}
-    {!!progress?.workers.length && <details>
+    {!!progress?.workers.length && <details open={workersOpen} onToggle={event => setWorkersOpen(event.currentTarget.open)}>
       <summary>Worker journals ({progress.workers.length})</summary>
       <ul className="tv-plan-steps">{progress.workers.map(worker => <li key={worker.threadId}>
         {worker.name}: {worker.done} of {worker.total} done, {worker.doing} doing, {worker.blocked} blocked
@@ -66,7 +69,7 @@ export function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress"
 
 /** The goal under the quest's name: two lines, with "more" when it runs longer. */
 export function QuestGoal({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useViewValue<boolean>("goal", false);
   const [clamped, setClamped] = useState(false);
   const goal = useRef<HTMLParagraphElement>(null);
   const id = useId();
@@ -85,8 +88,8 @@ export function QuestGoal({ text }: { text: string }) {
   </div>;
 }
 
-export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
-  view: QuestView; ask?: string; unavailable: boolean; ledger?: boolean; ledgerQuery?: string;
+export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action }: {
+  view: QuestView; ask?: string; unavailable: boolean; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop";
 }) {
   const now = useMinute();
   const { quest, oldestAt } = view.standing;
@@ -115,20 +118,17 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       <div className="tv-quest-topline">
       <p className="tv-quest-standing">
         <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord state={state} />
-          {state === "Blocked" && ` · ${blockedReason({ ...facts, liveness: view.standing.liveness })}`}
+          {state === "Blocked" && ` · ${blockedReason(facts)}`}
         </span>
         {facts.paused && state !== "Paused" && state !== "Done" && <span><HeldTag {...facts} /></span>}
         <span>{openAsks} {openAsks === 1 ? "ask" : "asks"}{oldestAt !== null && ` · oldest ${age(oldestAt, now, true)}`}</span>
-        <span>{view.steps.length ? <>
-          <span aria-hidden="true">{verified}✓ {claimed}○ of {view.steps.length} {view.steps.length === 1 ? "step" : "steps"}</span>
-          <span className="sr">{verified} seen done, {claimed} Keeper says done, {view.steps.length} total</span>
-        </> : "No steps yet"}</span>
+        {view.steps.length ? <TrailCaption verified={verified} claimed={claimed} total={view.steps.length} /> : <span>No steps yet</span>}
         {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
         <span>{view.spend.line}</span>
       </p>
       <div className="tv-quest-tools">
         {!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />}
-        <QuestMenu view={view} unavailable={unavailable} />
+        <QuestMenu key={action ?? "default"} view={view} unavailable={unavailable} initialAction={action} />
       </div>
       </div>
       <h1 title={quest.title}>{quest.name}</h1>

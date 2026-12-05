@@ -1,5 +1,5 @@
 import { experimental_useAppPanel, experimental_useRpcMutation, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { useState } from "react";
+import { useViewValue } from "../view-state.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { historyDayBreak } from "../../core/since.ts";
 import { surfacesRpc, type SinceRow } from "../../core/surfaces-rpc.ts";
@@ -59,8 +59,8 @@ function Earlier({ questId, through, offset, previous }: { questId?: QuestId; th
 function EarlierFold({ questId, through, offset, count, previous }: {
   questId?: QuestId; through: number; offset: number; count: number; previous?: number;
 }) {
-  const [open, setOpen] = useState(false);
-  return <details className="tv-fold" onToggle={event => setOpen(event.currentTarget.open)}>
+  const [open, setOpen] = useViewValue<boolean>(`since-earlier:${offset}`, false);
+  return <details className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{count - offset} earlier</summary>
     {open && <Earlier questId={questId} through={through} offset={offset} previous={previous} />}
   </details>;

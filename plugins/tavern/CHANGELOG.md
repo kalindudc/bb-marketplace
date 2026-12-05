@@ -43,6 +43,13 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Answer ask opens the existing decision card above the composer when its transcript message is unavailable, including trust-setting reviews in threads outside Tavern. The composer pointer uses the theme's border.
+- Tavern returns to the last page, quest, open sections and scroll position in that window. Links still open their target, and a remembered quest that is no longer open falls back to the Common room.
+- Keeper archived is a separate standing, counted after live work instead of as blocked. Start a new Keeper or drop the quest from its row or page, without needing the archived Keeper. Step captions separate their counts and icons.
+- Tavern queues one settings confirmation at a time, including user drafts and pin reviews. An agent can withdraw one of its cards or replace all older requests from its own thread. A request from another thread waits for the current card to be applied or declined.
+- Replace the home Keeper directly from the Common room or its own page, where Pause quest now sits beside Message. When no home Keeper is available, the room links to the project picker. You can dismiss the warning or reset it in Tavern Settings.
+- The architecture and quest diagrams describe the features that ship, including setup, remote placement, forge watch, deploys, and scheduled wakes.
+
 - Own draft receipts now allow timestamps from the same second and a small, configurable forge clock skew. Prefixes that change how the shell finds or loads a program no longer qualify.
 - Drafts use the forge from the plan. A guarded draft only fills an unambiguous plan on the same forge or one with no forge set.
 - When a checkout lacks the commits for a later deploy, Tavern can use a GitHub or GitLab comparison within the hourly request budget. Rollback notes only point to a card if the guard holds the command.

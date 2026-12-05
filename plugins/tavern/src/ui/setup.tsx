@@ -1,6 +1,11 @@
+import type { ReactNode } from "react";
 import { experimental_usePluginId, experimental_useRpcMutation, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { setupOffered, setupRpc, type SetupStatus } from "../core/setup-rpc.ts";
 import "./settings.css";
+
+export function TavernNotice({ label, warning, children }: { label: string; warning?: boolean; children: ReactNode }) {
+  return <section className={`tavern tv-setting-card tv-setup-notice${warning ? " tv-notice-warn" : ""}`} aria-label={label}>{children}</section>;
+}
 
 export function SetupNoticeBody({ state, settings, importHref, onImport, start, dismiss, busy, error }: {
   state: SetupStatus["state"]; settings: boolean; importHref: string; onImport?: () => void;
@@ -8,7 +13,7 @@ export function SetupNoticeBody({ state, settings, importHref, onImport, start, 
 }) {
   const offer = setupOffered(state);
   if (!offer && !settings) return null;
-  return <section className="tavern tv-setting-card tv-setup-notice" aria-label="Tavern setup">
+  return <TavernNotice label="Tavern setup">
     {offer && <div>
       <h3>Tavern is using its defaults</h3>
       <p className="m">Set up with an agent, about five minutes. You can keep using Tavern meanwhile.</p>
@@ -24,7 +29,7 @@ export function SetupNoticeBody({ state, settings, importHref, onImport, start, 
       </>}
     </div>
     {error && <p role="alert">{error}</p>}
-  </section>;
+  </TavernNotice>;
 }
 
 export function SetupNotice({ onImport }: { onImport?: () => void }) {

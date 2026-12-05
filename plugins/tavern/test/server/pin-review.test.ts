@@ -52,7 +52,13 @@ it.each(["outpostProbes", "ravenSource"] as const)("%s names changed pins and re
     expect(await rpc("settings.recheckPins", {})).toEqual(null);
     write(4);
     await expect(rpc("settings.recheckPins", {}, caller)).rejects.toThrow(/client/i);
+    const { confirmation } = JSON.parse((await set("thr_agent")).stdout!);
+    await expect(rpc("settings.recheckPins", {})).rejects.toThrow(/thr_agent.*apply or decline/);
+    expect((await harness.behavior.runCli(["settings", "withdraw", confirmation], { threadId: "thr_agent" })).exitCode).toBe(0);
     const preview = await rpc("settings.recheckPins", {}) as Card;
+    expect((await set("thr_agent")).stderr).toMatch(/waiting.*apply or decline/);
+    await expect(rpc("settings.recheckPins", {})).rejects.toThrow(/waiting.*apply or decline/);
+    expect(await pending()).toEqual([preview]);
     expect(preview.changes.map(change => change.key)).toEqual([key]);
     expect(preview.files?.map(file => file.path)).toEqual([path]);
     const prior = pin();

@@ -601,8 +601,9 @@ export function createQuestService(
       const display = thread?.runtime.displayStatus;
       const steps = progress(journal.read(keeper.threadId));
       const { count, oldestAt } = oldestOpenAsk(db, id);
+      const archived = !closed && !!thread && thread.deletedAt === null && thread.archivedAt !== null;
       const facts = projectStanding({
-        quest, closed, paused: deliveryHeld(db, id), openAsks: count,
+        quest, closed, liveness: archived ? "Archived" : undefined, paused: deliveryHeld(db, id), openAsks: count,
         keeperFailed: !closed && (!thread || thread.deletedAt !== null || thread.archivedAt !== null || finalFailure(db, keeper.threadId)),
         keeperActive: display === "active" || display === "starting" || display === "provisioning",
         blockedSteps: steps.blocked,
@@ -610,7 +611,6 @@ export function createQuestService(
           plan.doneWhen.length > 0 || plan.deliverables.some(({ state }) => state === "claimed"),
         lastActivityAt: Math.max(history[0]?.at ?? 0, thread?.updatedAt ?? 0), now: now(), blockedMinutes,
       });
-      const archived = !!thread && thread.deletedAt === null && thread.archivedAt !== null;
       const liveness = facts.keeperFailed ? archived ? "Archived" as const : "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
         : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
       return { quest, keeper, ...facts, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };

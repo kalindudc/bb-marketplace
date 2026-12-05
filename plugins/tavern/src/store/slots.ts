@@ -85,7 +85,7 @@ export function createSlot(db: Database, keeper: Omit<KeeperSlot, "revision">, a
 
 export function replaceKeeper(
   db: Database, questId: QuestId, expectedRevision: number, newThreadId: ThreadId, reason: string, at: number,
-  handoff?: { name: string },
+  handoff?: { name: string; projectId?: string },
 ): ReturnType<typeof advanceSlot> {
   return db.transaction(() => {
     const current = readSlot(db, questId);
@@ -96,6 +96,7 @@ export function replaceKeeper(
       .run(at, reason, questId, current.revision);
     db.prepare("UPDATE slots SET revision = ?, replace_requested = 0 WHERE quest_id = ?").run(slot.revision, questId);
     insertHolder(db, slot, at);
+    if (handoff?.projectId) db.prepare("UPDATE quests SET project_id = ? WHERE quest_id = ?").run(handoff.projectId, questId);
     appendHistory(db, {
       questId, at, kind: "keeper-replaced",
       detail: { oldThreadId: current.threadId, newThreadId, oldName: current.name, newName: slot.name,

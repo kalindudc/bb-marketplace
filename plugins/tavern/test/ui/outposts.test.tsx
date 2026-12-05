@@ -6,7 +6,8 @@ import { OutpostCharter } from "../../src/ui/page/outpost.tsx";
 
 const { open } = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(), useRef: (initial: unknown) => ({ current: initial }), useEffect: () => {}, useState: (initial: unknown) => [open() ?? initial, vi.fn()],
+  ...await original<typeof import("react")>(), useRef: (initial: unknown) => ({ current: initial }), useEffect: () => {},
+  useContext: () => "", useState: (initial: unknown) => [open() ?? (typeof initial === "function" ? initial() : initial), vi.fn()],
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   useBbNavigate: () => ({}), experimental_usePluginId: () => "tavern",

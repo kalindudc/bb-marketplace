@@ -5,6 +5,8 @@ import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type QuestView } from "../../core/surfaces-rpc.ts";
 import { workStates, type WorkState } from "../../core/work.ts";
 
+import { useViewValue } from "../view-state.ts";
+
 const states = {
   planned: ["○", "Planned", "muted"], draft: ["○", "Draft", "muted"], "in-review": ["◐", "In review", "muted"],
   "changes-requested": ["◆", "Changes requested", "attention"], approved: ["✓", "Approved", "success"],
@@ -16,7 +18,7 @@ type WorkProps = { questId: QuestId; keeperThreadId: string };
 export function WorkFold({ counts, initiallyOpen = false, ...props }: WorkProps & {
   counts: QuestView["workCounts"]; initiallyOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = useViewValue("work", initiallyOpen);
   return <details className="tv-detail-fold tv-work" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><strong>Work</strong><span className="tv-work-summary m">{counts.length
       ? counts.map(({ state, count }) => <span key={state}>{count} {states[state][1]}</span>)

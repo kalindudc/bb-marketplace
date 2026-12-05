@@ -1,5 +1,5 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { keeperTakeoverLine } from "../../core/slot.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
@@ -10,6 +10,7 @@ import { PageLink, questPath } from "./sidebar.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { OutpostCharter } from "./outpost.tsx";
+import { useViewValue } from "../view-state.ts";
 import { WorkFold } from "./work.tsx";
 
 const labels = { all: "All", open: "Open", answered: "Answered", alone: "Decided alone", withdrawn: "Withdrawn" };
@@ -55,10 +56,11 @@ export function Ledger({ questId, initialQuery = "" }: { questId: QuestId; initi
   </div>;
 }
 
-export function Fold({ title, count, children, initiallyOpen = false }: {
-  title: string; count?: number; children: ReactNode; initiallyOpen?: boolean;
+export function Fold({ title, count, children, initiallyOpen = false, forceOpen = false }: {
+  title: string; count?: number; children: ReactNode; initiallyOpen?: boolean; forceOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = useViewValue(`fold:${title}`, initiallyOpen || forceOpen, forceOpen);
+  useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
   return <details className="tv-detail-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><strong>{title}</strong>{count !== undefined && <span className="m">{count}</span>}</summary>
     {open && <div className="tv-fold-body">{children}</div>}
@@ -68,7 +70,7 @@ export function Fold({ title, count, children, initiallyOpen = false }: {
 export function LedgerFold({ questId, count, ledger, ledgerQuery, title = "Ledger" }: {
   questId: QuestId; count?: number; ledger?: boolean; ledgerQuery?: string; title?: string;
 }) {
-  return <Fold title={title} count={count} initiallyOpen={ledger}>
+  return <Fold title={title} count={count} forceOpen={ledger}>
     <Ledger questId={questId} initialQuery={ledgerQuery} />
   </Fold>;
 }
@@ -97,7 +99,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keep
   questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerQuery?: string;
   workCounts?: QuestView["workCounts"]; keeperThreadId?: string; outpost?: QuestView["outpost"];
 }) {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useViewValue<boolean>("quest-details", true, !!ledger);
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId }, enabled: visible });

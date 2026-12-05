@@ -48,6 +48,11 @@ function setup() {
     });
     harness.sdk.stub("system.config", async () => ({ primaryHostId: null }));
     harness.sdk.stub("threads.stop", async () => ({ ok: true }));
+    harness.sdk.stub("threads.archive", async ({ threadId }) => {
+      const old = threads.get(threadId)!;
+      old.archivedAt = Date.now();
+      return old;
+    });
     harness.sdk.stub("threads.send", async () => ({ ok: true, delivery: "sent", messageSequence: 1 }));
   }
   stubSdk();
@@ -80,6 +85,40 @@ function setup() {
   };
   return { db, bb, harness, start, call, rpc, reload, threads, spawnInputs, sweepUntil, answer, beforeFirstTurn: (fn: () => void) => { atGuard = fn; } };
 }
+
+it("replaces home only from the client, archives the old holder and keeps its open state", async () => {
+  const { db, harness, rpc, start, threads, spawnInputs, sweepUntil } = setup();
+  const { quest, keeper } = await start();
+  const input = { revision: 1 };
+  const raven = insertRaven(db, "fixture", undefined, "Waiting for home",
+    { origin: "CLI", author: null, typed: true, at: 1, link: null, thread: null, links: [] }, 1);
+  await expect(rpc("home.replace", input, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/Tavern client/);
+  const newer = await rpc("home.replace", input) as { threadId: string; name: string };
+  expect(newer.threadId).not.toBe(keeper.threadId);
+  expect(newer.name).not.toBe((keeper as { name?: string }).name);
+  expect(await rpc("home.view", {})).toMatchObject({ standing: { quest, keeper: newer }, intake: [{ id: raven.id }] });
+  expect(spawnInputs.at(-1)?.prompt).toContain("Waiting for home");
+  await sweepUntil(() => expect(threads.get(keeper.threadId)?.archivedAt).not.toBeNull());
+  expect(harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(1);
+});
+
+it("keeps the old home Keeper when spawning its replacement fails", async () => {
+  const { start, harness, rpc } = setup();
+  const { keeper } = await start();
+  harness.sdk.stub("threads.spawn", async () => { throw new Error("Fixture provider unavailable"); });
+  await expect(rpc("home.replace", { revision: 1 })).rejects.toThrow(/Fixture provider unavailable/);
+  expect(await rpc("home.status", {})).toMatchObject({ threadId: keeper.threadId });
+  expect(harness.inspection.sdk.callsTo("threads.archive")).toHaveLength(0);
+});
+
+it("uses a new project when starting home after the previous Keeper was archived", async () => {
+  const { start, threads, spawnInputs, rpc } = setup();
+  const { quest, keeper } = await start();
+  threads.get(keeper.threadId)!.archivedAt = 1;
+  const started = await rpc("home.start", { projectId: "proj_new" });
+  expect(started).toMatchObject({ quest, keeper: { revision: 2 } });
+  expect(spawnInputs.at(-1)).toMatchObject({ projectId: "proj_new", environment: { type: "project-default" } });
+});
 
 it("shows outside starts on home's next turn and folds them only into a pending home wake", async () => {
   const { bb, db, harness, rpc, start, call, threads } = setup();
@@ -368,5 +407,5 @@ it("holds wakes while the home Keeper has failed and reports it to the user", as
   expect((await harness.behavior.runCli(["home", "replace", "--reason", "No"], { threadId: "thr_agent" })).exitCode).not.toBe(0);
   expect(readDelivery(db, "wake-home")?.state).toBe("pending");
   expect(harness.inspection.sdk.callsTo("threads.send")).toHaveLength(0);
-  expect((await harness.behavior.runCli(["status"])).stdout).toContain("home Keeper failed");
+  expect((await harness.behavior.runCli(["status"])).stdout).toContain("Keeper archived");
 });

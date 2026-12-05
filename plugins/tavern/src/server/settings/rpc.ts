@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { sep } from "node:path";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { listSettings, sameSetting, SETTINGS_TRUST_KEYS } from "../../core/settings.ts";
+import { listSettings, sameSetting } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
 import { transcriptTag } from "../../core/thread-rpc.ts";
 import { SETUP_TAG } from "../../core/setup-rpc.ts";
@@ -20,8 +20,8 @@ function settingsCard({ at, ...row }: Awaited<ReturnType<SettingsStore["pending"
     ...(row.changes.some(({ before, after }) => isHomePath(before) || isHomePath(after)) && { homeDir }) };
 }
 
-export async function pendingSettings(store: SettingsStore, threadId?: string, includeRecheck = false) {
-  return (await store.pending(threadId, includeRecheck)).map(settingsCard);
+export async function pendingSettings(store: SettingsStore, threadId?: string) {
+  return (await store.pending(threadId)).map(settingsCard);
 }
 
 export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
@@ -32,21 +32,18 @@ export function registerSettingsRpc(bb: BbPluginApi, store: SettingsStore) {
     "settings.history": ({ before }) => store.history(before),
     "settings.pending": ({ threadId }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
-      return pendingSettings(store, threadId, true);
+      return pendingSettings(store, threadId);
     },
     "settings.write": ({ key, value, before }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return asConflict(() => store.write({ [key]: value }, null, sameSetting(before, value) ? [] : [{ key, before, after: value }]));
     },
-    "settings.writeDraft": ({ changes, confirmed }, { experimental_caller }) => {
+    "settings.writeDraft": ({ changes }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return asConflict(() => {
         const entries = Object.fromEntries(changes.map(({ key, after }) => [key, after]));
         if (Object.keys(entries).length !== changes.length) throw new SettingsRefusal("A setting appears twice in the draft.");
-        if (!confirmed && changes.some(({ key, before, after }) => !sameSetting(before, after) && SETTINGS_TRUST_KEYS.includes(key))) {
-          throw new SettingsRefusal("Confirm the trust changes before saving.");
-        }
-        return store.write(entries, null, changes, { draft: { confirmed } });
+        return store.write(entries, null, changes, { draft: true });
       });
     },
     "settings.import": ({ toml, expected }, { experimental_caller }) => {

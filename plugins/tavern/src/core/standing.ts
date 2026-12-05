@@ -7,6 +7,7 @@ type Facts = {
   openAsks: number;
   paused: boolean;
   keeperFailed: boolean;
+  liveness?: string;
   keeperActive: boolean;
   openSteps: boolean;
   blockedSteps: number;
@@ -17,12 +18,13 @@ type Facts = {
 
 export type Standing = ReturnType<typeof projectStanding>;
 
-export const STANDINGS = ["Done", "Needs you", "Blocked", "Paused", "On track", "Idle"] as const;
+export const STANDINGS = ["Done", "Needs you", "Blocked", "Paused", "On track", "Idle", "Keeper archived"] as const;
 
-export function projectStanding({ now, blockedMinutes, ...facts }: Facts) {
+export function projectStanding({ now, blockedMinutes, liveness, ...facts }: Facts) {
   const idleMs = Math.max(0, now - facts.lastActivityAt);
   const quiet = !facts.keeperActive && facts.openSteps && idleMs >= QUIET_MINUTES * 60_000;
   const state: typeof STANDINGS[number] = facts.closed ? "Done"
+    : liveness === "Archived" ? "Keeper archived"
     : facts.openAsks > 0 ? "Needs you"
     : facts.keeperFailed || facts.blockedSteps > 0 ||
       (!facts.paused && !facts.keeperActive && facts.openSteps && idleMs >= blockedMinutes * 60_000) ? "Blocked"

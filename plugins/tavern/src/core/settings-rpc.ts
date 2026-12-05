@@ -31,8 +31,8 @@ export const settingsRpc = defineRpcContract({
     output: z.object({ changed: z.array(settingChange) }),
   },
   "settings.writeDraft": {
-    input: z.strictObject({ changes: z.array(settingChange).min(1), confirmed: z.boolean() }),
-    output: z.object({ changed: z.array(settingChange) }),
+    input: z.strictObject({ changes: z.array(settingChange).min(1) }),
+    output: z.object({ changed: z.array(settingChange), confirmation: askId.nullable().optional() }),
   },
   "settings.export": { input: z.strictObject({ all: z.boolean() }), output: z.string() },
   "settings.preview": { input: previewInput, output: settingsPreview },

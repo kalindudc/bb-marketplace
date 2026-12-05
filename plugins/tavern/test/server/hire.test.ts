@@ -54,7 +54,7 @@ it("uses the shared default pool, reserving former worker names only in their ow
     }
     expect(await hire(0, "smith")).toMatchObject({ name: "Ember 2" });
     expect((await harness.behavior.runCli(["settings", "set", 'rangerNames=["Brook","Brook 2"]'])).exitCode).toBe(0);
-    await harness.behavior.callRpc("settings.writeDraft", { confirmed: false, changes: [
+    await harness.behavior.callRpc("settings.writeDraft", { changes: [
       { key: "workerLongMinutes", before: 60, after: 61 },
       { key: "rangerNames", before: ["Brook", "Brook 2"], after: ["Brook"] },
     ] });

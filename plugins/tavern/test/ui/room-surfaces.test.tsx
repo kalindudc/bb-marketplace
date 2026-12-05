@@ -3,14 +3,16 @@ import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 import { Room, QuestRows } from "../../src/ui/page/room.tsx";
-import { HomeSpace, HomeStandings } from "../../src/ui/page/home.tsx";
+import { HomeSpace, HomeStandings, ReplaceHomeKeeper } from "../../src/ui/page/home.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
-import { StateWord, PageSidebar, blockedReason, pageRoute } from "../../src/ui/page/sidebar.tsx";
+import { StateWord, PageLink, PageSidebar, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
 import { KeeperBar } from "../../src/ui/page/keeper-bar.tsx";
+import { PauseControls } from "../../src/ui/page/pause.tsx";
 import { closeTalkTabs, TALK_TAB } from "../../src/ui/page/talk-tab.tsx";
 import { registerPages } from "../../src/ui/page/page.tsx";
-import { heldStepNumber, trailParts } from "../../src/ui/page/trail.tsx";
+import { heldStepNumber, TrailCaption, trailParts } from "../../src/ui/page/trail.tsx";
+import { homeNoticeKey } from "../../src/ui/page/home-notice.tsx";
 import { NeedsPage } from "../../src/ui/page/needs.tsx";
 import { historyDayBreak } from "../../src/core/since.ts";
 
@@ -19,7 +21,7 @@ const { toThread, query, closeTab, getTabs } = vi.hoisted(() => ({
   getTabs: vi.fn((): unknown => ({ tabs: [] })),
 }));
 vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, vi.fn()],
+  ...await original<typeof import("react")>(), useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, vi.fn()], useContext: () => "",
   useRef: (current: unknown) => ({ current }), useId: () => "fixture", useEffect: () => {},
   useLayoutEffect: (effect: () => void) => effect(),
 }));
@@ -88,7 +90,8 @@ it("closes Tavern Message tabs without disturbing another plugin or the other ta
 it("closes a restored Message tab for another quest on first mount, retaining a matching tab", () => {
   const navPanel = vi.fn();
   registerPages({ slots: { navPanel, experimental_tab: vi.fn() } } as unknown as Parameters<typeof registerPages>[0]);
-  query.mockReturnValue({ data: undefined, error: null });
+  query.mockReturnValue({ data: { standings: [standing] }, error: null });
+  closeTab.mockClear();
   getTabs.mockReturnValue({ tabs: [
     { key: "stale", detail: { kind: "plugin", pluginId: "tavern", tab: TALK_TAB, params: { questId: "qst_other" } } },
     { key: "matching", detail: { kind: "plugin", pluginId: "tavern", tab: TALK_TAB, params: { questId: "qst_report" } } },
@@ -99,10 +102,30 @@ it("closes a restored Message tab for another quest on first mount, retaining a 
   } finally { getTabs.mockReturnValue({ tabs: [] }); }
 });
 
-it("puts the Home Keeper message first and keeps the Home table Standing column on one line", () => {
+it("treats no home, an archived home and a final failure as distinct warning episodes", () => {
+  expect(homeNoticeKey(undefined)).toBe("missing");
+  const archived = { ...standing, keeperFailed: true, liveness: "Archived" as const, keeperUpdatedAt: 1 };
+  expect(homeNoticeKey(archived)).toContain(archived.keeper.threadId);
+  expect(homeNoticeKey({ ...archived, keeperUpdatedAt: 2 })).not.toBe(homeNoticeKey(archived));
+  expect(homeNoticeKey({ ...archived, liveness: "Failed" })).not.toBe(homeNoticeKey(archived));
+  expect(homeNoticeKey(standing)).toBeNull();
+});
+
+it("puts Replace Home Keeper in the room panel and the Home Keeper space", () => {
   const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
-  const bar = KeeperBar({ standing: home, unavailable: false, now: 0 });
-  expect(nodes(bar).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
+  const view = { count: 0, queue: [], more: [], standings: [home], blocked: [], paused: false };
+  expect(nodes(Room({ view, progress: [], unavailable: false })).some(node => node.type === ReplaceHomeKeeper)).toBe(true);
+  expect(nodes(HomeSpace({ view: { standing: home, asks: [], intake: [], next: null }, unavailable: false }))
+    .some(node => node.type === ReplaceHomeKeeper)).toBe(true);
+});
+
+it("puts Message and Pause quest on the same row and keeps the Home table Standing column on one line", () => {
+  const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
+  const page = HomeSpace({ view: { standing: home, asks: [], intake: [], next: null }, unavailable: false });
+  const barProps = nodes(page).find(node => node.type === KeeperBar)!.props as Parameters<typeof KeeperBar>[0];
+  const row = nodes(KeeperBar(barProps)).find(node => (node.props as { className?: string }).className?.includes("tv-home-message-actions"));
+  expect(nodes(row).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
+  expect(nodes(row).find(node => node.type === PauseControls)?.props).toMatchObject({ questId: home.quest.questId });
   const table = HomeStandings({ quests: [standing], unavailable: false });
   expect(nodes(table).find(node => node.type === "button")?.props).toMatchObject({ className: "btn tv-home-keeper" });
   expect(nodes(table).find(node => node.type === "td")?.props).toMatchObject({ className: "tv-home-standing" });
@@ -174,6 +197,38 @@ it("routes the command centre, home, focused ask and ledger, but no removed surf
   for (const path of ["map", "closing-time", "characters", "insights", "machines"]) expect(pageRoute(path)).toBeNull();
 });
 
+it("resumes a selected quest, ledger, Home, Done or Settings when entering from the Tavern nav", () => {
+  for (const path of ["quest/qst_report", "quest/qst_report/ledger", "home", "done", "settings/ravens"]) {
+    expect(resolveTavernPath("", path, [standing])).toBe(path);
+  }
+});
+
+it("does not let remembered state override an explicit room, quest, or Settings URL", () => {
+  for (const path of ["room", "quest/qst_report/ledger", "settings/ravens"])
+    expect(resolveTavernPath(path, "home", [standing])).toBe(path);
+});
+
+it("returns to the room without requesting a remembered quest that is closed or missing", () => {
+  const saved = "quest/qst_report";
+  expect(resolveTavernPath("", saved, [{ ...standing, closed: true }])).toBe("room");
+  expect(resolveTavernPath("", saved, [])).toBe("room");
+  expect(resolveTavernPath(saved, "home", [{ ...standing, closed: true }])).toBe(saved);
+});
+
+it("separates the step icons from the numbers and gives the caption a text equivalent", () => {
+  const tree = nodes(TrailCaption({ verified: 0, claimed: 1, total: 3, compact: true }));
+  expect(tree.filter(node => (node.props as { className?: string }).className === "tv-trail-pair")).toHaveLength(2);
+  const css = readFileSync(new URL("../../src/ui/page/page.css", import.meta.url), "utf8");
+  expect(css).toMatch(/\.tv-trail-pair\s*\{\s*column-gap: \S+/);
+  expect(css).toMatch(/\.tv-trail-caption\s*\{\s*flex-wrap: wrap/);
+});
+
+it("outlines the composer pointer with bb’s border token", () => {
+  const css = readFileSync(new URL("../../src/ui/thread/thread.css", import.meta.url), "utf8");
+  expect(css).toMatch(/\.tv-ask-pointer\s*\{[^}]*border: 1px solid var\(--border\)/);
+  expect(css).not.toMatch(/\.tv-ask-pointer[^{}]*\{[^}]*border-radius/);
+});
+
 it("uses the actual journal step number, even when the trail is grouped", () => {
   const steps = Array.from({ length: 30 }, (_, i) => ({ id: String(i), status: i === 28 ? "doing" as const : i < 27 ? "verified" as const : "todo" as const }));
   expect(heldStepNumber(steps)).toBe(29);
@@ -187,13 +242,22 @@ it("labels the local day change, including the transition into earlier rows", ()
   expect(historyDayBreak(today, today)).toBeNull();
 });
 
-it("reads a Blocked quest whose Keeper thread was archived as archived, not failed", () => {
-  expect(blockedReason({ keeperFailed: true, blockedSteps: 0, liveness: "Archived" })).toBe("Keeper archived");
-  expect(blockedReason({ keeperFailed: true, blockedSteps: 2, liveness: "Failed" })).toBe("Keeper failed");
-  expect(blockedReason({ keeperFailed: false, blockedSteps: 1, liveness: "Idle" })).toBe("Blocked journal step");
-  const archived = { ...standing, state: "Blocked" as const, keeperFailed: true, liveness: "Archived" as const };
-  const words = nodes(QuestRows({ rows: [archived], progress: new Map(), unavailable: false }))
-    .flatMap(node => [node.props.children].flat()).filter(child => typeof child === "string").join("");
-  expect(words).toContain("Keeper archived");
-  expect(words).not.toContain("Keeper failed");
+it("counts the archived Keeper after live quests and offers a replacement or drop on its row", () => {
+  expect(blockedReason({ keeperFailed: true, blockedSteps: 2 })).toBe("Keeper failed");
+  expect(blockedReason({ keeperFailed: false, blockedSteps: 1 })).toBe("Blocked journal step");
+  const archived = { ...standing, state: "Keeper archived" as const, keeperFailed: true, liveness: "Archived" as const };
+  const live = { ...standing, quest: { ...standing.quest, questId: "qst_live" as const } };
+  const view = { count: 0, queue: [], more: [], standings: [archived, live], blocked: [], paused: false };
+  const tree = nodes(Room({ view, progress: [], unavailable: false }));
+  const words = tree.flatMap(node => [node.props.children].flat()).filter(child => typeof child === "string" || typeof child === "number").join("");
+  expect(words).toContain("0 blocked");
+  expect(words).toContain("1 keeper archived");
+  const list = tree.find(node => node.type === QuestRows);
+  expect(list?.props).toMatchObject({ rows: [live, archived] });
+  const links = nodes(QuestRows({ rows: [archived], progress: new Map(), unavailable: false }))
+    .filter(node => node.type === PageLink).map(node => node.props);
+  expect(links).toEqual(expect.arrayContaining([
+    expect.objectContaining({ path: "quest/qst_report/replace" }),
+    expect.objectContaining({ path: "quest/qst_report/drop" }),
+  ]));
 });

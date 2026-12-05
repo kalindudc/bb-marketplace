@@ -44,6 +44,7 @@ export const STATE_MARK = {
   "On track": { glyph: "●", color: "success" },
   Done: { glyph: "✓", color: "success" },
   Idle: { glyph: "○", color: "muted-foreground" },
+  "Keeper archived": { glyph: "□", color: "muted-foreground" },
 } as const satisfies Record<Standing["state"], { glyph: string; color: string }>;
 
 export function age(at: number, now: number, compact = false): string {

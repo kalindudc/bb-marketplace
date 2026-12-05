@@ -89,9 +89,19 @@ export function createHome(
     return { ...keeper, failed: failed(keeper.threadId) || await threadRetired(keeper.threadId) };
   }
 
-  const start = (projectId: string) => quests.startManaged({ kind: "home", projectId,
-    goal: "Lead the Tavern home. Wait for a goal, a Keeper update or an approval request before starting work." });
-  const replaceHome = (reason: string) => replacement.replace(requireHome().questId, reason);
+  async function start(projectId: string) {
+    const current = await status();
+    if (current?.failed) {
+      const quest = requireHome();
+      const keeper = await replacement.replace(quest.questId, "Restarted the unavailable home Keeper",
+        { expectedRevision: current.revision, projectId, fromClient: true });
+      return { quest, keeper };
+    }
+    return quests.startManaged({ kind: "home", projectId,
+      goal: "Lead the Tavern home. Wait for a goal, a Keeper update or an approval request before starting work." });
+  }
+  const replaceHome = (reason: string, expectedRevision?: number) =>
+    replacement.replace(requireHome().questId, reason, { expectedRevision, fromClient: true });
 
   function propose(threadId: ThreadId, effect: AskEffect, question: string, why: string, label: string) {
     return asks.create(threadId, { question, why, options: [

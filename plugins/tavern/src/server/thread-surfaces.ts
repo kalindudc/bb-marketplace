@@ -116,11 +116,11 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
     async "thread.decisions"({ threadId }, { experimental_caller }) {
       check(experimental_caller.kind);
       const owner = resolveThreadIdentity(db, threadId);
-      if (owner && (owner.job !== "keeper" || owner.state === "fenced")) return [];
+      const keeper = owner?.job === "keeper" && owner.state === "current" ? owner : undefined;
       const read = async () => {
-        const localHeld = owner ? heldByThread.all(threadId) : [];
-        const settingsAsks = (await pendingSettings(settings, owner ? undefined : threadId)).filter(row =>
-          !owner || row.threadId && resolveThreadIdentity(db, row.threadId)?.questId === owner.questId);
+        const localHeld = keeper ? heldByThread.all(threadId) : [];
+        const settingsAsks = (await pendingSettings(settings, keeper ? undefined : threadId)).filter(row =>
+          !keeper || row.threadId && resolveThreadIdentity(db, row.threadId)?.questId === keeper.questId);
         return { localHeld, settingsAsks };
       };
       const { localHeld, settingsAsks } = await read();
@@ -128,9 +128,9 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
         ...localHeld.flatMap(row => row.callAt === null || row.messageId ? [] : [row.callAt]),
         ...settingsAsks.flatMap(row => row.threadId === threadId && !settingAnchor.get(row.id) ? [row.createdAt] : []),
       ]);
-      if (owner && resolveThreadIdentity(db, threadId)?.state !== "current") return [];
+      if (keeper && resolveThreadIdentity(db, threadId)?.state !== "current") return [];
       const all = await read();
-      const byId = new Map((owner ? asks.list(owner.questId) : []).map(item => [item.id, item]));
+      const byId = new Map((keeper ? asks.list(keeper.questId) : []).map(item => [item.id, item]));
       for (const row of all.localHeld) {
         const item = asks.get(row.id, threadId);
         if (item && (item.status !== "open" || !byId.has(row.id))) byId.set(row.id, item);

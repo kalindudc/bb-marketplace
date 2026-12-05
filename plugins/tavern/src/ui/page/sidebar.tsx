@@ -1,5 +1,6 @@
 import { experimental_usePluginId, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { SETTINGS_SECTIONS, type SettingSection } from "../../core/settings.ts";
 import { askId } from "../../core/ask.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
@@ -9,16 +10,19 @@ import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassTile } from "../kit/class-icon.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { useMinute } from "../surface-clock.ts";
+import { useViewValue } from "../view-state.ts";
 
 export const PANEL_PATH = "tavern";
 export const questPath = (id: string, ask?: string) => `quest/${id}${ask ? `/ask/${ask}` : ""}`;
 
-export function questRoute(subPath: string): { questId: QuestId; ask?: string; ledger?: boolean; ledgerQuery?: string } | null {
+export function questRoute(subPath: string): { questId: QuestId; ask?: string; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop" } | null {
   try {
     const [route, id, segment, ask, ...rest] = subPath.split("/").map(decodeURIComponent);
     if (route !== "quest" || !id || !/^qst_[a-zA-Z0-9_-]+$/.test(id) || rest.length) return null;
     if (segment === undefined) return { questId: id as QuestId };
     if (segment === "ask" && askId.safeParse(ask).success) return { questId: id as QuestId, ask };
+    if (ask === undefined && (segment === "replace" || segment === "drop"))
+      return { questId: id as QuestId, action: segment === "replace" ? "Replace Keeper" : "Drop" };
     if (segment === "ledger" && ask === undefined) return { questId: id as QuestId, ledger: true };
     if (segment === "ledger" && askId.safeParse(ask).success) return { questId: id as QuestId, ledger: true, ledgerQuery: ask };
   } catch { /* Malformed percent encoding is not a route. */ }
@@ -26,10 +30,14 @@ export function questRoute(subPath: string): { questId: QuestId; ask?: string; l
 }
 
 export function pageRoute(path: string) {
-  if (!path || path === "needs") return { kind: "room" as const, ask: undefined };
+  if (!path || path === "room" || path === "needs") return { kind: "room" as const, ask: undefined };
   const [area, section, ask, ...rest] = path.split("/");
   if (area === "needs" && section === "ask" && !rest.length && askId.safeParse(ask).success) return { kind: "room" as const, ask };
+  if (path === "done") return { kind: "done" as const };
+  if (path === "settings" || (area === "settings" && ask === undefined && Object.hasOwn(SETTINGS_SECTIONS, section)))
+    return { kind: "settings" as const, section: section as SettingSection | undefined };
   if (path === "home") return { kind: "home" as const };
+  if (path === "home/start") return { kind: "home" as const, start: true };
   if (path === "home/goal") return { kind: "home" as const, goal: true };
   const intake = /^home\/intake\/([a-z0-9]+)$/.exec(path);
   if (intake) return { kind: "home" as const, intakeId: intake[1] };
@@ -37,7 +45,18 @@ export function pageRoute(path: string) {
   return quest ? { kind: "quest" as const, ...quest } : null;
 }
 
-const settingsPath = (plugin: string) => `/settings/plugins/${encodeURIComponent(plugin)}`;
+export function resolveTavernPath(subPath: string, remembered: string, standings?: readonly SurfaceStanding[]) {
+  const path = subPath || (pageRoute(remembered) && remembered) || "room";
+  const quest = questRoute(path);
+  if (quest && standings && !standings.some(row => row.quest.questId === quest.questId && (subPath || !row.closed))) return "room";
+  return path;
+}
+
+export function rememberablePath(path: string) {
+  const route = pageRoute(path);
+  if (route?.kind === "quest") return questPath(route.questId);
+  return route?.kind ?? "room";
+}
 
 export function PageLink({ path, children, current, className }: {
   path: string; children: ReactNode; current?: boolean; className?: string;
@@ -66,10 +85,8 @@ export function StateWord({ state }: Pick<SurfaceStanding, "state">) {
   return <strong className={`tv-state-${STATE_MARK[state].color}`}>{state}</strong>;
 }
 
-/** Why a quest with no ask is Blocked. A Keeper whose thread was archived reads as archived, not failed. */
-export function blockedReason(row: Pick<SurfaceStanding, "keeperFailed" | "blockedSteps" | "liveness">) {
-  return row.keeperFailed ? row.liveness === "Archived" ? "Keeper archived" : "Keeper failed"
-    : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open";
+export function blockedReason(row: Pick<SurfaceStanding, "keeperFailed" | "blockedSteps">) {
+  return row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open";
 }
 
 function NavCount({ count, unit = "ask" }: { count: number; unit?: string }) {
@@ -113,7 +130,7 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
   useFillScrollArea(nav);
   const ordered = useQuestList(needs);
   const current = questRoute(route)?.questId;
-  const plugin = experimental_usePluginId();
+  const [doneOpen, setDoneOpen] = useViewValue<boolean>("done", false);
   const held = (row: SurfaceStanding) => row.paused && row.state !== "Paused" && row.state !== "Done";
   const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
@@ -129,7 +146,7 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
   const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);
   const done = ordered.filter(row => row.closed && row.quest.kind !== "home");
   return <nav ref={nav} className="tavern tv-surface-nav" aria-label="Tavern">
-    <PageLink path="" current={pageRoute(route)?.kind === "room"} className="tv-nav-row tv-nav-top">
+    <PageLink path="room" current={pageRoute(route)?.kind === "room"} className="tv-nav-row tv-nav-top">
       <Glyph name="hearth" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Common room</span>
       {needs && <span className="tv-nav-count tv-nav-needs-count"><span aria-hidden="true">{needs.count}</span>
         <span className="sr">{needs.count} need you</span></span>}
@@ -137,46 +154,45 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
     <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-row tv-nav-top">
       <ClassTile job="home-keeper" size={16} />
       <span className="tv-nav-name">Home Keeper{home && <span className="tv-nav-keeper"> · {home.keeper.name}</span>}</span>
+      {home?.state === "Keeper archived" && <span className="tv-nav-state"><StateWord {...home} /></span>}
       {home?.paused && <><span className="sr">{home.state}, paused</span><span className="tv-held" aria-hidden="true">‖</span></>}
       <NavCount count={home?.openAsks ?? 0} />
     </PageLink>
     <h2>Quests</h2>
     {rows(quests.filter(row => !row.closed))}
     {outposts.length > 0 && <><h2 className="tv-identity"><Glyph name="standing" size={14} /> Outposts</h2>{rows(outposts)}</>}
-    {done.length > 0 && <details className="tv-nav-done">
+    {done.length > 0 && <details className="tv-nav-done" open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
       <summary className="tv-nav-row"><span className="tv-state tv-state-success" aria-hidden="true">✓</span>
         <span className="tv-nav-name">Done</span><span className="tv-nav-count">{done.length}</span></summary>
+      <PageLink path="done" current={route === "done"} className="tv-nav-row">Open Done</PageLink>
       {rows(done)}
     </details>}
-    <a className="tv-nav-row tv-nav-settings" href={settingsPath(plugin)}>
+    <PageLink path="settings" current={pageRoute(route)?.kind === "settings"} className="tv-nav-row tv-nav-settings">
       <Glyph name="sliders" size={16} className="tv-nav-icon" /><span className="tv-nav-name">Settings</span>
-      <Glyph name="external" size={12} className="tv-nav-icon" />
-    </a>
+    </PageLink>
   </nav>;
 }
 
 export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
   const navigate = useBbNavigate();
   const ordered = useQuestList(needs);
-  const plugin = experimental_usePluginId();
   const current = questRoute(route)?.questId;
+  const page = pageRoute(route);
   const home = ordered.find(row => row.quest.kind === "home");
   const quests = ordered.filter(row => row.quest.kind === "quest");
   const outposts = ordered.filter(row => row.quest.kind === "outpost" && !row.closed);
   const done = ordered.filter(row => row.closed && row.quest.kind !== "home");
-  const selected = pageRoute(route)?.kind === "home" || (current && home?.quest.questId === current) ? "home" : current ? questPath(current) : "";
+  const selected = current ? home?.quest.questId === current ? "home" : questPath(current) : page?.kind ?? "room";
   const option = (row: SurfaceStanding) => <option key={row.quest.questId} value={questPath(row.quest.questId)}>{navWording(row)}</option>;
   return <label className="tv-go-to">Go to
     <select value={selected} onChange={event => {
-      const selected = event.target.value;
-      if (selected === "settings") window.location.assign(settingsPath(plugin));
-      else navigate.toPluginPanel(PANEL_PATH, { subPath: selected });
+      navigate.toPluginPanel(PANEL_PATH, { subPath: event.target.value });
     }}>
-      <option value="">Common room{needs && ` (${needs.count})`}</option>
-      <option value="home">{home?.paused ? navWording(home, "Home Keeper") : `Home Keeper${home?.openAsks ? ` (${home.openAsks})` : ""}`}</option>
+      <option value="room">Common room{needs && ` (${needs.count})`}</option>
+      <option value="home">{home && (home.paused || home.state === "Keeper archived") ? navWording(home, "Home Keeper") : `Home Keeper${home?.openAsks ? ` (${home.openAsks})` : ""}`}</option>
       <optgroup label="Quests">{quests.filter(row => !row.closed).map(option)}</optgroup>
       {outposts.length > 0 && <optgroup label="Outposts">{outposts.map(option)}</optgroup>}
-      {done.length > 0 && <optgroup label={`Done (${done.length})`}>{done.map(option)}</optgroup>}
+      {done.length > 0 && <optgroup label={`Done (${done.length})`}><option value="done">Open Done</option>{done.map(option)}</optgroup>}
       <option value="settings">Settings</option>
     </select>
   </label>;

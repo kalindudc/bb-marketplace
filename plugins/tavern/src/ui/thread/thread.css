@@ -49,12 +49,12 @@ button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { b
   gap: 4px 8px;
   padding: 4px 8px;
   border-inline-start: 2px solid var(--border);
-  border-radius: var(--radius);
   background: var(--card);
   min-inline-size: 0;
   font-size: var(--text-sm, 13px);
 }
-.tv-ask-pointer { border-inline-start-color: var(--attention); }
+.tv-ask-pointer { border: 1px solid var(--border); }
+.tv-keeper-banner { border-radius: var(--radius); }
 .tv-pointer-title { font-weight: 600; flex: 1 1 10ch; }
 .tv-pointer-title > span { color: var(--attention); }
 .tv-pointer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }

@@ -36,6 +36,25 @@ function StartHome({ unavailable }: { unavailable: boolean }) {
   </section>;
 }
 
+export function ReplaceHomeKeeper({ standing, unavailable }: { standing: NonNullable<HomeView["standing"]>; unavailable: boolean }) {
+  const mutation = experimental_useRpcMutation({ contract: homeRpc, method: "home.replace" });
+  const [confirm, setConfirm] = useState(false);
+  const [problem, setProblem] = useState("");
+  return confirm ? <div className="tv-page-stack" role="group" aria-label="Confirm replacing the home Keeper">
+    <p>Tavern archives {standing.keeper.name} after starting a new Keeper with a fresh name. The new Keeper reads the home notes and open work. Ravens and quests stay in place.</p>
+    {problem && <p role="alert">{problem}</p>}
+    <div className="tv-inline-actions">
+      <button type="button" className="btn" disabled={mutation.isPending} onClick={() => { setConfirm(false); setProblem(""); }}>Cancel</button>
+      <button type="button" className="btn pri" disabled={unavailable || mutation.isPending}
+        onClick={() => {
+          setProblem("");
+          void mutation.mutate({ revision: standing.keeper.revision }).then(() => setConfirm(false), error =>
+            setProblem(error instanceof Error ? error.message : String(error)));
+        }}>{mutation.isPending ? "Replacing…" : "Replace Keeper"}</button>
+    </div>
+  </div> : <button className="btn" type="button" disabled={unavailable} onClick={() => setConfirm(true)}>Replace Home Keeper</button>;
+}
+
 export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => row.quest.kind !== "home") ?? [];
 
 export function HomeStandings({ quests, progress, unavailable }: {
@@ -58,8 +77,8 @@ export function HomeStandings({ quests, progress, unavailable }: {
   </table> : <p className="m">No led work yet.</p>;
 }
 
-export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, intakeId, previous, next }: {
-  view: HomeView; needs?: NeedsView; progress?: readonly RoomRow[]; unavailable: boolean; ask?: string; goal?: boolean; intakeId?: string;
+export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, intakeId, start, previous, next }: {
+  view: HomeView; needs?: NeedsView; progress?: readonly RoomRow[]; unavailable: boolean; ask?: string; goal?: boolean; intakeId?: string; start?: boolean;
   previous?: () => void; next?: () => void;
 }) {
   const now = useMinute();
@@ -69,11 +88,15 @@ export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, 
   const quests = homeQuests(needs);
   return <>
     <h1 className="sr">Home Keeper</h1>
+    {start && standing.keeperFailed && <StartHome unavailable={unavailable} />}
     <section className="tv-surface-section" aria-labelledby="tv-home-goal">
       <h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>
-      <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal} />
-      {standing.paused && <p><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></p>}
-      {!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />}
+      <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal}
+        homeActions={!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />} />
+      {(standing.paused || standing.state === "Keeper archived") && <p><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></p>}
+      <div className="tv-inline-actions">
+        <ReplaceHomeKeeper key={keeper.threadId} standing={standing} unavailable={unavailable} />
+      </div>
     </section>
     <div className="tv-room-grid">
       <div className="tv-page-stack">

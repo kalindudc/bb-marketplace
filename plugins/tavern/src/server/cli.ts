@@ -64,7 +64,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
       const rows = await spend.standings(quests.status(quest as QuestId | undefined));
       if (json) return { exitCode: 0, stdout: JSON.stringify(rows) };
       const lines = rows.map(({ state, quest, keeper, paused, keeperFailed, spend }) =>
-        `${quest.kind === "home" && keeperFailed ? "home Keeper failed" : state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId} · ${spend.line}`);
+        `${quest.kind === "home" && keeperFailed && state !== "Keeper archived" ? "home Keeper failed" : state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId} · ${spend.line}`);
       const hold = await pause.status(quest as QuestId | undefined, "observe", true);
       if (hold.global || hold.quest) lines.unshift(hold.label, hold.detail, ...hold.stopping);
       if (!lines.length) lines.push("No Tavern quests yet.");

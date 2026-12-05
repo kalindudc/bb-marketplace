@@ -7,18 +7,23 @@ import { questRpc } from "../../server/rpc.ts";
 const actions = ["Replace Keeper", "Rename", "Close", "Drop"] as const;
 type Action = typeof actions[number] | "Retire";
 
-export function QuestMenu({ view, unavailable }: { view: QuestView; unavailable: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [action, setAction] = useState<Action>();
+export function QuestMenu({ view, unavailable, initialAction }: { view: QuestView; unavailable: boolean; initialAction?: Action }) {
+  const [open, setOpen] = useState(!!initialAction);
+  const [action, setAction] = useState<Action | undefined>(initialAction);
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
   const dismiss = () => { setOpen(false); setAction(undefined); toggle.current?.focus(); };
   const { closed, quest } = view.standing;
   if (closed || quest.kind === "home") return null;
   const choices: readonly Action[] = quest.kind === "outpost" ? ["Replace Keeper", "Retire"] : actions;
+  const archived = view.standing.state === "Keeper archived" && quest.kind === "quest";
   return <div className="tv-quest-menu" onKeyDown={event => {
     if (open && event.key === "Escape") { event.stopPropagation(); dismiss(); }
   }}>
+    {archived && !open && <div className="tv-inline-actions">
+      <button type="button" className="btn" disabled={unavailable} onClick={() => { setAction("Replace Keeper"); setOpen(true); }}>Start a new Keeper</button>
+      <button type="button" className="btn" disabled={unavailable} onClick={() => { setAction("Drop"); setOpen(true); }}>Drop quest</button>
+    </div>}
     <button type="button" className="btn tv-quest-menu-toggle" aria-label={`More ${quest.kind} actions`}
       ref={toggle} aria-expanded={open} aria-controls={id} disabled={unavailable}
       onClick={() => open ? dismiss() : setOpen(true)}>⋯</button>
