@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- The Home Keeper page folds completed and dropped work under Done. Intake shows five recent items by default, with two-line previews and an Earlier fold for the rest. Adjust the count with Intake items shown in Settings.
 - Read a quest’s outcome, past decisions and full recorded history on its page, even after marking new entries read. The Quest tab keeps the same outcome and decisions close to the thread.
 - Ask the home Keeper to drop or close quests in one card, even when their Keepers are archived or the quests are paused. Tavern releases workers as usual and reports any quest it could not finish without stopping the rest.
 - Tavern tells you in chat when a raven is waiting on a busy, paused or unavailable home Keeper, or when handling it failed. Tune the raven, report and work-unblocked fold windows, the raven wait notice and the delivery retry ceiling in Settings.

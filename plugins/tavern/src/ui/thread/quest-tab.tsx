@@ -1,4 +1,4 @@
-import { experimental_useRpcQuery, useBbContext, useBbNavigate,
+import { experimental_usePluginId, experimental_useRpcQuery, useBbContext, useBbNavigate,
   type ExperimentalTabRegistration, type ExperimentalThreadTabProps, type PluginAppBuilder } from "@get-bb/plugin-sdk/app";
 import type { QuestId } from "../../core/ids.ts";
 import { surfacesRpc } from "../../core/surfaces-rpc.ts";
@@ -13,6 +13,7 @@ import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/side
 import { OpenAsks, useThreadQuest } from "./quest-segment.tsx";
 import { QUEST_TAB } from "./tabs.ts";
 import { MemberNotes } from "./member-notes.tsx";
+import { ViewScope } from "../view-state.ts";
 
 function ReadError({ message, retry }: { message: string; retry: () => unknown }) {
   return <p role="alert">{message} <button type="button" className="btn" onClick={retry}>Retry</button></p>;
@@ -51,13 +52,18 @@ function QuestLedger({ questId }: { questId: QuestId }) {
 
 function HomeLedger({ questId }: { questId: QuestId }) {
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "needs.list", input: {} });
+  const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
+  const plugin = experimental_usePluginId();
   const quests = homeQuests(data);
   return <section className="tv-pane tv-pane-content" aria-label="Quest standings">
     {error && <ReadError message={error.message} retry={refetch} />}
+    {progress.error && <ReadError message={progress.error.message} retry={progress.refetch} />}
     {!data && !error && <p role="status">Loading quest standings…</p>}
-    {data && <Fold title="Quest standings" count={quests.length} initiallyOpen>
-      <HomeStandings quests={quests} unavailable={!!error} />
-    </Fold>}
+    {data && <ViewScope.Provider value={`${plugin}:view:home-tab:${questId}`}>
+      <Fold title="Quest standings" count={quests.filter(row => !row.closed).length} initiallyOpen>
+        <HomeStandings quests={quests} progress={progress.data} showPlan={false} unavailable={!!error} />
+      </Fold>
+    </ViewScope.Provider>}
     <MemberNotes questId={questId} />
   </section>;
 }

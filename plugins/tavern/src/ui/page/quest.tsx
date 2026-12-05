@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useState } from "react";
 import { age, STATE_MARK } from "../../core/marks.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
@@ -10,6 +10,7 @@ import { PauseControls } from "./pause.tsx";
 import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
 import { QuestDecisions, QuestOutcome } from "./quest-record.tsx";
+import { ReadMore } from "./read-more.tsx";
 import { QuestHistory } from "./since.tsx";
 import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail, TrailCaption } from "./trail.tsx";
@@ -52,27 +53,6 @@ export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps"
       {plan.deliverables.map(({ id, text, state }) => <li key={id}>{text} · {state === "seen" ? "Seen" : "Claimed"}</li>)}
     </ul></>}
   </>;
-}
-
-/** The goal under the quest's name: two lines, with "more" when it runs longer. */
-export function QuestGoal({ text }: { text: string }) {
-  const [open, setOpen] = useViewValue<boolean>("goal", false);
-  const [clamped, setClamped] = useState(false);
-  const goal = useRef<HTMLParagraphElement>(null);
-  const id = useId();
-  useEffect(() => {
-    const node = goal.current;
-    if (!node || typeof ResizeObserver === "undefined") return;
-    const measure = () => setClamped(node.scrollHeight > node.clientHeight + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [text]);
-  return <div className="tv-goal">
-    <p ref={goal} id={id} className={open ? "tv-goal-text" : "tv-goal-text tv-goal-clamped"} data-content>{text}</p>
-    {(clamped || open) && <button type="button" className="lnk tv-goal-more" aria-expanded={open} aria-controls={id}
-      onClick={() => setOpen(!open)}>{open ? "less" : "more"}</button>}
-  </div>;
 }
 
 export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action }: {
@@ -120,7 +100,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
       </div>
       </div>
       <h1 title={quest.title}>{quest.name}</h1>
-      {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <QuestGoal text={quest.mandate} />}
+      {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <ReadMore text={quest.mandate} viewKey="goal" />}
     </header>
     <QuestOutcome view={view} />
     {keeper}

@@ -1,10 +1,10 @@
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId } from "../core/ids.ts";
-import { LEDGER_PAGE_SIZE } from "../core/ledger.ts";
+import { ledgerPage, LEDGER_PAGE_SIZE } from "../core/ledger.ts";
 import type { WorkerJob } from "../core/jobs.ts";
 import { journalOrder } from "../core/journal.ts";
 import { compareAsks, projectNeeds } from "../core/needs.ts";
-import { LOOKED_TAG, surfacesRpc, type RowIdentity, type SinceRow, type HomeView, type WorkerDetails } from "../core/surfaces-rpc.ts";
+import { LOOKED_TAG, surfacesRpc, type RowIdentity, type SinceRow, type WorkerDetails } from "../core/surfaces-rpc.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readGlobalPause } from "../store/pause.ts";
@@ -12,7 +12,7 @@ import { questProgress } from "../store/progress.ts";
 import { readPlan } from "../store/plans.ts";
 import { listQuests, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
-import { readIntake } from "../store/ravens.ts";
+import { countIntake, readIntake } from "../store/ravens.ts";
 import { markLooked, sinceHistory } from "../store/looked.ts";
 import { ledgerCounts, searchLedger } from "../store/surface-ledger.ts";
 import type { Home } from "./home.ts";
@@ -115,7 +115,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
   }
   const close = db.prepare<[QuestId], { at: number; dropped: number }>(`
     SELECT at, COALESCE(json_extract(detail, '$.dropped'), 0) AS dropped
-    FROM history WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`);
+    FROM history WHERE quest_id = ? AND kind IN ('quest-closed', 'outpost-retired') ORDER BY id DESC LIMIT 1`);
   const workerVerdicts = db.prepare<[QuestId], NonNullable<WorkerDetails["verdict"]> & { threadId: string }>(`
     SELECT checker_thread_id AS threadId, result, commit_sha AS "commit", tree_sha AS tree FROM verdicts
     WHERE rowid IN (SELECT MAX(rowid) FROM verdicts WHERE quest_id = ? GROUP BY checker_thread_id)
@@ -158,14 +158,20 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         return { questId, closedAt: ending?.at ?? null, dropped: !!ending?.dropped, steps };
       });
     },
-    async "home.view"({ offset = 0, intakeId }, { experimental_caller }) {
+    async "home.view"({ intakeId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const holder = await home.status();
-      if (!holder) return { standing: null, asks: [], intake: [], next: null };
+      if (!holder) return { standing: null, asks: [], intake: [], intakeCount: 0 };
       const [standing] = await quests.standing(holder.questId);
-      const intake: HomeView["intake"] = readIntake(db, offset, LEDGER_PAGE_SIZE + 1, intakeId);
-      return { standing, asks: asks.list(holder.questId).sort(compareAsks), intake: intake.slice(0, LEDGER_PAGE_SIZE),
-        next: intake.length > LEDGER_PAGE_SIZE ? offset + LEDGER_PAGE_SIZE : null };
+      return { standing, asks: asks.list(holder.questId).sort(compareAsks), intakeCount: countIntake(db),
+        intake: readIntake(db, 0, intakeId ? 1 : settings.read().intakeItemsShown, intakeId) };
+    },
+    "home.intake"({ offset }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      const recent = settings.read().intakeItemsShown;
+      if (offset >= countIntake(db) - recent) return { rows: [], next: null };
+      const { items, nextOffset } = ledgerPage(readIntake(db, recent + offset, LEDGER_PAGE_SIZE + 1), offset, LEDGER_PAGE_SIZE);
+      return { rows: items, next: nextOffset };
     },
     async "quest.details"({ questId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);

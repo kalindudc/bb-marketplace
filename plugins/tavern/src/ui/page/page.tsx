@@ -1,13 +1,12 @@
 import { experimental_useAppPanel, experimental_usePanelTabs, experimental_usePluginId, experimental_useRpcQuery, useBbNavigate, type PluginAppBuilder, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { QuestId } from "../../core/ids.ts";
-import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
 import { HomeSpace } from "./home.tsx";
 import { HomeNotice } from "./home-notice.tsx";
 import { Room } from "./room.tsx";
 import { TavernSettings } from "../settings.tsx";
-import { ViewScope, readViewValue, useViewScroll, useViewValue, writeViewValue } from "../view-state.ts";
+import { ViewScope, readViewValue, useViewScroll, writeViewValue } from "../view-state.ts";
 import { SetupNotice } from "../setup.tsx";
 import { GlobalPauseDetail, PauseControls } from "./pause.tsx";
 import { QuestSpace } from "./quest.tsx";
@@ -38,15 +37,12 @@ function Quest({ questId, ask, ledger, ledgerQuery, action, needs }: {
 
 function Home({ needs, ask, goal, intakeId, start }: { needs?: NeedsView; ask?: string; goal?: boolean; intakeId?: string; start?: boolean }) {
   const progress = experimental_useRpcQuery({ contract: surfacesRpc, method: "room.view", input: {} });
-  const [offset, setOffset] = useViewValue<number>("intake-page", 0, !!intakeId);
-  const query = experimental_useRpcQuery({ contract: surfacesRpc, method: "home.view", input: { offset, ...(intakeId && { intakeId }) } });
+  const query = experimental_useRpcQuery({ contract: surfacesRpc, method: "home.view", input: { ...(intakeId && { intakeId }) } });
   if (!query.data) return <Unavailable problem={query.error} retry={query.refetch} />;
-  const next = query.data.next;
   return <>
     {query.error && <Unavailable problem={query.error} retry={query.refetch} />}
-    <HomeSpace view={query.data} needs={needs} progress={progress.data} ask={ask} goal={goal} intakeId={intakeId} start={start} unavailable={!!query.error}
-      previous={offset > 0 ? () => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE)) : undefined}
-      next={next !== null ? () => setOffset(next) : undefined} />
+    {progress.error && <Unavailable problem={progress.error} retry={progress.refetch} />}
+    <HomeSpace view={query.data} needs={needs} progress={progress.data} ask={ask} goal={goal} intakeId={intakeId} start={start} unavailable={!!query.error} />
   </>;
 }
 

@@ -80,6 +80,14 @@ export function setRavenAside(db: Database, id: string, reason: string) {
     .run(reason, id).changes === 1;
 }
 
+const goalIntake = `FROM history h JOIN quests q USING (quest_id) WHERE h.kind IN ('quest-started', 'outpost-started')
+  AND json_type(h.detail, '$.startedBy') = 'text' AND json_type(h.detail, '$.ravenId') IS NULL`;
+
+export function countIntake(db: Database) {
+  return db.prepare<[], number>(`SELECT (SELECT COUNT(*) FROM ravens WHERE raven_id IS NOT NULL)
+    + (SELECT COUNT(*) ${goalIntake})`).pluck().get()!;
+}
+
 export function readIntake(db: Database, offset: number, size: number, intakeId?: string) {
   return db.prepare<[string | null, string | null, number, number], {
     id: string; at: number; text: string; outcome: "Started" | "Waiting" | "Routed" | "Set aside";
@@ -97,8 +105,7 @@ export function readIntake(db: Database, offset: number, size: number, intakeId?
     FROM ravens r WHERE r.raven_id IS NOT NULL
     UNION ALL
     SELECT 'goal-' || h.id, h.at, q.mandate, 'Started', h.quest_id, NULL, NULL
-    FROM history h JOIN quests q USING (quest_id) WHERE h.kind IN ('quest-started', 'outpost-started')
-      AND json_type(h.detail, '$.startedBy') = 'text' AND json_type(h.detail, '$.ravenId') IS NULL
+    ${goalIntake}
     ) SELECT * FROM intake WHERE (? IS NULL OR id = ?) ORDER BY at DESC, id DESC LIMIT ? OFFSET ?
   `).all(intakeId ?? null, intakeId ?? null, size, offset);
 }

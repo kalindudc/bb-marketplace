@@ -114,12 +114,12 @@ export type SinceRow = z.output<typeof sinceRow>;
 const steps = z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) }));
 const roomRows = z.array(z.object({ questId, steps, closedAt: z.number().nullable(), dropped: z.boolean() }));
 export type RoomRow = z.output<typeof roomRows>[number];
+const intakeRow = z.object({
+  id: z.string(), at: z.number(), text: z.string(), outcome: z.enum(["Started", "Waiting", "Routed", "Set aside"]),
+  questId: questId.nullable(), reason: z.string().nullable(), link: z.string().nullable(),
+});
 const homeView = z.object({
-  standing: standing.nullable(),
-  asks: z.array(askView),
-  intake: z.array(z.object({ id: z.string(), at: z.number(), text: z.string(), outcome: z.enum(["Started", "Waiting", "Routed", "Set aside"]),
-    questId: questId.nullable(), reason: z.string().nullable(), link: z.string().nullable() })),
-  next: pageIndex.nullable(),
+  standing: standing.nullable(), asks: z.array(askView), intake: z.array(intakeRow), intakeCount: pageIndex,
 });
 const detailsView = z.object({
   workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable(),
@@ -146,7 +146,10 @@ export const surfacesRpc = defineRpcContract({
     input: z.strictObject({}), output: roomRows, tags,
   },
   "home.view": {
-    input: z.strictObject({ offset: pageIndex.optional(), intakeId: z.string().optional() }), output: homeView, tags,
+    input: z.strictObject({ intakeId: z.string().optional() }), output: homeView, tags,
+  },
+  "home.intake": {
+    input: z.strictObject({ offset: pageIndex.default(0) }), output: z.object({ rows: z.array(intakeRow), next: pageIndex.nullable() }), tags,
   },
   "quest.details": {
     input: z.strictObject({ questId }), output: detailsView, tags,

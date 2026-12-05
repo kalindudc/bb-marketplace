@@ -80,6 +80,27 @@ it("shows no home, then an archived home and waiting, routed, started and set-as
       { id: routed.id, outcome: "Routed" }, { id: waiting.id, outcome: "Waiting" }] });
 });
 
+it("caps recent intake by the saved setting, pages earlier items without overlap and keeps direct links", async () => {
+  const { db, call, addQuest } = fixture();
+  addQuest("home", "home");
+  const facts = { origin: "CLI" as const, author: null, typed: true, at: 1, link: null, thread: null, links: [] };
+  const total = LEDGER_PAGE_SIZE + 7;
+  const ravens = Array.from({ length: total }, (_, i) => insertRaven(db, "fixture", undefined, `Goal ${i}`, facts, i + 1)).reverse();
+  expect(await call("settings.list", {})).toEqual(expect.arrayContaining([
+    expect.objectContaining({ key: "intakeItemsShown", section: "ravens", label: "Intake items shown", value: 5 }),
+  ]));
+  expect(await call("home.view", {})).toMatchObject({ intakeCount: total, intake: ravens.slice(0, 5).map(({ id }) => ({ id })) });
+  await expect(call("settings.write", { key: "intakeItemsShown", value: 0, before: 5 })).rejects.toThrow();
+  await call("settings.write", { key: "intakeItemsShown", value: 2, before: 5 });
+  expect(await call("home.view", {})).toMatchObject({ intakeCount: total, intake: ravens.slice(0, 2).map(({ id }) => ({ id })) });
+  expect(await call("home.intake", {})).toMatchObject({ rows: ravens.slice(2, 2 + LEDGER_PAGE_SIZE).map(({ id }) => ({ id })), next: LEDGER_PAGE_SIZE });
+  expect(await call("home.intake", { offset: LEDGER_PAGE_SIZE })).toMatchObject({
+    rows: ravens.slice(2 + LEDGER_PAGE_SIZE).map(({ id }) => ({ id })), next: null,
+  });
+  const { id } = ravens.at(-1)!;
+  expect(await call("home.view", { intakeId: id })).toMatchObject({ intake: [{ id }] });
+});
+
 it("reads real workers, former Keeper and ledger count, and treats Drop as a recorded close", async () => {
   const { db, call, questId, insert } = fixture();
   const { slot } = replaceKeeper(db, questId, 1, "thr_new", "New holder", 2);
@@ -193,7 +214,7 @@ it("reports merges, deploy failures, unblocked tracks and spend holds as distinc
 it("refuses non-client access to the new page reads and writes", async () => {
   const { call, questId } = fixture();
   for (const [method, input] of [
-    ["home.view", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
+    ["home.view", {}], ["home.intake", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
     ["ledger.search", { questId }], ["work.list", { questId, offset: 0 }], ["wakes.list", { threadId: "thr_worker" }], ["quest.retire", { questId }], ["thread.workerBrief", { threadId: "thr_worker" }],
     ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
     ["quest.history", { questId }], ["quest.decisions", { questId }],

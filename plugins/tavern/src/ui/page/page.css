@@ -208,6 +208,10 @@
 :is(.tv-surface, .tv-thread-ledger) .tv-records { list-style: none; display: grid; gap: 0; }
 .tv-records > li { display: grid; gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
 .tv-record-day { font-weight: 700; }
+.tv-intake .tv-goal { min-inline-size: 0; }
+.tv-intake .tv-goal-text { overflow-wrap: anywhere; }
+.tv-intake-text .tv-goal-text { color: var(--foreground); }
+.tavern .tv-intake .tv-goal-more { min-block-size: var(--tavern-control-standard); }
 .tv-quest-record { display: grid; gap: 6px; min-inline-size: 0; }
 .tv-record-text, .tv-quest-record [data-content] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tv-record-new { color: var(--attention); font-weight: 600; }

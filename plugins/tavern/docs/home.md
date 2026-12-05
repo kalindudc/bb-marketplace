@@ -4,6 +4,10 @@ Run `bb tavern home start --project <project-id>` once from your terminal. This 
 
 The home Keeper checks quest standings and outpost charters. Its live standing shows how many open quests are paused or unpaused, and lists recent quests that you started since its last turn. These starts never wake home on their own. A notice can ride along on an existing wake if it fits. It can send work to an existing Keeper or start a new quest without asking you. An [outpost](outposts.md) covers ongoing work and has no finish line. For a new outpost, the home Keeper shows you a proposal. Choose **Open it** to start the outpost with that charter. Declining or answering in your own words does not open it.
 
+On the **Home Keeper** page, **Led by** counts open work, including paused quests and quests with archived Keepers. Open **Done** to see completed or dropped quests and retired outposts, newest first. The fold shows how many ended today. Long standings and ask lists have page controls.
+
+**Intake** shows the five newest goals and ravens by default, grouped by day. Open **Earlier** to browse the rest. Longer messages and Home Keeper notes preview two lines each; choose **more** to read the full text in place. The page remembers which sections you opened. Change **Intake items shown** in [Settings → Ravens](settings.md) to set how many items stay above the fold.
+
 The home Keeper can read a quest's [member notes](notes.md) through the ledger's `notes` section with `questId`. Its own member notes stay in `home/<quest-id>/` when you replace it. The same quest's working plan notes remain under `plan`.
 
 The home ledger lists waiting [ravens](ravens.md) and any charter matches as hints. A raven is an unverified lead. The home Keeper can route it to an existing quest or start a new quest from its ID. Starting from its ID keeps plain asks in the raven’s chat thread when a reply adapter is configured.

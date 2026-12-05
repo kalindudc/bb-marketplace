@@ -1,15 +1,19 @@
-import { experimental_useSidebarThreads, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useRpcMutation } from "../rpc-input.ts";
 import { useId, useState } from "react";
 import { homeRpc } from "../../server/rpc.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
-import type { HomeView, NeedsView, RoomRow } from "../../core/surfaces-rpc.ts";
+import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
+import { historyDayBreak } from "../../core/since.ts";
+import { surfacesRpc, type HomeView, type NeedsView, type RoomRow, type SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { decisionTime } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
+import { useViewValue } from "../view-state.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
 import { AskRows } from "./needs.tsx";
 import { PauseControls } from "./pause.tsx";
+import { ReadMore } from "./read-more.tsx";
 import { Trail } from "./trail.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
@@ -58,29 +62,144 @@ export function ReplaceHomeKeeper({ standing, unavailable }: { standing: NonNull
 
 export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => row.quest.kind !== "home") ?? [];
 
-export function HomeStandings({ quests, progress, unavailable }: {
-  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean;
+function StandingTable({ rows, progress, unavailable, showPlan }: {
+  rows: SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; showPlan: boolean;
 }) {
-  const now = useMinute();
   const navigate = useBbNavigate();
-  const led = quests.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
-  const steps = new Map(progress?.map(row => [row.questId, row.steps]));
-  return led.length ? <table className="tv-home-table">
-    <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{progress && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
-    <tbody>{led.map(({ quest, keeper, liveness, state, paused, openAsks }) => <tr key={quest.questId}>
-      <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
+  return <table className="tv-home-table">
+    <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
+    <tbody>{rows.map(({ quest, keeper, liveness, state, paused, openAsks }) => <tr key={quest.questId}>
+      <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />
+        {progress.get(quest.questId)?.dropped && " · Dropped"}{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
       <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
-      {progress && <td className="tv-home-plan"><Trail steps={steps.get(quest.questId) ?? []} hasAsk={openAsks > 0} compact /></td>}
+      {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact /></td>}
       <td><button type="button" className="btn tv-home-keeper" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
         aria-label={`Open ${keeper.name}’s thread for ${quest.name}`}>{keeper.name} · {liveness}</button></td>
     </tr>)}</tbody>
-  </table> : <p className="m">No led work yet.</p>;
+  </table>;
 }
 
-export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, intakeId, start, previous, next }: {
+function homePage(offset: number, count: number, change: (offset: number) => void) {
+  const end = offset + LEDGER_PAGE_SIZE;
+  return { offset, end, change, next: end < count ? end : null };
+}
+
+function useHomePage(key: string, count: number) {
+  const [savedOffset, change] = useViewValue<number>(key, 0);
+  const offset = Math.min(savedOffset, Math.floor(Math.max(0, count - 1) / LEDGER_PAGE_SIZE) * LEDGER_PAGE_SIZE);
+  return homePage(offset, count, change);
+}
+
+function HomePageControls({ label, offset, next, change }: {
+  label: string; offset: number; next: number | null; change(offset: number): void;
+}) {
+  if (offset === 0 && next === null) return null;
+  return <nav className="tv-inline-actions" aria-label={label}>
+    <button type="button" className="btn" disabled={offset === 0}
+      onClick={() => change(offset - LEDGER_PAGE_SIZE)}>Previous page</button>
+    <button type="button" className="btn" disabled={next === null}
+      onClick={() => { if (next !== null) change(next); }}>Next page</button>
+  </nav>;
+}
+
+export function HomeStandings({ quests, progress, unavailable, keeperName, showPlan = !!progress }: {
+  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean; keeperName?: string; showPlan?: boolean;
+}) {
+  const now = useMinute();
+  const led = quests.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
+  const live = led.filter(row => !row.closed);
+  const byQuest = new Map(progress?.map(row => [row.questId, row]));
+  const closedAt = (row: SurfaceStanding) => byQuest.get(row.quest.questId)?.closedAt ?? null;
+  const done = led.filter(row => row.closed).sort((a, b) => (closedAt(b) ?? 0) - (closedAt(a) ?? 0));
+  const today = new Date(now).toDateString();
+  const doneToday = done.filter(row => {
+    const at = closedAt(row);
+    return at !== null && new Date(at).toDateString() === today;
+  }).length;
+  const [open, setOpen] = useViewValue<boolean>("home-done", false);
+  const livePage = useHomePage("home-live-page", live.length);
+  const donePage = useHomePage("home-done-page", done.length);
+  const table = { progress: byQuest, unavailable, showPlan };
+  return <>
+    {keeperName && <h2>Led by {keeperName} <span className="m">{live.length}</span></h2>}
+    {live.length ? <StandingTable {...table} rows={live.slice(livePage.offset, livePage.end)} />
+      : <p className="m">{done.length ? "No open work." : "No led work yet."}</p>}
+    <HomePageControls label="Open work" {...livePage} />
+    {done.length > 0 && <details className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Done <strong>{done.length}</strong><span className="m">· {doneToday} today</span></summary>
+      {open && <div className="tv-fold-body">
+        <StandingTable {...table} rows={done.slice(donePage.offset, donePage.end)} />
+        <HomePageControls label="Done quests" {...donePage} />
+      </div>}
+    </details>}
+  </>;
+}
+
+function HomeAsks({ view, standing, unavailable, ask }: {
+  view: HomeView; standing: NonNullable<HomeView["standing"]>; unavailable: boolean; ask?: string;
+}) {
+  const focusIndex = ask ? view.asks.findIndex(item => item.id === ask) : -1;
+  const [offset, change] = useViewValue<number>("home-asks-page",
+    focusIndex < 0 ? 0 : Math.floor(focusIndex / LEDGER_PAGE_SIZE) * LEDGER_PAGE_SIZE, focusIndex >= 0);
+  // Keep the page mounted when its final ask is answered, so the receipt stays in view.
+  const page = homePage(offset, view.asks.length, change);
+  return <section className="tv-surface-section" aria-label="Asks for the home Keeper">
+    <h2>Needs you from {standing.keeper.name} <span className="m">{view.asks.length}</span></h2>
+    {offset >= view.asks.length && <p className="m">{view.asks.length ? "No open asks on this page." : "No open asks."}</p>}
+    <AskRows key={page.offset} items={view.asks.slice(page.offset, page.end).map(item => ({ kind: "ask", item }))} unavailable={unavailable}
+      expanded={ask} focusAsk={ask} standings={[standing]} />
+    <HomePageControls label="Home Keeper asks" {...page} />
+  </section>;
+}
+
+export function IntakeRows({ rows, intakeId, previous }: {
+  rows: HomeView["intake"]; intakeId?: string; previous?: number;
+}) {
+  return <ul className="tv-records">{rows.map(({ id, at, text, outcome, questId, reason, link }, index) => {
+    const day = historyDayBreak(index > 0 ? rows[index - 1].at : previous, at);
+    return <li key={id} className={id === intakeId ? "tv-highlight" : undefined}>
+      {day && <span className="tv-record-day">{day}</span>}
+      <span className="tv-record-meta"><strong>{outcome}</strong><time dateTime={new Date(at).toISOString()}>{decisionTime(at)}</time></span>
+      <div className="tv-intake-text"><ReadMore viewKey={`intake-text:${id}`} label="the intake message" text={text} /></div>
+      {reason && <ReadMore viewKey={`intake-note:${id}`} label="the Home Keeper’s note" text={reason} />}
+      <span className="tv-record-actions">
+        {questId && <PageLink path={questPath(questId)}>Open quest</PageLink>}
+        {link && /^https?:\/\//i.test(link) && <a href={link} target="_blank" rel="noopener noreferrer">Open source</a>}
+      </span>
+    </li>;
+  })}</ul>;
+}
+
+function EarlierIntake({ count, previous }: { count: number; previous?: number }) {
+  const page = useHomePage("intake-earlier-page", count);
+  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "home.intake", input: { offset: page.offset } });
+  return <div className="tv-fold-body">
+    {error ? <p role="alert">{error.message} <button type="button" className="btn" onClick={refetch}>Retry</button></p>
+      : !data ? <p role="status">Loading earlier intake…</p> : <>
+        <IntakeRows rows={data.rows} previous={page.offset === 0 ? previous : undefined} />
+        <HomePageControls label="Earlier intake" {...page} next={data.next} />
+      </>}
+  </div>;
+}
+
+export function HomeIntake({ view, intakeId }: { view: HomeView; intakeId?: string }) {
+  const [open, setOpen] = useViewValue<boolean>("intake-earlier", false);
+  const earlier = view.intakeCount - view.intake.length;
+  return <section className="tv-surface-section tv-top tv-intake" aria-label="Intake">
+    <h2 id="tv-home-intake" tabIndex={-1} ref={intakeId ? node => node?.focus() : undefined}>Intake</h2>
+    {!view.intake.length && <p className="m">{intakeId ? "This intake item is no longer available." : "No goals or ravens yet."}</p>}
+    {!!view.intake.length && <IntakeRows rows={view.intake} intakeId={intakeId} />}
+    {intakeId ? <PageLink path="home">Show all intake</PageLink>
+      : earlier > 0 && <details className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+        <summary>{earlier} earlier</summary>
+        {open && <EarlierIntake count={earlier} previous={view.intake.at(-1)?.at} />}
+      </details>}
+  </section>;
+}
+
+export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intakeId, start }: {
   view: HomeView; needs?: NeedsView; progress?: readonly RoomRow[]; unavailable: boolean; ask?: string; goal?: boolean; intakeId?: string; start?: boolean;
-  previous?: () => void; next?: () => void;
 }) {
   const now = useMinute();
   const { standing } = view;
@@ -102,34 +221,11 @@ export function HomeSpace({ view, needs, progress = [], unavailable, ask, goal, 
     <div className="tv-room-grid">
       <div className="tv-page-stack">
         <section className="tv-surface-section" aria-label="Work led by the home Keeper">
-          <h2>Led by {keeper.name} <span className="m">{quests.length}</span></h2>
-          <HomeStandings quests={quests} progress={progress} unavailable={unavailable} />
+          <HomeStandings quests={quests} progress={progress} keeperName={keeper.name} unavailable={unavailable} />
         </section>
-        <section className="tv-surface-section" aria-label="Asks for the home Keeper">
-          <h2>Needs you from {keeper.name} <span className="m">{view.asks.length}</span></h2>
-          {!view.asks.length && <p className="m">No open asks.</p>}
-          <AskRows items={view.asks.map(item => ({ kind: "ask", item }))} unavailable={unavailable}
-            expanded={ask} focusAsk={ask} standings={[standing]} />
-        </section>
+        <HomeAsks view={view} standing={standing} unavailable={unavailable} ask={ask} />
       </div>
-      <section className="tv-surface-section tv-top" aria-label="Intake">
-        <h2 id="tv-home-intake" tabIndex={-1} ref={intakeId ? node => node?.focus() : undefined}>Intake</h2>
-        {!view.intake.length && <p className="m">No goals or ravens yet.</p>}
-        <ul className="tv-records">{view.intake.map(({ id, at, text, outcome, questId, reason, link }) =>
-          <li key={id} className={id === intakeId ? "tv-highlight" : undefined}>
-            <span className="tv-record-meta"><strong>{outcome}</strong><time dateTime={new Date(at).toISOString()}>{decisionTime(at)}</time></span>
-            <span data-content>{text}</span>
-            {reason && <span className="m">{reason}</span>}
-            <span className="tv-record-actions">
-              {questId && <PageLink path={questPath(questId)}>Open quest</PageLink>}
-              {link && /^https?:\/\//i.test(link) && <a href={link} target="_blank" rel="noopener noreferrer">Open source</a>}
-            </span>
-          </li>)}</ul>
-        <div className="tv-inline-actions">
-          {previous && <button type="button" className="btn" onClick={previous}>Newer intake</button>}
-          {next && <button type="button" className="btn" onClick={next}>Earlier intake</button>}
-        </div>
-      </section>
+      <HomeIntake view={view} intakeId={intakeId} />
     </div>
   </>;
 }

@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
+import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
+import type { AskView } from "../../src/core/ask.ts";
+import { AskRows } from "../../src/ui/page/needs.tsx";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 import { Room, QuestRows } from "../../src/ui/page/room.tsx";
-import { HomeSpace, HomeStandings, ReplaceHomeKeeper } from "../../src/ui/page/home.tsx";
+import { HomeIntake, HomeSpace, HomeStandings, IntakeRows, ReplaceHomeKeeper } from "../../src/ui/page/home.tsx";
+import { ReadMore } from "../../src/ui/page/read-more.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { QuestSpace } from "../../src/ui/page/quest.tsx";
@@ -17,12 +21,12 @@ import { homeNoticeKey } from "../../src/ui/page/home-notice.tsx";
 import { NeedsPage } from "../../src/ui/page/needs.tsx";
 import { historyDayBreak } from "../../src/core/since.ts";
 
-const { toThread, query, closeTab, getTabs } = vi.hoisted(() => ({
-  toThread: vi.fn(), query: vi.fn((): unknown => undefined), closeTab: vi.fn(),
+const { toThread, query, closeTab, getTabs, fixture } = vi.hoisted(() => ({
+  toThread: vi.fn(), query: vi.fn((): unknown => undefined), closeTab: vi.fn(), fixture: { viewScope: "" },
   getTabs: vi.fn((): unknown => ({ tabs: [] })),
 }));
 vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(), useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, vi.fn()], useContext: () => "",
+  ...await original<typeof import("react")>(), useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, vi.fn()], useContext: () => fixture.viewScope,
   useRef: (current: unknown) => ({ current }), useId: () => "fixture", useEffect: () => {},
   useLayoutEffect: (effect: () => void) => effect(),
 }));
@@ -81,7 +85,7 @@ it("gives the common room's quest row one current Keeper control", () => {
 });
 
 it("shows the start card rather than a goal composer when there is no home", () => {
-  const tree = HomeSpace({ view: { standing: null, asks: [], intake: [], next: null }, unavailable: false });
+  const tree = HomeSpace({ view: { standing: null, asks: [], intake: [], intakeCount: 0 }, unavailable: false });
   expect(nodes(tree).some(node => typeof node.type === "function" && node.type.name === "StartHome")).toBe(true);
   expect(nodes(tree).some(node => typeof node.type === "function" && node.type.name === "KeeperBar")).toBe(false);
 });
@@ -129,7 +133,7 @@ it("keeps home replacement available in the Common room", () => {
 
 it("puts Pause quest before Replace Home Keeper on the Message row and keeps the Standing column on one line", () => {
   const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
-  const page = HomeSpace({ view: { standing: home, asks: [], intake: [], next: null }, unavailable: false });
+  const page = HomeSpace({ view: { standing: home, asks: [], intake: [], intakeCount: 0 }, unavailable: false });
   const barProps = nodes(page).find(node => node.type === KeeperBar)!.props as Parameters<typeof KeeperBar>[0];
   const row = nodes(KeeperBar(barProps)).find(node => (node.props as { className?: string }).className?.includes("tv-home-message-actions"));
   expect(nodes(row).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
@@ -137,11 +141,102 @@ it("puts Pause quest before Replace Home Keeper on the Message row and keeps the
   expect(actions.map(node => node.type)).toEqual([PauseControls, ReplaceHomeKeeper]);
   expect(actions[0]?.props).toMatchObject({ questId: home.quest.questId });
   expect(nodes(page).some(node => node.type === ReplaceHomeKeeper)).toBe(false);
-  const table = HomeStandings({ quests: [standing], unavailable: false });
+  const rowTable = nodes(HomeStandings({ quests: [standing], unavailable: false }))
+    .find(node => typeof node.type === "function" && node.type.name === "StandingTable")!;
+  const table = (rowTable.type as (props: object) => ReactNode)(rowTable.props);
   expect(nodes(table).find(node => node.type === "button")?.props).toMatchObject({ className: "btn tv-home-keeper" });
   expect(nodes(table).find(node => node.type === "td")?.props).toMatchObject({ className: "tv-home-standing" });
   const pageCss = readFileSync(new URL("../../src/ui/page/page.css", import.meta.url), "utf8");
   expect(pageCss).toMatch(/\.tv-home-table \.tv-home-standing\s*\{[^}]*white-space:\s*nowrap/);
+});
+
+it("keeps archived Keepers live and remembers the paged Done fold, newest first", () => {
+  const archived = { ...standing, liveness: "Archived" as const };
+  const done = Array.from({ length: LEDGER_PAGE_SIZE + 1 }, (_, i): SurfaceStanding => ({
+    ...standing, closed: true, quest: { ...standing.quest, questId: `qst_done${i}`, name: `Done quest ${i}`, state: "closed" },
+  }));
+  const progress = done.map(({ quest }, i) => ({ questId: quest.questId, closedAt: i === done.length - 1 ? 9 : -86_400_000 + i,
+    dropped: i === done.length - 1, steps: [] }));
+  const props = { quests: [archived, ...done], progress, unavailable: false, keeperName: "Aster" };
+  const keys = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => keys.get(key), setItem: (key: string, value: string) => keys.set(key, value) });
+  fixture.viewScope = "tavern:view:home";
+  try {
+    const folded = nodes(HomeStandings(props));
+    expect(nodes(folded.find(node => node.type === "h2")).some(node => node.props.children === 1)).toBe(true);
+    const fold = folded.find(node => node.type === "details")!;
+    expect(fold.props).toHaveProperty("open", false);
+    const summary = nodes(fold).find(node => node.type === "summary")!;
+    expect(nodes(summary).find(node => node.type === "strong")?.props.children).toBe(done.length);
+    expect(nodes(summary).find(node => node.type === "span")?.props.children).toEqual(["· ", 1, " today"]);
+    const toggle = (fold.props as { onToggle(event: { currentTarget: { open: boolean } }): void }).onToggle;
+    toggle({ currentTarget: { open: true } });
+    const expanded = nodes(HomeStandings(props));
+    expect(expanded.find(node => node.type === "details")?.props).toHaveProperty("open", true);
+    const doneTable = expanded.filter(node => typeof node.type === "function" && node.type.name === "StandingTable").at(-1)!;
+    const names = (node: Element) => (node.props as { rows: SurfaceStanding[] }).rows.map(row => row.quest.name);
+    expect(names(doneTable)).toEqual(done.map(row => row.quest.name).reverse().slice(0, LEDGER_PAGE_SIZE));
+    const controls = expanded.find(node => typeof node.type === "function" && node.type.name === "HomePageControls"
+      && (node.props as { label: string }).label === "Done quests")!;
+    expect(controls.props).toHaveProperty("next", LEDGER_PAGE_SIZE);
+    (controls.props as { change(offset: number): void }).change(LEDGER_PAGE_SIZE);
+    const earlier = nodes(HomeStandings(props)).filter(node => typeof node.type === "function" && node.type.name === "StandingTable").at(-1)!;
+    expect(names(earlier)).toEqual(["Done quest 0"]);
+  } finally {
+    fixture.viewScope = "";
+    vi.unstubAllGlobals();
+  }
+});
+
+it("bounds open Home asks and opens a direct link to an ask on a later page", () => {
+  const asks = Array.from({ length: LEDGER_PAGE_SIZE + 1 }, (_, index) => ({ id: `ask-${index}` }) as AskView);
+  const view = { standing, asks, intake: [], intakeCount: 0 };
+  const askRows = (ask?: string) => {
+    const section = nodes(HomeSpace({ view, unavailable: false, ask }))
+      .find(node => typeof node.type === "function" && node.type.name === "HomeAsks")!;
+    return nodes((section.type as (props: object) => ReactNode)(section.props)).find(node => node.type === AskRows);
+  };
+  expect(askRows()?.props).toMatchObject({ items: asks.slice(0, LEDGER_PAGE_SIZE).map(item => ({ kind: "ask", item })) });
+  const latest = asks.at(-1)!;
+  expect(askRows(latest.id)?.props).toMatchObject({ items: [{ kind: "ask", item: latest }], focusAsk: latest.id });
+});
+
+it("restores Earlier intake and clips both the message and Home note without losing the text", () => {
+  const at = new Date(2026, 0, 10, 12).getTime();
+  const row = { id: "fixture", at, text: "The whole raven message", reason: "The whole Home Keeper note",
+    outcome: "Set aside" as const, questId: null, link: null };
+  const keys = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => keys.get(key), setItem: (key: string, value: string) => keys.set(key, value) });
+  fixture.viewScope = "tavern:view:home";
+  try {
+    const view = { standing, asks: [], intake: [row], intakeCount: 8 };
+    const fold = () => nodes(HomeIntake({ view })).find(node => node.type === "details")!;
+    expect(nodes(fold()).find(node => node.type === "summary")?.props.children).toEqual([7, " earlier"]);
+    expect(fold().props).toHaveProperty("open", false);
+    expect(nodes(fold()).some(node => typeof node.type === "function" && node.type.name === "EarlierIntake")).toBe(false);
+    (fold().props as { onToggle(event: { currentTarget: { open: boolean } }): void })
+      .onToggle({ currentTarget: { open: true } });
+    expect(fold().props).toHaveProperty("open", true);
+    expect(nodes(fold()).some(node => typeof node.type === "function" && node.type.name === "EarlierIntake")).toBe(true);
+    const list = nodes(IntakeRows({ rows: [row, { ...row, id: "other", at: at - 86_400_000 }], previous: at }));
+    expect(list.filter(node => (node.props as { className?: string }).className === "tv-record-day")).toHaveLength(1);
+    const texts = list.filter(node => node.type === ReadMore).slice(0, 2);
+    for (const [index, expected] of [row.text, row.reason].entries()) {
+      const props = texts[index].props as Parameters<typeof ReadMore>[0];
+      expect(nodes(ReadMore(props)).find(node => node.type === "p")?.props).toMatchObject({
+        className: expect.stringContaining("tv-goal-clamped"), children: expected,
+      });
+      keys.set(`${fixture.viewScope}:${props.viewKey}`, "true");
+      expect(nodes(ReadMore(props)).find(node => node.type === "button")?.props).toMatchObject({
+        children: "less", "aria-expanded": true,
+      });
+    }
+    expect(readFileSync(new URL("../../src/ui/page/page.css", import.meta.url), "utf8"))
+      .toMatch(/\.tv-goal-clamped\s*\{[^}]*-webkit-line-clamp: 2/);
+  } finally {
+    fixture.viewScope = "";
+    vi.unstubAllGlobals();
+  }
 });
 
 it("retains a blocked trail marker and uses it for a held step", () => {
