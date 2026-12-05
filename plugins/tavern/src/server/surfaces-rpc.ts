@@ -24,7 +24,7 @@ import { pendingSettings } from "./settings/rpc.ts";
 import { createQuestRecord } from "./quest-record.ts";
 import type { SettingsStore } from "./settings/store.ts";
 import { listWakes } from "../store/wakes.ts";
-import { outpostView, sourceLink, surfaceWorkPage, workCounts, workerPlacement } from "./surface-data.ts";
+import { outpostView, sourceLink, surfaceWorkPage, questWorkSummary, workerPlacement } from "./surface-data.ts";
 import { approvedProbe } from "./probes.ts";
 
 function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRow {
@@ -257,7 +257,6 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       clientOnly(experimental_caller.kind);
       const quest = requireQuest(questId);
       const [standing] = await quests.standing(questId);
-      const counts = workCounts(db, questId);
       const outcome = record.outcome(questId, quest.state === "closed", standing.keeper.name);
       const format = record.formatter();
       const plan = readPlan(db, questId);
@@ -265,8 +264,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       return {
         standing, spend: await spend.view(questId), ...(outcome && { outcome }),
         plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })) }, progress,
-        ledgerCount: ledgerCounts(db, questId).all, workCounts: counts,
-        prsNeedKeeper: counts.reduce((sum, row) => sum + row.prsNeedKeeper, 0),
+        ledgerCount: ledgerCounts(db, questId).all, ...questWorkSummary(db, questId),
         ...(quest.kind === "outpost" && { outpost: outpostView(db, questId, path => approvedProbe(db, settings.read(), path)) }),
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, owner, evidence }) =>
           ({ id, text, parent, status, owner, evidence: [...evidence] })),

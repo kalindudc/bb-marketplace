@@ -4,6 +4,7 @@ import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type QuestView } from "../../core/surfaces-rpc.ts";
 import { workStates, type WorkState } from "../../core/work.ts";
+import { plainWords } from "../../core/plain-words.ts";
 
 import { useViewValue } from "../view-state.ts";
 
@@ -27,7 +28,7 @@ export function WorkFold({ counts, initiallyOpen = false, ...props }: WorkProps 
   </details>;
 }
 
-function WorkItems({ questId, keeperThreadId }: WorkProps) {
+export function WorkItems({ questId, keeperThreadId, plain = false }: WorkProps & { plain?: boolean }) {
   const navigate = useBbNavigate();
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
@@ -43,12 +44,12 @@ function WorkItems({ questId, keeperThreadId }: WorkProps) {
     group.set(item.track, track);
   }
   const tracks = (group: typeof needs) => [...group].map(([track, items]) => <div key={track}>
-    <p className="tv-track-name"><strong data-content>{track}</strong></p>
+    <p className="tv-track-name"><strong data-content>{plain ? plainWords(track) || "Work" : track}</strong></p>
     <ul className="tv-records">{items.map(({ id, title, state, kind, owner, url, deploys }) => {
       const [glyph, label, tone] = states[state];
       return <li key={id}>
-        <span className={`tv-state-${tone}`}><span aria-hidden="true">{glyph} </span>{label} · {id}</span>
-        <strong data-content>{title}</strong>
+        <span className={`tv-state-${tone}`}><span aria-hidden="true">{glyph} </span>{label}{!plain && ` · ${id}`}</span>
+        <strong data-content>{plain ? plainWords(title) || "Work item" : title}</strong>
         <div className="tv-record-actions">
           {url && <a href={url} target="_blank" rel="noreferrer">{kind === "pr" ? "Open PR" : "Open source"}</a>}
           <button className="btn ghost" type="button" onClick={() => navigate.toThread(owner ?? keeperThreadId)}>

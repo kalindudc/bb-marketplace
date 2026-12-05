@@ -33,7 +33,7 @@ export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadC
       {askCount > 0 && <><span aria-hidden="true">{askCount}</span><span className="sr">{askCount} {askCount === 1 ? "ask" : "asks"}</span></>}
     </span>}
     <HeldTag state={state} paused={paused} />
-    {steps.length > 0 && <><span className="tv-quest-mini-trail"><Trail steps={steps} hasAsk={askCount > 0} compact /></span>
+    {steps.length > 0 && <><span className="tv-quest-mini-trail"><Trail steps={steps} hasAsk={askCount > 0} compact live={false} /></span>
       <span title={`${completed} of ${steps.length} steps complete`}>{completed}/{steps.length}</span></>}
   </>;
 }
@@ -64,14 +64,24 @@ export function QuestSegmentDetails({ threadId, isExpanded }: ExperimentalThread
   </div>;
 }
 
-export function OpenAsks({ context }: { context: ThreadContext }) {
+export function useOpenAsks(context: ThreadContext) {
   const decisions = useThreadDecisions(context.keeper.threadId);
-  const open = openDecisions(decisions.data);
+  return { decisions, open: openDecisions(decisions.data) };
+}
+
+export function OpenAsks({ context }: { context: ThreadContext }) {
+  const asks = useOpenAsks(context);
+  return <OpenAsksContent context={context} asks={asks} />;
+}
+
+export function OpenAsksContent({ context, asks: { decisions, open }, id }: {
+  context: ThreadContext; asks: ReturnType<typeof useOpenAsks>; id?: string;
+}) {
   const { current, shown } = useRetainedAsks(open);
   const step = heldStepNumber(context.steps);
   const currentKeeper = !context.former && (context.job === "keeper" || context.job === "home-keeper");
-  return <section className="tavern tv-thread-open" aria-label="Open asks">
-    <h2>Open asks{open.length > 0 && ` · ${open.length}`}</h2>
+  return <section id={id} className="tavern tv-thread-open" aria-label="Open asks">
+    <h2 id={id && `${id}-heading`} tabIndex={id ? -1 : undefined}>Open asks{open.length > 0 && ` · ${open.length}`}</h2>
     {decisions.error && <p role="alert">Could not refresh open asks. <button type="button" className="btn" onClick={() => void decisions.refetch()}>Retry</button></p>}
     {decisions.isLoading && <p role="status">Finding open asks…</p>}
     <div className="tv-ask-list">

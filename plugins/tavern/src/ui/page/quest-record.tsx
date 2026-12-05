@@ -16,7 +16,11 @@ function Time({ at }: { at: number }) {
   return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{decisionTime(at)}</time>;
 }
 
-function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress">) {
+export function DoneWhen({ plan, progress, outcome }: Pick<QuestView, "plan" | "progress" | "outcome">) {
+  if (outcome && outcome.kind !== "latest") return outcome.criteria.length
+    ? <ul data-content>{outcome.criteria.map(({ id, text, met }) =>
+        <li key={id}>{text} <span className="m">· {met ? "Met" : "Not met"}</span></li>)}</ul>
+    : <span className="m">No done-when criteria.</span>;
   if (!plan.doneWhen.length) return <span className="m">No completion criteria yet.</span>;
   const evidence = new Map(progress?.doneWhen.map(({ id, backing }) => [id, backing]));
   return <ul data-content>{plan.doneWhen.map(({ id, text }) => {
@@ -32,7 +36,9 @@ function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress">) {
 type OutcomeProps = Pick<QuestView, "outcome" | "plan" | "progress"> & {
   standing: { quest: Pick<QuestView["standing"]["quest"], "kind" | "questId"> };
 };
-export function QuestOutcome({ view, live = false, surface = "page" }: { view: OutcomeProps; live?: boolean; surface?: string }) {
+export function QuestOutcome({ view, showCriteria = true, live = false, surface = "page" }: {
+  view: OutcomeProps; showCriteria?: boolean; live?: boolean; surface?: string;
+}) {
   const { outcome, standing: { quest } } = view;
   const root = useRef<HTMLElement>(null);
   const state = outcome?.kind ?? "open";
@@ -46,18 +52,14 @@ export function QuestOutcome({ view, live = false, surface = "page" }: { view: O
     </header>
     <p data-content>{outcome.summary ?? "No close summary was recorded."}</p>
     {outcome.notDone && <p data-content><strong>Not done:</strong> {outcome.notDone}</p>}
-    <div className="tv-done-when"><strong>Done when</strong>
-      {outcome.criteria.length ? <ul data-content>{outcome.criteria.map(({ id, text, met }) =>
-        <li key={id}>{text} <span className="m">· {met ? "Met" : "Not met"}</span></li>)}</ul>
-        : <span className="m">No done-when criteria.</span>}
-    </div>
+    {showCriteria && <div className="tv-done-when"><strong>Done when</strong><DoneWhen {...view} /></div>}
     {outcome.note && <Fold title="Read close note"><NoteBody note={{ questId: quest.questId, owner: KEEPER_NOTE_OWNER, key: "close" }} plain /></Fold>}
   </section>;
-  if (quest.kind !== "quest" && !outcome) return null;
+  if (!outcome && (quest.kind !== "quest" || !showCriteria)) return null;
   return <section className="tv-surface-section tv-quest-record" aria-label={outcome ? "Latest Keeper summary" : "Done when"}>
     {outcome && <><header className="tv-record-meta"><h2>Latest from {outcome.keeper}</h2><Time at={outcome.at} /></header>
       <p data-content>{outcome.summary}</p></>}
-    {quest.kind === "quest" && <div className="tv-done-when"><strong>Done when</strong><DoneWhen {...view} /></div>}
+    {showCriteria && quest.kind === "quest" && <div className="tv-done-when"><strong>Done when</strong><DoneWhen {...view} /></div>}
   </section>;
 }
 

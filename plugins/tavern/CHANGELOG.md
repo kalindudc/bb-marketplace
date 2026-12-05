@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- The Quest tab shows spend, completion checks, steps, work and open asks at a glance. Select a chip to open its section. Empty sections share one line, and each quest remembers the folds you leave open. Live step and close cues stay in the full tab, not the miniature trail.
 - Subtle motion marks live arrivals, new composer cards, active steps, Warden checks and quest closes. Controls respond without waiting, and motion yields while you type or read an open decision. System reduced motion keeps it still.
 - The home Keeper can propose an outpost by name. The proposal and charter changes show instructions, watches and probe approvals in plain words, including on pending proposals already stored. Replacement Keepers start with names and a pointer to the ledger, not quest or thread IDs.
 - The Common room shows setup progress, pending decisions and the read-back results. Discovery checks tools and providers without agent shell probes. Review all setup changes on one settings card, and see the exact call when you approve or decline a hold.

@@ -1,19 +1,26 @@
-import { experimental_usePluginId, experimental_useRpcQuery, useBbContext, useBbNavigate,
-  type ExperimentalTabRegistration, type ExperimentalThreadTabProps, type PluginAppBuilder } from "@get-bb/plugin-sdk/app";
+import { experimental_usePanelTabs, experimental_usePluginId, experimental_useRpcQuery, experimental_useSidebarThreads,
+  useBbContext, useBbNavigate, type ExperimentalTabRegistration, type ExperimentalThreadTabProps, type PluginAppBuilder } from "@get-bb/plugin-sdk/app";
+import { useId, useMemo, type ReactNode } from "react";
 import type { QuestId } from "../../core/ids.ts";
-import { surfacesRpc } from "../../core/surfaces-rpc.ts";
+import { STATE_MARK } from "../../core/marks.ts";
+import { plainWords } from "../../core/plain-words.ts";
+import { surfacesRpc, type QuestView } from "../../core/surfaces-rpc.ts";
 import { threadRpc } from "../../core/thread-rpc.ts";
 import { HomeStandings, homeQuests } from "../page/home.tsx";
 import { PauseControls } from "../page/pause.tsx";
-import { Fold, LedgerFold, RulesAndNotes } from "../page/quest-pane.tsx";
-import { QuestDecisions, QuestOutcome } from "../page/quest-record.tsx";
+import { ClassIcon } from "../kit/class-icon.tsx";
+import { ExpandsMark, Glyph, type GlyphName } from "../kit/glyphs.tsx";
+import { WorkingThreads } from "../kit/live-motion.ts";
+import { Fold, LedgerFold } from "../page/quest-pane.tsx";
+import { DoneWhen, QuestDecisions, QuestOutcome } from "../page/quest-record.tsx";
 import { QuestProgress } from "../page/quest.tsx";
-import { WorkFold } from "../page/work.tsx";
+import { Trail, trailParts } from "../page/trail.tsx";
+import { WorkItems } from "../page/work.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/sidebar.tsx";
-import { OpenAsks, useThreadQuest } from "./quest-segment.tsx";
+import { OpenAsks, OpenAsksContent, useOpenAsks, useThreadQuest } from "./quest-segment.tsx";
 import { QUEST_TAB } from "./tabs.ts";
-import { MemberNotes } from "./member-notes.tsx";
-import { ViewScope } from "../view-state.ts";
+import { MemberNotes, MemberNotesContent, useMemberNotes } from "./member-notes.tsx";
+import { useViewValue, ViewScope } from "../view-state.ts";
 
 function ReadError({ message, retry }: { message: string; retry: () => unknown }) {
   return <p role="alert">{message} <button type="button" className="btn" onClick={retry}>Retry</button></p>;
@@ -27,25 +34,117 @@ function WorkerBrief({ threadId }: { threadId: string }) {
 }
 
 
-function QuestLedger({ questId }: { questId: QuestId }) {
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.view", input: { questId } });
+type Context = NonNullable<ReturnType<typeof useThreadQuest>["data"]>;
+type LedgerItem = { key: string; title: string; glyph: GlyphName; count?: number; detail?: string; tone?: "attention" | "success"; body: ReactNode };
+const emptyList = new Intl.ListFormat(undefined, { type: "disjunction" });
+
+function RecordList({ items }: { items: { id: string; text: string }[] }) {
+  return <ul className="tv-records">{items.map(({ id, text }) => <li key={id} data-content>{plainWords(text)}</li>)}</ul>;
+}
+
+function QuestLedger({ context, threadId, visible }: { context: Context; threadId: string; visible: boolean }) {
+  const { questId } = context;
+  const { data, error, isFetching, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.view", input: { questId } });
+  const { threads } = experimental_useSidebarThreads();
+  const working = useMemo(() => new Set(threads.filter(row => row.runtimeStatus === "active" && !row.hasPendingInteraction).map(row => row.id)), [threads]);
+  const asks = useOpenAsks(context);
+  const notes = useMemberNotes(questId);
+  const id = useId();
+  const [stored, setStored] = useViewValue<string>("ledger-folds", "");
+  const opened = new Set(stored.split(" ").filter(Boolean));
+  const bodyId = (key: string) => `${id}-${key}`;
+  const controlId = (key: string) => `${bodyId(key)}-${key === "asks" ? "heading" : "button"}`;
+  const setOpen = (key: string, open: boolean) => {
+    if (open) opened.add(key); else opened.delete(key);
+    setStored([...opened].join(" "));
+  };
+  const show = (key: string) => {
+    if (key !== "asks") setOpen(key, true);
+    document.getElementById(controlId(key))?.focus();
+  };
+  const openAsks = <OpenAsksContent key="asks" context={context} asks={asks} id={bodyId("asks")} />;
+  if (!data) return <>{openAsks}{error
+    ? <ReadError message={error.message} retry={refetch} /> : <p role="status">Loading quest ledger…</p>}</>;
+
+  const live = visible && !isFetching && !error;
+  const surface = `thread:${threadId}`;
+  // Remembered folds stay open, but cues must not catch up on changes from a hidden tab.
+  const visibilityKey = visible ? "visible" : "hidden";
+  const { plan, steps, progress, spend, outcome, workSummary: { openPrs, mergedPrs, deploys } } = data;
+  const { counts } = trailParts(steps, false);
+  const stepsLine = `${counts.verified} verified, ${counts.claimed} claimed, ${counts.open + counts.doing + counts.blocked} to do`;
+  const workLine = `${openPrs} open ${openPrs === 1 ? "PR" : "PRs"}, ${mergedPrs} merged, ${deploys} ${deploys === 1 ? "deploy" : "deploys"}`;
+  const needsKeeper = data.prsNeedKeeper > 0;
+  const workDetail = needsKeeper ? `${data.prsNeedKeeper} ${data.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper` : undefined;
+  const criteria = outcome && outcome.kind !== "latest" ? outcome.criteria : plan.doneWhen;
+  const backed = new Set(progress?.doneWhen.filter(row => row.backing !== null).map(row => row.id));
+  const met = outcome && outcome.kind !== "latest" ? outcome.criteria.filter(row => row.met).length
+    : plan.doneWhen.filter(row => backed.has(row.id)).length;
+  const asksCount = asks.decisions.data ? asks.open.length : null;
+  const asksLine = asks.decisions.error ? "Could not refresh" : asksCount ?? "Checking…";
+  const spendLine = spend.line.replace(/^Spend: /, "");
+  const budget = spend.cap && spend.usd !== null ? { max: spend.cap, value: Math.min(spend.cap, spend.usd) } : null;
+  const options: LedgerItem[] = [
+    { key: "spend", title: "Spend", glyph: "ledger", tone: spend.held ? "attention" : undefined, body: <p>{spendLine}</p> },
+    { key: "plan", title: "Plan and progress", glyph: "journal", count: steps.length + plan.deliverables.length + (progress?.workers.length ?? 0),
+      body: <><p className="tv-thread-brief" data-content>{plainWords(data.standing.quest.mandate)}</p>
+        <WorkingThreads.Provider value={working}><Trail key={visibilityKey} steps={steps} hasAsk={!!asksCount} live={live} surface={surface}
+          motionKey={questId} keeperThreadId={data.standing.keeper.threadId} paused={data.standing.paused || data.standing.closed} /></WorkingThreads.Provider>
+        <QuestProgress {...data} plain /></> },
+    { key: "criteria", title: "Done when", glyph: "verified", count: criteria.length,
+      tone: criteria.length > 0 && met === criteria.length ? "success" : undefined, body: <DoneWhen {...data} /> },
+    { key: "rules", title: "Rules", glyph: "pin", count: plan.rules.length, body: <RecordList items={plan.rules} /> },
+    { key: "plan-notes", title: "Plan notes", glyph: "report", count: plan.notes.length, body: <RecordList items={plan.notes} /> },
+    { key: "notes", title: "Notes", glyph: "book", count: notes.error ? undefined : notes.data?.notes.length, body: <MemberNotesContent {...notes} /> },
+    { key: "work", title: "Work", glyph: "board-quest", count: data.workCounts.reduce((sum, row) => sum + row.count, 0),
+      tone: needsKeeper ? "attention" : undefined, detail: workDetail,
+      body: <WorkItems questId={questId} keeperThreadId={data.standing.keeper.threadId} plain /> },
+    { key: "history", title: "Decision history", glyph: "decided", count: data.ledgerCount,
+      body: <><QuestDecisions questId={questId} /><LedgerFold title="Search decisions" questId={questId} count={data.ledgerCount} /></> },
+  ];
+  const empty = options.filter(({ key, count }) => key !== "plan" && count === 0);
+  const emptyLabels = empty.map(({ key, title }) => key === "criteria" ? "completion checks" : title.toLowerCase());
+  const emptyTitle = `No ${emptyList.format(emptyLabels)} yet`;
+  const sections = options.filter(section => !empty.includes(section));
+  if (empty.length) sections.push({ key: "empty", title: empty.length === options.length - 2 ? "Nothing else recorded yet" : emptyTitle,
+    glyph: "list", body: <p className="m">{emptyTitle}.</p> });
+  const chips = [
+    { key: "spend", title: "Spend", value: spendLine, glyph: "ledger", tone: spend.held ? "attention" : undefined },
+    { key: "criteria", title: "Done when", value: `${met} of ${criteria.length} met`, glyph: "verified", tone: met > 0 ? "success" : undefined },
+    { key: "plan", title: "Steps", value: stepsLine, glyph: "journal", tone: undefined },
+    { key: "work", title: "Work", value: workLine, glyph: "board-quest", tone: needsKeeper ? "attention" : undefined },
+    { key: "asks", title: "Open asks", value: asksLine, glyph: "ask", tone: asksCount ? "attention" : undefined },
+  ] as const;
   return <>
-    {data && <><QuestOutcome view={data} /><QuestDecisions questId={questId} /></>}
-    <section className="tv-pane tv-pane-content" aria-label="Quest ledger">
-    <h2>Ledger</h2>
-    {error && <ReadError message={error.message} retry={refetch} />}
-    {!data && !error && <p role="status">Loading quest ledger…</p>}
-    {data && <>
-      <p className="m">{data.prsNeedKeeper > 0 && <>{data.prsNeedKeeper} {data.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper · </>}{data.spend.line}</p>
-      <Fold title="Plan and progress" count={data.steps.length + data.plan.deliverables.length}>
-        <p className="tv-thread-brief" data-content>{data.standing.quest.mandate}</p>
-        <QuestProgress {...data} />
-      </Fold>
-      <RulesAndNotes plan={data.plan} />
-      <MemberNotes questId={questId} />
-      <WorkFold questId={questId} counts={data.workCounts} keeperThreadId={data.standing.keeper.threadId} />
-      <LedgerFold title="Search decisions" questId={questId} count={data.ledgerCount} />
-    </>}
+    <ul className="tv-ledger-summary" aria-label="Quest summary" role="list">
+      {chips.map(({ key, glyph, title, value, tone }) => {
+        const target = empty.some(section => section.key === key) ? "empty" : key;
+        return <li key={key}><button className={`tv-ledger-chip${tone ? ` tv-ledger-${tone}` : ""}`} type="button"
+          aria-controls={bodyId(target)} aria-expanded={target === "asks" ? undefined : opened.has(target)}
+          aria-label={`${title}: ${value}`} onClick={() => show(target)}>
+          <span className="tv-ledger-chip-title"><Glyph name={glyph} />{title}</span>
+          <span className="tv-ledger-chip-value num">{value}</span>
+          {key === "spend" && budget && <meter {...budget} aria-hidden="true" />}
+        </button></li>;
+      })}
+    </ul>
+    {openAsks}
+    <QuestOutcome key={visibilityKey} view={data} showCriteria={false} live={live} surface={surface} />
+    <section className="tv-pane tv-pane-content tv-ledger-card" aria-label="Quest ledger">
+      <h2><Glyph name="ledger" size={16} />Ledger</h2>
+      {error && <ReadError message={error.message} retry={refetch} />}
+      {sections.map(({ key, title, glyph, count, detail, tone, body }) => {
+        const open = opened.has(key);
+        return <div key={key} className="tv-ledger-section">
+          <h3><button type="button" id={controlId(key)} className="tv-ledger-fold" aria-controls={bodyId(key)} aria-expanded={open}
+            aria-label={[title, count || undefined, detail].filter(Boolean).join(", ")} onClick={() => setOpen(key, !open)}>
+            <Glyph name={glyph} /><span>{title}{detail && <small>{detail}</small>}</span>
+            {!!count && <span className={`tv-ledger-count num${tone ? ` tv-ledger-${tone}` : ""}`}>{count}</span>}
+            <ExpandsMark open={open} />
+          </button></h3>
+          <div id={bodyId(key)} hidden={!open} className="tv-ledger-body">{open && body}</div>
+        </div>;
+      })}
     </section>
   </>;
 }
@@ -71,22 +170,27 @@ function HomeLedger({ questId }: { questId: QuestId }) {
 function ThreadLedger({ threadId }: { threadId: string }) {
   const { data, error, refetch } = useThreadQuest(threadId);
   const navigate = useBbNavigate();
+  const plugin = experimental_usePluginId();
+  const { open, selectedKey, tabs } = experimental_usePanelTabs();
+  const visible = open && tabs.some(tab => tab.key === selectedKey && tab.detail.kind === "plugin"
+    && tab.detail.pluginId === plugin && tab.detail.tab.id === QUEST_TAB.id && tab.detail.tab.context.kind === "thread");
   return <div className="tavern tv-thread-ledger tv-page-stack">
     {error && <ReadError message={error.message} retry={refetch} />}
     {data === undefined && !error && <p role="status">Loading Tavern quest…</p>}
     {data === null && <p>This thread is not part of a Tavern quest.</p>}
     {data && <>
-      <header className="tv-inline-heading">
-        <div>
-          <h1>{data.name}</h1>
-          <p><StateMark state={data.state} /> <StateWord state={data.state} /> <HeldTag {...data} />
-            {data.holderName && <span> · {data.holderName}</span>}
-            {data.former && <span className="m"> · Former Keeper, no longer leads</span>}</p>
-          {data.takeover && <p className="m">{data.takeover.line}: {data.takeover.reason}</p>}
-        </div>
+      <header className="tv-ledger-heading">
+        <h1>{data.name}</h1>
+        <p className="tv-ledger-identity">
+          <span className={`tv-ledger-standing tv-ledger-${STATE_MARK[data.state].color}`}><StateMark state={data.state} /> <StateWord state={data.state} /></span>
+          <HeldTag {...data} />
+          <span className="tv-ledger-keeper"><ClassIcon job={data.job === "home-keeper" && !data.former ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
+        </p>
+        {data.former && <p className="m">{data.holderName} no longer leads this quest.</p>}
+        {data.takeover && <p className="m">{plainWords(`${data.takeover.line}: ${data.takeover.reason}`)}</p>}
         <div className="tv-inline-actions">
           {data.state !== "Done" && <PauseControls questId={data.questId} unavailable={!!error} />}
-          <PageLink className="btn" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
+          <PageLink className="btn ghost" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
         </div>
       </header>
       {data.job !== "keeper" && data.job !== "home-keeper" &&
@@ -96,8 +200,8 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           </button></p>
           <Fold title="Worker brief" initiallyOpen><WorkerBrief threadId={threadId} /></Fold>
         </section>}
-      <OpenAsks context={data} />
-      {data.job === "home-keeper" && !data.former ? <HomeLedger questId={data.questId} /> : <QuestLedger key={data.questId} questId={data.questId} />}
+      {data.job === "home-keeper" && !data.former ? <><OpenAsks context={data} /><HomeLedger questId={data.questId} /></>
+        : <ViewScope.Provider key={data.questId} value={`${plugin}:view:quest-tab:${data.questId}`}><QuestLedger context={data} threadId={threadId} visible={visible} /></ViewScope.Provider>}
     </>}
   </div>;
 }

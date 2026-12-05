@@ -16,11 +16,20 @@ export function sourceLink(value: string | null) {
 
 const needKeeper = "(state IN ('approved', 'deploy-failed') OR state = 'changes-requested' AND owner_thread_id IS NULL)";
 
-export function workCounts(db: Database, questId: QuestId) {
-  return db.prepare<[QuestId], { state: WorkState; count: number; prsNeedKeeper: number }>(`
-    SELECT state, COUNT(*) AS count, SUM(kind = 'pr' AND ${needKeeper}) AS prsNeedKeeper
-    FROM work_items WHERE quest_id = ? GROUP BY state
+export function questWorkSummary(db: Database, questId: QuestId) {
+  const workCounts = db.prepare<[QuestId], { state: WorkState; count: number }>(`
+    SELECT state, COUNT(*) AS count FROM work_items WHERE quest_id = ? GROUP BY state
   `).all(questId);
+  const { openPrs, mergedPrs, prsNeedKeeper, deploys } = db.prepare<[{ questId: QuestId }], {
+    openPrs: number; mergedPrs: number; prsNeedKeeper: number; deploys: number;
+  }>(`
+    SELECT COUNT(*) FILTER (WHERE url IS NOT NULL AND state IN ('planned', 'draft', 'in-review', 'changes-requested', 'approved', 'queued')) AS openPrs,
+      COUNT(*) FILTER (WHERE state IN ('merged', 'deployed', 'deploy-failed', 'reverted')) AS mergedPrs,
+      COUNT(*) FILTER (WHERE ${needKeeper}) AS prsNeedKeeper,
+      (SELECT COUNT(DISTINCT deployment) FROM work_deployments WHERE quest_id = @questId) AS deploys
+    FROM work_items WHERE quest_id = @questId AND kind = 'pr'
+  `).get({ questId })!;
+  return { workCounts, workSummary: { openPrs, mergedPrs, deploys }, prsNeedKeeper };
 }
 
 export function surfaceWorkPage(db: Database, { questId, offset, query, state }: {

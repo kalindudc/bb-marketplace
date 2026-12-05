@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import type { PluginAppBuilder, PluginAppSetup } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
-import { OpenAsks, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
+import { OpenAsks, OpenAsksContent, QuestSegment, QuestSegmentLabel } from "../../src/ui/thread/quest-segment.tsx";
 import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 import { NoteRow } from "../../src/ui/thread/member-notes.tsx";
 import { HeldTag } from "../../src/ui/page/sidebar.tsx";
@@ -17,7 +17,8 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: hooks.query,
   experimental_useRpcMutation: () => ({ isPending: false, mutate: hooks.mutate }),
   experimental_useAppPanel: () => ({ openTab: hooks.openTab }), useBbNavigate: () => ({ toPluginPanel: hooks.navigate }),
-  useBbContext: () => ({ threadId: "thr_fixture" }),
+  useBbContext: () => ({ threadId: "thr_fixture" }), experimental_usePluginId: () => "tavern",
+  experimental_usePanelTabs: () => ({ open: false, selectedKey: null, tabs: [] }),
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
@@ -108,14 +109,15 @@ it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appr
   expect(markup(tree)).toContain("Wren took over from Birch: Fresh context");
   expect(findComponent(tree, "StateWord")?.props.state).toBe("Needs you");
   const components = markupComponents(tree);
-  expect(components).toContain("OpenAsks");
+  expect(components.includes("OpenAsks")).toBe(kind === "home-keeper");
   expect(components).toContain(kind === "home-keeper" ? "HomeLedger" : "QuestLedger");
   expect(components.includes("WorkerBrief")).toBe(kind === "smith");
-  if (kind === "smith") expect(components.indexOf("WorkerBrief")).toBeLessThan(components.indexOf("OpenAsks"));
+  if (kind === "smith") expect(components.indexOf("WorkerBrief")).toBeLessThan(components.indexOf("QuestLedger"));
   expect(markup(tree).includes("no longer leads")).toBe(kind === "former");
   expect(hooks.query.mock.calls.at(-1)?.[0].method).toBe("thread.quest");
   hooks.query.mockReturnValue({ data: [{ kind: "ask", item: { id: "fixture", status: "open" } }] });
-  const open = OpenAsks({ context: { ...context, steps: [...context.steps] } });
+  const wrapped = OpenAsks({ context: { ...context, steps: [...context.steps] } });
+  const open = OpenAsksContent(wrapped.props);
   expect(findComponent(open, "Decision")?.props.expanded).toBe(kind === "keeper" || kind === "home-keeper");
   expect(hooks.query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "thread.decisions", input: { threadId: "thr_keeper" } }));
 });

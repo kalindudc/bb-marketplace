@@ -73,6 +73,7 @@ const questView = z.object({
   asks: z.array(askView),
   ledgerCount: z.number().int().nonnegative(),
   workCounts: counts,
+  workSummary: z.object({ openPrs: z.number().int().nonnegative(), mergedPrs: z.number().int().nonnegative(), deploys: z.number().int().nonnegative() }),
   prsNeedKeeper: z.number().int().nonnegative(),
   outpost: outpostView.optional(),
   progress: z.object({

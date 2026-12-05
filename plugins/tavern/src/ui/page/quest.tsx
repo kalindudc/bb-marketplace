@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { age, STATE_MARK } from "../../core/marks.ts";
+import { plainWords } from "../../core/plain-words.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { useViewValue } from "../view-state.ts";
@@ -16,18 +17,23 @@ import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail, TrailCaption } from "./trail.tsx";
 
 type Step = QuestView["steps"][number];
-function StepItem({ step, work = [] }: { step: Step; work?: { id: string; state: string }[] }) {
+const stepWords = { todo: "To do", doing: "In progress", done: "Keeper says done", blocked: "Blocked",
+  verified: "Verified", rejected: "Needs another pass" } satisfies Record<Step["status"], string>;
+
+function StepItem({ step, work = [], plain = false }: { step: Step; work?: { id: string; state: string }[]; plain?: boolean }) {
   return <li>
-    {step.text} <span className="m">· {step.status === "done" ? "Keeper says done" : step.status}</span>
-    {work.length > 0 && <ul className="tv-evidence">{work.map(item => <li key={item.id}>{item.id}: {item.state}</li>)}</ul>}
+    <span data-content>{plain ? plainWords(step.text) : step.text}</span> <span className="m">· {stepWords[step.status]}</span>
+    {work.length > 0 && <ul className="tv-evidence">{work.map(item => <li key={item.id}>
+      {plain ? "Linked work" : item.id}: {item.state.replaceAll("-", " ")}</li>)}</ul>}
     {step.evidence.length > 0 && <ul className="tv-evidence">{step.evidence.map(({ kind, ref, detail }, i) => <li key={i}>
       {kind === "url" && /^https?:\/\//i.test(ref)
-        ? <a href={ref} target="_blank" rel="noopener noreferrer">{detail || ref}</a> : <span>{detail || ref}</span>}
+        ? <a href={ref} target="_blank" rel="noopener noreferrer">{plain ? plainWords(detail ?? "") || "Open evidence" : detail || ref}</a>
+        : <span>{plain ? plainWords(detail || ref) : detail || ref}</span>}
     </li>)}</ul>}
   </li>;
 }
 
-export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps" | "plan" | "progress">) {
+export function QuestProgress({ steps, plan, progress, plain }: Pick<QuestView, "steps" | "plan" | "progress"> & { plain?: boolean }) {
   const done = steps.filter(({ status }) => status === "verified" || status === "done");
   const open = steps.filter(step => step.status !== "verified" && step.status !== "done");
   const [doneOpen, setDoneOpen] = useViewValue<boolean>("done-steps", false);
@@ -36,21 +42,21 @@ export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps"
   return <>
     {!steps.length && !plan.deliverables.length && !progress?.workers.length && <p className="m">No plan steps or deliverables yet.</p>}
     {open.length > 0 && <ul className="tv-plan-steps">{open.map(step => <StepItem key={step.id} step={step}
-      work={workByStep.get(step.id)} />)}</ul>}
+      work={workByStep.get(step.id)} plain={plain} />)}</ul>}
     {done.length > 0 && <details open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
       <summary>Done steps ({done.length})</summary>
       <ul className="tv-plan-steps">{done.map(step => <StepItem key={step.id} step={step}
-        work={workByStep.get(step.id)} />)}</ul>
+        work={workByStep.get(step.id)} plain={plain} />)}</ul>
     </details>}
     {!!progress?.workers.length && <details open={workersOpen} onToggle={event => setWorkersOpen(event.currentTarget.open)}>
       <summary>Worker journals ({progress.workers.length})</summary>
       <ul className="tv-plan-steps">{progress.workers.map(worker => <li key={worker.threadId}>
-        {worker.name}: {worker.done} of {worker.total} done, {worker.doing} doing, {worker.blocked} blocked
-        {worker.current && <> · {worker.current.text}</>}
+        {worker.name}: {worker.done} of {worker.total} done, {worker.doing} in progress, {worker.blocked} blocked
+        {worker.current && <> · {plain ? plainWords(worker.current.text) : worker.current.text}</>}
       </li>)}</ul>
     </details>}
     {plan.deliverables.length > 0 && <><h3>Deliverables</h3><ul className="tv-plan-steps">
-      {plan.deliverables.map(({ id, text, state }) => <li key={id}>{text} · {state === "seen" ? "Seen" : "Claimed"}</li>)}
+      {plan.deliverables.map(({ id, text, state }) => <li key={id}>{plain ? plainWords(text) : text} · {state === "seen" ? "Seen" : "Claimed"}</li>)}
     </ul></>}
   </>;
 }

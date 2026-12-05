@@ -57,7 +57,7 @@ const plan = { doneWhen: [], deliverables: [], rules: [{ id: "rule", text: "Use 
 
 it("omits 'No steps yet' once the quest is done", () => {
   const view = { standing, plan, steps: [], asks: [], spend: { usd: null, cap: null, held: false, line: "" },
-    ledgerCount: 0, workCounts: [], prsNeedKeeper: 0 };
+    ledgerCount: 0, workCounts: [], workSummary: { openPrs: 0, mergedPrs: 0, deploys: 0 }, prsNeedKeeper: 0 };
   expect(nodes(QuestSpace({ view, unavailable: false })).some(node => node.props.children === "No steps yet")).toBe(true);
   const closed = { ...view, standing: { ...standing, closed: true, state: "Done" as const, liveness: "Closed" as const,
     quest: { ...standing.quest, state: "closed" as const } } };
@@ -288,7 +288,8 @@ it("keeps all-clear and failure-without-ask distinct", () => {
 });
 
 it("offers the quest menu only on open individual quests", () => {
-  const view = { standing, plan, steps: [], asks: [], ledgerCount: 0, workCounts: [], prsNeedKeeper: 0,
+  const view = { standing, plan, steps: [], asks: [], ledgerCount: 0, workCounts: [],
+    workSummary: { openPrs: 0, mergedPrs: 0, deploys: 0 }, prsNeedKeeper: 0,
     spend: { usd: null, cap: null, held: false, line: "spend unknown; cap not enforced" } };
   expect(nodes(QuestMenu({ view, unavailable: false })).some(node => node.props["aria-label"] === "More quest actions")).toBe(true);
   expect(QuestMenu({ view: { ...view, standing: { ...standing, closed: true } }, unavailable: false })).toBeNull();

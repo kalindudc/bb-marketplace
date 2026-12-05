@@ -175,6 +175,27 @@ it("counts and pages quest work with tracks and states, excluding other quests",
   expect(await call("work.list", { questId, query: "other quest" })).toEqual({ items: [], nextOffset: null });
 });
 
+it("counts actual open and merged pull requests and distinct deploy records for the quest summary", async () => {
+  const { db, call, questId, addQuest } = fixture();
+  const other = addQuest("other").questId;
+  const insert = db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, url, updated_at)
+    VALUES (?, ?, ?, 'Fixture', 'Report', ?, ?, 1)`);
+  insert.run(questId, "draft", "pr", "draft", "https://example.com/pull/1");
+  insert.run(questId, "deployed-pr", "pr", "deployed", "https://example.com/pull/2");
+  insert.run(questId, "unopened", "pr", "planned", null);
+  insert.run(questId, "closed-pr", "pr", "closed", "https://example.com/pull/3");
+  insert.run(questId, "deployment", "deploy", "deployed", null);
+  insert.run(other, "other-pr", "pr", "in-review", "https://example.com/pull/4");
+  db.prepare(`INSERT INTO deployments (id, forge, repository, event_id, environment, state, sha, at)
+    VALUES (1, 'fixture', 'repo', 'event', 'preview', 'success', 'abc', 1)`).run();
+  const link = db.prepare("INSERT INTO work_deployments (quest_id, item, deployment) VALUES (?, ?, 1)");
+  link.run(questId, "deployed-pr");
+  link.run(questId, "deployment");
+  link.run(other, "other-pr");
+  expect(await call("quest.view", { questId })).toMatchObject({ workSummary: { openPrs: 1, mergedPrs: 1, deploys: 1 } });
+  expect(await call("quest.view", { questId: other })).toMatchObject({ workSummary: { openPrs: 1, mergedPrs: 0, deploys: 1 } });
+});
+
 it("reads the last probe status change, worker verdict and standing rounds without treating rounds as findings", async () => {
   const { db, call, addQuest } = fixture();
   const { questId } = addQuest("harbour", "outpost");

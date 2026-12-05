@@ -5,6 +5,7 @@ import type { QuestId } from "../../core/ids.ts";
 import { notesRpc } from "../../core/notes-rpc.ts";
 import { plainWords } from "../../core/plain-words.ts";
 import { Fold } from "../page/quest-pane.tsx";
+import { decisionTime } from "../ask-card.tsx";
 import type { NoteMetadata } from "../../core/notes.ts";
 
 const labels = { finding: "Finding", decision: "Decision", howto: "How-to", status: "Status", scratch: "Scratch" };
@@ -31,7 +32,9 @@ export function NoteRow({ note, canResend }: { note: NoteMetadata; canResend: bo
       <summary tabIndex={0}><strong data-content>{note.title}</strong></summary>
       {open && <div className="tv-fold-body"><NoteBody note={note} /></div>}
     </details>
-    <span className="m">{labels[note.kind]} · {note.owner === "keeper" ? "Keeper" : note.owner} · {note.localOnly ? "Local only" : "Synced"}</span>
+    <span className="tv-record-meta m">{labels[note.kind]} · {note.owner === "keeper" ? "Keeper" : note.owner} · {note.localOnly ? "Local only" : "Synced"}
+      <time dateTime={new Date(note.updated).toISOString()}>{decisionTime(note.updated)}</time>
+    </span>
     <div className="tv-record-actions">
       {note.url && !note.localOnly && <a href={note.url} target="_blank" rel="noopener noreferrer">Open in notes store</a>}
       {note.localOnly && canResend && <button type="button" className="btn" disabled={send.isPending}
@@ -44,14 +47,20 @@ export function NoteRow({ note, canResend }: { note: NoteMetadata; canResend: bo
   </li>;
 }
 
+export const useMemberNotes = (questId: QuestId) => experimental_useRpcQuery({ contract: notesRpc, method: "notes.list", input: { questId } });
+
 export function MemberNotes({ questId }: { questId: QuestId }) {
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: notesRpc, method: "notes.list", input: { questId } });
-  return <Fold title="Notes" count={data?.notes.length}>
+  const notes = useMemberNotes(questId);
+  return <Fold title="Notes" count={notes.data?.notes.length}><MemberNotesContent {...notes} /></Fold>;
+}
+
+export function MemberNotesContent({ data, error, refetch }: ReturnType<typeof useMemberNotes>) {
+  return <>
     {error && <p role="alert">{error.message} <button type="button" className="btn" onClick={refetch}>Retry</button></p>}
     {!data && !error && <p role="status">Loading notes…</p>}
     {data?.canResend && data.notes.some(note => note.localOnly) && <p className="m">Check your notes store before re-sending to avoid a duplicate.</p>}
     {data && (data.notes.length ? <ul className="tv-records">
       {data.notes.map(note => <NoteRow key={JSON.stringify([note.owner, note.key])} note={note} canResend={data.canResend} />)}
     </ul> : <p className="m">No member notes yet.</p>)}
-  </Fold>;
+  </>;
 }
