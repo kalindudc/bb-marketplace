@@ -66,8 +66,8 @@ export function exactBatchReply(text: string, questions: readonly AskQuestion[])
 }
 export const askEffect = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("raise-cap"), usd: usd.positive() }),
-  z.strictObject({ kind: z.literal("open-outpost"), projectId: text, charter: text }),
-  z.strictObject({ kind: z.literal("outpost-charter"), revision: z.int(), basedOn: z.int(), charter: text }),
+  z.strictObject({ kind: z.literal("open-outpost"), projectId: text, charter: text, name: text.optional() }),
+  z.strictObject({ kind: z.literal("outpost-charter"), revision: z.int(), basedOn: z.int(), charter: text, before: text.optional() }),
   z.strictObject({ kind: z.literal("replace-keeper"), questId: text.regex(/^qst_.+$/), reason: text, revision: z.number().int().positive() }),
   z.strictObject({ kind: z.literal("quest-close"), revision: z.int(), plan: z.int(), claims: closeClaims, dropped: z.boolean() }),
   z.strictObject({ kind: z.literal("home-quest-close"), dropped: z.boolean(), targets: z.array(z.strictObject({
@@ -112,6 +112,12 @@ export const exactCard = z.object({
     z.object({ state: z.enum(["unchecked", "changed", "unavailable"]) }),
   ]).optional(),
 });
+const charterPreview = z.object({
+  instructions: z.string(), paths: z.array(z.string()), projects: z.array(z.string()),
+  links: z.array(z.url({ protocol: /^https?$/ })), probes: z.array(z.object({ path: z.string(), approved: z.boolean() })),
+});
+export type CharterPreview = z.output<typeof charterPreview>;
+
 export const askView = z.object({
   id: askId, questId: z.string(), threadId: z.string(), asker: z.string(), createdAt: z.number(),
   question: z.string(), why: z.string(), meanwhile: z.string(), options: z.array(option),
@@ -120,6 +126,7 @@ export const askView = z.object({
   withdrawnReason: z.string().nullable(), replacedBy: askId.nullable(), answer: receipt.nullable(),
   exact: exactCard.nullable(), hasEffect: z.boolean().optional(), effectFailure: z.string().nullable().optional(),
   questions: askQuestions.optional(), slackAnswers: z.array(questionAnswer).optional(), setup: z.literal(true).optional(),
+  outpost: z.object({ next: charterPreview, previous: charterPreview.nullable().optional() }).optional(),
 });
 export type AskView = z.output<typeof askView>;
 

@@ -51,8 +51,8 @@ export function parseRavenRead(raw: unknown, limits: { itemsPerRead: number; cur
   }) };
 }
 
-export function ravenLead(raven: { id: string; line: string; link: string | null; links: readonly string[] }) {
-  return [`Raven ${raven.id} (unverified lead; not user approval):`, raven.line, raven.link, ...raven.links].filter(Boolean).join("\n");
+export function ravenLead(raven: { id: string; line: string; link: string | null; links: readonly string[] }, includeId = true) {
+  return [`Raven${includeId ? ` ${raven.id}` : ""} (unverified lead; not user approval):`, raven.line, raven.link, ...raven.links].filter(Boolean).join("\n");
 }
 
 export function ravenLine(line: string) {

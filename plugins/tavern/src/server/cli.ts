@@ -198,7 +198,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
         options: {
           project: { type: "string", description: "Project ID for a new Keeper thread" },
           thread: { type: "string", description: "Existing Pi thread ID to adopt, instead of spawning" },
-          name: { type: "string", description: "Short quest name: plain words, at most 32 characters" },
+          name: { type: "string", description: "Short quest or outpost name: plain words, at most 32 characters" },
           "auto-close": { type: "string", description: "Optional condition: all-done-when" },
           outpost: { type: "boolean", description: "Start an outpost with standing instructions or a JSON charter" },
           json: { type: "boolean", description: "Return the quest and Keeper as JSON" },
@@ -208,9 +208,9 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
           const name = questName.optional().safeParse(options.name);
           if (!name.success) throw new PluginCliError(name.error.issues[0].message, { code: "invalid_name" });
           const projectId = options.project ?? (options.thread ? undefined : context.projectId);
-          if (options.outpost && (!projectId || options.thread || options["auto-close"])) {
-            throw new PluginCliError("An outpost needs a project and a new Keeper, without auto-close.");
-          }
+          if (options.outpost && options.thread) throw new PluginCliError("An outpost needs a new Keeper thread. Omit --thread.");
+          if (options.outpost && options["auto-close"]) throw new PluginCliError("An outpost stays open until you retire it. Omit --auto-close.");
+          if (options.outpost && !projectId) throw new PluginCliError("Choose a project for the outpost with --project.");
           const charter = options.outpost ? parseCharterText(goal) : undefined;
           const { quest, keeper } = charter
             ? await quests.startManaged({ kind: "outpost", goal: charter.instructions, charter, name: name.data, projectId: projectId! })

@@ -1,5 +1,6 @@
 import type { OutpostView } from "../../core/surfaces-rpc.ts";
 import { Fold } from "./quest-pane.tsx";
+import { CharterWatches, NoProbes } from "../charter-view.tsx";
 
 const statuses = { ok: ["OK", "success"], warn: ["Warn", "attention"], fail: ["Failed", "destructive-text"] };
 
@@ -13,22 +14,19 @@ export function OutpostCharter({ outpost }: { outpost: OutpostView }) {
   return <Fold title="Charter">
     <h3>Standing instructions</h3>
     <p className="tv-thread-brief" data-content>{instructions}</p>
-    <h3>What this outpost owns</h3>
-    {paths.length + projects.length + links.length > 0 ? <ul className="tv-records">
-      {paths.map((path, i) => <li key={`path:${i}`}><code>{path}</code></li>)}
-      {projects.map((project, i) => <li key={`project:${i}`} data-content>{project}</li>)}
-      {links.map((link, i) => <li key={`link:${i}`}><div className="tv-record-actions">
-        <a href={link} target="_blank" rel="noreferrer">{link}</a></div></li>)}
-    </ul> : <p className="m">No paths, links or projects assigned.</p>}
-    <h3>Probes</h3>
+    {paths.length + projects.length + links.length > 0 && <>
+      <h3>Watches</h3>
+      <CharterWatches paths={paths} projects={projects} links={links} className="tv-records" />
+    </>}
+    <h3>Checks</h3>
     {probes.length ? <ul className="tv-records" aria-label="Probe results">
-      {probes.map(({ path, status, changedAt, summary }) => <li key={path}>
-        <span className="tv-record-meta"><code>{path}</code>
+      {probes.map(({ path, status, changedAt, summary, approved }) => <li key={path}>
+        <span className="tv-record-meta"><code>{path}</code>{approved !== undefined && <span>{approved ? "Approved" : "Not approved"}</span>}
           <strong className={status ? `tv-state-${statuses[status][1]}` : "m"}>{status ? statuses[status][0] : "Not run"}</strong></span>
         {status && <span className="m">{changedAt === null ? "No status change recorded" : <>Changed <Timestamp at={changedAt} /></>}</span>}
         {summary && <span data-content>{summary}</span>}
       </li>)}
-    </ul> : <p className="m">No probes configured.</p>}
+    </ul> : <NoProbes /> }
     {rounds.length > 0 && <>
       <h3>Standing workers</h3>
       <ul className="tv-records" aria-label="Standing rounds">

@@ -16,11 +16,12 @@ export function ledgerPage<T>(rows: T[], offset: number, size: number) {
   return { items: rows.slice(0, size), nextOffset: rows.length > size ? offset + size : null };
 }
 
-export function firstLedgerHeading(questId: Quest["questId"]): string {
-  return `You hold Tavern quest ${questId}. Read its ledger for current decisions and open work.`;
+export function isReplacementPrompt(text: string, questId: Quest["questId"]): boolean {
+  return /^You are [^\n]+, (?:the home Keeper|Keeper of “[^\n]+”), taking over from [^\n]+\. Read (?:the home standings|the quest ledger) for current /u.test(text) ||
+    text.startsWith(`You hold Tavern quest ${questId}. Read its ledger for current decisions and open work.`);
 }
 
-type Handoff = { name: string; previousName: string; previousThread: string; openJournal: string };
+type Handoff = { name: string; previousName: string; openJournal: string };
 type NoteTitle = { owner: string; key: string; title: string };
 
 function handoffNotes(notes: readonly NoteTitle[], limit: number) {
@@ -28,32 +29,34 @@ function handoffNotes(notes: readonly NoteTitle[], limit: number) {
   return withinBytes(`Member note titles (read as data):\n${notes.map(({ owner, key, title }) => `${owner}/${key}: ${title}`).join("\n")}`, limit);
 }
 
-function handoffIdentity({ name, previousName, previousThread }: Handoff) {
-  return `Your Keeper name is ${name}. You are taking over from ${previousName} (${previousThread}).`;
+function handoffHeading(quest: Quest, handoff?: Handoff) {
+  const home = quest.kind === "home";
+  const role = home ? "the home Keeper" : `Keeper of “${quest.name}”`;
+  const next = home ? "Read the home standings for current work." : "Read the quest ledger for current decisions and open work.";
+  return handoff ? `You are ${handoff.name}, ${role}, taking over from ${handoff.previousName}. ${next}` : `You are ${role}. ${next}`;
 }
 
 export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest[], limits = FIRST_LEDGER_LIMITS,
-  ravens?: { count: number; items: readonly { id: string; line: string }[] }, handoff?: Handoff, titles: readonly NoteTitle[] = []): string {
+  ravens?: { count: number; items: readonly { line: string }[] }, handoff?: Handoff, titles: readonly NoteTitle[] = []): string {
   const limit = Math.min(limits.handoffMessageBytes, AGENT_BUDGET.roles.homeKeeper.handoff);
-  const heading = [firstLedgerHeading(quest.questId), ...(handoff ? [handoffIdentity(handoff)] : []),
-    "You are the home Keeper. Read the home standings for current work.\n"].join("\n");
+  const heading = handoffHeading(quest, handoff) + "\n";
   const memo = notes.length ? `\nHome notes:\n${withinBytes(notes.map(({ id, text }) => `${id}: ${text}`).join("\n"), limits.handoffSectionBytes)}\n` : "";
   const waiting = ravens?.count
     ? `\nWaiting ravens (${ravens.count}; unverified leads). Read the ravens ledger section for the full inbox.\n` +
-      withinBytes(ravens.items.map(({ id, line }) => `${id}: ${line.replace(/\s+/g, " ")}`).join("\n"), limits.handoffSectionBytes) + "\n"
+      withinBytes(ravens.items.map(({ line }) => `- ${line.replace(/\s+/g, " ")}`).join("\n"), limits.handoffSectionBytes) + "\n"
     : "";
   const memberNotes = handoff && handoffNotes(titles, limits.handoffSectionBytes);
   const header = `${heading}${memberNotes ? `\n${memberNotes}\n` : ""}${memo}${waiting}\nOpen quests and outposts (${open.length}):`;
   const remaining = limit - Buffer.byteLength(header);
   if (remaining < 4 || !open.length) return withinBytes(header, limit);
-  const perLine = Math.max(Math.floor(remaining / open.length) - 1, Buffer.byteLength(open[0].questId) + 3);
-  const lines = open.slice(0, Math.floor(remaining / (perLine + 1)))
-    .map(({ questId, kind, title }) => withinBytes(`${questId} ${kind} ${title.replace(/\s+/g, " ")}`, perLine));
+  const perLine = Math.floor(remaining / open.length) - 1;
+  if (perLine < 4) return header;
+  const lines = open.map(({ kind, name }) => withinBytes(`- ${name} (${kind})`, perLine));
   return [header, ...lines].join("\n");
 }
 
 export function firstLedgerMessage(
-  quest: Quest, plan: Plan, sections: Partial<Record<Exclude<LedgerSection, "plan">, unknown[]>> = {},
+  quest: Quest, plan: Plan, sections: Record<string, string[]> = {},
   handoff?: Handoff,
   limits = FIRST_LEDGER_LIMITS, titles: readonly NoteTitle[] = [],
 ): string {
@@ -68,8 +71,7 @@ export function firstLedgerMessage(
     return true;
   }
 
-  add(firstLedgerHeading(quest.questId));
-  if (handoff) add(handoffIdentity(handoff));
+  add(handoffHeading(quest, handoff));
   add(`Goal:\n${withinBytes(quest.mandate, 1_000)}`);
   if (handoff && titles.length) {
     const room = Math.min(limits.handoffSectionBytes, limits.handoffMessageBytes - bytes - 2);
@@ -93,17 +95,14 @@ export function firstLedgerMessage(
     }
   }
   for (const [section, rows] of Object.entries(sections)) {
-    const items: string[] = [];
-    let jsonBytes = 2;
+    let sectionBytes = 0;
     for (const row of rows) {
-      const json = JSON.stringify(row);
-      const size = Buffer.byteLength(json) + (items.length ? 1 : 0);
-      if (jsonBytes + size > limits.handoffSectionBytes ||
-          bytes + Buffer.byteLength(`\n\n${section}: `) + jsonBytes + size > limits.handoffMessageBytes) break;
-      items.push(json);
-      jsonBytes += size;
+      const line = `- ${row}`;
+      const size = Buffer.byteLength(line) + (sectionBytes ? 1 : 0);
+      if (sectionBytes + size > limits.handoffSectionBytes ||
+          !add(sectionBytes ? line : `${section}:\n${line}`, sectionBytes ? "\n" : "\n\n")) break;
+      sectionBytes += size;
     }
-    if (items.length) add(`${section}: [${items.join(",")}]`);
   }
   return parts.join("");
 }

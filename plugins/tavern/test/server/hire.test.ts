@@ -107,6 +107,7 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
       expect(input).toMatchObject({ parentThreadId: keeper.id, parentNotifications: "off",
         environment: { type: "host", hostId: "host_test", workspace: { type: "managed-worktree" } },
         prompt: "Make it" });
+      expect(input.prompt).not.toMatch(/(?:qst|thr)_/);
       expect(input).not.toHaveProperty("model");
       expect(input).not.toHaveProperty("reasoningLevel");
       expect(await dispatch(input.pluginSubmission!.data)).not.toMatchObject({ action: "reject", message: expect.stringContaining("bind") });

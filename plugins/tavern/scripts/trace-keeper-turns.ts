@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { firstLedgerHeading } from "../src/core/ledger.ts";
+import { isReplacementPrompt } from "../src/core/ledger.ts";
 import type { QuestId } from "../src/core/ids.ts";
 
 type Turn = {
@@ -34,7 +34,7 @@ export function traceTurns(
         provenance = mark(request, "message");
       }
     }
-    if (!provenance && !used.has("replacement") && text.startsWith(firstLedgerHeading(quest))) {
+    if (!provenance && !used.has("replacement") && isReplacementPrompt(text, quest)) {
       const receipt = receipts.find(({ kind, at: time, thread }) => kind === "keeper-replaced" && thread === holder.thread && time <= at);
       if (receipt && (source === "spawn" || source === undefined)) {
         const queued = dispatches.find(({ id, at: time, text: body }) => body === null && eligible(id, time) && time <= receipt.at);

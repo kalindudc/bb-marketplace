@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { wakeEventBytes } from "../agents/wake.ts";
 import { parseCharterText } from "../core/charter.ts";
+import { deriveQuestName } from "../core/quest-name.ts";
 import { ravenOutpostLookup } from "../store/probes.ts";
 import { checkCharterProbes } from "./probes.ts";
 import type { AskEffect } from "../core/ask.ts";
@@ -110,19 +111,22 @@ export function createHome(
 
   function startWork(threadId: ThreadId, input: { goal?: string; name?: string; charter?: string; projectId?: string; outpostId?: QuestId; ravenId?: string }) {
     const home = requireHome(threadId);
+    if (input.goal && input.charter) throw new Error("Give a goal or a charter, not both.");
+    if (!input.goal && !input.charter) throw new Error("Give a goal to start a quest or a charter to propose an outpost.");
+    if (input.charter && input.outpostId) throw new Error("A proposed outpost can't take an outpostId.");
+    if (input.charter && input.ravenId) throw new Error("A proposed outpost can't take a ravenId.");
     const projectId = input.projectId ?? questProject(db, home.questId);
     if (!projectId) throw new Error("Pass a bb project ID.");
-    if (input.goal && !input.charter) {
-      return quests.startManaged({ kind: "quest", goal: input.goal, name: input.name, projectId, outpostId: input.outpostId, startedBy: threadId,
-        ravenId: input.ravenId });
+    if (input.charter) {
+      const config = settings();
+      const charter = parseCharterText(input.charter, config.outpostCharterBytes);
+      checkCharterProbes(db, charter, config);
+      const name = input.name ?? deriveQuestName(charter.instructions.split("\n", 1)[0]);
+      return propose(threadId, { kind: "open-outpost", name, projectId, charter: JSON.stringify(charter) },
+        `Open the outpost “${name}”?`, charter.instructions, "Open it");
     }
-    if (input.charter && !input.goal && !input.name && !input.outpostId && !input.ravenId) {
-      const charter = parseCharterText(input.charter, settings().outpostCharterBytes);
-      checkCharterProbes(db, charter, settings());
-      return propose(threadId, { kind: "open-outpost", projectId, charter: JSON.stringify(charter) },
-        "Open this outpost?", JSON.stringify(charter, null, 2), "Open it");
-    }
-    throw new Error("Give a goal for a quest, or a charter for a proposed outpost.");
+    return quests.startManaged({ kind: "quest", goal: input.goal!, name: input.name, projectId, outpostId: input.outpostId,
+      startedBy: threadId, ravenId: input.ravenId });
   }
 
   async function replaceWork(threadId: ThreadId, questId: QuestId, reason: string) {
@@ -218,7 +222,7 @@ export function createHome(
           const alreadyOpened = db.prepare<[string], string>("SELECT quest_id FROM quests WHERE opening_ask_id = ?").pluck().get(ask.id);
           const charter = parseCharterText(effect.charter);
           target = alreadyOpened ?? (await quests.startManaged({ kind: "outpost", goal: charter.instructions, charter, projectId: effect.projectId,
-            openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
+            name: effect.name, openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
         } else if (effect.kind === "home-quest-close") {
           target = ask.questId;
           const { closed, failures } = await quests.applyHomeClose(ask, effect);

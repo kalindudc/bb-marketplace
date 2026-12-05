@@ -46,7 +46,7 @@ const counts = z.array(z.object({ state: z.enum(workStates), count: z.number().i
 const webUrl = z.url({ protocol: /^https?$/ });
 const outpostView = z.object({
   instructions: z.string(), paths: z.array(z.string()), projects: z.array(z.string()), links: z.array(webUrl),
-  probes: z.array(z.object({ path: z.string(), status: z.enum(["ok", "warn", "fail"]).nullable(),
+  probes: z.array(z.object({ path: z.string(), approved: z.boolean().optional(), status: z.enum(["ok", "warn", "fail"]).nullable(),
     changedAt: z.number().nullable(), summary: z.string().nullable() })),
   rounds: z.array(z.object({ threadId, name: z.string(), at: z.number().nullable() })),
 });

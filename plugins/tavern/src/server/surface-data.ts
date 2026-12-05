@@ -54,7 +54,7 @@ export function surfaceWorkPage(db: Database, { questId, offset, query, state }:
     nextOffset };
 }
 
-export function outpostView(db: Database, questId: QuestId): OutpostView {
+export function outpostView(db: Database, questId: QuestId, probeApproved: (path: string) => boolean): OutpostView {
   const { probes, ...charter } = readCharter(db, questId);
   const results = db.prepare<[QuestId, string], OutpostView["probes"][number]>(`
     WITH results AS (
@@ -77,7 +77,9 @@ export function outpostView(db: Database, questId: QuestId): OutpostView {
     FROM workers w LEFT JOIN rounds ON rounds.threadId = w.thread_id
     WHERE w.quest_id = ? AND w.round_interval_ms IS NOT NULL ORDER BY w.rowid
   `).all(questId, questId);
-  return { ...charter, rounds, probes: probes.map(path => byPath.get(path) ?? { path, status: null, changedAt: null, summary: null }) };
+  return { ...charter, rounds, probes: probes.map(path => ({
+    ...(byPath.get(path) ?? { path, status: null, changedAt: null, summary: null }), approved: probeApproved(path),
+  })) };
 }
 
 type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;

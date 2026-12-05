@@ -40,10 +40,13 @@ export const probeTick = "probe:";
 export const probeInterval = (config: Readonly<Settings>) => config.probeIntervalMinutes * 60_000;
 const configured = (config: Readonly<Settings>) => config.outpostProbes.map(row => String(row.path));
 
+export function approvedProbe(db: Database, config: Readonly<Settings>, path: string) {
+  return configured(config).includes(path) && !!readProbePin(db, path);
+}
+
 export function checkCharterProbes(db: Database, charter: Charter, config: Readonly<Settings>) {
-  const paths = configured(config);
   for (const path of charter.probes) {
-    if (!paths.includes(path) || !readProbePin(db, path)) {
+    if (!approvedProbe(db, config, path)) {
       throw new Error(`Approve the probe ${JSON.stringify(path)} in Settings before assigning it to an outpost.`);
     }
   }

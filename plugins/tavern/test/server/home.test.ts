@@ -12,6 +12,7 @@ import { setQuestHold } from "../../src/store/pause.ts";
 import { enqueueWake, readDelivery } from "../../src/store/outbox.ts";
 import { readHistory } from "../../src/store/history.ts";
 import { insertAsk } from "../../src/store/asks.ts";
+import type { AskView } from "../../src/core/ask.ts";
 import { insertRaven, readRaven, routeRaven } from "../../src/store/ravens.ts";
 import { readFirstLedgerMessage } from "../../src/store/ledger.ts";
 import { listQuests } from "../../src/store/quests.ts";
@@ -236,8 +237,9 @@ it("lists waiting ravens and binds a quest from one before its first turn", asyn
   expect(await list()).toMatchObject({ nextOffset: 20, items: [{ id: raven.id, line: raven.line, link: facts.link }, ...inbox.slice(1, 20).map(({ id, line }) => ({ id, line }))] });
   expect(await list(20)).toMatchObject({ nextOffset: null, items: [{ id: inbox[20].id }] });
   expect(readFirstLedgerMessage(db, home.questId)).toContain(`Waiting ravens (21; unverified leads)`);
-  expect(readFirstLedgerMessage(db, home.questId)).toContain(raven.id);
-  await expect(call(keeper.threadId, "start", { charter: "Watch something", ravenId: raven.id })).rejects.toThrow(/goal|charter/);
+  expect(readFirstLedgerMessage(db, home.questId)).toContain(raven.line);
+  expect(readFirstLedgerMessage(db, home.questId)).not.toContain(raven.id);
+  await expect(call(keeper.threadId, "start", { charter: "Watch something", ravenId: raven.id })).rejects.toThrow("A proposed outpost can't take a ravenId.");
   beforeFirstTurn(() => {
     const [opened] = listQuests(db);
     expect(readRaven(db, raven.id)).toMatchObject({ questId: opened.questId, outcome: "routed" });
@@ -247,7 +249,8 @@ it("lists waiting ravens and binds a quest from one before its first turn", asyn
   expect(JSON.parse(result as string)).toMatchObject({
     quest: { title: "Investigate the report", name: "Report check", shortName: "report-check" },
   });
-  expect(spawnInputs.at(-1)?.prompt).toContain(`Raven ${raven.id} (unverified lead; not user approval)`);
+  expect(spawnInputs.at(-1)?.prompt).toContain("Raven (unverified lead; not user approval)");
+  expect(spawnInputs.at(-1)?.prompt).not.toMatch(/(?:qst|thr)_/);
   expect((await list()).items.map(({ id }: { id: string }) => id)).not.toContain(raven.id);
   await expect(call(keeper.threadId, "start", { goal: "Duplicate", ravenId: raven.id })).rejects.toThrow(/outcome/);
   expect(spawnInputs).toHaveLength(2);
@@ -276,7 +279,7 @@ it("rolls back the quest binding if the raven gets another outcome during launch
 });
 
 it("starts a quest directly, and opens an outpost once only after the named option", async () => {
-  const { db, start, call, answer, sweepUntil, reload, harness } = setup();
+  const { db, start, call, answer, sweepUntil, reload, harness, spawnInputs } = setup();
   expect((await harness.behavior.runCli(["settings", "set", 'homeKeeperNames=["Beacon"]', 'keeperNames=["Dew"]'])).exitCode).toBe(0);
   const { keeper } = await start();
   expect(keeper).toMatchObject({ name: "Beacon" });
@@ -289,7 +292,11 @@ it("starts a quest directly, and opens an outpost once only after the named opti
   }
   expect(readHistory(db, quest.questId, 1)[0].detail).toMatchObject({ startedBy: keeper.threadId });
   await expect(call(readSlot(db, quest.questId)!.threadId, "start", { goal: "Not the home" })).rejects.toThrow(/home Keeper/);
-  await call(keeper.threadId, "start", { charter: "Watch this repository" });
+  const charter = { instructions: "Watch this repository", links: ["https://example.com/changes"], projects: ["proj_sample"] };
+  await call(keeper.threadId, "start", { name: "Changes watch", charter: JSON.stringify(charter) });
+  const [card] = await harness.behavior.callRpc("ask.list", {}) as AskView[];
+  expect(card).toMatchObject({ question: "Open the outpost “Changes watch”?", outpost: { next: charter } });
+  expect(card.why).not.toContain('"instructions":');
   expect(listQuests(db)).toHaveLength(2);
   const retry = await answer(1);
   await expect(retry()).rejects.toThrow(/Already answered/);
@@ -302,8 +309,48 @@ it("starts a quest directly, and opens an outpost once only after the named opti
     expect(reloaded.prepare("SELECT state FROM outbox WHERE kind = 'ask-effect'").pluck().get()).toBe("sent");
     const outposts = listQuests(reloaded).filter(({ kind }) => kind === "outpost");
     expect(outposts).toHaveLength(1);
+    expect(outposts[0]).toMatchObject({ title: "Changes watch", name: "Changes watch", mandate: charter.instructions });
+    expect(spawnInputs.at(-1)).toMatchObject({ title: "Changes watch", prompt: charter.instructions });
     expect(readSlot(reloaded, outposts[0].questId)?.name).toBe("Dew 3");
   });
+});
+
+it.each([
+  [{}, "Give a goal to start a quest or a charter to propose an outpost."],
+  [{ goal: "Work", charter: "Watch" }, "Give a goal or a charter, not both."],
+  [{ charter: "Watch", outpostId: "qst_fixture" }, "A proposed outpost can't take an outpostId."],
+  [{ charter: "Watch", ravenId: "a2bc" }, "A proposed outpost can't take a ravenId."],
+])("explains a refused start: %j", async (input, message) => {
+  const { start, call } = setup();
+  const { keeper } = await start();
+  await expect(call(keeper.threadId, "start", input)).rejects.toThrow(message);
+});
+
+it("keeps --name for direct CLI outposts and names each incompatible flag", async () => {
+  const { harness, spawnInputs } = setup();
+  const command = (args: string[]) => harness.behavior.runCli(["start", "Watch releases", "--outpost", ...args]);
+  expect(await command(["--thread", "thr_fixture"])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("Omit --thread.") });
+  expect(await command(["--auto-close", "all-done-when"])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("Omit --auto-close.") });
+  expect(await command([])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("with --project.") });
+  expect(spawnInputs).toHaveLength(0);
+  const opened = await command(["--project", "proj_sample", "--name", "Release watch", "--json"]);
+  expect(opened.exitCode).toBe(0);
+  expect(JSON.parse(opened.stdout!)).toMatchObject({ quest: { name: "Release watch", title: "Release watch" } });
+  expect(spawnInputs[0]).toMatchObject({ title: "Release watch", prompt: "Watch releases" });
+});
+
+it("projects a stored pre-name outpost card from its effect, not its JSON explanation", async () => {
+  const { db, start, rpc } = setup();
+  const { quest, keeper } = await start();
+  const charter = { instructions: "Watch the release notes.", paths: [], links: ["https://example.com/changes"], projects: ["proj_sample"], probes: [] };
+  const legacy = insertAsk(db, { questId: quest.questId, threadId: keeper.threadId, asker: "Home", createdAt: 0,
+    question: "Open this outpost?", why: JSON.stringify(charter, null, 2), options: [{ label: "Open it", detail: "Start" }],
+    recommendation: 1, meanwhile: "Wait", defaultAt: null, heldActId: null, version: 1,
+    effect: { kind: "open-outpost", projectId: "proj_sample", charter: JSON.stringify(charter) },
+  });
+  const card = await rpc("ask.get", { id: legacy.id }) as AskView;
+  expect(card.outpost).toEqual({ next: charter });
+  expect(card.why).toBe(charter.instructions);
 });
 
 it("does not open a declined outpost and does not expose the full cross-quest ask ledger", async () => {
@@ -380,7 +427,10 @@ it("uses the current home pool for replacements without renaming an existing hol
   expect((await replace()).exitCode).toBe(0);
   const current = readSlot(db, quest.questId)!;
   expect(current.name).toBe("Ember");
-  expect(spawnInputs.at(-1)?.prompt).toContain(`Your Keeper name is Ember. You are taking over from Beacon (${old.threadId}).`);
+  expect(spawnInputs.at(-1)?.prompt).toContain("You are Ember, the home Keeper, taking over from Beacon. Read the home standings for current work.");
+  expect(spawnInputs.at(-1)?.prompt).not.toMatch(/(?:qst|thr)_/);
+  expect(JSON.parse(await harness.behavior.callAgentTool("tavern_ledger", { section: "standing" }, { threadId: current.threadId }) as string))
+    .toMatchObject({ section: "standing" });
 });
 
 it("refuses a timed default for an effect at the store boundary", async () => {

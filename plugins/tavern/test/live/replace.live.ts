@@ -145,7 +145,7 @@ async function verify(run: Run) {
   assert(!(await packets(old)).some((text) => text.endsWith(marker)));
   const messages = await packets(next);
   assert.equal(messages.filter((text) => text.endsWith(marker)).length, 1);
-  const kickoff = messages.filter((text) => text.startsWith("You hold Tavern quest"));
+  const kickoff = messages.filter((text) => text.startsWith("You are ") && text.includes(", taking over from "));
   assert.equal(kickoff.length, 1);
   assert.equal(messages[0], kickoff[0]);
   assert(kickoff[0].includes(goal) && kickoff[0].includes("Check the fixture report"));

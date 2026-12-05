@@ -94,8 +94,15 @@ export function readFirstLedgerMessage(
     return firstHomeMessage(quest, readPlan(db, questId).notes, open, limits,
       { count: countPendingRavens(db), items: pendingRavens(db, 0, LEDGER_PAGE_SIZE) }, handoff, titles);
   }
-  const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
-    .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));
+  const rows = (section: Exclude<LedgerSection, "plan" | "notes" | "wakes">, openOnly = false) =>
+    readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, openOnly).items as Record<string, unknown>[];
+  const pages = {
+    "Open asks": rows("asks", true).map(({ question }) => String(question)),
+    "Held acts": rows("held", true).map(({ target }) => String(target)),
+    Workers: rows("workers").map(({ name, job, state }) => `${name} (${job}, ${state})`),
+    Verdicts: rows("verdicts").map(({ result }) => String(result)),
+    "Recent history": rows("history").map(({ kind }) => String(kind).replaceAll("-", " ")),
+  };
   return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff, limits, titles);
 }
 

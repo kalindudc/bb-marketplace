@@ -1,7 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { bbTurns, traceTurns } from "../../scripts/trace-keeper-turns.ts";
-import { firstLedgerHeading } from "../../src/core/ledger.ts";
 import { turnTable } from "../live/phase6-support.ts";
 
 it("reads the requested message when bb's acceptance carries only the request ID", () => {
@@ -41,7 +40,7 @@ it("matches typed messages, a replacement dispatch and sent wakes without attrib
   const quest = "qst_example";
   const holder = { thread: "thr_keeper", revision: 2, started: 3, ended: 20 };
   const data = traceTurns(quest, holder, [
-    { at: 4, turn: "handoff", text: firstLedgerHeading(quest), source: "spawn", origin: "tavern" },
+    { at: 4, turn: "handoff", text: "You are Cove, Keeper of “Check the build”, taking over from Wren. Read the quest ledger for current decisions and open work.", source: "spawn", origin: "tavern" },
     { at: 8, turn: "typed", text: "Check the result" },
     { at: 9, turn: "repeat", text: "Check the result" },
     { at: 10, turn: "wake", text: `Tavern quest ${quest}.\n\nWorker finished`, origin: "tavern" },

@@ -9,20 +9,20 @@ import { writePlan } from "../../src/store/plans.ts";
 import { putNote } from "../../src/store/notes.ts";
 import { createQuest } from "../../src/store/quests.ts";
 
-it("retains waiting ravens, home notes and all 50 open quest ids in the handoff ceiling", () => {
+it("retains waiting ravens, home notes and all 50 quest names without ids in the handoff ceiling", () => {
   const home = { kind: "home", questId: newQuestId(), name: "Home", shortName: "home", title: "Home", mandate: "Lead", state: "open", outpostId: null } as const;
   const open = Array.from({ length: 50 }, (_, index) => ({ ...home, questId: newQuestId(), kind: index % 3 ? "quest" as const : "outpost" as const,
-    title: "🌿".repeat(80) + "\nMore" }));
+    name: `Track ${index + 1}`, title: "🌿".repeat(80) + "\nMore" }));
   const message = firstHomeMessage(home, [{ id: "remember", text: "Read before routing" }], open,
     { handoffMessageBytes: 8_000, handoffSectionBytes: 500 },
-    { count: 80, items: [{ id: "k7m2", line: "See the report" }, { id: "a2bc", line: "🌿".repeat(300) }] });
+    { count: 80, items: [{ line: "See the report" }, { line: "🌿".repeat(300) }] });
   expect(Buffer.byteLength(message)).toBeLessThanOrEqual(6_000);
   expect(message).toContain("Read before routing");
   expect(message).toContain("Waiting ravens (80; unverified leads)");
-  expect(message).toContain("k7m2: See the report");
-  expect(message).not.toContain("�");
-  for (const quest of open) expect(message).toContain(quest.questId);
-  expect(message.split("\n").filter((line) => line.startsWith("qst_"))).toHaveLength(50);
+  expect(message).toContain("- See the report");
+  expect(message).not.toMatch(/�|(?:qst|thr)_/);
+  for (const quest of open) expect(message).toContain(`- ${quest.name} (${quest.kind})`);
+  expect(message.split("\n").filter((line) => line.startsWith("- Track "))).toHaveLength(50);
 });
 
 it("reads only the named quest in each section and bounds the handoff by bytes", async () => {
@@ -64,7 +64,7 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
     expect(readWorkerLedger(db, "alpha", a.questId, "asks", 0).items).toEqual([
       { id: "alpha", question: "alpha", version: 1 },
     ]);
-    expect(readFirstLedgerMessage(db, a.questId)).toMatch(/held:.*alpha/);
+    expect(readFirstLedgerMessage(db, a.questId)).toContain("Held acts:\n- alpha");
     expect(readFirstLedgerMessage(db, a.questId)).not.toContain("bravo");
     db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 1, 'another', '{}')").run(a.questId);
     expect(readLedger(db, a.questId, "history", 0, 1)).toMatchObject({ nextOffset: 1 });
@@ -76,11 +76,11 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
     expect(message).toContain("Read me first");
     expect(message).not.toContain("�");
     const handoff = firstLedgerMessage(a, { ...emptyPlan(), doneWhen: [{ id: "must", text: "Keep this whole" }] },
-      { asks: [{ question: "Short" }, { question: "🌿".repeat(100) }] }, undefined,
+      { "Open asks": ["Short", "🌿".repeat(100)] }, undefined,
       { handoffMessageBytes: 300, handoffSectionBytes: 30 });
     expect(Buffer.byteLength(handoff)).toBeLessThanOrEqual(300);
-    expect(handoff.indexOf("must: Keep this whole")).toBeLessThan(handoff.indexOf("asks: "));
-    expect(JSON.parse(handoff.split("asks: ")[1])).toEqual([{ question: "Short" }]);
+    expect(handoff.indexOf("must: Keep this whole")).toBeLessThan(handoff.indexOf("Open asks:"));
+    expect(handoff.split("Open asks:\n")[1]).toBe("- Short");
   } finally {
     await harness.lifecycle.dispose();
   }

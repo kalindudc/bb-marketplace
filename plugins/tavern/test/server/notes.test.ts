@@ -68,7 +68,7 @@ it("writes local Markdown and an index, revises by owner and key, and finds othe
 it("keeps Keeper notes across replacement and refuses former Keepers and nonmembers", async () => {
   await f.call(keeper, note);
   replaceKeeper(f.db, f.quest.questId, readSlot(f.db, f.quest.questId)!.revision, next, "fixture", 10, { name: "Oak" });
-  const handoff = { name: "Oak", previousName: "Alder", previousThread: keeper, openJournal: "" };
+  const handoff = { name: "Oak", previousName: "Alder", openJournal: "" };
   expect(readFirstLedgerMessage(f.db, f.quest.questId, handoff)).toContain("Release checks");
   await f.call(next, { ...note, text: "New Keeper revision." });
   await expect(f.call(next, { action: "read", key: note.key })).resolves.toMatchObject({ text: "New Keeper revision." });

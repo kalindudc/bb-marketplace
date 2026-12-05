@@ -12,7 +12,7 @@ vi.mock("react", async original => ({
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   useBbNavigate: () => ({}), experimental_usePluginId: () => "tavern",
   experimental_useRpcQuery: () => ({}), experimental_useRpcMutation: () => ({}),
-  experimental_useAppPanel: () => ({}), experimental_Icon: () => null, experimental_useSidebarThreads: () => ({ threads: [] }),
+  experimental_useAppPanel: () => ({}), experimental_Icon: () => null, experimental_useSidebarThreads: () => ({ threads: [], projects: [{ id: "proj_preview", name: "Demo preview" }] }),
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 100000 }));
 
@@ -40,10 +40,10 @@ it("lists idle and stalled outposts in their own Common room group", () => {
 it("shows probe changes separately from standing rounds and preserves the charter", () => {
   open.mockReturnValueOnce(true);
   const markup = renderToStaticMarkup(<OutpostCharter outpost={{
-    instructions: "Watch the preview", paths: ["preview/**"], projects: ["Demo preview"], links: ["https://preview.example"],
-    probes: [{ path: "/opt/demo/check", status: "warn", changedAt: 1000, summary: "Slow response" }],
+    instructions: "Watch the preview", paths: ["preview/**"], projects: ["proj_preview"], links: ["https://preview.example"],
+    probes: [{ path: "/opt/demo/check", status: "warn", approved: true, changedAt: 1000, summary: "Slow response" }],
     rounds: [{ threadId: "thr_reef", name: "Reef", at: 2000 }],
   }} />);
-  for (const word of ["Watch the preview", "preview/**", "https://preview.example", "Demo preview", "Warn", "Slow response",
+  for (const word of ["Watch the preview", "preview/**", "https://preview.example", "Demo preview", "Approved", "Warn", "Slow response",
     "Changed", "Standing workers", "round done", "Reef"]) expect(markup).toContain(word);
 });

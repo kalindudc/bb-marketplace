@@ -51,12 +51,13 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
     const spawn = vi.fn(async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       expect(input).toMatchObject({ title: "Check the build", projectId: old.projectId,
         environment: { type: "reuse", environmentId: old.environmentId } });
-      expect(input.prompt).toContain(`You are taking over from Wren (${old.id}).`);
+      expect(input.prompt).toContain(", taking over from Wren. Read the quest ledger for current decisions and open work.");
+      expect(input.prompt).not.toMatch(/(?:qst|thr)_/);
       expect(input.prompt).toContain("Former open work");
       expect(input.prompt).toContain("Tests passed");
       expect(input.prompt).toContain("Rerun review");
       expect(input.prompt).toContain("Which route?");
-      expect(input.prompt).toContain(worker.id);
+      expect(input.prompt).toContain("Workers:");
       expect(Buffer.byteLength(input.prompt!)).toBeLessThanOrEqual(6_000);
       expect(await dispatch(input.pluginSubmission)).toMatchObject({ action: "wait" });
       expect(readSlot(db, questId)?.threadId).toBe(old.id);
@@ -73,7 +74,7 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
     const replacement = await replace() as { name: string };
     expect(replacement).toMatchObject({ questId, threadId: next.id, revision: 2 });
     expect(replacement.name).not.toBe("Wren");
-    expect(spawn.mock.calls[0][0].prompt).toContain(`Your Keeper name is ${replacement.name}.`);
+    expect(spawn.mock.calls[0][0].prompt).toContain(`You are ${replacement.name}, Keeper of “Check the build”`);
     expect(readDelivery(db, "due")).toMatchObject({ threadId: null, state: "pending" });
     expect(readHistory(db, questId, 1)[0]).toMatchObject({ kind: "keeper-replaced", detail: { reason: "Context spent" } });
     const send = vi.fn<BbPluginApiSend>().mockResolvedValue({ ok: true, delivery: "sent", messageSequence: 1 });
@@ -89,6 +90,7 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
       expect(send).not.toHaveBeenCalled();
       expect(await dispatch()).toMatchObject({ action: "wait" });
       expect(await dispatch(undefined, spawn.mock.calls[0][0].prompt)).toEqual({ action: "proceed" });
+      expect(await dispatch(undefined, `You hold Tavern quest ${questId}. Read its ledger for current decisions and open work.`)).toEqual({ action: "proceed" });
       await harness.behavior.emitThreadEvent("thread.active", { thread: next });
       await sweepOutbox(db, send, TAVERN);
       expect(send).toHaveBeenCalledTimes(1);

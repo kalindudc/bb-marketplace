@@ -25,6 +25,7 @@ import { createQuestRecord } from "./quest-record.ts";
 import type { SettingsStore } from "./settings/store.ts";
 import { listWakes } from "../store/wakes.ts";
 import { outpostView, sourceLink, surfaceWorkPage, workCounts, workerPlacement } from "./surface-data.ts";
+import { approvedProbe } from "./probes.ts";
 
 function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRow {
   const detail = JSON.parse(row.detail) as Record<string, unknown>;
@@ -266,7 +267,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })) }, progress,
         ledgerCount: ledgerCounts(db, questId).all, workCounts: counts,
         prsNeedKeeper: counts.reduce((sum, row) => sum + row.prsNeedKeeper, 0),
-        ...(quest.kind === "outpost" && { outpost: outpostView(db, questId) }),
+        ...(quest.kind === "outpost" && { outpost: outpostView(db, questId, path => approvedProbe(db, settings.read(), path)) }),
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, owner, evidence }) =>
           ({ id, text, parent, status, owner, evidence: [...evidence] })),
         asks: asks.list(questId).sort(compareAsks),

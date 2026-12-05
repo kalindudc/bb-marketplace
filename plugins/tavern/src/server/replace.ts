@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { closed, journalOrder } from "../core/journal.ts";
-import { firstLedgerHeading } from "../core/ledger.ts";
+import { isReplacementPrompt } from "../core/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
@@ -77,7 +77,7 @@ export function createKeeperReplacement(
       const thread = await bb.sdk.threads.spawn({
         projectId, environment: old?.projectId === projectId && old.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
         title: quest.title, prompt: readFirstLedgerMessage(db, questId, {
-          name: reserved.name, previousName: slot.name, previousThread: slot.threadId, openJournal,
+          name: reserved.name, previousName: slot.name, openJournal,
         }, options),
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
@@ -105,7 +105,7 @@ export function createKeeperReplacement(
     const startingReplacement = submission?.pluginId === identity.pluginId &&
       [...starting.values()].some((token) => token === submission.data);
     const handoff = readKeeperHandoff(db, thread.id);
-    if (startingReplacement || (handoff && (!handoff.prepared || !input.text.startsWith(firstLedgerHeading(handoff.questId))))) {
+    if (startingReplacement || (handoff && (!handoff.prepared || !isReplacementPrompt(input.text, handoff.questId)))) {
       return { action: "wait" as const, reason: "Tavern is moving the quest to its new Keeper.", sendAt: now() + SWEEP_MS };
     }
   }

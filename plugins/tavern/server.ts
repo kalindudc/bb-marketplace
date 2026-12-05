@@ -40,7 +40,7 @@ import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src
 import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
-import { createProbes } from "./src/server/probes.ts";
+import { approvedProbe, createProbes } from "./src/server/probes.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
 import { createSpend } from "./src/server/spend.ts";
 import { createWork } from "./src/server/work.ts";
@@ -157,7 +157,8 @@ export function registerTavern(
   observeCompactions(bb, db);
   observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
-  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes, () => settings.read().questionsPerAsk);
+  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes, () => settings.read().questionsPerAsk,
+    path => approvedProbe(db, settings.read(), path));
   const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
   const outboxPacer = createOutboxPacer();
   const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read, Date.now, Math.random, outboxPacer.wakeAt);

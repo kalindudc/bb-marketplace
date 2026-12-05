@@ -56,6 +56,31 @@ function wording(node: ReactNode): string {
   return typeof el.type === "function" ? wording((el.type as (p: Element["props"]) => ReactNode)(el.props)) : wording(el.props.children);
 }
 
+it("renders the projected legacy charter instead of a JSON explanation", () => {
+  sidebar.mockReturnValueOnce({ projects: [{ id: "proj_release", name: "Release tools" }] });
+  const next = { instructions: "Watch the release notes.", paths: [], projects: ["proj_release"], links: ["https://example.com/changes"], probes: [] };
+  const card = AskCard({ ask: { ...plain, question: "Open this outpost?", why: JSON.stringify(next, null, 2),
+    outpost: { next }, hasEffect: true } });
+  const copy = wording(card);
+  expect(copy).toContain("Watch the release notes.");
+  expect(copy).toContain("Watches:");
+  expect(copy).toContain("Release tools");
+  expect(copy).toContain("No probes: the Keeper checks on a schedule (each check is a model turn).");
+  expect(copy).not.toMatch(/"instructions"|proj_release/);
+  sidebar.mockReturnValueOnce({ projects: [{ id: "proj_release", name: "Release tools" }] });
+  expect(elements(card).find(el => el.type === "a")?.props.href).toBe("https://example.com/changes");
+});
+
+it("shows the before and after of a charter revision with approval states", () => {
+  const before = { instructions: "Before", paths: ["notes/**"], projects: [], links: [], probes: [{ path: "/opt/old", approved: false }] };
+  const next = { ...before, instructions: "After", paths: [], probes: [{ path: "/opt/new", approved: true }] };
+  sidebar.mockReturnValue({ projects: [] });
+  try {
+    const copy = wording(AskCard({ ask: { ...plain, outpost: { previous: before, next }, hasEffect: true } }));
+    expect(copy).toMatch(/Before.*notes\/\*\*.*\/opt\/old.*Not approved.*After.*\/opt\/new.*Approved/);
+  } finally { sidebar.mockReset(); }
+});
+
 it("preselects the recommendation, keeps own words available and names the outcome", () => {
   const nodes = elements(AskCard({ ask: plain }));
   expect(nodes.filter(el => el.type === "input").map(el => el.props.checked)).toEqual([false, true, false]);

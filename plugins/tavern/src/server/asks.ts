@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { answerInput, AskRefusal, askDraft, askEffect, askQuestions, DEFAULT_ASK_TEXT_BYTES, DEFAULT_QUESTIONS_PER_ASK, exactBatchReply, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskQuestion, type AskView } from "../core/ask.ts";
+import { parseCharterText, type Charter } from "../core/charter.ts";
+import { readPlan } from "../store/plans.ts";
+import { readCharter } from "../store/probes.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { applyAskAnswer, insertAsk, lastHeldAsk, latestHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
@@ -32,7 +35,7 @@ export function isAskReply(db: Database, threadId: ThreadId, text: string) {
 }
 
 export function createAsks(db: Database, changed: (id: string) => void, now = Date.now, textBytes = () => DEFAULT_ASK_TEXT_BYTES,
-  questionsPerAsk = () => DEFAULT_QUESTIONS_PER_ASK) {
+  questionsPerAsk = () => DEFAULT_QUESTIONS_PER_ASK, probeApproved = (_path: string) => false) {
   function keeper(threadId: ThreadId) {
     const identity = resolveThreadIdentity(db, threadId);
     if (identity?.job !== "keeper" || identity.state !== "current") {
@@ -43,6 +46,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   }
 
   const showsCloseEvidence = (effect?: AskEffect) => effect?.kind === "quest-close" || effect?.kind === "home-quest-close";
+  const isCharterProposal = (effect?: AskEffect | null) => effect?.kind === "open-outpost" || effect?.kind === "outpost-charter";
 
   function open(slot: ReturnType<typeof keeper>, draft: AskDraft, at: number, version: number, effect?: AskEffect) {
     const { defaultAt, ...fields } = askDraft.parse(draft);
@@ -53,7 +57,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       return text;
     };
     return insertAsk(db, {
-      question: clip(fields.question), why: showsCloseEvidence(effect) || effect?.kind === "auto-close-criteria" || effect?.kind === "auto-close" ? fields.why : clip(fields.why), meanwhile: clip(fields.meanwhile),
+      question: clip(fields.question), why: showsCloseEvidence(effect) || isCharterProposal(effect) || effect?.kind === "auto-close-criteria" || effect?.kind === "auto-close" ? fields.why : clip(fields.why), meanwhile: clip(fields.meanwhile),
       options: fields.options.map(({ label, detail }) => ({ label: clip(label), detail: clip(detail) })),
       recommendation: fields.recommendation, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
       createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null, effect,
@@ -109,8 +113,20 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
 
   function view({ heldActId, effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
     const exact = held ? { ...actCardDetails(held), ...(held.cardThread !== ask.threadId && { canReply: false }) } : null;
-    return { ...ask, exact, ...(effect && { hasEffect: true }), status: ask.withdrawnReason ? "withdrawn"
+    const result: AskView = { ...ask, exact, ...(effect && { hasEffect: true }), status: ask.withdrawnReason ? "withdrawn"
       : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
+    if (isCharterProposal(effect)) {
+      const preview = ({ probes, ...charter }: Charter) => ({ ...charter, probes: probes.map(path => ({ path, approved: probeApproved(path) })) });
+      const next = parseCharterText(effect.charter);
+      result.outpost = { next: preview(next) };
+      result.why = next.instructions;
+      if (effect.kind === "outpost-charter") {
+        const previous = effect.before ? parseCharterText(effect.before)
+          : readPlan(db, ask.questId).changeCount === effect.basedOn ? readCharter(db, ask.questId) : null;
+        result.outpost.previous = previous && preview(previous);
+      }
+    }
+    return result;
   }
 
   function get(id: string, threadId?: ThreadId) {

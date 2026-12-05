@@ -4,14 +4,14 @@ A current plain ask from a [raven quest](ravens.md) can also be answered in its 
 
 A Keeper or worker asks when you need to make a decision. Each ask shows the quest and Keeper it belongs to, why it needs you, the options and recommendation, and what keeps going while it waits.
 
-- Pick an option and add a note if it helps, or answer in your own words. Open **Answer in the Keeper’s thread instead** on a plain card for the tagged reply format: `answer <id> v<version>: <your words>`. To pick an option there, use `answer <id> v<version> option <number>: <optional note>`.
+- Pick an option and add a note if it helps, or answer in your own words. Open **Answer in the Keeper’s thread instead** on a plain card for the tagged reply format: `answer <id> v<version>: <your words>`. To pick an option there, use `answer <id> v<version> option <number>: <optional note>`. Use the proposal card to open an [outpost](outposts.md) or apply a charter change. The card shows the charter without internal IDs.
 - While focus is inside an ask, press **J** or **K** to move to the next or previous ask. For an expanded plain decision, press **1–4** to pick a choice (the last number is your own words). **Command-Enter** sends a plain answer, but not one that applies a change such as closing a quest or raising a cap. Use the answer button for those decisions. Exact acts have no answer shortcut. Answer buttons are disabled when Tavern is reconnecting or cannot refresh the ask; you can still edit your draft.
 - **Answer ask** above the composer opens the full card right there, so you never scroll back through the conversation to find it; **Hide ask** closes it again. The card in the conversation shows the same state. It also works for a settings review in a non-Tavern thread.
 - If an answer fails, the card shows a short explanation. Technical details are under **Error details**. Tavern also tells the requesting Keeper or worker what failed and whether the card is still open. Repeated failures for the same card, action and error are coalesced; **Duplicate card failure window (seconds)** defaults to 60. An error notice is not an answer or an approval.
 - The first answer wins. A second answer shows what was accepted, where, and when. A revised ask leaves a receipt with its reason and a link to the replacement. Not now collapses the card without answering.
 - Only a plain reversible choice can have a timed recommendation. The card shows the deadline and choice. An answer, revision or withdrawal cancels the timer. A paused quest does not apply a timed default until it resumes.
 - `bb tavern asks` lists open asks and links back to their cards. It does not answer them. Closing a quest withdraws its plain asks and cancels their timers.
-- **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused so you never answer clipped text. Close and drop cards show the full quest list and done-when evidence.
+- **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused so you never answer clipped text. Close and drop cards show the full quest list and done-when evidence. Outpost proposal details follow the charter size limit instead.
 
 ## Several questions on one card
 

@@ -7,9 +7,11 @@ bb tavern start --outpost --project <project-id> --name 'Documentation watch' \
   '{"instructions":"Look after the docs","paths":["docs/**"],"links":["https://example.com/manual"],"projects":["proj_docs"]}'
 ```
 
+When the home Keeper proposes an outpost, the card shows its short name, instructions, watches and checks. Watched projects appear by name. If a project is no longer available, the card says so. The card shows which probes are approved. When there is no probe, the Keeper can schedule its own checks, which each use a model turn. Prefer an approved probe when one fits. For model checks, back off when there is nothing new and never poll faster than **Shortest tick (minutes)**.
+
 You can pass plain instructions instead of JSON. A charter holds instructions, path patterns, links, project IDs and optional absolute probe paths, up to the **Charter size limit (bytes)** in **Settings → Outposts** (2,048 UTF-8 bytes by default). Paths match slash-separated text: `*` matches within a segment, `**` across segments and `?` matches one character. Links match the same origin and path or a child path. Project IDs match exactly. The home Keeper sees potential matches on a raven and in its ledger. These are hints, not routing rules or approval.
 
-The outpost Keeper reads the charter in `tavern_ledger` with `section: "charter"`. It can edit instructions with `tavern_plan` using `section: "charter"`, `id: "instructions"` and the ledger's `changeCount` as `basedOn`. Notes are ordinary plan notes. To change ownership or the assigned probes, give the plan tool `id: "ownership"` and a JSON object as text. Only the fields supplied change, and nothing applies until you confirm the charter on the card.
+The outpost Keeper reads the charter in `tavern_ledger` with `section: "charter"`. It can edit instructions with `tavern_plan` using `section: "charter"`, `id: "instructions"` and the ledger's `changeCount` as `basedOn`. Notes are ordinary plan notes. To change ownership or the assigned probes, give the plan tool `id: "ownership"` and a JSON object as text. Only the fields supplied change. The card shows the charter before and after, and nothing applies until you confirm.
 
 The home Keeper can start a finite quest with an outpost ID. The quest Keeper gets a copy of the outpost's instructions. The outpost Keeper hears when that quest starts and closes. An outpost without open work shows **Idle**; a failed Keeper shows **Blocked** and an archived one shows **Keeper archived**.
 

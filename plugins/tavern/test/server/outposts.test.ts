@@ -21,6 +21,10 @@ it("shows an inactive outpost as Idle and only retires from a client", async () 
     const result = await harness.behavior.callAgentTool("tavern_plan", { section: "charter", basedOn: 0, id: "ownership",
       text: JSON.stringify({ paths: ["docs/**"] }) }, { threadId: "thr_outpost" });
     expect(result).toContain("tavern-ask");
+    const [card] = await harness.behavior.callRpc("ask.list", { questId }) as { id: string; version: number }[];
+    expect(card).toMatchObject({ outpost: {
+      previous: { instructions: "Keep watch", paths: [] }, next: { instructions: "Keep watch", paths: ["docs/**"] },
+    } });
     expect(db.prepare("SELECT outpost_charter FROM quests WHERE quest_id = ?").pluck().get(questId)).toBeNull();
     expect((await harness.behavior.runCli(["retire", questId], { threadId: "thr_agent" })).exitCode).not.toBe(0);
     await expect(harness.behavior.callRpc("quest.retire", { questId }, { experimental_caller: { kind: "plugin", pluginId: "sample" } })).rejects.toThrow(/client/);

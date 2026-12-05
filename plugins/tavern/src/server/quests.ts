@@ -79,7 +79,7 @@ export function createQuestService(
       const pool = configuredNamePool(db, settings(), kind === "home" ? "homeKeeperNames" : "keeperNames");
       const keeperName = pickKeeperName(keeperNameUses(db), null, pool);
       const at = now();
-      const title = kind === "home" ? "Tavern home" : withinBytes(goal.split("\n", 1)[0], 200);
+      const title = kind === "home" ? "Tavern home" : kind === "outpost" && name ? name : withinBytes(goal.split("\n", 1)[0], 200);
       const quest = createQuest(db, {
         kind, title, name, mandate: goal, keeper: { name: keeperName, threadId }, projectId,
         outpostId: launch?.outpostId, openingAskId: launch?.openingAskId,
@@ -161,7 +161,7 @@ export function createQuestService(
         projectId: pending.projectId, providerId: "pi", environment: { type: "project-default" },
         title: kind === "home" ? "Tavern home Keeper" : name,
         prompt: [body, outpost ? `Outpost instructions:\n${readCharter(db, outpost.questId).instructions}` : "",
-          raven ? withinBytes(ravenLead(raven), wakeBytes) : ""].filter(Boolean).join("\n\n"),
+          raven ? withinBytes(ravenLead(raven, false), wakeBytes) : ""].filter(Boolean).join("\n\n"),
         pluginMetadata: {}, pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
@@ -293,11 +293,11 @@ export function createQuestService(
       if (!asks) throw new Error("Tavern asks are not loaded.");
       const ask = asks.create(threadId, {
         question: "Change this outpost's ownership or probes?",
-        why: JSON.stringify(next, null, 2),
+        why: next.instructions,
         options: [{ label: "Confirm", detail: "Apply the proposed charter." },
           { label: "Keep current charter", detail: "Do not make this change." }],
         recommendation: 2, meanwhile: "The current charter stays in place until you choose. Review any probe executable before confirming.",
-      }, { kind: "outpost-charter", revision: readSlot(db, questId)!.revision, basedOn, charter: JSON.stringify(next) });
+      }, { kind: "outpost-charter", revision: readSlot(db, questId)!.revision, basedOn, charter: JSON.stringify(next), before: JSON.stringify(previous) });
       return { changeCount: basedOn, ask };
     }).immediate();
   }

@@ -1,7 +1,7 @@
 import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate, useRealtimeConnectionState, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { z } from "zod";
-import { askId, RUN_ONCE, type AnswerInput, type AskView } from "../core/ask.ts";
+import { askId, RUN_ONCE, type AnswerInput, type AskView, type CharterPreview } from "../core/ask.ts";
 import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, isSettingKey, sameSetting, type SettingChange, type SettingValue } from "../core/settings.ts";
 import { settingsRpc, type pendingSettingsCard } from "../core/settings-rpc.ts";
 import { askRpc } from "../server/rpc.ts";
@@ -11,6 +11,7 @@ import { adjacentAskToggle, focusAskToggle } from "./ask-focus.ts";
 import { BatchAskSteps, BatchReceipt, forgetBatchDraft } from "./batch-ask.tsx";
 import { decisionsRpc, type DecisionAction, type DecisionFailure } from "../core/decisions-rpc.ts";
 import { useRpcMutation } from "./rpc-input.ts";
+import { CharterWatches, NoProbes } from "./charter-view.tsx";
 import "./ask-card.css";
 
 const stamp = (at: number) => new Date(at).toLocaleString();
@@ -181,6 +182,28 @@ function MergeHead({ ask }: { ask: AskView }) {
     : data || head ? "Not checked" : "Reading check…"}</p>;
 }
 
+function CharterDetails({ charter, title }: { charter: CharterPreview; title?: string }) {
+  return <section className="tv-ask-charter">
+    {title && <h3>{title}</h3>}
+    <p>{charter.instructions}</p>
+    {charter.paths.length + charter.projects.length + charter.links.length > 0 && <div>
+      <strong>Watches:</strong>
+      <CharterWatches {...charter} />
+    </div>}
+    <div><strong>Checks:</strong>{charter.probes.length ? <ul>
+      {charter.probes.map(({ path, approved }) => <li key={path}><code>{path}</code> · {approved ? "Approved" : "Not approved"}</li>)}
+    </ul> : <NoProbes />}</div>
+  </section>;
+}
+
+function OutpostProposal({ next, previous }: NonNullable<AskView["outpost"]>) {
+  return <>
+    {previous ? <CharterDetails charter={previous} title="Before" />
+      : previous === null && <p>The previous charter is no longer available.</p>}
+    <CharterDetails charter={next} title={previous !== undefined ? "After" : undefined} />
+  </>;
+}
+
 export function AskCard({ ask, unavailable = false, defaultExpanded = true, row, onResolved, heldStep, anchorThread, panel, via, focusOnOpen }: {
   ask: AskView; unavailable?: boolean; defaultExpanded?: boolean; row?: ReactNode;
   onResolved?: (receipt: AskView) => void; heldStep?: number; anchorThread?: string; panel?: boolean; via?: string; focusOnOpen?: boolean;
@@ -244,7 +267,8 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index),
       submit: ask.hasEffect ? undefined : submitPlain,
     }}
-    details={<>{!production && !ask.questions && <p>{ask.why}</p>}{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
+    details={<>{ask.outpost ? <OutpostProposal {...ask.outpost} /> : !production && !ask.questions && <p>{ask.why}</p>}
+      {ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
     {collapse => <>
     {ask.questions ? <BatchAskSteps key={ask.version} ask={ask} blocked={blocked} submit={submit} collapse={collapse} /> : <>
     {heldStep !== undefined && !row && <p className="tv-ask-byline">holds step {heldStep}</p>}
@@ -301,7 +325,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
         <span className="tv-option-number" aria-hidden="true">✎</span><strong>{ask.custom}</strong>
       </label>
     </fieldset>}
-    {!ask.exact && <details><summary>Answer in the Keeper’s thread instead</summary>
+    {!ask.exact && !ask.outpost && <details><summary>Answer in the Keeper’s thread instead</summary>
       <p>Start your reply with <code>answer {ask.id} v{ask.version}:</code> followed by your answer. To pick an option,
         add <code>option</code> and its number before the colon.</p>
     </details>}
