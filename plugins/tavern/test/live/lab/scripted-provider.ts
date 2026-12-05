@@ -190,7 +190,8 @@ export default function (pi) {
       const stream = createAssistantMessageEventStream();
       const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-      const last = context.messages.at(-1);
+      const messages = context.messages.filter(({ role }) => role !== "system");
+      const last = messages.at(-1);
       const text = last?.role === "user" ? readText(last) : "";
       const fixture = Object.keys(calls).find((key) => text.split("\n").some((line) => line.trim() === `fixture-${key}`));
       const journal = text.split("\n").find((line) => line.startsWith("fixture-journal "));
@@ -199,7 +200,7 @@ export default function (pi) {
       const action = raven ? { name: "lab_raven", arguments: JSON.parse(raven.slice("fixture-raven ".length)) }
         : ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : forgeAction(context.messages) ?? workerAction(context.messages) ?? questAction(context.messages) ?? homeAction(context.messages) ?? authorityAction(context.messages);
+        : fixture ? calls[fixture] : forgeAction(messages) ?? workerAction(messages) ?? questAction(messages) ?? homeAction(messages) ?? authorityAction(messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });
@@ -217,7 +218,7 @@ export default function (pi) {
         stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: message });
       } else {
         const lines = text.split("\n").map((line) => line.trim());
-        let reply = fixtureReply(context.messages) ?? "Fixture turn complete.";
+        let reply = fixtureReply(messages) ?? "Fixture turn complete.";
         if (lines.includes("fixture-show-draft")) reply = "Here is the proposed comment for PR 123:\n\nThe tests pass on the new head.";
         if (lines.includes("fixture-journal-tools")) {
           const tools = pi.getActiveTools().filter((name) => name.startsWith("lab_")).sort();
