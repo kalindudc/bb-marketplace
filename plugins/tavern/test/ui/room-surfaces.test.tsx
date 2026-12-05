@@ -1,21 +1,23 @@
 import type { ReactElement, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
-import { QuestRows } from "../../src/ui/page/room.tsx";
+import { Room, QuestRows } from "../../src/ui/page/room.tsx";
 import { HomeSpace } from "../../src/ui/page/home.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
-import { blockedReason, pageRoute } from "../../src/ui/page/sidebar.tsx";
+import { StateWord, PageSidebar, blockedReason, pageRoute } from "../../src/ui/page/sidebar.tsx";
 import { heldStepNumber } from "../../src/ui/page/trail.tsx";
+import { NeedsPage } from "../../src/ui/page/needs.tsx";
 import { historyDayBreak } from "../../src/core/since.ts";
 
 const { toThread, query } = vi.hoisted(() => ({ toThread: vi.fn(), query: vi.fn((): unknown => undefined) }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, vi.fn()],
-  useRef: (current: unknown) => ({ current }), useId: () => "fixture",
+  useRef: (current: unknown) => ({ current }), useId: () => "fixture", useEffect: () => {},
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useAppPanel: () => ({ openTab: vi.fn() }), experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread }),
+  experimental_usePluginId: () => "tavern",
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 10 }));
 
@@ -36,6 +38,17 @@ const standing: SurfaceStanding = {
   openSteps: false, blockedSteps: 0, blockedMinutes: 1, lastActivityAt: 0,
 };
 const plan = { doneWhen: [], deliverables: [], rules: [{ id: "rule", text: "Use a fixture" }], notes: [], changeCount: 0 };
+
+it("keeps the full display name, visible state, pause and ask count in the desktop nav row", () => {
+  const quest = { ...standing.quest, name: "An Unusually Long Quest Title" };
+  const view = { count: 3, queue: [], more: [], standings: [{ ...standing, quest, paused: true, openAsks: 3 }],
+    paused: false, blocked: [] };
+  const tree = nodes(PageSidebar({ needs: view, route: "" }));
+  expect(tree.find(node => node.props.children === quest.name)?.props).toMatchObject({ title: quest.name });
+  expect(tree.find(node => node.type === StateWord)?.props).toMatchObject({ state: "Needs you" });
+  expect(tree.find(node => (node.props as { className?: string }).className === "tv-held")?.props.children).toContain("paused");
+  expect(tree.some(node => (node.props as { count?: number }).count === 3)).toBe(true);
+});
 
 it("gives the common room's quest row one current Keeper control", () => {
   const tree = QuestRows({ rows: [standing], progress: new Map(), unavailable: false });
@@ -65,6 +78,34 @@ it("does not mount search until the ledger is open, and fills the source query o
   Ledger({ questId: "qst_report", initialQuery: "Report" });
   expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "ledger.search",
     input: { questId: "qst_report", filter: "all", offset: 0, query: "Report" } }));
+});
+
+it("keeps all 20 workers, the 177-record ledger count and an explicit former Keeper", () => {
+  const workers = Array.from({ length: 20 }, (_, index) => ({
+    threadId: `thr_worker${index}`, name: `Worker ${index + 1}`, job: "smith", step: index + 1, liveness: "Idle",
+  }));
+  query.mockReturnValue({ data: { workers, ledgerCount: 177, former: [
+    { threadId: "thr_former", name: "Aster", successorName: "Birch", endedAt: 1, reason: "Fresh context" },
+  ] } });
+  const tree = nodes(QuestPane({ questId: "qst_report", plan }));
+  const workerFold = tree.find(node => node.type === Fold && (node.props as { title?: string }).title === "Workers")!;
+  expect(workerFold.props).toMatchObject({ count: 20 });
+  expect(nodes(workerFold.props.children).filter(node => node.type === "button")).toHaveLength(20);
+  expect(tree.find(node => node.type === LedgerFold)?.props).toMatchObject({ count: 177 });
+  const keeperFold = tree.find(node => node.type === Fold && (node.props as { title?: string }).title === "Keepers")!;
+  const label = nodes(keeperFold.props.children).find(node => node.type === "strong")!;
+  expect((label.props.children as string[]).join("")).toBe("Birch took over from Aster · Former");
+});
+
+it("keeps all-clear and failure-without-ask distinct", () => {
+  const clear = { count: 0, queue: [], more: [], standings: [standing], blocked: [], paused: false };
+  const failed = { ...standing, state: "Blocked" as const, liveness: "Failed" as const, keeperFailed: true };
+  const messages = (view: typeof clear) => nodes(NeedsPage({ view, unavailable: false, inRoom: true }))
+    .filter(node => node.type === "p").map(node => node.props.children);
+  expect(messages(clear)).toContain("Nothing needs you right now.");
+  expect(messages({ ...clear, standings: [failed] })).toContain("No decisions waiting. Some work is blocked.");
+  expect(nodes(Room({ view: { ...clear, standings: [failed] }, progress: [], unavailable: false }))
+    .find(node => node.type === QuestRows)?.props).toMatchObject({ rows: [failed] });
 });
 
 it("offers the quest menu only on open individual quests", () => {

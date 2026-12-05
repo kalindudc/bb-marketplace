@@ -4,7 +4,8 @@ import type { AskView } from "../../src/core/ask.ts";
 import * as ui from "../../src/ui/ask-card.tsx";
 const { AskCard } = ui;
 
-const { mutate, query, sidebar, pending, update } = vi.hoisted(() => ({
+const { mutate, query, sidebar, pending, update, connection } = vi.hoisted(() => ({
+  connection: vi.fn(() => "connected"),
   update: vi.fn(),
   mutate: vi.fn().mockResolvedValue({ exact: null, status: "answered" }), query: vi.fn(), sidebar: vi.fn(), pending: vi.fn(() => false),
 }));
@@ -20,6 +21,8 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useRpcQuery: query,
   experimental_useSidebarThreads: sidebar,
   useBbNavigate: () => ({ toThread: vi.fn() }),
+  experimental_usePluginId: () => "tavern",
+  useRealtimeConnectionState: connection,
 }));
 
 const plain: AskView = {
@@ -35,7 +38,8 @@ const exact: AskView = { ...plain, recommendation: null, exact: {
 } };
 
 type Element = ReactElement<{ children?: ReactNode; checked?: boolean; onClick?: () => void; href?: string; role?: string;
-  className?: string; disabled?: boolean; title?: string; open?: boolean; "aria-expanded"?: boolean } >;
+  className?: string; disabled?: boolean; title?: string; open?: boolean; "aria-expanded"?: boolean;
+  onKeyDown?: (event: unknown) => void; "aria-live"?: string; value?: string; onChange?: (event: unknown) => void } >;
 function elements(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!node || typeof node !== "object" || !("props" in node)) return [];
@@ -163,6 +167,92 @@ it("replaces an answered or withdrawn card with a receipt", () => {
   expect(elements(answered).some(el => el.type === "button")).toBe(false);
   const withdrawn = AskCard({ ask: { ...plain, status: "withdrawn", withdrawnReason: "Different baseline.", replacedBy: exact.id } });
   expect(wording(withdrawn)).toMatch(/Withdrawn: Different baseline.*Replaced by/);
+  expect(elements(withdrawn).find(el => el.type === "a")?.props.href).toBe(`/plugins/tavern/tavern/quest/${plain.questId}/ask/${exact.id}`);
+});
+
+const userAnswer = { by: "user", surface: "card", text: "Run it once", at: 123 } as const;
+it.each([
+  ["words", { ...plain, status: "answered", answer: { ...userAnswer, text: "Try Gamma" } }, "You answered in your words: Try Gamma"],
+  ["Slack", { ...plain, status: "answered", answer: { ...userAnswer, surface: "slack", text: "Alpha", option: 1 } }, "answered from Slack"],
+  ["default", { ...plain, status: "answered", answer: { ...userAnswer, by: "default", surface: "timer", text: "Alpha", option: 1 } }, "Default applied: Alpha"],
+  ["declined", { ...exact, status: "answered", answer: userAnswer, exact: { ...exact.exact!, state: "declined" } }, "You declined"],
+  ["approved", { ...exact, status: "answered", answer: userAnswer, exact: { ...exact.exact!, state: "approved", expiresAt: 300 } }, "You approved once"],
+  ["used", { ...exact, status: "answered", answer: userAnswer, exact: { ...exact.exact!, state: "used" } }, "Used once"],
+  ["expired after approval", { ...exact, status: "expired", answer: userAnswer }, "Approval expired unused · nothing ran"],
+  ["expired without approval", { ...exact, status: "expired" }, "Exact act expired · nothing ran"],
+  ["refused effect", { ...plain, status: "answered", answer: userAnswer, effectFailure: "The plan changed." }, "Not applied: The plan changed."],
+] satisfies [string, AskView, string][])("shows the %s receipt without answer controls", (_kind, ask, text) => {
+  const tree = AskCard({ ask });
+  expect(wording(tree)).toContain(text);
+  expect(elements(tree).some(el => el.props["aria-live"] === "polite")).toBe(true);
+  expect(elements(tree).filter(el => el.type === "button")).toHaveLength(0);
+});
+
+it.each([plain, exact])("freezes every answer while stale and keeps the draft on reconnect", (ask) => {
+  const open = elements(AskCard({ ask }));
+  open.find(el => el.type === "textarea")!.props.onChange!({ target: { value: "A draft to keep" } });
+  const unavailable = elements(AskCard({ ask, unavailable: true }));
+  expect(unavailable.filter(el => el.type === "button" && /Answer:|Run it once|Decline|Send to/.test(wording(el))).every(el => el.props.disabled)).toBe(true);
+  connection.mockReturnValueOnce("reconnecting");
+  const reconnecting = elements(AskCard({ ask }));
+  expect(reconnecting.some(el => el.props.role === "status" && wording(el).includes("Reconnecting · answer when back"))).toBe(true);
+  expect(reconnecting.find(el => el.type === "textarea")!.props.value).toBe("A draft to keep");
+  expect(elements(AskCard({ ask })).find(el => el.type === "textarea")!.props.value).toBe("A draft to keep");
+  open.find(el => el.type === "textarea")!.props.onChange!({ target: { value: "" } });
+});
+
+function keydown(ask: AskView, key: string, modifiers = {}, unavailable = false, editable = false, defaultExpanded = true) {
+  const card = elements(AskCard({ ask, unavailable, defaultExpanded }));
+  const event = { key, target: { closest: () => editable ? {} : null }, nativeEvent: { isComposing: false },
+    preventDefault: vi.fn(), stopPropagation: vi.fn(), ...modifiers };
+  card.find(el => el.props.onKeyDown)!.props.onKeyDown!(event);
+  return event;
+}
+
+it("picks with 1–4 on the card, including the last option for own words", () => {
+  update.mockClear();
+  const three = { ...plain, options: [...plain.options, { label: "Gamma", detail: "Third fixture" }] };
+  for (const key of ["1", "2", "3", "4"]) expect(keydown(three, key).preventDefault).toHaveBeenCalledOnce();
+  expect(update.mock.calls).toEqual([[1], [2], [3], [null]]);
+  expect(keydown(plain, "4").preventDefault).not.toHaveBeenCalled();
+  expect(keydown(plain, "1", {}, false, true).preventDefault).not.toHaveBeenCalled();
+});
+
+it("only submits a plain decision with Command-Enter while available, not with Control-Enter", () => {
+  mutate.mockClear();
+  expect(keydown(plain, "Enter", { metaKey: true }).preventDefault).toHaveBeenCalledOnce();
+  expect(mutate).toHaveBeenCalledOnce();
+  keydown(plain, "Enter", { ctrlKey: true });
+  keydown(plain, "Enter", { metaKey: true }, true);
+  keydown(plain, "Enter", { metaKey: true }, false, false, false);
+  keydown(plain, "Enter", { metaKey: true, repeat: true });
+  keydown(exact, "Enter", { metaKey: true, shiftKey: true });
+  keydown(exact, "Enter", { metaKey: true });
+  expect(keydown(exact, "1").preventDefault).not.toHaveBeenCalled();
+  expect(mutate).toHaveBeenCalledOnce();
+});
+
+it("uses J and K only within the focused list, opening and focusing the adjacent ask", () => {
+  const list = { querySelectorAll: () => [previous, current, hidden, foreign, next] };
+  const card = { closest: () => list, dataset: {}, contains: (node: unknown) => node === current };
+  const target = (owner: unknown = list, visible = true) => ({
+    closest: () => ({ closest: () => owner }), getClientRects: () => ({ length: Number(visible) }),
+    getAttribute: () => "false", click: vi.fn(), focus: vi.fn(), scrollIntoView: vi.fn(),
+  });
+  const previous = target(), current = target(), hidden = target(list, false), foreign = target({}), next = target();
+  const key = (value: string) => keydown(plain, value, { currentTarget: card });
+  expect(key("j").preventDefault).toHaveBeenCalledOnce();
+  expect(next.click).toHaveBeenCalledOnce();
+  expect(next.focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(key("k").preventDefault).toHaveBeenCalledOnce();
+  expect(previous.focus).toHaveBeenCalledOnce();
+  for (const skipped of [current, hidden, foreign]) expect(skipped.focus).not.toHaveBeenCalled();
+  expect(keydown(plain, "j", { currentTarget: card }, false, true).preventDefault).not.toHaveBeenCalled();
+});
+
+it("does not keep an open ask in the room if it has moved under the queue's more link", () => {
+  query.mockReturnValueOnce({ data: plain });
+  expect(ui.AskWithReceipt({ ask: plain, removed: true })).toBeNull();
 });
 
 it("shows a 24-hour clock time today and a short date on an older receipt", () => {

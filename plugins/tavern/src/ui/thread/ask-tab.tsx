@@ -7,7 +7,7 @@ import { ASK_TAB } from "./tabs.ts";
 function SettingsTab({ id, threadId }: { id: string; threadId: string }) {
   const { data, isLoading, error } = useThreadDecisions(threadId);
   const decision = data?.find(row => row.kind === "settings" && row.item.id === id);
-  if (decision) return <Decision decision={decision} panel unavailable={!!error} />;
+  if (decision) return <Decision decision={decision} panel unavailable={!!error} focusOnOpen />;
   return <p role={error ? "alert" : "status"}>{error ? "Could not load the settings confirmation." : isLoading
     ? "Finding the confirmation…" : "This confirmation is no longer pending."}</p>;
 }
@@ -18,7 +18,7 @@ function AskTab({ threadId, params }: ExperimentalThreadTabProps & { params: Jso
   return <section className="tavern tv-thread-open" aria-label="Ask">
     {!id.success ? <p>Open this tab from an ask pointer.</p>
       : row?.kind === "settings" ? <SettingsTab key={id.data} id={id.data} threadId={threadId} />
-        : <AskById key={id.data} id={id.data} panel />}
+        : <AskById key={id.data} id={id.data} panel focusOnOpen />}
   </section>;
 }
 

@@ -1,12 +1,13 @@
-import { experimental_useRpcQuery, experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
+import { experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, useState } from "react";
 import type { AskView } from "../../core/ask.ts";
 import { compareAsks } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
 import type { ClassName } from "../../core/marks.ts";
 import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
-import { askRpc } from "../../server/rpc.ts";
-import { AskCard, RelativeTime, SettingsAsk, SettingsReceipt } from "../ask-card.tsx";
+import { AskWithReceipt, RelativeTime, SettingsAsk, SettingsReceipt } from "../ask-card.tsx";
+import { focusAskToggle } from "../ask-focus.ts";
+import { useRetainedAsks } from "../retained-asks.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
@@ -15,7 +16,7 @@ type Item = NeedsView["queue"][number];
 const tags = { send: "Sends as you", merge: "Merge", production: "Production command", credential: "Credentials" };
 type Result = { kind: "ask"; item: AskView } | { kind: "settings"; message: string };
 const toggle = (root: HTMLElement | null, id: string) =>
-  root?.querySelector<HTMLElement>(`[id="ask-${id}"] .tv-ask-toggle`);
+  root?.querySelector<HTMLButtonElement>(`[id="ask-${id}"] .tv-ask-toggle`);
 
 export function AskRows({ items, unavailable, expanded, focusAsk, standings, stepByQuest }: {
   items: readonly Item[]; unavailable: boolean; expanded?: string; focusAsk?: string; standings?: readonly SurfaceStanding[];
@@ -25,35 +26,24 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
   const sidebar = new Map(threads.map(thread => [thread.id, thread]));
   const quests = new Map<string, SurfaceStanding>(standings?.map(row => [row.quest.questId, row]));
   const root = useRef<HTMLDivElement>(null);
-  const prior = useRef<readonly Item[]>([]);
-  const [removed, setRemoved] = useState<Item[]>([]);
+  const { current, shown } = useRetainedAsks(items);
   const [results, setResults] = useState<Record<string, Result>>({});
   const [error, setError] = useState<{ id: string; message: string }>();
   const [focus, setFocus] = useState<{ id: string; next?: string }>();
-  const itemsById = new Map(items.map(row => [row.item.id, row]));
-  const shown = [...items, ...removed.filter(row => !itemsById.has(row.item.id))]
+  const ordered = shown
     .map(row => ({ row, id: row.item.id, createdAt: row.item.createdAt, questId: row.kind === "ask" ? row.item.questId : "" }))
     .sort(compareAsks).map(({ row }) => row);
-  useEffect(() => {
-    const nextIds = new Set(items.map(row => row.item.id));
-    const gone = prior.current.filter(row => !nextIds.has(row.item.id));
-    if (gone.length) {
-      const goneIds = new Set(gone.map(row => row.item.id));
-      setRemoved(old => [...old.filter(row => !nextIds.has(row.item.id) && !goneIds.has(row.item.id)), ...gone]);
-    }
-    prior.current = items;
-  }, [items]);
 
   useEffect(() => {
-    if (focusAsk) toggle(root.current, focusAsk)?.focus();
+    const target = focusAsk && toggle(root.current, focusAsk);
+    if (target) focusAskToggle(target);
   }, [focusAsk]);
 
   useEffect(() => {
     if (!focus) return;
-    const target = (focus.next && toggle(root.current, focus.next))
-      || root.current?.querySelector<HTMLElement>(".tv-ask-toggle")
-      || root.current?.querySelector<HTMLElement>(`[id="ask-${focus.id}"]`);
-    target?.focus();
+    const target = (focus.next && toggle(root.current, focus.next)) || root.current?.querySelector<HTMLButtonElement>(".tv-ask-toggle");
+    if (target) focusAskToggle(target);
+    else root.current?.querySelector<HTMLElement>(`[id="ask-${focus.id}"]`)?.focus();
   }, [focus]);
 
   const settle = (id: string, result: Result) => {
@@ -61,10 +51,12 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
     const next = items.slice(index + 1).find(row => row.item.id !== id && !results[row.item.id]);
     setResults(previous => ({ ...previous, [id]: result }));
     setError(undefined);
-    setFocus({ id, next: next?.item.id });
+    const doc = root.current?.ownerDocument;
+    if (doc && (root.current?.contains(doc.activeElement) || doc.activeElement === doc.body))
+      setFocus({ id, next: next?.item.id });
   };
   return <div ref={root} className="tv-ask-list">
-    {shown.map(({ kind, item }) => {
+    {ordered.map(({ kind, item }) => {
       const settled = results[item.id];
       if (kind === "settings") {
         const thread = item.threadId ? sidebar.get(item.threadId) : undefined;
@@ -72,7 +64,7 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
         const row = <AskSummary who={thread?.title?.trim() || "Tavern settings"} at={item.createdAt}
           title={title} tag="Confirmation" />;
         if (settled?.kind === "settings") return <SettingsReceipt key={item.id} id={item.id} message={settled.message} context={row} />;
-        if (!itemsById.has(item.id)) return null;
+        if (!current.has(item.id)) return null;
         return <div key={item.id}>
           <SettingsAsk ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id} thread={thread}
             settled={(message, failed) => failed ? setError({ id: item.id, message }) : settle(item.id, { kind: "settings", message })}
@@ -86,18 +78,11 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
       const row = <AskSummary who={item.asker} questName={quest?.name} job={quest?.kind === "home" ? "home-keeper" : "keeper"} standing={standing}
         at={item.createdAt} title={item.exact?.kind === "production" ? item.exact.summary ?? item.exact.target : item.question}
         tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} heldStep={heldStep ?? undefined} />;
-      if (settled?.kind === "ask" || !itemsById.has(item.id)) return <ResolvedElsewhere key={item.id} id={item.id} row={row}
-        accepted={settled?.kind === "ask" ? settled.item : undefined} />;
-      return <AskCard key={item.id} ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id}
+      return <AskWithReceipt key={item.id} ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id}
+        removed={!current.has(item.id)} accepted={settled?.kind === "ask" ? settled.item : undefined}
         onResolved={receipt => settle(item.id, { kind: "ask", item: receipt })} row={row} />;
     })}
   </div>;
-}
-
-function ResolvedElsewhere({ id, accepted, row }: { id: string; accepted?: AskView; row: React.ReactNode }) {
-  const { data } = experimental_useRpcQuery({ contract: askRpc, method: "ask.get", input: { id } });
-  const receipt = data && data.status !== "open" ? data : accepted;
-  return receipt ? <AskCard ask={receipt} row={row} /> : null;
 }
 
 function AskSummary({ who, questName, job, at, title, tag, production, heldStep, standing }: {

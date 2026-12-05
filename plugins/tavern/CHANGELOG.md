@@ -42,6 +42,8 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Make the ask note boundary visible in both light and dark themes. In the sidebar, show the status with its glyph and keep the full quest name on hover. Use that same name in the thread and label former Keepers in quest details. The two Tavern header buttons have full-size touch targets.
+- Move between asks and answer plain decisions from the keyboard. Keep ask drafts editable while disconnected, disable answers until Tavern is back, and announce accepted replies.
 - Thread metadata stays on one line. Keeper rows show only the quest state, and worker rows show a compact name and state.
 - Needs you keeps the short quest name, question and answer together, and shows the target of a held production command before you expand it. Quest pages lead with the goal, show the Keeper’s last activity, and use the journal trail to distinguish work in progress from work still to go. The Home Keeper has its own sidebar entry.
 - Keepers keep their class shield when a quest needs you, is blocked or is paused. A replacement thread uses the quest title, and the former Keeper has an outlined shield.

@@ -1,5 +1,5 @@
 import { experimental_useRpcQuery, type PluginAppBuilder, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { surfacesRpc, type NeedsView } from "../../core/surfaces-rpc.ts";
@@ -58,7 +58,11 @@ function CommonRoom({ view, unavailable, ask }: { view: NeedsView; unavailable: 
 function TavernPage({ subPath }: PluginNavPanelProps) {
   const query = useNeeds();
   const route = pageRoute(subPath);
-  return <main className="tavern tv-surface">
+  const main = useRef<HTMLElement>(null);
+  const routedControl = !!(route && (("ask" in route && route.ask) || ("goal" in route && route.goal) ||
+    ("intakeId" in route && route.intakeId) || ("ledgerQuery" in route && route.ledgerQuery)));
+  useEffect(() => { if (!routedControl) main.current?.focus(); }, [subPath, routedControl]);
+  return <main className="tavern tv-surface" aria-label="Tavern" ref={main} tabIndex={-1}>
     <div className="tv-surface-body">
       <GlobalPauseDetail />
       <div className="tv-mobile-navigation">

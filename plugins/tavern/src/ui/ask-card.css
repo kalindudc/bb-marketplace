@@ -109,6 +109,8 @@
 .tv-option-check { color: color-mix(in oklab, var(--success-text, var(--success)) 55%, var(--foreground)); }
 .tv-ask-note { display: grid; gap: 4px; min-inline-size: 0; }
 .tavern .tv-ask-note textarea {
+  background: color-mix(in srgb, var(--card) 92%, var(--card-foreground, var(--foreground)));
+  border-color: color-mix(in srgb, var(--card-foreground, var(--foreground)) 64%, var(--card));
   field-sizing: content;
   min-block-size: calc(1lh + 8px);
   max-block-size: calc(12lh + 8px);

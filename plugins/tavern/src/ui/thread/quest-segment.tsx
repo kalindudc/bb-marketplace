@@ -1,6 +1,7 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, type ExperimentalThreadContextSegmentInput, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
 import { STATE_MARK } from "../../core/marks.ts";
 import { threadRpc, type ThreadContext } from "../../core/thread-rpc.ts";
+import { useRetainedAsks } from "../retained-asks.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { HeldTag, PageLink, questPath, StateMark, StateWord } from "../page/sidebar.tsx";
 import { Trail, heldStepNumber } from "../page/trail.tsx";
@@ -17,16 +18,16 @@ export function useQuestSegmentVisible({ threadId }: ExperimentalThreadContextSe
 }
 
 export function QuestSegmentLabel({ context, askCount }: { context: Omit<ThreadContext, "steps"> & { steps: readonly ThreadContext["steps"][number][] }; askCount: number }) {
-  const { job, former, shortName, keeper, workerStep, homeCount, paused, steps } = context;
+  const { job, former, name, keeper, workerStep, homeCount, paused, steps } = context;
   const keeperJob = job === "keeper" || job === "home-keeper";
   const state = askCount ? "Needs you" : context.state;
   const completed = steps.filter(({ status }) => status === "verified" || status === "done").length;
   const mark = <ClassIcon job={job} size={16} />;
   if (former) return <>{mark}<span className="tv-thread-name">{context.holderName} · no longer leads</span></>;
-  if (!keeperJob) return <>{mark}<span className="tv-thread-name">{shortName}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span>
+  if (!keeperJob) return <>{mark}<span className="tv-thread-name" title={name}>{name}{workerStep !== null && ` · step ${workerStep}`} · reports to {keeper.name}</span>
     {paused && state !== "Done" && <span><StateMark state={state} /> <StateWord state={state} /> <HeldTag state={state} paused /></span>}</>;
   return <>{mark}
-    <strong className="tv-thread-name">{job === "home-keeper" ? `Home · ${homeCount} ${homeCount === 1 ? "quest" : "quests"}` : shortName} · {keeper.name}</strong>
+    <strong className="tv-thread-name" title={job === "keeper" ? name : undefined}>{job === "home-keeper" ? `Home · ${homeCount} ${homeCount === 1 ? "quest" : "quests"}` : name} · {keeper.name}</strong>
     {(job === "keeper" || askCount > 0 || paused) && <span className={`tv-segment-state tv-state-${STATE_MARK[state].color}`} title={state}>
       <StateMark state={state} /><span className={paused ? undefined : "sr"}>{state}</span>
       {askCount > 0 && <><span aria-hidden="true">{askCount}</span><span className="sr">{askCount} {askCount === 1 ? "ask" : "asks"}</span></>}
@@ -66,6 +67,7 @@ export function QuestSegmentDetails({ threadId, isExpanded }: ExperimentalThread
 export function OpenAsks({ context }: { context: ThreadContext }) {
   const decisions = useThreadDecisions(context.keeper.threadId);
   const open = openDecisions(decisions.data);
+  const { current, shown } = useRetainedAsks(open);
   const step = heldStepNumber(context.steps);
   const currentKeeper = !context.former && (context.job === "keeper" || context.job === "home-keeper");
   return <section className="tavern tv-thread-open" aria-label="Open asks">
@@ -73,8 +75,8 @@ export function OpenAsks({ context }: { context: ThreadContext }) {
     {decisions.error && <p role="alert">Could not refresh open asks. <button type="button" className="btn" onClick={() => void decisions.refetch()}>Retry</button></p>}
     {decisions.isLoading && <p role="status">Finding open asks…</p>}
     <div className="tv-ask-list">
-      {open.map(decision => <Decision key={decision.item.id} decision={decision} panel unavailable={!!decisions.error}
-        step={step ?? undefined} expanded={currentKeeper && open.length === 1} />)}
+      {shown.map(decision => <Decision key={decision.item.id} decision={decision} panel unavailable={!!decisions.error}
+        removed={!current.has(decision.item.id)} step={step ?? undefined} expanded={currentKeeper && open.length === 1} />)}
       {decisions.data && !open.length && <p>No open asks.</p>}
     </div>
   </section>;

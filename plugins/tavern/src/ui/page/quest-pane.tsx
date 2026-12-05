@@ -126,7 +126,7 @@ export function QuestPane({ questId, plan, ledger, ledgerQuery, workCounts, keep
       {data && <Fold title="Keepers" count={data.former.length}>
         {!data.former.length && <p className="m">No former Keepers.</p>}
         <ul className="tv-records">{data.former.map(holder => <li key={holder.threadId}>
-          <span className="tv-record-meta"><strong>{holder.successorName ? keeperTakeoverLine(holder.successorName, holder.name) : `${holder.name} · Former Keeper`}</strong>
+          <span className="tv-record-meta"><strong>{holder.successorName ? keeperTakeoverLine(holder.successorName, holder.name) : holder.name} · Former</strong>
             <time dateTime={new Date(holder.endedAt).toISOString()}>{decisionTime(holder.endedAt)}</time></span>
           {holder.reason && <span className="m">{holder.reason}</span>}
           <button type="button" className="btn ghost" onClick={() => {

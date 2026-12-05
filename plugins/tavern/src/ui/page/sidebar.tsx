@@ -116,11 +116,11 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
   const plugin = experimental_usePluginId();
   const held = (row: SurfaceStanding) => row.paused && row.state !== "Paused" && row.state !== "Done";
   const rows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
-    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row">
-      <StateMark state={row.state} />
-      <span className="tv-nav-name" title={row.quest.title}>{row.quest.name}</span>
-      <span className="sr">{row.state}{held(row) ? ", paused" : ""}</span>
-      {held(row) && <span className="tv-held" aria-hidden="true">‖</span>}
+    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
+      <span className="tv-nav-name" title={row.quest.name}>{row.quest.name}</span>
+      <span className="tv-nav-state"><StateMark state={row.state} /> <StateWord state={row.state} />
+        {held(row) && <span className="tv-held"><span aria-hidden="true">‖ </span>paused</span>}
+      </span>
       <NavCount count={row.openAsks} />
     </PageLink>
   </li>)}</ul>;

@@ -81,6 +81,9 @@
   text-decoration: none;
 }
 .tv-surface-nav .tv-nav-row > .tv-state { justify-self: center; }
+.tv-surface-nav .tv-nav-quest { grid-template-columns: minmax(0, 1fr) auto auto; }
+.tv-nav-state { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; }
+.tv-nav-state > .tv-state { font-size: 14px; line-height: 1; }
 .tavern :is(.tv-nav-row, .tv-room-row) > .tv-state { font-size: 15px; line-height: 1; }
 .tv-surface-nav .tv-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .tv-surface-nav .tv-nav-keeper { font-weight: 400; color: var(--tavern-muted); }
@@ -289,6 +292,7 @@
 .tv-pause-mobile-label { display: none; }
 @media (max-width: 480px) {
   .tv-header-action { --tavern-control-standard: 44px; }
+  .tv-header-action .btn { min-inline-size: var(--tavern-control-standard); }
   .tv-pause-header-label { display: none; }
   .tv-header-action .tv-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .tv-pause-mobile-label { display: block; }

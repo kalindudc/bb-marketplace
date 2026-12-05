@@ -14,6 +14,10 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useAppPanel: () => ({ openTab: hooks.openTab }), useBbNavigate: () => ({ toPluginPanel: hooks.navigate }),
   useBbContext: () => ({ threadId: "thr_fixture" }),
 }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useRef: (current: unknown) => ({ current }), useState: (value: unknown) => [value, vi.fn()], useEffect() {},
+}));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 180_000 }));
 
 const markup = (node: ReactNode): string => {
@@ -59,7 +63,7 @@ it("registers the quest before the journal, with native expanded details and no 
 
 it("shows standing, counts and a mini trail only for a current quest Keeper", () => {
   const html = markup(QuestSegmentLabel({ context: { ...base, job: "keeper" }, askCount: 3 }));
-  for (const text of ["envoy", "Needs you", "3 asks", "paused", "1/2", "tv-quest-mini-trail"]) expect(html).toContain(text);
+  for (const text of ["Envoy", "Needs you", "3 asks", "paused", "1/2", "tv-quest-mini-trail"]) expect(html).toContain(text);
   const css = readFileSync(new URL("../../src/ui/thread/thread.css", import.meta.url), "utf8");
   expect(css).toMatch(/@media \(max-width: 480px\)[\s\S]*?\.tv-quest-mini-trail\s*\{\s*display: none/);
 });
@@ -67,7 +71,7 @@ it("shows standing, counts and a mini trail only for a current quest Keeper", ()
 it("gives workers, home and former Keepers their own short labels", () => {
   const label = (context: Parameters<typeof QuestSegmentLabel>[0]["context"]) =>
     markup(QuestSegmentLabel({ context, askCount: 3 })).replace(/<[^>]+>/g, "");
-  expect(label({ ...base, job: "smith", workerStep: 7, paused: false })).toBe("envoy · step 7 · reports to Wren");
+  expect(label({ ...base, job: "smith", workerStep: 7, paused: false })).toBe("Envoy · step 7 · reports to Wren");
   const heldWorker = markup(QuestSegmentLabel({ context: { ...base, job: "smith", workerStep: 7 }, askCount: 0 }));
   expect(heldWorker).toContain("reports to Wren");
   expect(heldWorker).toContain("‖ paused");

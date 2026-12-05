@@ -8,7 +8,7 @@ const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_Icon: () => null, experimental_DetailRow: () => null,
   experimental_useRpcMutation: () => ({}), experimental_useRpcQuery: query, useBbNavigate: () => ({}),
-  experimental_useSidebarThreads: () => ({ threads: [] }),
+  experimental_useSidebarThreads: () => ({ threads: [] }), useRealtimeConnectionState: () => "connected",
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useEffect: () => {}, useId: () => "fixture",

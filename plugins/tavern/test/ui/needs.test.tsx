@@ -2,17 +2,17 @@ import { expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import type { NeedsView } from "../../src/core/surfaces-rpc.ts";
 import { AskRows, NeedsPage } from "../../src/ui/page/needs.tsx";
-import { AskCard, SettingsAsk } from "../../src/ui/ask-card.tsx";
+import { AskWithReceipt, SettingsAsk } from "../../src/ui/ask-card.tsx";
 import { projectNeeds } from "../../src/core/needs.ts";
 
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useRef: (current: unknown) => ({ current }), useState: (value: unknown) => [value, vi.fn()], useEffect() {},
 }));
-vi.mock("@get-bb/plugin-sdk/app", () => ({ experimental_useSidebarThreads: () => ({ threads: [] }) }));
+vi.mock("@get-bb/plugin-sdk/app", () => ({ experimental_useSidebarThreads: () => ({ threads: [] }), experimental_useRpcQuery: () => ({}) }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 1 }));
 vi.mock("../../src/ui/ask-card.tsx", () => ({
-  AskCard: () => null, SettingsAsk: () => null, RelativeTime: () => null, SettingsReceipt: () => null,
+  AskWithReceipt: () => null, SettingsAsk: () => null, RelativeTime: () => null, SettingsReceipt: () => null,
 }));
 
 const id = "283d8ac0-c9c2-423d-87c1-5eef6c8f45d1";
@@ -29,11 +29,20 @@ const settings: NeedsView["queue"][number] = { kind: "settings", item: { id: "se
 it("uses the original ask and settings card, collapsed in Needs you", () => {
   const result = AskRows({ items: [exact, settings], unavailable: false }) as ReactElement<{ children: ReactElement[] }>;
   const [plain, confirmation] = result.props.children;
-  expect(plain.type).toBe(AskCard);
+  expect(plain.type).toBe(AskWithReceipt);
   expect(plain.props).toMatchObject({ defaultExpanded: false, ask: exact.item });
   const children = (confirmation.props as { children: ReactElement[] }).children;
   expect(children[0].type).toBe(SettingsAsk);
   expect(children[0].props).toMatchObject({ defaultExpanded: false, ask: settings.item });
+});
+
+it("renders a long queue without dropping later quests", () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({
+    ...exact, item: { ...exact.item, id: `${id.slice(0, -2)}${String(i).padStart(2, "0")}`,
+      questId: `qst_fixture${i}`, createdAt: i },
+  }));
+  const tree = AskRows({ items, unavailable: false }) as ReactElement<{ children: ReactElement[] }>;
+  expect(tree.props.children.map(row => row.key)).toEqual(items.map(row => row.item.id));
 });
 
 it("links extra asks to the first omitted answer in the quest's own space", () => {

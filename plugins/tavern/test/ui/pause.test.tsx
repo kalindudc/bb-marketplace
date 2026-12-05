@@ -6,12 +6,12 @@ import { pauseRpc } from "../../src/server/rpc.ts";
 import { GlobalPauseDetail, PauseControls } from "../../src/ui/page/pause.tsx";
 import { pageRoute } from "../../src/ui/page/sidebar.tsx";
 
-const { query, call, navigate, setState, effect } = vi.hoisted(() => ({
-  query: vi.fn(), call: vi.fn(), navigate: vi.fn(), setState: vi.fn(), effect: vi.fn(),
+const { query, call, navigate, setState, effect, focusRoute } = vi.hoisted(() => ({
+  query: vi.fn(), call: vi.fn(), navigate: vi.fn(), setState: vi.fn(), effect: vi.fn(), focusRoute: vi.fn(),
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, setState],
-  useEffect: (setup: () => unknown) => { effect(setup()); },
+  useEffect: (setup: () => unknown) => { effect(setup()); }, useRef: () => ({ current: { focus: focusRoute } }),
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: query,
@@ -125,6 +125,26 @@ it("routes palette pause and resume through the same RPCs, and opens the oldest 
   await commands.get("Tavern: Next ask")!.run(context);
   expect(navigate).toHaveBeenCalledTimes(1);
   expect(setState).toHaveBeenLastCalledWith("No asks need you.");
+});
+
+it("reports loading, exposes an error with Retry, and focuses the new route after navigation", () => {
+  const { page } = install();
+  read(undefined);
+  const component = page.component as (props: { subPath: string }) => ReactNode;
+  const loading = component({ subPath: "" });
+  const note = nodes(loading).find(node => typeof node.type === "function" && node.type.name === "Unavailable")!;
+  const render = (note.type as (props: unknown) => ReactNode);
+  expect(nodes(render(note.props)).some(node => node.props.role === "status" && word(node) === "Loading Tavern…")).toBe(true);
+  read(undefined, new Error("Connection interrupted."));
+  const failure = nodes(component({ subPath: "" })).find(node => node.type === note.type)!;
+  const error = render(failure.props);
+  expect(nodes(error).some(node => node.props.role === "alert" && word(node).includes("Connection interrupted."))).toBe(true);
+  expect(word(action(error))).toBe("Retry");
+  focusRoute.mockClear();
+  component({ subPath: "quest/qst_fixture" });
+  expect(focusRoute).toHaveBeenCalledOnce();
+  component({ subPath: "needs/ask/283d8ac0-c9c2-423d-87c1-5eef6c8f45d1" });
+  expect(focusRoute).toHaveBeenCalledOnce();
 });
 
 it("announces a paused rail even when there are no open asks", () => {
