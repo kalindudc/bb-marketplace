@@ -4,6 +4,8 @@ export type RavenAsk = { ravenId: string; handle: number; askId: string; version
 const fields = "raven_id AS ravenId, handle, ask_id AS askId, version, thread, sent_at AS sentAt, closed";
 export const ravenAsk = (db: Database, id: string, handle: number) =>
   db.prepare<[string, number], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE raven_id = ? AND handle = ?`).get(id, handle);
+export const ravenOfferForAsk = (db: Database, askId: string) =>
+  db.prepare<[string], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE ask_id = ? AND sent_at IS NOT NULL`).get(askId);
 export const threadRavenAsks = (db: Database, id: string, thread: string) =>
   db.prepare<[string, string], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE raven_id = ? AND thread = ? AND sent_at IS NOT NULL`).all(id, thread);
 export const offeredRavenAsks = (db: Database) =>

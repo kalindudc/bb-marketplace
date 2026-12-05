@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Settings } from "../../core/settings.ts";
-import { ravenReply, type RavenOffer } from "../../core/raven.ts";
+import { ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import type { Database } from "../../store/db.ts";
 import { readGlobalPause } from "../../store/pause.ts";
 import type { Raven } from "../../store/ravens.ts";
@@ -8,7 +9,7 @@ import { readSlot } from "../../store/slots.ts";
 import { appendHistory } from "../../store/history.ts";
 import type { RavenPins } from "./pins.ts";
 import { runProgram } from "./program.ts";
-import { limits } from "./settings.ts";
+import { limits, RAVEN_HOUR_MS } from "./settings.ts";
 
 export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPins,
   settings: () => Readonly<Settings>, signal: () => AbortSignal | undefined, now: () => number) {
@@ -23,16 +24,24 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
   }
   async function reply(id: string, raven: Raven | undefined, body: string, options: {
     thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
+    bounded?: boolean;
   } = {}) {
     assertRunning();
     const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
     const keeper = options.keeper ?? { name: slot?.name ?? "Tavern", threadUrl: null };
-    const payload = ravenReply(id, keeper, body, options.cardUrl ?? keeper.threadUrl, options.asks, options.push);
+    const format = (text: string) => ravenReply(id, keeper, text, options.cardUrl ?? keeper.threadUrl, options.asks, options.push);
+    const bounded = (limit: number) => {
+      const text = safeRavenText(body), room = limit - format("").text.length;
+      if (!options.bounded || text.length <= room) return format(text);
+      return format(room <= 0 ? "" : text.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…");
+    };
+    let payload = bounded(settings().ravenReplyChars);
     const thread = options.thread ?? raven?.thread;
     try {
       if (!settings().ravenReply || (raven && raven.origin !== "reader")) return { sent: false };
       await pins.run("ravenReply", settings, (pin, current) => {
         assertRunning();
+        if (options.bounded) payload = bounded(current.ravenReplyChars);
         if (payload.text.length > current.ravenReplyChars) throw new Error("Raven reply exceeds the adapter’s text limit.");
         return runProgram(pin.path, limits(current), {
           env: { ID: id, ...(thread && { THREAD: thread }) }, text: pin.structured ? JSON.stringify(payload) : payload.text, signal: signal(),
@@ -40,9 +49,21 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
       });
       return { sent: true };
     } finally {
-      if (raven?.questId) appendHistory(db, { questId: raven.questId, at: now(), kind: "raven-reply", detail: { id, body, push: options.push } });
+      if (raven?.questId) appendHistory(db, { questId: raven.questId, at: now(), kind: "raven-reply", detail: { id, body: payload.body, push: options.push } });
     }
   }
+  const hasExplicit = db.prepare(`SELECT 1 FROM raven_seen
+    WHERE source = ? AND author = ? AND item_id LIKE 'explicit:%' AND at >= ? LIMIT 1`);
+  const count = db.prepare<[string, string, number], number>(
+    "SELECT count(*) FROM raven_seen WHERE source = ? AND author = ? AND at > ?").pluck();
+  const remember = db.prepare("INSERT INTO raven_seen VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
+  const claimKeeperReply = db.transaction((raven: Raven, wake?: { id: string; startedAt: number }) => {
+    const at = now(), bucket = `${raven.source}:keeper-replies`;
+    if (wake && hasExplicit.get(bucket, raven.id, wake.startedAt)) return false;
+    if (count.get(bucket, raven.id, at - RAVEN_HOUR_MS)! >= settings().ravenPerHour) return false;
+    // Claim before invoking the adapter; a failed command may already have posted.
+    return remember.run(bucket, raven.id, wake?.id ?? `explicit:${randomUUID()}`, at).changes === 1;
+  }).immediate;
   function ack(raven: Raven) {
     const path = settings().ravenAck;
     if (!path || !raven.link || readGlobalPause(db)) return;
@@ -52,7 +73,7 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
       return runProgram(pin.path, limits(current), { env: { ACK: "1", ID: raven.id, LINK: link }, signal: signal() });
     });
   }
-  return { assertRunning, threadUrl, reply, ack };
+  return { assertRunning, threadUrl, reply, ack, claimKeeperReply };
 }
 
 export type RavenReplies = ReturnType<typeof createRavenReplies>;

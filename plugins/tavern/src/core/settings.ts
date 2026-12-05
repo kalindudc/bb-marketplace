@@ -83,7 +83,7 @@ export const SETTINGS_CATALOG = {
     "raven-quests", z.enum(["raven-quests", "off"]), { choices: [{ value: "raven-quests", label: "Raven quests" }, { value: "off", label: "Off" }] }),
   ravenIntervalMs: number("ravens", "Read interval (ms)", "Time between successful reader invocations.", 30000),
   ravenItemsPerRead: number("ravens", "Items per read", "Reject a larger page without advancing its cursor.", 50),
-  ravenPerHour: number("ravens", "Ravens per hour", "Maximum incoming reader ravens in a rolling hour.", 10),
+  ravenPerHour: number("ravens", "Ravens per hour", "Limits new reader ravens and, separately, Keeper replies in each raven thread in a rolling hour.", 10),
   ravenLineChars: number("ravens", "Raven line characters", "Maximum note length shown to a Keeper.", 280),
   ravenTimeoutMs: number("ravens", "Command timeout (ms)", "Stop a command that takes longer.", 20000),
   ravenOutputBytes: number("ravens", "Command output bytes", "Reject commands that write more standard output.", 262144),

@@ -8,6 +8,7 @@ import { appendHistory } from "../store/history.ts";
 import { dueDeliveries, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
+import { ravenWakeMessage } from "./ravens/turns.ts";
 
 export const SWEEP_MS = 5_000;
 
@@ -61,7 +62,8 @@ export async function sweepOutbox(
       if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId)) return;
       await send({
         threadId, mode: "queue-if-active",
-        input: [{ type: "text", text: row.kind === "ask-refusal" ? event : formatWakePacket(identity, row.questId, event, wakeBytes, standing), mentions: [] }],
+        input: [{ type: "text", text: row.kind === "ask-refusal" ? event
+          : formatWakePacket(identity, row.questId, ravenWakeMessage(db, row, event), wakeBytes, standing), mentions: [] }],
       });
     } catch (error) {
       if (retargeted()) return;

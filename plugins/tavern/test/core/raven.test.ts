@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { parseRavenRead, parseRavenAnswer, ravenId, ravenReply, safeRavenText } from "../../src/core/raven.ts";
+import { parseRavenRead, parseRavenAnswer, ravenBareChoice, ravenId, ravenReply, safeRavenText } from "../../src/core/raven.ts";
 
 it("preserves the preset format, strips controls and quotes apparent commands", () => {
   expect(ravenId.test("k7m2")).toBe(true);
@@ -27,4 +27,12 @@ it("requires an explicit handle and treats extra text as words", () => {
   expect(parseRavenAnswer("raven@tavern k7m2.12  Use tea", [])).toEqual({ id: "k7m2", handle: 12, text: "Use tea" });
   expect(parseRavenAnswer("approve", ["k7m2"])).toEqual({ id: "k7m2", text: "approve" });
   expect(parseRavenAnswer("approve k7m2.12", ["k7m2"])).toEqual({ id: "k7m2", handle: 12, text: "approve" });
+});
+
+it("requires 60% distinct-word coverage and at least twice the runner-up", () => {
+  const choices = ["Bright blue square dinner plate", "Bright blue square green oval red wooden bowl soup set"].map(label => ({ label }));
+  expect(ravenBareChoice("Let’s GO with bright, blue SQUARE!", choices)).toEqual({ action: "option", option: 1 });
+  expect(ravenBareChoice("bright blue square green", choices)).toEqual({ action: "clarify" });
+  expect(ravenBareChoice("Dinner dinner dinner, please", choices)).toBeUndefined();
+  expect(ravenBareChoice("the third one", [...choices, { label: "Cup" }])).toEqual({ action: "option", option: 3 });
 });

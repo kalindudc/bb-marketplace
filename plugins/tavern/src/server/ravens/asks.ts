@@ -1,6 +1,6 @@
-import { AskRefusal, type AskView } from "../../core/ask.ts";
+import { AskRefusal, type AnswerInput, type AskView } from "../../core/ask.ts";
 import type { Settings } from "../../core/settings.ts";
-import { ravenChoice, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
+import { ravenBareChoice, ravenChoice, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk, readOpenAsks, requireOpenAsk } from "../../store/asks.ts";
 import { offeredRavenAsks, ravenAsk, reserveRavenAsk, threadRavenAsks } from "../../store/raven-asks.ts";
@@ -23,7 +23,7 @@ function offer(ask: AskView, id: string, handle: number): RavenOffer {
 
 export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, settings: () => Readonly<Settings>,
   source: () => string, now: () => number, warn: (message: string) => void) {
-  function answer(raven: Raven, handle: number, thread: string | undefined, sender: string, typed: boolean, at: number, text: string) {
+  function answer(raven: Raven, handle: number, thread: string | undefined, sender: string, typed: boolean, at: number, text: string, choice?: AnswerInput) {
     reply.assertRunning();
     const row = ravenAsk(db, raven.id, handle);
     if (!typed || sender !== raven.author) throw new AskRefusal("Only your own typed reply can answer an ask.");
@@ -35,10 +35,10 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (settings().ravenPushAsks === "off") throw new AskRefusal("Raven questions are turned off. Answer in bb.");
     if (!text.trim()) throw new AskRefusal("Write an option or answer in your own words after the number.");
     if (Buffer.byteLength(text) > settings().askTextBytes) throw new AskRefusal("Shorten the answer or use bb.");
-    return asks.answer(ask.id, ask.version, ravenChoice(text, ask.options), "slack");
+    return asks.answer(ask.id, ask.version, choice ?? ravenChoice(text, ask.options), "slack");
   }
 
-  function bareHandle(raven: Raven, thread: string | undefined, handles: readonly number[] | undefined, text: string) {
+  function bareChoice(raven: Raven, thread: string | undefined, handles: readonly number[] | undefined, text: string, at: number) {
     if (!thread || thread !== raven.thread || !raven.questId) return;
     const listed = handles && new Set(handles);
     // Held cards have no public handle, but their delivered bb link can still be refused.
@@ -52,7 +52,15 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (candidates.length !== 1) return;
     const [row] = candidates;
     const ask = readAsk(db, row.askId);
-    return ask && ravenChoice(text, ask.options).action === "option" ? row.handle : undefined;
+    if (!ask) return;
+    const choice = ravenBareChoice(text, ask.options);
+    if (!choice) return;
+    // Pass held cards through the refusal path, never through option application.
+    if (ask.heldActId || choice.action === "option") return { kind: "selection" as const, handle: row.handle, choice: choice.action === "option" ? choice : undefined };
+    if (ask.answer || ask.withdrawnReason || row.sentAt === null || at <= row.sentAt ||
+      settings().ravenPushAsks === "off" || readQuest(db, ask.questId)?.state !== "open") return;
+    const options = ask.options.map(({ label }, i) => `${i + 1} ${safeRavenText(label).replace(/\n/g, " ")}`);
+    return { kind: "clarification" as const, text: `Which one: ${options.slice(0, -1).join(", ")}, or ${options.at(-1)}? Reply with the number.` };
   }
 
   async function sweep(signal?: AbortSignal) {
@@ -68,7 +76,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       if (ending === undefined) continue;
       db.prepare("UPDATE raven_asks SET closed = 1 WHERE ask_id = ?").run(row.askId);
       if (ending) {
-        try { await reply.reply(raven.id, raven, ending, { push: "updated", thread: row.thread }); }
+        try { await reply.reply(raven.id, raven, ending, { push: "updated", thread: row.thread, bounded: true }); }
         catch (error) { warn(error instanceof Error ? error.message : "Could not send a Raven answer update."); }
       }
     }
@@ -102,5 +110,5 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     }
   }
 
-  return { answer, bareHandle, sweep };
+  return { answer, bareChoice, sweep };
 }

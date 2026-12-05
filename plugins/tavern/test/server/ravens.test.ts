@@ -1,3 +1,4 @@
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,12 +25,22 @@ const draft = {
 };
 type Wire = { id: string; kind: "answer" | "raven"; by: string; typed: boolean; line: string; at: number; link: string;
   links: string[]; replyThread?: string; ravenIds: string[]; ravenAskHandles?: number[] };
+type Events = BbPluginApi["sdk"]["threads"]["events"]["list"];
+type Input = Parameters<BbPluginApi["sdk"]["threads"]["send"]>[0]["input"];
+const longDraft = { ...draft, options: [
+  { label: "Tavern Keeper README Discovery Test", detail: "First" },
+  { label: "Tavern Raven Scratch Fixture", detail: "Second" },
+] };
 
 function fixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "raven-test-"));
+  const events: Awaited<ReturnType<Events>> = [];
+  const list: Events = async ({ threadId, types, afterSeq, beforeSeq, limit }) => events.filter(row => row.threadId === threadId &&
+    (!types || types.includes(row.type)) && (!afterSeq || row.seq > Number(afterSeq)) && (!beforeSeq || row.seq < Number(beforeSeq)))
+    .reverse().slice(0, limit ? Number(limit) : events.length);
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: {
     projects: { list: async () => [] }, environments: { list: async () => [] },
-    threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture" }) },
+    threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture" }), events: { list } },
   } });
   const db = registerTavern(bb, TAVERN);
   const makeQuest = (kind: "home" | "quest", threadId: string) => createQuest(db, {
@@ -44,9 +55,12 @@ function fixture() {
   const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), settings.read, clock, () => .5);
   const reader = join(root, "reader"), writer = join(root, "reply"), inbox = join(root, "inbox.json"), outbox = join(root, "outbox.jsonl");
   writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inbox}"\n`, { mode: 0o700 });
-  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
+  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else printf '%s\\t' "$TAVERN_RAVEN_THREAD" >> "${outbox}"; cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
   writeFileSync(outbox, "");
-  const output = () => readFileSync(outbox, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const output = () => readFileSync(outbox, "utf8").split("\n").filter(Boolean).map(line => {
+    const [target, json] = line.split("\t");
+    return json === undefined ? JSON.parse(target) : { ...JSON.parse(json), target };
+  });
   const load = () => settings.write({ ravenSource: reader, ravenReply: writer, ravenAck: writer, ravenIntervalMs: 1, ravenJitterMs: 0 }, null);
   const page = (items: unknown[], cursor = "page") => writeFileSync(inbox, JSON.stringify({ me: "self", cursor, items }));
   const poll = async (step = 10) => { now += step; await ravens.poll(new AbortController().signal); };
@@ -56,7 +70,42 @@ function fixture() {
   });
   const answer = (id: string, line: string, patch: Partial<Wire> = {}) => wire(id, { kind: "answer", at: clock() + 1, line, ...patch });
   const ids = () => db.prepare<[], string>("SELECT raven_id FROM ravens ORDER BY rowid").pluck().all();
-  return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer, ids, output, reader, clock };
+  function request(threadId: string, input: Input) {
+    const seq = events.length + 1, requestId = `request-${seq}`, providerThreadId = "fixture";
+    const common = { id: requestId, threadId, createdAt: clock() };
+    const scope = { kind: "turn" as const, turnId: `turn-${seq}` };
+    events.push(
+      { ...common, seq, type: "client/turn/requested", scope: { kind: "thread" }, data: {
+        requestId, input, direction: "outbound", source: "tell", initiator: "agent", senderThreadId: null,
+        target: { kind: "new-turn" }, request: { method: "turn/start", params: {} },
+        execution: { model: "fixture", permissionMode: "auto", reasoningLevel: "low", serviceTier: "default", source: "client/turn/requested" },
+      } },
+      { ...common, seq: seq + 1, type: "turn/input/accepted", scope, data: { clientRequestId: requestId, providerThreadId } },
+    );
+    return { common, scope, providerThreadId };
+  }
+  async function idle(threadId: string, lastAssistantText: string | null, input?: Input,
+    assistantText = lastAssistantText, parentToolCallId?: string, nextInput?: Input) {
+    if (input) {
+      const { common, scope, providerThreadId } = request(threadId, input), { length } = events;
+      events.push(
+        { ...common, seq: length + 1, type: "item/completed", scope, data: { providerThreadId,
+          item: { id: "reply", type: "agentMessage", text: assistantText ?? "", parentToolCallId } } },
+        { ...common, seq: length + 2, type: "turn/completed", scope, data: { providerThreadId, status: "completed" } },
+      );
+    }
+    if (nextInput) request(threadId, nextInput);
+    await harness.behavior.emitThreadEvent("thread.idle", { thread: makeThreadResponse({ id: threadId, updatedAt: clock() }), lastAssistantText });
+  }
+  async function wakes() {
+    const sent: { threadId: string; input: Input }[] = [];
+    await sweepOutbox(db, async ({ threadId, input }) => {
+      sent.push({ threadId, input });
+      return { ok: true, delivery: "sent", messageSequence: null };
+    }, TAVERN, clock);
+    return sent;
+  }
+  return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer, ids, output, reader, clock, idle, wakes };
 }
 
 let f: ReturnType<typeof fixture>;
@@ -161,6 +210,9 @@ async function routedRaven() {
 it.each([
   { text: "bEtA", handles: [1], option: 2, label: "Beta" },
   { text: "1", handles: undefined, option: 1, label: "Alpha" },
+  { text: "Beta please", handles: [1], option: 2, label: "Beta" },
+  { text: "Please pick the first one", handles: [1], option: 1, label: "Alpha" },
+  { text: "option 2", handles: [1], option: 2, label: "Beta" },
 ])("answers the one offer with bare option $text", async ({ text, handles, option, label }) => {
   const id = await routedRaven();
   const ask = f.asks.create("thr_quest", draft);
@@ -179,7 +231,6 @@ it.each([
   { text: "2", handles: undefined, open: 2 },
   { text: "2", handles: [], open: 1 },
   { text: "Both suites, please", handles: [1], open: 1 },
-  { text: "Beta please", handles: [1], open: 1 },
   { text: "3", handles: [1], open: 1 },
 ])("keeps $text as context with handles $handles and $open open asks", async ({ text, handles, open }) => {
   const id = await routedRaven();
@@ -193,6 +244,102 @@ it.each([
   expect(f.db.prepare("SELECT payload FROM outbox WHERE kind = 'raven-context'").pluck().all()).toEqual([
     expect.stringContaining(`approves nothing):\n${text}`),
   ]);
+});
+
+it("answers a natural selection and relays the woken Keeper's final text only to its raven", async () => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", longDraft);
+  await f.poll();
+  f.page([f.answer("natural", "Leya go with tavern keeper readme discovery one", { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 1, text: longDraft.options[0].label, surface: "slack" });
+  expect(f.output()).toContainEqual(expect.objectContaining({ target: sourceThread, body: `Answered from Slack: ${longDraft.options[0].label}` }));
+  const [, wake] = await f.wakes();
+  await f.idle(wake.threadId, "I selected the discovery fixture.", wake.input, undefined, undefined,
+    [{ type: "text", text: "The next queued BB turn has already started", mentions: [] }]);
+  await f.idle(wake.threadId, "I selected the discovery fixture.");
+  await f.idle(wake.threadId, "Unrelated bb reply.", [{ type: "text", text: "Unrelated bb follow-up", mentions: [] }]);
+  expect(f.output().filter(row => row.body?.includes("selected the discovery fixture")))
+    .toEqual([expect.objectContaining({ target: sourceThread, ravenId: id })]);
+  expect(f.output().some(row => row.body?.includes("Unrelated bb reply"))).toBe(false);
+});
+
+it("clarifies a shared label without answering or waking a Keeper", async () => {
+  const id = await routedRaven();
+  const ask = f.asks.create("thr_quest", longDraft);
+  await f.poll();
+  f.page([f.answer("ambiguous", "Go with the Tavern one, please", { ravenIds: [id] })]);
+  await f.poll();
+  await f.poll();
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind IN ('answer', 'raven-context')").pluck().get()).toBe(0);
+  expect(f.output().filter(row => row.body?.startsWith("Which one:"))).toEqual([expect.objectContaining({
+    ravenId: id, target: sourceThread,
+    body: "Which one: 1 Tavern Keeper README Discovery Test, or 2 Tavern Raven Scratch Fixture? Reply with the number.",
+  })]);
+});
+
+it("replies when a raven is set aside and relays the home Keeper's reply to a later follow-up", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  await f.settings.write({ ravenLineChars: 35, ravenReplyChars: 150 }, null);
+  await f.ravens.act("thr_home", { action: "aside", id, text: "Duplicate of another check.\n" + "x".repeat(100) });
+  expect(f.output()).toContainEqual(expect.objectContaining({ ravenId: id, target: sourceThread,
+    body: expect.stringMatching(/^Set aside: Duplicate of another check\. x+\. Reply here if you want it done anyway\.$/) }));
+  f.page([f.answer("follow", "Please check it anyway", { ravenIds: [id] })]);
+  await f.poll();
+  const [wake] = await f.wakes();
+  expect(wake.threadId).toBe("thr_home");
+  expect(JSON.stringify(wake.input)).toContain(`Follow-up to raven ${id}`);
+  const text = "I will check. " + "More detail. ".repeat(40);
+  await f.idle(wake.threadId, text, wake.input);
+  expect(f.output().at(-1)).toMatchObject({ ravenId: id, target: sourceThread, body: expect.stringMatching(/^I will check\..+…$/) });
+  expect(f.output().at(-1).text.length).toBeLessThanOrEqual(150);
+});
+
+it("limits Keeper relays per raven and does not forward mixed output", async () => {
+  const id = await routedRaven();
+  await f.settings.write({ ravenPerHour: 1 }, null);
+  await f.wakes();
+  f.page([f.answer("one", "Extra context for the fixture", { ravenIds: [id] })]); await f.poll();
+  const [mixed] = await f.wakes();
+  await f.idle(mixed.threadId, "Do not forward mixed text", [...mixed.input, { type: "text", text: "BB-only input", mentions: [] }]);
+  f.page([f.answer("two", "One more thought", { ravenIds: [id] })]); await f.poll();
+  const [limited] = await f.wakes();
+  await f.idle(limited.threadId, "Do not forward above the rate", limited.input);
+  expect(f.output().filter(row => row.body)).toEqual([expect.objectContaining({ target: sourceThread, body: expect.stringContaining("in bb") })]);
+});
+
+it.each([null, "subagent"])("does not relay stale or nested assistant text (%s) or duplicate an explicit home Keeper reply", async subagent => {
+  const id = await routedRaven();
+  await f.wakes();
+  f.page([f.answer("one", "Extra context for the fixture", { ravenIds: [id] })]); await f.poll();
+  const [wake] = await f.wakes();
+  await f.idle(wake.threadId, "Private output", wake.input, subagent && "Private output", subagent ?? undefined);
+  expect(f.output().filter(row => row.body)).toEqual([expect.objectContaining({ target: sourceThread, body: expect.stringContaining("in bb") })]);
+
+  f.db.prepare("UPDATE quests SET state = 'closed' WHERE quest_id = ?").run(f.quest);
+  f.page([f.answer("two", "A follow-up for home", { ravenIds: [id] })]); await f.poll();
+  const [atHome] = await f.wakes();
+  expect(atHome.threadId).toBe("thr_home");
+  await f.ravens.act("thr_home", { action: "reply", id, text: "Reply sent from the home Keeper." });
+  await f.idle(atHome.threadId, "Already sent the reply.", atHome.input);
+  expect(f.output().filter(row => row.body)).toHaveLength(2);
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: "Reply sent from the home Keeper." });
+});
+
+it("does not turn setting aside a raven without a reply thread into a top-level post", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("no-thread", { replyThread: undefined })]); await f.poll();
+  const [id] = f.ids();
+  await f.ravens.act("thr_home", { action: "aside", id, text: "No reply thread." });
+  expect(readRaven(f.db, id)?.outcome).toBe("set aside");
+  expect(f.output()).toEqual([{ ack: id, link: sourceThread }]);
 });
 
 it("uses the adapter's offered handles, not other open asks on the raven", async () => {
@@ -224,12 +371,12 @@ it.each([false, true])("refuses a second bare answer across polls: %s", async ac
   const id = await routedRaven();
   const ask = f.asks.create("thr_quest", draft);
   await f.poll();
-  const first = f.answer("first", "Beta", { ravenIds: [id], ravenAskHandles: [1] });
+  const first = f.answer("first", "let’s use Beta, please", { ravenIds: [id], ravenAskHandles: [1] });
   if (acrossPolls) {
     f.page([first]); await f.poll();
   }
 
-  f.page([first, f.answer("second", "1", { ravenIds: [id], ravenAskHandles: [1] })]);
+  f.page([first, f.answer("second", "please use Alpha", { ravenIds: [id], ravenAskHandles: [1] })]);
   await f.poll();
 
   expect(f.asks.get(ask.id)?.answer).toMatchObject({ option: 2, text: "Beta", surface: "slack" });
@@ -378,9 +525,10 @@ it("never publishes production cards, and lets no exact act be answered from Sla
   expect(() => f.asks.answer(production.id, 1, { action: "words", text: "approve" }, "slack")).toThrow(/needs you in bb/);
   expect(f.db.prepare("SELECT state FROM held_acts WHERE id = 'production'").pluck().get()).toBe("waiting");
 
-  f.page([f.answer("held", "bEtA", { ravenIds: [id], ravenAskHandles: [] })]);
+  f.page([f.answer("held", "bEtA", { ravenIds: [id], ravenAskHandles: [] }),
+    f.answer("held-loose", "Please go with Beta", { ravenIds: [id], ravenAskHandles: [] })]);
   await f.poll();
-  expect(f.output().filter(row => row.text?.includes("This ask needs you in bb."))).toHaveLength(1);
+  expect(f.output().filter(row => row.body === "This ask needs you in bb.")).toHaveLength(2);
   expect(f.asks.get(send.id)?.answer).toBeNull();
   expect(f.db.prepare("SELECT state FROM held_acts WHERE id = 'send'").pluck().get()).toBe("waiting");
   expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind IN ('answer', 'raven-context')").pluck().get()).toBe(0);

@@ -76,6 +76,37 @@ export function ravenChoice(text: string, options: readonly { label: string }[])
   return option ? { action: "option", option } : { action: "words", text };
 }
 
+const choiceFillers = new Set(["lets", "go", "with", "the", "one", "option", "pick", "use", "please"]);
+function choiceWords(text: string): Set<string> {
+  return new Set((text.toLowerCase().replace(/['’]/g, "").match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter(word => !choiceFillers.has(word)));
+}
+
+export function ravenBareChoice(text: string, options: readonly { label: string }[]):
+  Extract<AnswerInput, { action: "option" }> | { action: "clarify" } | undefined {
+  const exact = ravenChoice(text, options);
+  if (exact.action === "option") return exact;
+
+  const words = choiceWords(text);
+  if (words.size === 1) {
+    const [word] = words;
+    const number = ["first", "second", "third"].indexOf(word) + 1 || (/^[1-3]$/.test(word) ? Number(word) : 0);
+    if (number && number <= options.length) return { action: "option", option: number };
+  }
+
+  const scores = options.map(({ label }, i) => {
+    const labels = choiceWords(label);
+    const matches = [...labels].filter(word => words.has(word)).length;
+    return { option: i + 1, score: labels.size ? matches / labels.size : 0 };
+  }).sort((a, b) => b.score - a.score);
+  const [best, next] = scores;
+  if (!best?.score) return;
+  const runnerUp = next?.score ?? 0;
+  if (best.score >= .6 && runnerUp < .6 && best.score >= 2 * runnerUp)
+    return { action: "option", option: best.option };
+  if (runnerUp > 0 && best.score < 2 * runnerUp) return { action: "clarify" };
+}
+
 export type RavenOffer = {
   handle: number; kind: string; kindLabel: string; question: string; why: string; deadline: number | null;
   options: { id: string; label: string; detail: string; recommended: boolean }[]; reply: string;

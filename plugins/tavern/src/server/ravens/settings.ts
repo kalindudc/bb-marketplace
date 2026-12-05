@@ -1,5 +1,6 @@
 import { defaultSettings, type Settings } from "../../core/settings.ts";
 
+export const RAVEN_HOUR_MS = 3_600_000;
 export const ravenDefaults = limits(defaultSettings());
 export type RavenLimits = ReturnType<typeof limits>;
 export function limits(settings: Readonly<Settings>) {
