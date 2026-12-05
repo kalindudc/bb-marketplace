@@ -157,10 +157,15 @@ const clusterValueFlags = ["--namespace", "-n", "--kubeconfig", "--cluster", "--
   "--username", "--password", "--v", "-v", "--vmodule", "--kuberc"];
 const kubectlReads = new Set("get describe logs top explain api-resources api-versions version config diff port-forward cluster-info wait events kustomize completion plugin options help".split(" "));
 
+function clusterInvocation(program: keyof typeof clusterCommands, args: readonly string[]) {
+  const rule = clusterCommands[program];
+  const [verb, operation] = positionals(args, [...rule.context, ...clusterValueFlags]);
+  return { rule, verb, operation };
+}
+
 function clusterEffect(program: string, args: readonly string[]): Effect | undefined {
   if (!Object.hasOwn(clusterCommands, program)) return;
-  const rule = clusterCommands[program as keyof typeof clusterCommands];
-  const [verb, operation] = positionals(args, [...rule.context, ...clusterValueFlags]);
+  const { rule, verb, operation } = clusterInvocation(program as keyof typeof clusterCommands, args);
   if (!verb) return;
   if (program === "kubectl") {
     if (kubectlReads.has(verb) || verb === "auth" && operation === "can-i"
@@ -183,8 +188,7 @@ const terragruntValueFlags = new Set(["working-dir", "log-level", "log-format", 
   "provider-cache-dir", "provider-cache-hostname", "provider-cache-port", "provider-cache-token",
   "provider-cache-registry-names", "modules-that-include", "include-dir", "exclude-dir"]);
 
-function terraformEffect(part: Part, program: string, args: readonly string[], invocationCwd: string): Effect | undefined {
-  if (!terraformPrograms.has(program)) return;
+function terraformInvocation(program: string, args: readonly string[]) {
   const terragrunt = program === "terragrunt";
   let index = 0;
   let workingDir: string | undefined;
@@ -205,7 +209,12 @@ function terraformEffect(part: Part, program: string, args: readonly string[], i
     } else break;
   }
   const verb = terragrunt ? args[index]?.replace(/-all$/, "") : args[index];
-  const rest = args.slice(index + 1);
+  return { index, workingDir, verb, rest: args.slice(index + 1) };
+}
+
+function terraformEffect(part: Part, program: string, args: readonly string[], invocationCwd: string): Effect | undefined {
+  if (!terraformPrograms.has(program)) return;
+  const { index, workingDir, verb, rest } = terraformInvocation(program, args);
   const target = resolve(part.cwd, workingDir ?? ".");
   if (verb === "force-unlock") return { kind: "refused", target, reason: "force-unlock" };
   if (verb === "plan") {
@@ -222,6 +231,32 @@ function terraformEffect(part: Part, program: string, args: readonly string[], i
     || verb === "workspace" && rest[0] === "delete"
     || verb === "init" && rest.some((arg) => /^-+migrate-state(?:=(?!false$).+)?$/.test(arg))) {
     return { kind: "production", target };
+  }
+}
+
+export function productionSummary(match: Exclude<MatchResult, { kind: "none" }>): string | undefined {
+  if (match.kind !== "production") return;
+  const shell = match.shell ?? match.act;
+  if (shell.type !== "shell" || !Array.isArray(shell.argv)) return;
+  const more = match.effects.filter(effect => effect.kind === "production").length - 1;
+  const tail = more > 0 ? ` · +${more} more` : "";
+  for (const [index, word] of shell.argv.entries()) {
+    const program = basename(word);
+    const args = shell.argv.slice(index + 1);
+    if (Object.hasOwn(clusterCommands, program)) {
+      const effect = clusterEffect(program, args);
+      if (effect?.kind !== "production" || effect.target !== match.target) continue;
+      const { verb, operation } = clusterInvocation(program as keyof typeof clusterCommands, args);
+      const command = verb === "rollout" && operation ? `${program} rollout ${operation}` : `${program} ${verb}`;
+      const namespace = option(args, "--namespace", "-n");
+      return `${command} · ${match.target} · ${namespace ? `namespace ${namespace}` : "namespace not specified"}${tail}`;
+    }
+    if (terraformPrograms.has(program)) {
+      const { verb, rest, workingDir } = terraformInvocation(program, args);
+      if (!verb || resolve(shell.cwd, workingDir ?? ".") !== match.target) continue;
+      const operation = ["state", "workspace"].includes(verb) ? ` ${rest[0]}` : "";
+      return `${program} ${verb}${operation} · ${match.target}${tail}`;
+    }
   }
 }
 

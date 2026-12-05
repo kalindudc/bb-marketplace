@@ -280,12 +280,12 @@ export function createQuestService(
       });
       const liveness = facts.keeperFailed ? "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
         : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
-      return { quest, keeper, ...facts, blockedMinutes, oldestAt, liveness };
+      return { quest, keeper, ...facts, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
     }));
   }
 
   async function status(questId?: QuestId, page?: { offset: number; size: number }) {
-    return (await standing(questId, page)).map(({ blockedMinutes, oldestAt, liveness, ...row }) => row);
+    return (await standing(questId, page)).map(({ blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, ...row }) => row);
   }
 
   async function ledger(threadId: ThreadId, section: LedgerSection, offset: number) {

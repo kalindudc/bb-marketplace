@@ -11,6 +11,12 @@ import { RUN_ONCE } from "../server/guard/card-reply.ts";
 import "./ask-card.css";
 
 const stamp = (at: number) => new Date(at).toLocaleString();
+export function decisionTime(at: number) {
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+}
 const anchor = (id: string) => `ask-${id}`;
 
 export function RelativeTime({ at }: { at: number }) {
@@ -34,24 +40,27 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, o
   return <section id={anchor(id)} className="tavern tv-ask-card" aria-labelledby={heading}>
     <h3 id={heading}><button type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
       onClick={() => setChoice(!expanded)}>
-      <span className="tv-ask-dot" aria-hidden="true" />
+      {!row && <span className="tv-ask-dot" aria-hidden="true" />}
       {row ?? <span>{expanded ? title : `Tavern needs you: ${summary}`}</span>}
       <Icon name="ChevronDown" className="tv-ask-chevron" aria-hidden="true" />
     </button></h3>
     <div id={body} className="tv-ask-body" hidden={!expanded} onKeyDown={onKeyDown}>
-      <p className="tv-ask-byline">{byline}</p>
+      {byline && <p className="tv-ask-byline">{byline}</p>}
       {expanded && details}
       {children}
     </div>
   </section>;
 }
 
-function DecisionResult({ children, error, focus, id }: {
-  children: ReactNode; error?: boolean; focus?: boolean; id?: string;
+function DecisionResult({ children, error, focus, id, context }: {
+  children: ReactNode; error?: boolean; focus?: boolean; id?: string; context?: ReactNode;
 }) {
-  const ref = useRef<HTMLParagraphElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (focus) ref.current?.focus(); }, [focus]);
-  return <p id={id && anchor(id)} ref={ref} className="tavern tv-ask-result" role={error ? "alert" : "status"} tabIndex={-1}>{children}</p>;
+  return <div id={id && anchor(id)} ref={ref} className="tavern tv-ask-result" role={error ? "alert" : "status"} tabIndex={-1}>
+    {context && <div className="tv-ask-result-context">{context}</div>}
+    <p>{children}</p>
+  </div>;
 }
 
 function receipt(ask: AskView) {
@@ -61,10 +70,10 @@ function receipt(ask: AskView) {
   const answer = ask.answer!;
   const prefix = answer.by === "default" ? "Default applied" : "You answered";
   const label = ask.exact?.state === "used" ? "Used once"
-    : ask.exact?.state === "approved" ? `You approved once · until ${stamp(ask.exact.expiresAt!)}`
+    : ask.exact?.state === "approved" ? `You approved once · until ${decisionTime(ask.exact.expiresAt!)}`
     : ask.exact?.state === "declined" ? "You declined"
     : `${prefix}: ${answer.text}`;
-  return <>{label}{answer.note && <> · {answer.note}</>} · {stamp(answer.at)} · {answer.surface === "slack" ? "answered from Slack" : answer.surface}</>;
+  return <>{label}{answer.note && <> · {answer.note}</>} · {decisionTime(answer.at)}{answer.surface === "slack" && " · answered from Slack"}</>;
 }
 
 function MergeWhy({ ask }: { ask: AskView }) {
@@ -84,7 +93,9 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   const group = useId();
 
   const closed = ask.status !== "open" ? ask : answered;
-  if (closed) return <DecisionResult id={ask.id} focus={!!answered}>{receipt(closed)}</DecisionResult>;
+  if (closed) return <DecisionResult id={ask.id} focus={!!answered} context={row ?? <strong>{ask.question}</strong>}>
+    {receipt(closed)}
+  </DecisionResult>;
   const blocked = unavailable || mutation.isPending || mutation.error?.code === "conflict";
   const submit = (answer: AnswerInput) => {
     void mutation.mutate({ id: ask.id, version: ask.version, answer }).then((result) => {
@@ -103,8 +114,10 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   };
   const named = (label: string) => note ? `${label}, with your note` : label;
 
-  return <DecisionCard id={ask.id} title={ask.question} summary={ask.exact ? "review a held act" : "answer an ask"}
-    byline={<>{ask.asker} · <RelativeTime at={ask.createdAt} /> · v{ask.version}</>} defaultExpanded={defaultExpanded} row={row}
+  const revision = ask.version > 1 ? `v${ask.version}` : null;
+  return <DecisionCard id={ask.id} title={ask.exact?.summary ?? ask.question} summary={ask.exact ? "review a held act" : "answer an ask"}
+    byline={row ? revision : <>{ask.asker} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
+    defaultExpanded={defaultExpanded} row={row}
     details={row && ask.exact?.kind === "merge" ? <MergeWhy ask={ask} /> : <p>{ask.why}</p>}
     onKeyDown={(event) => {
       if (ask.exact || blocked || !(event.metaKey || event.ctrlKey) || event.key !== "Enter") return;
@@ -125,16 +138,24 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       {ask.options.map(({ label, detail }, index) => <label key={index}>
         <input type="radio" name={group} checked={selected === index + 1} disabled={blocked}
           onChange={() => setSelected(index + 1)} />
-        <span>{label}{ask.recommendation === index + 1 && " (recommended)"} · {detail}</span>
+        <span className="tv-option-number" aria-hidden="true">{index + 1}</span>
+        <span className="tv-option-copy">
+          <strong>{label}{ask.recommendation === index + 1 && <>
+            {" "}<span className="tv-option-check" aria-hidden="true">✓</span><span className="sr">(recommended)</span>
+          </>}</strong>
+          <span className="tv-option-effect">{detail}</span>
+        </span>
       </label>)}
       <label><input type="radio" name={group} checked={selected === null} disabled={blocked}
-        onChange={() => setSelected(null)} /> <span>{ask.custom}</span></label>
+        onChange={() => setSelected(null)} />
+        <span className="tv-option-number" aria-hidden="true">✎</span><strong>{ask.custom}</strong>
+      </label>
     </fieldset>}
     <p>Meanwhile: {ask.meanwhile}</p>
-    {ask.defaultAt !== null && <p>Default: {ask.options[ask.recommendation! - 1].label} at {stamp(ask.defaultAt)}.</p>}
+    {ask.defaultAt !== null && <p>{ask.asker} goes with {ask.options[ask.recommendation! - 1].label} at {decisionTime(ask.defaultAt)} unless you answer.</p>}
     <label className="tv-ask-note">
       {ask.exact ? `${ask.custom} (approves nothing on its own)` : option ? `Note for ${ask.asker} (optional)` : ask.custom}
-      <textarea value={draft} onChange={(event) => { setDraft(event.target.value); setSent(false); }} />
+      <textarea rows={1} value={draft} onChange={(event) => { setDraft(event.target.value); setSent(false); }} />
     </label>
     <div className="tv-ask-actions">
       {ask.exact ? <>
@@ -160,8 +181,10 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
 
 export type SettingsDecision = z.output<typeof pendingSettingsCard>;
 
-export function SettingsReceipt({ id, message, error, focus }: { id: string; message: string; error?: boolean; focus?: boolean }) {
-  return <DecisionResult id={id} error={error} focus={focus}>{message}</DecisionResult>;
+export function SettingsReceipt({ id, message, error, focus, context }: {
+  id: string; message: string; error?: boolean; focus?: boolean; context?: ReactNode;
+}) {
+  return <DecisionResult id={id} error={error} focus={focus} context={context}>{message}</DecisionResult>;
 }
 
 function SettingValueText({ value, homeDir }: { value: SettingValue; homeDir?: string }) {
@@ -227,8 +250,9 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   const subject = count === 1 ? "1 Tavern setting" : `${count} Tavern settings`;
   const blocked = mutation.isPending || unavailable;
   return <DecisionCard id={ask.id} title={`Apply ${subject}?`} summary={`apply ${count} ${count === 1 ? "setting" : "settings"}`}
-    byline={<>Requested by <Requester threadId={ask.threadId} thread={thread} label={row && !thread?.title?.trim() ? "the requesting thread" : undefined} /> · <RelativeTime at={ask.createdAt} /></>}
+    byline={row ? null : <>Requested by <Requester threadId={ask.threadId} thread={thread} /> · <RelativeTime at={ask.createdAt} /></>}
     defaultExpanded={defaultExpanded} row={row}>
+    {row && <p><Requester threadId={ask.threadId} thread={thread} label="Open requesting thread" /></p>}
     <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} />
     <div className="tv-ask-actions">
       <button type="button" className="btn pri" disabled={blocked} onClick={() => confirm("approve")}>Apply changes</button>

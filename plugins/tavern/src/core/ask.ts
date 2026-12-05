@@ -34,7 +34,7 @@ export const receipt = z.object({
 });
 export type Receipt = z.output<typeof receipt>;
 export const exactCard = z.object({
-  kind: z.enum(HELD_KINDS), target: z.string(), command: z.string(), cwd: z.string(),
+  kind: z.enum(HELD_KINDS), target: z.string(), command: z.string(), cwd: z.string(), summary: z.string().optional(),
   actor: z.string(), check: z.string().nullable(), canReply: z.boolean(),
   state: z.enum(["waiting", "approved", "declined", "escalated", "used", "expired"]),
   expiresAt: z.number().nullable(),

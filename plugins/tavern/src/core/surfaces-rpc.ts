@@ -23,6 +23,7 @@ const standing = z.object({
   state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
   keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
   lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(),
+  keeperUpdatedAt: z.number().nullable(),
   liveness: z.enum(["Failed", "Closed", "Stopping", "Held", "Working", "Waiting", "Idle"]),
 });
 const rowIdentity = z.object({

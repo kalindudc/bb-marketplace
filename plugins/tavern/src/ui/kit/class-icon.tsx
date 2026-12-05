@@ -2,23 +2,28 @@ import type { PluginAppBuilder } from "@get-bb/plugin-sdk/app";
 import { CLASS_ICON, PATHS, type ClassName } from "../../core/marks.ts";
 
 type Mark = "needs" | "needs-held" | "blocked" | "blocked-held" | "paused" | "former" | "done";
-const PAUSED_PATH = "M16.75 14.5v7M21 14.5v7";
+const badges = {
+  needs: { color: "needs", path: "M17.5 11.5 23 17 17.5 22.5 12 17Z" },
+  blocked: { color: "blocked", path: "M17.5 11.5 23 22H12Z" },
+  paused: { color: "former", path: "M13.5 12.5H16.5V22H13.5ZM19 12.5H22V22H19Z" },
+  done: { color: "done", path: "m12 17.5 2-2 2.6 2.6 4.6-6.2 2.2 1.6-6.6 9Z" },
+} as const;
 
 export function ClassIcon({ job, size = 18, className, mark }: {
   job: ClassName; size?: 16 | 18 | 20; className?: string; mark?: Mark;
 }) {
   const { icon, color } = CLASS_ICON[job];
-  const held = mark === "needs-held" || mark === "blocked-held" || mark === "paused";
+  const state = mark === "needs-held" ? "needs" : mark === "blocked-held" ? "blocked" : mark;
+  const badge = state && state !== "former" ? badges[state] : undefined;
   return <svg className={`tv-class-icon tv-class-${color} ${className ?? ""}`}
     width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth={1.9} strokeLinecap="square" strokeLinejoin="miter" aria-hidden="true">
-    <g className={mark === "former" ? "tv-class-former" : undefined} transform={held ? "scale(.72)" : undefined}>
-      {mark === "needs" || mark === "needs-held" ? <path className="tv-class-needs" d="M12 3 21 12 12 21 3 12Z" fill="currentColor" />
-        : mark === "blocked" || mark === "blocked-held" ? <path className="tv-class-blocked" d="M12 3 22 20H2Z" fill="currentColor" />
-          : mark === "done" ? <path className="tv-class-done" d="m4 12 5 5L20 6" strokeWidth={3} />
-            : PATHS[icon].map((path, i) => <path key={i} {...path} />)}
+    <g className={mark === "former" ? "tv-class-former" : undefined} transform={badge ? "translate(-1.5 -1.3) scale(.86)" : undefined}>
+      {mark === "former" ? <path d={PATHS.keeper[0].d} />
+        : PATHS[icon].map((path, i) => <path key={i} {...path} />)}
     </g>
-    {held && <path className="tv-class-former" d={PAUSED_PATH} strokeWidth={2.3} />}
+    {badge && <path className={`tv-class-${badge.color}`} d={badge.path} fill="currentColor"
+      stroke="var(--sidebar, var(--background))" strokeWidth={2.25} strokeLinejoin="round" paintOrder="stroke fill" />}
   </svg>;
 }
 

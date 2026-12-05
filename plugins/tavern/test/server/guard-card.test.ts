@@ -16,7 +16,7 @@ it("notifies the Keeper thread once for an exact card opened by a descendant hol
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, dataDir: root, sdk: { plugins: { callRpc: notify } } });
   const db = registerTavern(bb, TAVERN);
   createQuest(db, { kind: "quest", shortName: "work", title: "Work", mandate: "Check", keeper: { name: "Keeper", threadId: keeper } }, 0);
-  const match = matchCommand("tofu apply", { cwd: root });
+  const match = matchCommand("env kubectl --context=prod-fixture -n reports apply -f sample.yml", { cwd: root });
   if (match.kind !== "production") throw new Error("Expected a production hold");
   await harness.behavior.emitThreadEvent("thread.created", { thread: makeThreadResponse({ id: child, parentThreadId: keeper }) });
   recordGuardCall(grantDirectory(join(root, "plugins", TAVERN.pluginId), child), {
@@ -30,7 +30,10 @@ it("notifies the Keeper thread once for an exact card opened by a descendant hol
       input: { title: "Tavern needs your approval", body: "Open this thread to check the held act.", threadId: keeper },
     }));
     expect(await harness.behavior.callRpc("heldCard", { threadId: keeper }))
-      .toMatchObject({ actor: child, kind: "production", command: "tofu apply" });
+      .toMatchObject({ actor: child, kind: "production", command: "env kubectl --context=prod-fixture -n reports apply -f sample.yml" });
+    expect(await harness.behavior.callRpc("ask.list", {})).toMatchObject([{
+      exact: { summary: "kubectl apply · prod-fixture · namespace reports" },
+    }]);
   } finally {
     service.controller.abort();
     await service.done;

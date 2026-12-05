@@ -1,7 +1,7 @@
 import { STANDINGS, type Standing } from "./standing.ts";
 
 type Timed = { id: string; createdAt: number };
-type QuestName = { quest: { questId: string; shortName: string } };
+type QuestName = { quest: { questId: string; title: string } };
 type QuestStanding = QuestName & Pick<Standing, "state" | "openAsks">;
 
 export function compareAsks<T extends Timed & { questId: string }>(a: T, b: T) {
@@ -16,7 +16,7 @@ export function projectNeeds<A extends Timed & { questId: string }, S extends Ti
     ...settings.map(item => ({ id: item.id, createdAt: item.createdAt, kind: "settings" as const, item, questId: "" })),
   ].sort(compareAsks);
   const counts = new Map<string, number>();
-  const quests = new Map(standings.map(row => [row.quest.questId, row.quest.shortName]));
+  const quests = new Map(standings.map(row => [row.quest.questId, row.quest.title]));
   const hidden = new Map<string, { questId: string; name: string; first: string; count: number }>();
   const queue = [];
   for (const { kind, item, questId } of sorted) {
@@ -38,6 +38,6 @@ export function projectNeeds<A extends Timed & { questId: string }, S extends Ti
 
 export function compareStanding(a: QuestStanding, b: QuestStanding) {
   const rank = (state: Standing["state"]) => state === "Done" ? STANDINGS.length : STANDINGS.indexOf(state);
-  return rank(a.state) - rank(b.state) || a.quest.shortName.localeCompare(b.quest.shortName)
+  return rank(a.state) - rank(b.state) || a.quest.title.localeCompare(b.quest.title)
     || a.quest.questId.localeCompare(b.quest.questId);
 }

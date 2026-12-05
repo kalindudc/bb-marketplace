@@ -52,9 +52,8 @@ function useBadge() {
 function useTitle({ subPath }: PluginNavPanelProps) {
   const { data } = useNeeds();
   const route = questRoute(subPath);
-  return {
-    title: route ? data?.standings.find(row => row.quest.questId === route.questId)?.quest.title ?? "Quest" : "Needs you",
-  };
+  const quest = route && data?.standings.find(row => row.quest.questId === route.questId)?.quest;
+  return { title: quest?.kind === "home" ? "Home Keeper" : route ? quest?.title ?? "Quest" : "Needs you" };
 }
 
 export function registerPages(app: PluginAppBuilder) {

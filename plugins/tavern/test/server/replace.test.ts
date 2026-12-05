@@ -49,7 +49,8 @@ it("preserves the quest, holds dispatch until workers move, and routes a concurr
     const ask = open[0];
     enqueueWake(db, { id: "due", questId, threadId: old.id, kind: "tell", event: "Due delivery" }, 0);
     const spawn = vi.fn(async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
-      expect(input).toMatchObject({ projectId: old.projectId, environment: { type: "reuse", environmentId: old.environmentId } });
+      expect(input).toMatchObject({ title: "Check the build", projectId: old.projectId,
+        environment: { type: "reuse", environmentId: old.environmentId } });
       expect(input.prompt).toContain("Wren");
       expect(input.prompt).toContain("Former open work");
       expect(input.prompt).toContain("Tests passed");

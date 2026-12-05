@@ -22,7 +22,7 @@ export function rowMark(row: RowIdentity, now: number) {
   const lead = !descendant && (job === "keeper" || job === "home-keeper");
   const label = [
     `${former ? "Former " : ""}${CLASS_ICON[job].label}${lead ? ` ${standing.keeper.name}` : ""}${descendant ? " subthread" : ""}`,
-    standing.quest.shortName,
+    standing.quest.title,
     lead && !former ? standingLabel(projected, standing.oldestAt, now) : "",
   ].filter(Boolean).join(" · ");
   const mark = !lead ? undefined : former ? "former"
@@ -31,8 +31,8 @@ export function rowMark(row: RowIdentity, now: number) {
     : projected.state === "Paused" ? "paused"
     : projected.state === "Done" ? "done" : undefined;
   return { icon: rowIcon(job, mark), label,
-    text: lead && !former ? `${standing.quest.shortName} · ${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && projected.state !== "Done" ? " ‖" : ""}`
-      : standing.quest.shortName };
+    text: lead && !former ? `${standing.quest.title} · ${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && projected.state !== "Done" ? " ‖" : ""}`
+      : standing.quest.title };
 }
 
 function RowBatch({ ids, write }: { ids: string[]; write: Write }) {

@@ -53,7 +53,9 @@ function wording(node: ReactNode): string {
 it("preselects the recommendation, keeps own words available and names the outcome", () => {
   const nodes = elements(AskCard({ ask: plain }));
   expect(nodes.filter(el => el.type === "input").map(el => el.props.checked)).toEqual([false, true, false]);
-  expect(nodes.some(el => el.type === "textarea")).toBe(true);
+  expect(nodes.filter(el => el.props.className === "tv-option-number").map(wording)).toEqual(["1", "2", "✎"]);
+  expect(nodes.filter(el => el.props.className === "tv-option-effect").map(wording)).toEqual(["Same fixture", "New fixture"]);
+  expect(nodes.find(el => el.type === "textarea")?.props).toMatchObject({ rows: 1 });
   nodes.find(el => el.type === "button" && wording(el) === "Answer: Beta")?.props.onClick?.();
   expect(mutate).toHaveBeenLastCalledWith({ id: plain.id, version: 1, answer: { action: "option", option: 2 } });
 });
@@ -141,11 +143,23 @@ it("lists different new values individually and disables settings actions while 
 });
 
 it("replaces an answered or withdrawn card with a receipt", () => {
-  const answered = AskCard({ ask: { ...plain, status: "answered", answer: {
+  const answered = AskCard({ row: <span>Envoy report · Which fixture?</span>, ask: { ...plain, status: "answered", answer: {
     by: "user", text: "Beta", note: "Keep Alpha.", surface: "card", at: 123, option: 2,
   } } });
+  expect(wording(answered)).toContain("Envoy report · Which fixture?");
+  expect(wording(answered)).not.toContain("· card");
   expect(wording(answered)).toMatch(/You answered: Beta.*Keep Alpha/);
   expect(elements(answered).some(el => el.type === "button")).toBe(false);
   const withdrawn = AskCard({ ask: { ...plain, status: "withdrawn", withdrawnReason: "Different baseline.", replacedBy: exact.id } });
   expect(wording(withdrawn)).toMatch(/Withdrawn: Different baseline.*Replaced by/);
+});
+
+it("shows a 24-hour clock time today and a short date on an older receipt", () => {
+  vi.useFakeTimers();
+  try {
+    const today = new Date(2026, 0, 2, 14, 22);
+    vi.setSystemTime(today);
+    expect(ui.decisionTime(today.getTime())).toBe("14:22");
+    expect(ui.decisionTime(new Date(2026, 0, 1, 14, 22).getTime())).not.toMatch(/14:22|PM/);
+  } finally { vi.useRealTimers(); }
 });

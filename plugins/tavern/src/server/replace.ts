@@ -32,9 +32,12 @@ export function createKeeperReplacement(
       throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This Keeper has already been replaced." });
     }
     const requireOpen = () => {
-      if (readQuest(db, questId)?.state === "closed") {
+      const quest = readQuest(db, questId);
+      if (!quest) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
+      if (quest.state === "closed") {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Reopen the quest first" });
       }
+      return quest;
     };
     requireOpen();
     if (starting.has(questId) || readKeeperHandoff(db, slot.threadId)) {
@@ -53,12 +56,12 @@ export function createKeeperReplacement(
       }
       const options = await settings();
       const { keeperModel, keeperReasoning } = options;
-      requireOpen();
+      const quest = requireOpen();
       const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
       const thread = await bb.sdk.threads.spawn({
         projectId, environment: old?.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
-        title: slot.name, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: slot.threadId, openJournal }, options),
+        title: quest.title, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: slot.threadId, openJournal }, options),
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),

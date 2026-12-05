@@ -45,12 +45,12 @@ export const STATE_MARK = {
   Done: { glyph: "✓", color: "success" },
 } as const satisfies Record<Standing["state"], { glyph: string; color: string }>;
 
-export function age(at: number, now: number): string {
+export function age(at: number, now: number, compact = false): string {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
   if (!minutes) return "just now";
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 1_440) return `${Math.floor(minutes / 60)} hr`;
-  return `${Math.floor(minutes / 1_440)} d`;
+  if (minutes < 60) return `${minutes}${compact ? "m" : " min"}`;
+  if (minutes < 1_440) return `${Math.floor(minutes / 60)}${compact ? "h" : " hr"}`;
+  return `${Math.floor(minutes / 1_440)}${compact ? "d" : " d"}`;
 }
 
 export function standingLabel(standing: Pick<Standing, "state" | "paused" | "openAsks">, oldest: number | null, now: number) {

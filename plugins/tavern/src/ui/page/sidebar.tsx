@@ -44,6 +44,10 @@ export function StateMark({ state }: Pick<SurfaceStanding, "state">) {
   return <span className={`tv-state tv-state-${color}`} aria-hidden="true">{glyph}</span>;
 }
 
+export function StateWord({ state }: Pick<SurfaceStanding, "state">) {
+  return <strong className={`tv-state-${STATE_MARK[state].color}`}>{state}</strong>;
+}
+
 function useQuestList(needs: NeedsView | undefined) {
   const now = useMinute();
   return (needs?.standings ?? []).map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
@@ -60,14 +64,20 @@ export function PageSidebar({ needs, route }: { needs?: NeedsView; route: string
     <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-quest-link">
       <StateMark state={row.state} />
       <span><strong>{row.quest.title}</strong><span className="tv-nav-detail">
-        {row.state}{row.openAsks > 0 && ` · ${row.openAsks} ${row.openAsks === 1 ? "ask" : "asks"}`} <HeldTag {...row} />
+        <StateWord state={row.state} /> <HeldTag {...row} />
       </span></span>
+      {row.openAsks > 0 && <span className="tv-nav-asks">{row.openAsks} {row.openAsks === 1 ? "ask" : "asks"}</span>}
     </PageLink>
   </li>)}</ul>;
-  const done = ordered.filter(row => row.closed);
+  const home = ordered.find(row => row.quest.kind === "home");
+  const quests = ordered.filter(row => row.quest.kind !== "home");
+  const done = quests.filter(row => row.closed);
   return <nav className="tavern tv-surface-nav" aria-label="Tavern">
     <PageLink path="" current={!route || route === "needs"} className="tv-nav-needs">Needs you {needs && <span className="tv-count-pill">{needs.count}</span>}</PageLink>
-    {rows(ordered.filter(row => !row.closed))}
+    {home && <PageLink path={questPath(home.quest.questId)} current={home.quest.questId === current} className="tv-nav-needs">
+      Home Keeper {home.openAsks > 0 && <span className="tv-nav-asks">{home.openAsks} {home.openAsks === 1 ? "ask" : "asks"}</span>}
+    </PageLink>}
+    {rows(quests.filter(row => !row.closed))}
     {done.length > 0 && <details><summary>Done ({done.length})</summary>{rows(done)}</details>}
   </nav>;
 }
@@ -80,7 +90,10 @@ export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
     <select value={current ? questPath(current) : ""} onChange={event =>
       navigate.toPluginPanel(PANEL_PATH, { subPath: event.target.value })}>
       <option value="">Needs you{needs && ` (${needs.count})`}</option>
-      {ordered.map(row => <option key={row.quest.questId} value={questPath(row.quest.questId)}>{navWording(row)}</option>)}
+      {ordered.filter(row => row.quest.kind === "home").map(row => <option key={row.quest.questId} value={questPath(row.quest.questId)}>
+        Home Keeper{row.openAsks ? ` (${row.openAsks})` : ""}
+      </option>)}
+      {ordered.filter(row => row.quest.kind !== "home").map(row => <option key={row.quest.questId} value={questPath(row.quest.questId)}>{navWording(row)}</option>)}
     </select>
   </label>;
 }

@@ -9,9 +9,9 @@ const facts = (openAsks: number, paused = false, keeperFailed = false) => ({
 const ask = (id: string, questId: string, createdAt = 10) => ({ id, questId, createdAt });
 it("counts hidden rows and settings, sorts ties by quest and id, and points to the first hidden ask", () => {
   const quests = [
-    { quest: { questId: "a", shortName: "envoy" }, ...facts(4, true) },
-    { quest: { questId: "b", shortName: "pilot" }, ...facts(1) },
-    { quest: { questId: "failed", shortName: "lantern" }, ...facts(0, false, true) },
+    { quest: { questId: "a", shortName: "envoy", title: "Envoy report" }, ...facts(4, true) },
+    { quest: { questId: "b", shortName: "pilot", title: "Pilot" }, ...facts(1) },
+    { quest: { questId: "failed", shortName: "lantern", title: "Lantern" }, ...facts(0, false, true) },
   ];
   const result = projectNeeds([
     ask("d", "a"), ask("z", "a", 1), ask("a", "b"), ask("c", "a"), ask("b", "a"),
@@ -20,7 +20,7 @@ it("counts hidden rows and settings, sorts ties by quest and id, and points to t
   expect(result.queue.map(({ kind, item }) => [kind, item.id])).toEqual([
     ["ask", "z"], ["settings", "setting"], ["ask", "b"], ["ask", "a"],
   ]);
-  expect(result.more).toEqual([{ questId: "a", name: "envoy", first: "c", count: 2 }]);
+  expect(result.more).toEqual([{ questId: "a", name: "Envoy report", first: "c", count: 2 }]);
   expect(result.blocked).toEqual([quests[2]]);
   expect(quests[0]).toMatchObject({ state: "Needs you", paused: true });
 });

@@ -21,7 +21,8 @@
   font-size: var(--text-sm, 13px);
   line-height: 1.45;
 }
-.tavern.tv-ask-result { padding: 8px 12px; }
+.tavern.tv-ask-result { display: grid; gap: 6px; padding: 8px 12px; }
+.tv-ask-result-context .tv-decision-meta time { display: none; }
 .tavern.tv-ask-result:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .tv-ask-body > .tavern.tv-ask-result { background: var(--tavern-recessed); }
 .tavern .tv-ask-toggle {
@@ -38,6 +39,7 @@
   cursor: pointer;
 }
 .tv-ask-toggle:hover { background: var(--tavern-hover); }
+.tavern .tv-ask-toggle:has(.tv-decision-row) { grid-template-columns: minmax(0, 1fr) auto; }
 .tavern .tv-ask-toggle:focus-visible { outline-offset: -2px; }
 .tv-ask-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tavern-you); }
 .tv-ask-chevron { width: 14px; height: 14px; }
@@ -74,10 +76,54 @@
 .tv-ask-command { padding: 8px; border-radius: var(--radius); background: var(--tavern-recessed); }
 .tv-ask-options { min-inline-size: 0; }
 .tv-ask-options legend { padding: 0; font-weight: 600; }
-.tv-ask-options label { display: flex; align-items: baseline; gap: 6px; padding-block: 3px; }
-.tavern .tv-ask-options input[type="radio"] { min-height: 0; flex: none; accent-color: var(--primary); }
+.tv-ask-options label {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tavern-control-standard);
+  margin-block-start: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.tv-ask-options label:has(:checked) { background: var(--tavern-you-fill); border-color: var(--tavern-you); }
+.tv-ask-options label:hover:has(:enabled) { background: var(--tavern-hover); }
+.tv-ask-options label:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
+.tavern .tv-ask-options input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.tavern .tv-ask-options input[type="radio"]:disabled { cursor: not-allowed; }
+.tv-option-number {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 1.75em;
+  aspect-ratio: 1;
+  border: 1px solid var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.tv-ask-options :checked + .tv-option-number { background: var(--foreground); color: var(--background); }
+.tv-option-copy { display: grid; }
+.tv-option-check { color: color-mix(in oklab, var(--success-text, var(--success)) 55%, var(--foreground)); }
 .tv-ask-note { display: grid; gap: 4px; min-inline-size: 0; }
-.tv-ask-note textarea { box-sizing: border-box; width: 100%; resize: vertical; }
+.tavern .tv-ask-note textarea {
+  field-sizing: content;
+  min-block-size: calc(1lh + 8px);
+  max-block-size: calc(12lh + 8px);
+  inline-size: 100%;
+  overflow-y: auto;
+}
+@supports (field-sizing: content) { .tavern .tv-ask-note textarea { resize: none; } }
+@media (forced-colors: active) {
+  .tv-ask-options :checked + .tv-option-number { border-color: Highlight; outline: 1px solid Highlight; }
+}
 .tv-ask-actions { display: flex; flex-wrap: wrap; gap: 6px; min-inline-size: 0; }
 .tavern .tv-ask-actions .btn { max-inline-size: 100%; padding-block: 4px; white-space: normal; text-align: center; }
 /* Some bb palettes' unmodified primary pair falls below 4.5:1. */
@@ -85,6 +131,5 @@
 .tv-ask-actions { --tv-ask-primary: color-mix(in oklab, var(--primary) 55%, var(--foreground)); }
 
 @media (pointer: coarse), (max-width: 560px) {
-  .tv-ask-options label { align-items: center; min-height: var(--tavern-control-standard); }
   .tavern .tv-ask-note textarea { font-size: 16px; }
 }
