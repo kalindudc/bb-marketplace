@@ -102,6 +102,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       <QuestMenu view={view} unavailable={unavailable} />
       </div>
       <h1 data-content>{quest.mandate}</h1>
+      <p className="m">{view.spend.line}</p>
       {!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />}
       <div className="tv-done-when">
         <strong>Done when</strong>

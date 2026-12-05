@@ -453,4 +453,10 @@ export const MIGRATIONS = [
       AND json_extract(detail, '$.forge') = item.forge AND json_extract(detail, '$.own') = 1
       AND json_extract(detail, '$.source') = 'tavern-open'
   );`,
+  `ALTER TABLE quests ADD COLUMN spend_cap_usd REAL CHECK (spend_cap_usd >= 0);
+  CREATE TABLE spend_holds (
+    quest_id TEXT PRIMARY KEY NOT NULL REFERENCES quests(quest_id),
+    cap_usd REAL NOT NULL CHECK (cap_usd > 0),
+    ask_id TEXT NOT NULL REFERENCES asks(id)
+  );`,
 ] as const;

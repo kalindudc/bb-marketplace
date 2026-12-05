@@ -48,6 +48,7 @@ function QuestLedger({ questId }: { questId: QuestId }) {
     {error && <ReadError message={error.message} retry={refetch} />}
     {!data && !error && <p role="status">Loading quest ledger…</p>}
     {data && <>
+      <p className="m">{data.spend.line}</p>
       <Fold title="Plan and progress" count={data.steps.length + data.plan.deliverables.length}>
         <p className="tv-thread-brief" data-content>{data.standing.quest.mandate}</p>
         <QuestProgress {...data} />

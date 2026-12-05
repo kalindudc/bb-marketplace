@@ -6,6 +6,7 @@ import { cardTag } from "./authority-rpc.ts";
 import type { Authority } from "./guard/route.ts";
 import type { QuestId } from "../core/ids.ts";
 import { questName } from "../core/quest-name.ts";
+import { spendView } from "../core/spend.ts";
 import { STANDINGS } from "../core/standing.ts";
 import { ASKS_TAG, SURFACES_TAG } from "../core/surfaces-rpc.ts";
 export { ASKS_TAG } from "../core/surfaces-rpc.ts";
@@ -18,6 +19,7 @@ import { ravenRpc } from "../core/raven-rpc.ts";
 import type { Ravens } from "./ravens/reader.ts";
 import type { Work } from "./work.ts";
 import type { Wakes } from "./wakes.ts";
+import type { Spend } from "./spend.ts";
 import type { createStandingAccess, liveStanding } from "./live-standing.ts";
 
 const standingRpc = defineRpcContract({
@@ -96,11 +98,11 @@ export const questRpc = defineRpcContract({
     "quest.status": { input: scope, output: z.array(z.object({
       ...started, state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(),
       keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
-      lastActivityAt: z.number(), quiet: z.boolean(),
+      lastActivityAt: z.number(), quiet: z.boolean(), spend: spendView,
     })), tags: () => [ASKS_TAG, SURFACES_TAG] },
 });
 
-export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement) {
+export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement, spend: Spend) {
   const clientOnly = (kind: string) => {
     if (kind !== "client") {
       throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Use the Tavern client to start, close or replace a quest's Keeper." });
@@ -127,7 +129,7 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
       clientOnly(experimental_caller.kind);
       return quests.drop(questId, reason);
     },
-    "quest.status": ({ questId }) => quests.status(questId),
+    "quest.status": ({ questId }) => spend.standings(quests.status(questId)),
   });
 }
 export const homeRpc = defineRpcContract({

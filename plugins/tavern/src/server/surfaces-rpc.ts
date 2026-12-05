@@ -17,6 +17,7 @@ import { readIntake } from "../store/ravens.ts";
 import { markLooked, sinceHistory } from "../store/looked.ts";
 import { ledgerCounts, searchLedger } from "../store/surface-ledger.ts";
 import type { Home } from "./home.ts";
+import type { Spend } from "./spend.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
@@ -68,7 +69,7 @@ function sinceRow(row: ReturnType<typeof sinceHistory>["rows"][number]): SinceRo
 }
 
 export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: QuestService,
-  asks: Asks, settings: SettingsStore, journal: JournalStore, home: Home,
+  asks: Asks, settings: SettingsStore, journal: JournalStore, home: Home, spend: Spend,
 ) {
   function clientOnly(kind: string) {
     if (kind !== "client") throw new experimental_PluginRpcRefusal({
@@ -192,7 +193,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       clientOnly(experimental_caller.kind);
       const [standing] = await quests.standing(questId);
       return {
-        standing, plan: readPlan(db, questId), progress: questProgress(db, journal, questId),
+        standing, spend: await spend.view(questId), plan: readPlan(db, questId), progress: questProgress(db, journal, questId),
         ledgerCount: ledgerCounts(db, questId).all, workCount: workCount.get(questId)!,
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, evidence }) =>
           ({ id, text, parent, status, evidence: [...evidence] })),

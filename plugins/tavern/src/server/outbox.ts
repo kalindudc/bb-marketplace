@@ -9,6 +9,7 @@ import { markHomeQuestStarts, unnotedQuestStarts } from "../store/home-quests.ts
 import { dueDeliveries, readDelivery, reportDeliveryNames } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
+import { readSpendHold } from "../store/spend.ts";
 import { finishScheduledWake, tickDeadline } from "../store/wakes.ts";
 import { readHome, readQuest } from "../store/quests.ts";
 import { readWork } from "../store/work.ts";
@@ -45,9 +46,10 @@ export async function sweepOutbox(
   receiptChanged?: (threadId: ThreadId) => void,
 ): Promise<void> {
   const home = readHome(db)?.questId;
+  const held = (id: QuestId) => deliveryHeld(db, id) || !!readSpendHold(db, id);
   async function deliver(id: string) {
     let row = readDelivery(db, id);
-    if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
+    if (!row || row.state !== "pending" || row.notBefore > now() || held(row.questId)) return;
     const forge = row.kind === "forge";
     const fallback = () => db.prepare("UPDATE outbox SET target_thread_id = NULL WHERE id = ? AND state = 'pending'").run(id);
     if (forge && row.threadId) {
@@ -60,7 +62,7 @@ export async function sweepOutbox(
       }
       if (signal?.aborted) return;
       row = readDelivery(db, id);
-      if (!row || row.state !== "pending" || deliveryHeld(db, row.questId)) return;
+      if (!row || row.state !== "pending" || held(row.questId)) return;
     }
     const resolve = (delivery: typeof row) => delivery.threadId ?? readSlot(db, delivery.questId)?.threadId;
     const threadId = resolve(row);
@@ -99,7 +101,7 @@ export async function sweepOutbox(
       const standing = row.threadId && row.kind !== "ask-refusal" ? await workerStanding?.(threadId, signal) : undefined;
       const deadline = memberWake ? tickDeadline(db, id) : undefined;
       if (deadline !== undefined && (now() > deadline || (readyForTick && !await readyForTick(threadId, signal)) || now() > deadline)) return;
-      if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId) || wakeHeld()) return;
+      if (signal?.aborted || retargeted() || held(row.questId) || wakeHeld()) return;
       packet = event;
       if (row.kind !== "ask-refusal") {
         let payload = ravenWakeMessage(db, row, event);

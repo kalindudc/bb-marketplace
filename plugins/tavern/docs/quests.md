@@ -21,7 +21,7 @@ The **Keeper model** and **Keeper reasoning** [settings](settings.md) control th
 
 The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger has the plan, asks, held acts, workers, verdicts, recent history, wakes, [work items and progress](work.md). The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It requests close with a summary, a verified verdict or merged or deployed work item for each done-when, and any unfinished work. Unverified claims are shown as "not met".
 
-`bb tavern status` (also `bb tavern quests`) lists quest standings. Add `--quest <quest-id>` for one quest. The standing may be Done, Needs you, Blocked, Paused, or On track. A quest that needs you can still be paused. Use **Blocked after (minutes)** to tune when inactivity with open steps counts as blocked. Use `bb tavern pause status` to see which threads are still stopping.
+`bb tavern status` (also `bb tavern quests`) lists quest standings. Add `--quest <quest-id>` for one quest. The standing may be Done, Needs you, Blocked, Paused, or On track. A quest that needs you can still be paused. Use **Blocked after (minutes)** to tune when inactivity with open steps counts as blocked. Use `bb tavern pause status` to see which threads are still stopping. The status and quest page also show [spend and any spend cap](spend.md).
 
 See [Workers and verdicts](workers.md) for hiring, reports and commit checks.
 

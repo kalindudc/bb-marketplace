@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Set an optional spend cap for a quest. At the cap, wakes, ticks and hires wait while running turns and event recording continue. Raise the cap from the ask card to resume waiting work.
 - Pause all work from the Tavern header, or hold one quest from its page or Quest tab. See which threads BB is still stopping. The command palette can pause, resume, or open the oldest ask.
 - Open the Quest tab from any Tavern member’s thread to see the quest’s asks, plan, work items and searchable decision history. Workers see their brief and Keeper first, and the home Keeper sees quest standings.
 - Start a Tavern quest or send a goal to the home Keeper from bb's new-thread Send menu. Home sees quests started elsewhere on its next turn without a separate wake.

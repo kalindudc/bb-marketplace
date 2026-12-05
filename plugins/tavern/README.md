@@ -145,6 +145,7 @@ These are in progress, not shipped:
 
 - [Quests and Keepers](docs/quests.md): starting, replacing and closing quests, and quest standings.
 - [Wakes and ticks](docs/wakes.md): schedule, list and cancel your own reminders.
+- [Quest spend](docs/spend.md): read spend and set an optional cap.
 - [Keeping a quest on track through compaction](docs/compaction.md): live standing for Keepers and workers.
 - [The home Keeper](docs/home.md): routing goals and ravens, outposts, and replacing the home.
 - [Workers and verdicts](docs/workers.md): the four jobs, hiring, reports and Warden verdicts.

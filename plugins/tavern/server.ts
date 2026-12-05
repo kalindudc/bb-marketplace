@@ -38,6 +38,7 @@ import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, r
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
+import { createSpend } from "./src/server/spend.ts";
 import { createWork } from "./src/server/work.ts";
 import { readQuest } from "./src/store/quests.ts";
 import { readSlot } from "./src/store/slots.ts";
@@ -86,6 +87,8 @@ export function registerTavern(
     },
     (changes, next) => {
       if (changes.some(({ key }) => guardPolicyKeys.some(policyKey => policyKey === key))) writeGuardPolicy(dataDir, next);
+      if (changes.some(({ key }) => key === "spendCapPerQuestUsd")) spend.clearInheritedHolds();
+      if (changes.some(({ key }) => key === "costSourcePlugin")) invalidateSurfaces();
     });
   writeGuardPolicy(dataDir, settings.read());
   registerSettingsRpc(bb, settings);
@@ -120,6 +123,7 @@ export function registerTavern(
   observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
+  const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
   const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read);
   const quests = createQuestService(bb, db, identity, journal, readSettings, ravens, Date.now, askChanged, asks, work.recipes);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
@@ -144,13 +148,13 @@ export function registerTavern(
       if (!signal.aborted) warn(`Tavern could not poll forges (${(error as Error)?.name ?? "error"})`);
     }
   }, signal) });
-  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller);
+  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller, spend);
   registerHomeRpc(bb, home);
-  const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
+  const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal), Date.now, spend);
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
-  registerQuestRpc(bb, quests, replacement);
+  registerQuestRpc(bb, quests, replacement, spend);
   const authority = createAuthority({
     db, dataDir, identity, warn, askChanged, policy: () => guardPolicy(settings.read()),
     alwaysAsk: () => settings.read().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
@@ -158,7 +162,7 @@ export function registerTavern(
     opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
   });
   registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
-  registerSurfacesRpc(bb, db, quests, asks, settings, journal, home);
+  registerSurfacesRpc(bb, db, quests, asks, settings, journal, home, spend);
   registerThreadRpc(bb, db, quests, asks, settings, journal);
   observeReceiptTurns(bb, db);
   const registry = registerTavernTools(identity, bb.agents, authority, {
@@ -252,6 +256,7 @@ export function registerTavern(
           ["ask effects", () => home.sweepEffects(signal)],
           ["auto-close", () => quests.sweepAutoClose(signal)],
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
+          ["spend", () => spend.sweep(signal)],
           ["wakes", () => wakes.sweep(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
             settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick,

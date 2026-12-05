@@ -14,6 +14,7 @@ import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
+import { readSpendHold } from "../store/spend.ts";
 import type { VerdictInput } from "../store/verdicts.ts";
 import { insertWorker, markWorkerReported, readWorker, releaseWorker } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
@@ -23,6 +24,7 @@ import type { Settings } from "../core/settings.ts";
 import type { Verdicts } from "./verdicts.ts";
 import { requireBytes } from "./limit-settings.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
+import type { Spend } from "./spend.ts";
 
 type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string; maker?: ThreadId };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
@@ -30,7 +32,7 @@ type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; 
 
 export function createWorkers(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService,
-  settings: () => Promise<Readonly<Settings>>, verdicts: Verdicts, now = Date.now,
+  settings: () => Promise<Readonly<Settings>>, verdicts: Verdicts, now = Date.now, spend?: Spend,
 ) {
   const starting = new Map<string, Starting>();
 
@@ -43,6 +45,8 @@ export function createWorkers(
     const questId = quests.keeperQuest(threadId);
     if (deliveryHeld(db, questId)) throw new Error("This quest is paused.");
     if (readQuest(db, questId)?.state === "closed") throw new Error("This quest is closed.");
+    await spend?.checkCap(questId);
+    if (readSpendHold(db, questId)) throw new Error("This quest reached its spend cap.");
     const brief = input.brief.trim();
     if (!brief || Buffer.byteLength(input.brief) > AGENT_BUDGET.roles.smith.brief) {
       throw new Error("Give the worker a brief of 1 to 8,000 UTF-8 bytes.");
@@ -100,6 +104,7 @@ export function createWorkers(
     const reasoning = options[`${input.job}Reasoning`].trim();
     quests.keeperQuest(threadId);
     if (deliveryHeld(db, questId)) throw new Error("This quest is paused.");
+    if (readSpendHold(db, questId)) throw new Error("This quest reached its spend cap.");
     const quest = readQuest(db, questId);
     if (!quest || quest.state === "closed") throw new Error("This quest is closed.");
     const party = db.prepare<[QuestId], { name: string; state: string; placementRule: string | null }>(

@@ -201,12 +201,14 @@ export function createHome(
         } else if (effect.kind === "quest-close" || effect.kind === "auto-close" || effect.kind === "auto-close-criteria") {
           target = ask.questId;
           applied = await quests.applyQuestEffect(ask);
-        } else {
+        } else if (effect.kind === "replace-keeper") {
           const questId = effect.questId as QuestId;
           target = questId;
           if (deliveryHeld(db, questId)) continue;
           applied = readSlot(db, questId)?.revision === effect.revision && readQuest(db, questId)?.state === "open";
           if (applied) await replacement.replace(questId, effect.reason, effect.revision);
+        } else {
+          throw new Error("Spend cap effects are applied with the answer, not queued.");
         }
         db.transaction(() => {
           const state = applied ? "sent" : "cancelled";

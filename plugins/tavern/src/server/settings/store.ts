@@ -113,6 +113,9 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       throw new SettingsRefusal("Settings changed since the preview. Review them again before saving.");
     }
     if (!changes.length) return { changed: changes, confirmation: null };
+    if (threadId && changes.some(({ key }) => key === "spendCapPerQuestUsd")) {
+      throw new SettingsRefusal("Only you can change the spend cap. Run this outside an agent thread.");
+    }
     if (threadId && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
       const id = randomUUID();
       requestApproval.run(id, threadId, now(), JSON.stringify(changes));

@@ -5,6 +5,7 @@ import type { QuestId } from "./ids.ts";
 import { WORKER_JOBS } from "./jobs.ts";
 import { journalStatuses, evidenceKinds } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
+import { spendView } from "./spend.ts";
 import { STANDINGS } from "./standing.ts";
 import { workStates } from "./work.ts";
 
@@ -41,7 +42,7 @@ const needs = z.object({
   more: z.array(z.object({ questId: z.string(), name: z.string(), first: askId, count: z.number() })),
 });
 const questView = z.object({
-  standing,
+  standing, spend: spendView,
   plan: z.object({
     doneWhen: z.array(item), deliverables: z.array(item.extend({ state: z.enum(["seen", "claimed"]) })),
     notes: z.array(item), rules: z.array(item), changeCount: z.number(),

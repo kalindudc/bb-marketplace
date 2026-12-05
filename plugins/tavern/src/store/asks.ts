@@ -3,6 +3,7 @@ import { askEffect, AskRefusal, OWN_WORDS, type AskEffect, type AskView, type Re
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
+import { clearSpendHold, readSpendHold, writeSpendCap } from "./spend.ts";
 import { enqueueWake } from "./outbox.ts";
 
 export type StoredAsk = Omit<AskView, "questId" | "status" | "exact"> & { questId: QuestId; heldActId: string | null; effect: AskEffect | null };
@@ -100,7 +101,16 @@ export function applyAskAnswer(db: Database, ask: StoredAsk, answer: Receipt, wa
     appendHistory(db, { questId: ask.questId, at: answer.at, kind: "ask-answered",
       detail: { askId: ask.id, version: ask.version, answer } });
     if (ask.effect && answer.by === "user" && answer.option === 1) {
-      enqueueWake(db, { id: `ask-effect:${ask.id}`, questId: ask.questId, kind: "ask-effect", event: ask.id }, answer.at);
+      if (ask.effect.kind === "raise-cap") {
+        const hold = readSpendHold(db, ask.questId);
+        if (hold?.askId !== ask.id || ask.effect.usd <= hold.cap) throw new AskRefusal("The spend cap changed. Check the quest's current cap.");
+        writeSpendCap(db, ask.questId, ask.effect.usd, answer.at);
+        clearSpendHold(db, ask.questId, answer.at);
+        appendHistory(db, { questId: ask.questId, at: answer.at, kind: "ask-effect-applied",
+          detail: { askId: ask.id, effect: ask.effect.kind, target: ask.questId } });
+      } else {
+        enqueueWake(db, { id: `ask-effect:${ask.id}`, questId: ask.questId, kind: "ask-effect", event: ask.id }, answer.at);
+      }
     }
     if (wake && !enqueueWake(db, {
       id: `ask-answer:${ask.id}`, questId: ask.questId, kind: "answer",

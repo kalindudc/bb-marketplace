@@ -9,6 +9,7 @@ import type { Database } from "../store/db.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
+import { readSpendHold } from "../store/spend.ts";
 import { cancelOwnedWake, cancelWakes, dueWakes, enqueueScheduledWake, expireTicks, insertWake, listWakes } from "../store/wakes.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
@@ -68,6 +69,7 @@ export function createWakes(db: Database, settings: () => Settings, ready: Ready
       if (!cancelWakes(db, { id }, "cancelled by user", now())) throw new Error("Choose a pending wake.");
     },
     async sweep(signal?: AbortSignal) {
+      const held = (id: QuestId) => deliveryHeld(db, id) || !!readSpendHold(db, id);
       const at = now();
       expireTicks(db, at);
       for (const row of dueWakes(db, at)) {
@@ -75,10 +77,10 @@ export function createWakes(db: Database, settings: () => Settings, ready: Ready
         const { questId, ownerThreadId } = row;
         const target = () => ownerThreadId ?? readSlot(db, questId)?.threadId;
         const threadId = target();
-        if (!threadId || readQuest(db, questId)?.state !== "open" || deliveryHeld(db, questId) ||
+        if (!threadId || readQuest(db, questId)?.state !== "open" || held(questId) ||
             readKeeperHandoff(db, threadId) || memberFailed(db, threadId)) continue;
         if (row.kind === "tick" && !await ready(threadId, signal)) continue;
-        if (signal?.aborted || threadId !== target() || deliveryHeld(db, questId) ||
+        if (signal?.aborted || threadId !== target() || held(questId) ||
             readQuest(db, questId)?.state !== "open" || memberFailed(db, threadId) ||
             (row.kind === "tick" && now() > row.deadline!)) continue;
         enqueueScheduledWake(db, row.id, now());

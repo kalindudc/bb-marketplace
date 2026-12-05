@@ -1,6 +1,8 @@
 import { cliCommand, defineCli, PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId } from "../core/ids.ts";
 import { autoClose } from "../core/work.ts";
+import { usd } from "../core/spend.ts";
+import type { Spend } from "./spend.ts";
 import { questName } from "../core/quest-name.ts";
 import type { Database } from "../store/db.ts";
 import { readQuest } from "../store/quests.ts";
@@ -22,7 +24,8 @@ import type { Wakes } from "./wakes.ts";
 import type { Ravens } from "./ravens/reader.ts";
 
 export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home,
+  ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller, spend: Spend) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -54,10 +57,10 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
       if (quest !== undefined && !/^qst_.+$/.test(quest)) {
         throw new PluginCliError("--quest must be a Tavern quest ID.", { code: "invalid_quest" });
       }
-      const rows = await quests.status(quest as QuestId | undefined);
+      const rows = await spend.standings(quests.status(quest as QuestId | undefined));
       if (json) return { exitCode: 0, stdout: JSON.stringify(rows) };
-      const lines = rows.map(({ state, quest, keeper, paused, keeperFailed }) =>
-        `${quest.kind === "home" && keeperFailed ? "home Keeper failed" : state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId}`);
+      const lines = rows.map(({ state, quest, keeper, paused, keeperFailed, spend }) =>
+        `${quest.kind === "home" && keeperFailed ? "home Keeper failed" : state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId} · ${spend.line}`);
       const hold = await pause.status(quest as QuestId | undefined, "observe", true);
       if (hold.global || hold.quest) lines.unshift(hold.label, hold.detail, ...hold.stopping);
       return { exitCode: 0, stdout: lines.join("\n") || "No Tavern quests yet." };
@@ -230,6 +233,23 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
       resume: command("resume", "Resume work (user only)"),
       status: standings,
       quests: standings,
+      "quest cap": cliCommand({
+        summary: "Set a quest's spend cap in USD (0 for none; user only)",
+        positionals: [
+          { name: "quest", description: "The quest ID", required: true },
+          { name: "usd", description: "The spend cap in USD", required: true },
+        ],
+        async run({ positionals: { quest, usd: value } }, { threadId }) {
+          if (threadId) throw new PluginCliError("Only you can set a spend cap. Run this outside an agent thread.", { code: "forbidden" });
+          if (!/^qst_.+$/.test(quest) || readQuest(db, quest as QuestId)?.state !== "open") {
+            throw new PluginCliError("Choose an open Tavern quest.", { code: "invalid_quest" });
+          }
+          const cap = usd.safeParse(value.trim() ? Number(value) : NaN);
+          if (!cap.success) throw new PluginCliError("Enter a non-negative amount in USD (0 means no cap).");
+          await spend.setCap(quest as QuestId, cap.data);
+          return { exitCode: 0, stdout: cap.data ? `Spend cap for ${quest}: $${cap.data}.` : `No spend cap for ${quest}.` };
+        },
+      }),
       asks: cliCommand({
         summary: "List open asks and link to their cards",
         async run() {

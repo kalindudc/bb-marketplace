@@ -8,6 +8,7 @@ import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
 import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
 import { FIRST_LEDGER_LIMITS } from "./ledger.ts";
 import { placementRulesSchema } from "./placement.ts";
+import { usd } from "./spend.ts";
 import { DEFAULT_BLOCKED_MINUTES } from "./standing.ts";
 
 export const SETTINGS_SECTIONS = {
@@ -114,6 +115,8 @@ export const SETTINGS_CATALOG = {
   workersPerQuest: number("workers", "Workers per quest", "How many workers a quest can have before the Keeper must release one.", 20),
   workerLongMinutes: number("workers", "Worker running long (minutes)", "How long a worker can run before Tavern wakes the Keeper once for that turn.", 60, z.number().positive()),
   askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). A longer field is refused so the Keeper shortens it.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),
+  spendCapPerQuestUsd: number("quests", "Spend cap per quest (USD)", "Hold a quest when its own spend reaches this cap. 0 means no cap. Only you can set a cap.", 0, usd),
+  costSourcePlugin: text("quests", "Cost source plugin", "The plugin ID must answer costs with per-thread costs in USD.", "burn"),
   pauseStopTimeoutMs: number("pause", "Pause stop timeout (ms)", "How long a pause waits for BB to confirm stops before you can resume from a client.", guardLimits.pauseStopTimeoutMs),
   shortestTickMinutes: number("wakes", "Shortest tick (minutes)", "Minimum interval for a recurring member tick or an outpost round.", 10),
   wakesPerMember: number("wakes", "Wakes per member", "Maximum pending schedules for each worker or Keeper slot.", 10),

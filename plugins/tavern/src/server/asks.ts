@@ -10,6 +10,7 @@ import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
+import { readSpendHold } from "../store/spend.ts";
 import { actCardDetails } from "./guard/card-reply.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
@@ -95,7 +96,9 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
 
   function withdraw(threadId: ThreadId, id: string, version: number, reason: string) {
     const slot = keeper(threadId);
-    withdrawAsk(db, owned(slot.questId, id, version), reason, now());
+    const ask = owned(slot.questId, id, version);
+    if (readSpendHold(db, slot.questId)?.askId === ask.id) throw new AskRefusal("Only the user can resolve a spend-cap ask.");
+    withdrawAsk(db, ask, reason, now());
     changed(id);
     return get(id)!;
   }
