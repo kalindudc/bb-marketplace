@@ -42,7 +42,8 @@ function QuestAction({ action, view, dismiss, unavailable }: {
   const [name, setName] = useState(quest.name);
   const [reason, setReason] = useState("");
   const [notDone, setNotDone] = useState("");
-  const [evidence, setEvidence] = useState<Record<string, string>>({});
+  const [evidence, setEvidence] = useState<Record<string, string>>(() =>
+    Object.fromEntries(view.plan.doneWhen.map(({ id }) => [id, view.progress?.doneWhen.find(row => row.id === id)?.backing?.id ?? "not met"])));
   const [criteria] = useState(view.plan.doneWhen);
   const id = useId();
   const pending = rename.isPending || replace.isPending || close.isPending || drop.isPending;
@@ -74,9 +75,13 @@ function QuestAction({ action, view, dismiss, unavailable }: {
       <label>{action === "Close" ? "Summary" : "Reason"}
         <textarea rows={1} value={reason} onChange={event => setReason(event.target.value)} required autoFocus />
       </label>
+      {action === "Drop" && !!view.progress?.doneWhen.length && <ul>
+        {view.progress.doneWhen.map(({ id, text, backing }) => <li key={id}>{text}: {backing?.kind === "verdict"
+          ? `met, verified verdict ${backing.id}` : backing?.kind === "work" ? `met, work item ${backing.id} ${backing.state}` : "not met"}</li>)}
+      </ul>}
       {action === "Close" && <>
         {criteria.map(item => <label key={item.id}>{item.text}
-          <textarea rows={1} placeholder="Evidence or not met" value={evidence[item.id] ?? ""} required
+          <textarea rows={1} placeholder="Verified verdict or work item ID, or not met" value={evidence[item.id] ?? ""} required
             onChange={event => setEvidence({ ...evidence, [item.id]: event.target.value })} />
         </label>)}
         <label>Not done <textarea rows={1} placeholder="List unfinished work or write Nothing"

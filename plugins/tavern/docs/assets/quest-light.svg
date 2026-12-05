@@ -131,8 +131,8 @@ use{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:square;stroke-
 <path d="M128 246L143 238.5L137.3 246L143 253.5Z" class="f-ink"/>
 <circle cx="350" cy="226" r="10.5" class="f-ink"/>
 <text x="350" y="230.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">6</text>
-<text x="160" y="264" class="ink" font-size="12" font-weight="700">closes: every done-when</text>
-<text x="160" y="279" class="muted" font-size="12">with evidence or 'not met'</text>
+<text x="160" y="264" class="ink" font-size="12" font-weight="700">asks you to close</text>
+<text x="160" y="279" class="muted" font-size="12">with done-when evidence</text>
 <rect x="330" y="492" width="200" height="52" class="f-card s-edge" stroke-width="1.25"/>
 <use href="#i-keeper" x="339" y="508" width="20" height="20" class="c-ink"/>
 <text x="366" y="515" class="ink" font-weight="700">New Keeper</text>

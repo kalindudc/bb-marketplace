@@ -12,10 +12,11 @@ export { ASKS_TAG } from "../core/surfaces-rpc.ts";
 import type { QuestService } from "./quests.ts";
 import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
-import { closeFields } from "./tools/tavern-close.ts";
+import { autoClose, closeFields } from "../core/work.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import { ravenRpc } from "../core/raven-rpc.ts";
 import type { Ravens } from "./ravens/reader.ts";
+import type { Work } from "./work.ts";
 import type { Wakes } from "./wakes.ts";
 import type { createStandingAccess, liveStanding } from "./live-standing.ts";
 
@@ -51,6 +52,25 @@ export function registerStandingRpc(bb: BbPluginApi, standing: ReturnType<typeof
   });
 }
 
+export function registerWorkGuardRpc(bb: BbPluginApi, work: Work, access: ReturnType<typeof createStandingAccess>) {
+  const contract = defineRpcContract({
+    "work.guard": {
+      input: z.strictObject({ threadId: z.string(), token: z.string().regex(/^[0-9a-f]{64}$/),
+        argv: z.array(z.string()), draftUrl: z.string().optional() }),
+      output: z.strictObject({ allowed: z.boolean() }),
+    },
+  });
+  bb.rpc.register(contract, {
+    async "work.guard"({ threadId, token, argv, draftUrl }, { experimental_caller }) {
+      if (experimental_caller.kind !== "client" || !await access.permits(threadId, token)) return { allowed: false };
+      try {
+        const allowed = draftUrl ? await work.registerDraftReceipt(threadId, argv, draftUrl) : await work.reviewAllowed(threadId, argv);
+        return { allowed };
+      } catch { return { allowed: false }; }
+    },
+  });
+}
+
 const questId = z.custom<QuestId>((value) => typeof value === "string" && /^qst_.+$/.test(value));
 const scope = z.strictObject({ questId: questId.optional() });
 const questState = z.enum(["open", "closed"]);
@@ -64,7 +84,7 @@ const started = {
 
 export const questRpc = defineRpcContract({
     "quest.start": {
-      input: z.strictObject({ goal: z.string().trim().min(1), name: questName.optional(), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional() }),
+      input: z.strictObject({ goal: z.string().trim().min(1), name: questName.optional(), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional(), autoClose: autoClose.optional() }),
       output: z.object(started),
     },
     "quest.replaceKeeper": {

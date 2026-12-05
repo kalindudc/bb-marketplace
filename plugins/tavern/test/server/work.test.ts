@@ -1,0 +1,153 @@
+import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { expect, it, vi } from "vitest";
+import { registerTavern } from "../../server.ts";
+import { TAVERN } from "../../src/plugin-id.ts";
+import { createQuest } from "../../src/store/quests.ts";
+import { applyWorkFact } from "../../src/store/work.ts";
+
+async function fixture(run: (f: ReturnType<typeof setup>) => Promise<void>) {
+  vi.useFakeTimers();
+  const f = setup();
+  try { await run(f); } finally { await f.harness.lifecycle.dispose(); vi.useRealTimers(); }
+}
+
+function setup() {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  const keeper = makeThreadResponse({ id: "thr_keeper", providerId: "pi" });
+  const { questId } = createQuest(db, { kind: "quest", title: "Build", mandate: "Test",
+    keeper: { name: "Wren", threadId: keeper.id } }, 0);
+  const call = (tool: string, params: object) =>
+    harness.behavior.callAgentTool(`tavern_${tool}`, params, { threadId: keeper.id });
+  const rpc = (method: string, params: object) => harness.behavior.callRpc(method, params);
+  const state = () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(questId);
+  const sweep = async () => {
+    const ctrl = new AbortController();
+    const running = harness.inspection.registrations.services.find(service => service.name === "outbox")!.start(ctrl.signal);
+    await vi.advanceTimersByTimeAsync(0);
+    ctrl.abort();
+    await running;
+  };
+  return { db, harness, questId, keeper, call, rpc, state, sweep };
+}
+
+it("unblocks and matches a structured wake exactly once in a 200-item quest", () => fixture(async ({ db, questId, call }) => {
+  for (let n = 0; n < 4; n++) await call("work", { action: "plan", items: Array.from({ length: 50 }, (_, i) => {
+    const id = `W${n * 50 + i}`;
+    return { id, title: id, track: n === 0 ? "A" : "B",
+      ...(id === "W199" && { dependsOn: ["W0", "W1"] }) };
+  }) });
+  await call("wake", { action: "schedule", when: { kind: "work-item", item: "W1", is: "merged" }, note: "Review track B" });
+  const page = JSON.parse(String(await call("ledger", { section: "work", track: "B", state: "planned" })));
+  expect(page.total).toBe(150);
+  expect(page.items).toHaveLength(20);
+  expect(page.nextOffset).toBe(20);
+  expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(32_000);
+  const later = JSON.parse(String(await call("ledger", { section: "work", track: "B", offset: page.nextOffset })));
+  expect(later.items[0].id).not.toBe(page.items[0].id);
+  const unblocked = () => db.prepare("SELECT count(*) FROM history WHERE kind = 'work-unblocked'").pluck().get();
+  applyWorkFact(db, questId, "W0", "merged", Date.now(), true);
+  expect(unblocked()).toBe(0);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
+  expect(unblocked()).toBe(1);
+  expect(db.prepare("SELECT matched_at FROM wakes").pluck().get()).toBeGreaterThan(0);
+  await expect(call("work", { action: "update", items: [{ id: "W0", dependsOn: ["W199"] }] })).rejects.toThrow(/cycle/i);
+  await expect(call("work", { action: "update", id: "W0", state: "merged" })).rejects.toThrow();
+  await expect(call("work", { action: "update", items: [{ id: "W0", dependsOn: ["missing"] }] })).rejects.toThrow(/unknown work dependency/i);
+}));
+
+it("shows each evidence kind, keeps one open card and closes only for Close", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {
+  const criteria = [
+    { id: "ship", evidence: "W1", label: "merged work item W1" },
+    { id: "deploy", evidence: "W2", label: "deployed work item W2" },
+    { id: "check", evidence: "verdict", label: "verified Warden verdict verdict" },
+    { id: "miss", evidence: "made up", label: "not met" },
+  ];
+  for (const [basedOn, { id }] of criteria.entries()) await call("plan", { basedOn, section: "doneWhen", id, text: `Criterion ${id}` });
+  await call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }, { id: "W2", title: "Deploy", track: "A", kind: "deploy" }] });
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
+  applyWorkFact(db, questId, "W2", "deployed", Date.now(), true);
+  db.prepare(`INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha, checker_model_family,
+    maker_model_family, result, evidence, maker_confirmed)
+    VALUES ('verdict', ?, 'thr_warden', 'thr_smith', ?, 'other', 'test', 'verified', '[]', 1)`).run(questId, "a".repeat(40));
+  const input = { summary: "Shipped", notDone: "One criterion", doneWhen: criteria.map(({ id, evidence }) => ({ id, evidence })) };
+  await call("close", input);
+  await call("close", input);
+  expect(state()).toBe("open");
+  const asks = await rpc("ask.list", { questId }) as { id: string; version: number; why: string; options: { label: string }[] }[];
+  expect(asks).toHaveLength(1);
+  for (const { label } of criteria) expect(asks[0].why).toContain(label);
+  expect(asks[0].options[0].label).toBe("Close");
+  await rpc("ask.answer", { id: asks[0].id, version: asks[0].version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(state()).toBe("closed");
+}));
+
+it("asks before enabling auto-close and treats menu Close as the approval", () => fixture(async ({ db, questId, call, rpc, state }) => {
+  await call("work", { action: "auto-close", value: "all-done-when" });
+  expect(db.prepare("SELECT auto_close FROM quests WHERE quest_id = ?").pluck().get(questId)).toBeNull();
+  expect(await rpc("ask.list", { questId })).toMatchObject([{ options: [{ label: "Confirm" }, { label: "Keep current setting" }] }]);
+  await rpc("quest.close", { questId, summary: "Stop here", notDone: "Nothing", doneWhen: [] });
+  expect(state()).toBe("closed");
+  expect(await rpc("ask.list", { questId })).toEqual([]);
+}));
+
+it("auto-closes only after a user confirms the condition and records why", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {
+  await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship it" });
+  await call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }] });
+  await call("work", { action: "back", id: "ship", value: "W1" });
+  await sweep();
+  expect(state()).toBe("open");
+  await call("work", { action: "auto-close", value: "all-done-when" });
+  const [ask] = await rpc("ask.list", { questId }) as { id: string; version: number }[];
+  await sweep();
+  expect(state()).toBe("open");
+  await rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(state()).toBe("open");
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), true);
+  await sweep();
+  expect(state()).toBe("closed");
+  expect(db.prepare("SELECT json_extract(detail,'$.reason') FROM history WHERE kind = 'quest-closed'").pluck().get()).toBe("all-done-when");
+  expect(await rpc("ask.list", { questId })).toEqual([]);
+}));
+
+it("accepts only the named condition at user start", () => fixture(async ({ db, harness, rpc }) => {
+  const thread = makeThreadResponse({ id: "thr_adopt", providerId: "pi", status: "idle" });
+  harness.sdk.stub("threads.get", async () => thread);
+  await expect(rpc("quest.start", { goal: "Configured quest", threadId: thread.id, autoClose: "test -f ready" })).rejects.toThrow();
+  const result = await harness.behavior.runCli(["start", "Configured quest", "--thread", thread.id, "--auto-close", "all-done-when", "--json"]);
+  expect(result.exitCode).toBe(0);
+  const { quest } = JSON.parse(result.stdout);
+  expect(db.prepare("SELECT auto_close FROM quests WHERE quest_id = ?").pluck().get(quest.questId)).toBe("all-done-when");
+}));
+
+it("reads Keeper and worker progress directly from their current journals", () => fixture(async ({ db, questId, keeper, harness, call }) => {
+  const worker = "thr_smith";
+  db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES (?, ?, 'smith', 'Birch', 'test', 'active')").run(worker, questId);
+  const journal = (threadId: string, action: object) => harness.behavior.callAgentTool("journal", action, { threadId });
+  const { id: step } = JSON.parse(String(await journal(keeper.id, { action: "add", text: "Ship the change" })));
+  const { id: maker } = JSON.parse(String(await journal(worker, { action: "add", text: "Build the change" })));
+  await call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A", step, owner: worker }] });
+  const page = async () => JSON.parse(String(await call("ledger", { section: "progress" }))).items;
+  expect(await page()).toMatchObject([
+    { kind: "keeper-step", id: step, status: "todo", work: [{ id: "W1", state: "planned" }] },
+    { kind: "worker-progress", name: "Birch", total: 1, done: 0, current: { id: maker } },
+  ]);
+  await journal(worker, { action: "start", id: maker });
+  expect(await page()).toMatchObject([{ kind: "keeper-step" }, { kind: "worker-progress", doing: 1, current: { state: "doing" } }]);
+}));
+
+it("does not honor an ask after its supporting fact stops qualifying", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {
+  await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship it" });
+  await call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }] });
+  applyWorkFact(db, questId, "W1", "merged", Date.now(), false);
+  await call("close", { summary: "Done", notDone: "Nothing", doneWhen: [{ id: "ship", evidence: "W1" }] });
+  const [ask] = await rpc("ask.list", { questId }) as { id: string; version: number }[];
+  applyWorkFact(db, questId, "W1", "reverted", Date.now(), false);
+  await rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(state()).toBe("open");
+  expect(db.prepare("SELECT kind FROM history WHERE kind = 'ask-effect-superseded'").pluck().get()).toBe("ask-effect-superseded");
+}));

@@ -208,6 +208,56 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     return adapter.find?.(runner(current, signal), { ...query, repository: repository.url });
   }
 
+  async function ownership(id: string, cwd: string, url: string, head: string, settings: () => Readonly<Settings>) {
+    const adapter = adapterFor(id, settings());
+    const { repository, url: change } = urlParts(adapter, url);
+    if (await find(id, { cwd, repository, head }, settings) !== change) return;
+    const run = runner(settings());
+    const repo = forgeChange(change, adapter.refs.path);
+    const parse = (raw?: string): any => raw && JSON.parse(raw);
+    if (adapter.kind === "github") {
+      const [pr, user] = await Promise.all([
+        run("gh", cwd, ["pr", "view", change, "--json", "url,author,headRefName,headRefOid,isCrossRepository"]),
+        run("gh", cwd, ["api", "--hostname", repo.host, "user"]),
+      ]).then(values => values.map(parse));
+      if (pr?.url === change && pr?.isCrossRepository === false && typeof user?.login === "string" &&
+          !pr.author?.is_bot && pr.author?.login === user.login && pr.headRefName === head) return pr.headRefOid as string | undefined;
+    }
+    if (adapter.kind === "gitlab") {
+      const [mr, user] = await Promise.all([
+        run("glab", cwd, ["mr", "view", repo.selector, "-F", "json", "--repo", repository]),
+        run("glab", cwd, ["api", "--hostname", repo.host, "user"]),
+      ]).then(values => values.map(parse));
+      if (mr?.web_url === change && typeof user?.id === "number" && !user.bot && mr.author?.id === user.id &&
+          mr.source_branch === head && Number.isSafeInteger(mr.source_project_id) &&
+          mr.source_project_id === mr.target_project_id) return (mr.sha ?? mr.diff_refs?.head_sha) as string | undefined;
+    }
+    if (adapter.profile?.state) {
+      const output = await runPinned(adapter, "state", settings, cwd, { URL: change, PR_NUMBER: repo.selector, OPERATION: "ownership" });
+      const row = parse(output.trim());
+      if (row?.url === change && row.repository === repository && row.branch === head &&
+          typeof row.viewer === "string" && row.viewer && row.author === row.viewer) return row.head as string | undefined;
+    }
+  }
+
+  async function reviewTarget(review: import("../../core/own-review.ts").Review, cwd: string, settings: () => Readonly<Settings>) {
+    if ("url" in review && !review.comment) return review.url;
+    const run = runner(settings());
+    const parse = (raw?: string): any => raw && JSON.parse(raw);
+    if ("thread" in review) {
+      const row = parse(await run("gh", cwd, ["api", "graphql", "--hostname", review.host, "-f",
+        "query=query($thread:ID!) { node(id:$thread) { ... on PullRequestReviewThread { pullRequest { url } } } }",
+        "-f", `thread=${review.thread}`]));
+      const url = row?.data?.node?.pullRequest?.url;
+      if (typeof url === "string" && forgeChange(url, "/pull/").host === review.host) return url;
+      return;
+    }
+    const ref = forgeChange(review.url, "/pull/");
+    const comment = parse(await run("gh", cwd, ["api", "--hostname", ref.host, `repos/${ref.path}/pulls/comments/${review.comment}`]));
+    const path = typeof comment?.pull_request_url === "string" && new URL(comment.pull_request_url).pathname;
+    if (path === `/repos/${ref.path}/pulls/${ref.selector}` || path === `/api/v3/repos/${ref.path}/pulls/${ref.selector}`) return review.url;
+  }
+
   async function showCheck(view: AskView | null, settings: () => Readonly<Settings>): Promise<AskView | null> {
     if (!view?.exact || view.status !== "open" || view.exact.kind !== "merge") return view;
     const id = readAsk(db, view.id)?.heldActId;
@@ -282,7 +332,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
       },
     }),
   });
-  return { prepare, state, openDraft, watch, deploys, find, showCheck, commandsFor };
+  return { prepare, state, openDraft, watch, deploys, find, ownership, reviewTarget, showCheck, commandsFor, adapterFor, runner };
 }
 
 export type ForgeService = ReturnType<typeof createForgeService>;

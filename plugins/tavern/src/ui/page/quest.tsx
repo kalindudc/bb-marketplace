@@ -12,9 +12,10 @@ import { HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail } from "./trail.tsx";
 
 type Step = QuestView["steps"][number];
-function StepItem({ step }: { step: Step }) {
+function StepItem({ step, work = [] }: { step: Step; work?: { id: string; state: string }[] }) {
   return <li>
     {step.text} <span className="m">· {step.status === "done" ? "Keeper says done" : step.status}</span>
+    {work.length > 0 && <ul className="tv-evidence">{work.map(item => <li key={item.id}>{item.id}: {item.state}</li>)}</ul>}
     {step.evidence.length > 0 && <ul className="tv-evidence">{step.evidence.map(({ kind, ref, detail }, i) => <li key={i}>
       {kind === "url" && /^https?:\/\//i.test(ref)
         ? <a href={ref} target="_blank" rel="noopener noreferrer">{detail || ref}</a> : <span>{detail || ref}</span>}
@@ -22,15 +23,24 @@ function StepItem({ step }: { step: Step }) {
   </li>;
 }
 
-function Plan({ steps, plan }: Pick<QuestView, "steps" | "plan">) {
+function Plan({ steps, plan, progress }: Pick<QuestView, "steps" | "plan" | "progress">) {
   const done = steps.filter(({ status }) => status === "verified" || status === "done");
   const open = steps.filter(step => step.status !== "verified" && step.status !== "done");
   return <section className="tv-surface-section">
-    <h2>Plan</h2>
-    {open.length > 0 && <ul className="tv-plan-steps">{open.map(step => <StepItem key={step.id} step={step} />)}</ul>}
+    <h2>Progress</h2>
+    {open.length > 0 && <ul className="tv-plan-steps">{open.map(step => <StepItem key={step.id} step={step}
+      work={progress?.steps.find(row => row.id === step.id)?.work} />)}</ul>}
     {done.length > 0 && <details>
       <summary>Done steps ({done.length})</summary>
-      <ul className="tv-plan-steps">{done.map(step => <StepItem key={step.id} step={step} />)}</ul>
+      <ul className="tv-plan-steps">{done.map(step => <StepItem key={step.id} step={step}
+        work={progress?.steps.find(row => row.id === step.id)?.work} />)}</ul>
+    </details>}
+    {!!progress?.workers.length && <details>
+      <summary>Worker journals ({progress.workers.length})</summary>
+      <ul className="tv-plan-steps">{progress.workers.map(worker => <li key={worker.threadId}>
+        {worker.name}: {worker.done} of {worker.total} done, {worker.doing} doing, {worker.blocked} blocked
+        {worker.current && <> · {worker.current.text}</>}
+      </li>)}</ul>
     </details>}
     {plan.deliverables.length > 0 && <><h3>Deliverables</h3><ul className="tv-plan-steps">
       {plan.deliverables.map(({ id, text, state }) => <li key={id}>{text} · {state === "seen" ? "Seen" : "Claimed"}</li>)}
@@ -83,7 +93,11 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
       <div className="tv-done-when">
         <strong>Done when</strong>
         {view.plan.doneWhen.length > 0
-          ? <ul data-content>{view.plan.doneWhen.map(({ id, text }) => <li key={id}>{text}</li>)}</ul>
+          ? <ul data-content>{view.plan.doneWhen.map(({ id, text }) => {
+            const backing = view.progress?.doneWhen.find(row => row.id === id)?.backing;
+            return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict" ? `Verified verdict ${backing.id}`
+              : backing?.kind === "work" ? `${backing.id} ${backing.state}` : "Not met"}</span></li>;
+          })}</ul>
           : <span className="m">No completion criteria yet.</span>}
       </div>
     </header>
@@ -95,7 +109,8 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery }: {
     <div className="tv-quest-grid">
       <div className="tv-page-stack">
         {asks}
-        {(view.steps.length > 0 || view.plan.deliverables.length > 0) && <Plan steps={view.steps} plan={view.plan} />}
+        {(view.steps.length > 0 || view.plan.deliverables.length > 0 || !!view.progress?.workers.length) &&
+          <Plan steps={view.steps} plan={view.plan} progress={view.progress} />}
         <Since questId={quest.questId} />
       </div>
       <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery} />

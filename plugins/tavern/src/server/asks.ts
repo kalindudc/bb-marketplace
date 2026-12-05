@@ -32,7 +32,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       return text;
     };
     return insertAsk(db, {
-      question: clip(fields.question), why: clip(fields.why), meanwhile: clip(fields.meanwhile),
+      question: clip(fields.question), why: effect?.kind === "quest-close" ? fields.why : clip(fields.why), meanwhile: clip(fields.meanwhile),
       options: fields.options.map(({ label, detail }) => ({ label: clip(label), detail: clip(detail) })),
       recommendation: fields.recommendation, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
       createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null, effect,
@@ -59,7 +59,20 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   }
 
   function create(threadId: ThreadId, draft: AskDraft, effect?: AskEffect) {
-    const ask = open(keeper(threadId), draft, now(), 1, effect);
+    const slot = keeper(threadId);
+    const ask = db.transaction(() => {
+      if (effect?.kind === "quest-close" || effect?.kind === "auto-close") {
+        const previous = readOpenAsks(db, slot.questId).find(row => row.effect?.kind === effect.kind);
+        if (previous) {
+          if (JSON.stringify(previous.effect) === JSON.stringify(effect) && previous.why === draft.why) return previous;
+          const next = open(slot, draft, now(), previous.version + 1, effect);
+          withdrawAsk(db, previous, "Superseded by the revised proposal.", now(), next.id);
+          changed(previous.id);
+          return next;
+        }
+      }
+      return open(slot, draft, now(), 1, effect);
+    }).immediate();
     changed(ask.id);
     return view(ask);
   }

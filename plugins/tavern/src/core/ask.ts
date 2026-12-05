@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HELD_KINDS } from "./held-acts.ts";
+import { autoClose, closeClaims } from "./work.ts";
 
 export const DEFAULT_ASK_TEXT_BYTES = 4_000;
 export const OWN_WORDS = "In my own words";
@@ -19,6 +20,8 @@ export type AskDraft = z.output<typeof askDraft>;
 export const askEffect = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("open-outpost"), projectId: text, charter: text }),
   z.strictObject({ kind: z.literal("replace-keeper"), questId: text.regex(/^qst_.+$/), reason: text, revision: z.number().int().positive() }),
+  z.strictObject({ kind: z.literal("quest-close"), revision: z.int(), plan: z.int(), claims: closeClaims, dropped: z.boolean() }),
+  z.strictObject({ kind: z.literal("auto-close"), revision: z.int(), condition: autoClose.nullable(), before: autoClose.nullable() }),
 ]);
 export type AskEffect = z.output<typeof askEffect>;
 

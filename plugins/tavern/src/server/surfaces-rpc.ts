@@ -8,6 +8,7 @@ import { LOOKED_TAG, surfacesRpc, type RowIdentity, type SinceRow, type HomeView
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readGlobalPause } from "../store/pause.ts";
+import { questProgress } from "../store/progress.ts";
 import { readPlan } from "../store/plans.ts";
 import { listQuests, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
@@ -180,7 +181,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       clientOnly(experimental_caller.kind);
       const [standing] = await quests.standing(questId);
       return {
-        standing, plan: readPlan(db, questId),
+        standing, plan: readPlan(db, questId), progress: questProgress(db, journal, questId),
         steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, evidence }) =>
           ({ id, text, parent, status, evidence: [...evidence] })),
         asks: asks.list(questId).sort(compareAsks),

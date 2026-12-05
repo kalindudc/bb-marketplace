@@ -57,6 +57,7 @@ function setup() {
     tavernGuard({ on: (name, cb) => { if (name === "tool_call") hook = cb as ToolCallHook; } }, TAVERN_LAB, env);
     const output = hook!({ toolName: "bash", input: { command } }, { cwd: repo.cwd });
     const record = readGuardRecords(dir).at(-1)!;
+    if (output instanceof Promise) throw new Error("This fixture does not configure the work guard RPC.");
     if (output) expect(output.reason).toBe(`Tavern held ${record.match.kind}: call lab_grant with digest ${record.match.act.digest}.`);
     return { output, record, run: () => execFileSync(record.match.shell!.argv[0], record.match.shell!.argv.slice(1), { cwd: repo.cwd, env }) };
   }

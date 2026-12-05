@@ -53,6 +53,7 @@ function setup() {
     let hook: ToolCallHook | undefined;
     tavernGuard({ on: (name, cb) => { if (name === "tool_call") hook = cb as ToolCallHook; } }, TAVERN_LAB, { ...repo.env, BB_THREAD_ID: actor, TAVERN_LAB_GUARD: dir });
     const output = hook!({ toolName: "bash", input: { command } }, { cwd: repo.cwd });
+    if (output instanceof Promise) throw new Error("This fixture does not configure the work guard RPC.");
     expect(output?.block).toBe(true);
     const record = readGuardRecords(dir).at(-1)!;
     return authority.request(actor, record.match.act.digest);

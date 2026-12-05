@@ -255,7 +255,9 @@ it("posts a quest start, report and actual close only to the founding raven thre
   await f.call(keeper.threadId, "tell", { to: "home", message: "Five titles are ready. " + "More detail. ".repeat(30) });
   const close = { summary: "The Glass Horizon is my pick.", doneWhen: [], notDone: "Nothing" };
   await f.call(keeper.threadId, "close", close);
-  await f.call(keeper.threadId, "close", close);
+  expect(f.db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(quest.questId)).toBe("open");
+  await f.harness.behavior.callRpc("quest.close", { questId: quest.questId, ...close });
+  await f.harness.behavior.callRpc("quest.close", { questId: quest.questId, ...close });
   const posts = f.output().filter(row => row.body && row.ravenId === id);
   const questUrl = `${f.appUrl}/plugins/tavern/tavern/quest/${quest.questId}`;
   expect(posts).toEqual([
@@ -275,9 +277,9 @@ it("posts a quest start, report and actual close only to the founding raven thre
 
 it("does not post lifecycle messages without the raven's own recorded reply thread", async () => {
   const id = await waitingRaven({ replyThread: undefined });
-  const { keeper } = await f.startFrom(id);
+  const { quest, keeper } = await f.startFrom(id);
   await f.call(keeper.threadId, "tell", { to: "home", message: "In bb only." });
-  await f.call(keeper.threadId, "close", { summary: "Done in bb.", doneWhen: [], notDone: "Nothing" });
+  await f.harness.behavior.callRpc("quest.close", { questId: quest.questId, summary: "Done in bb.", doneWhen: [], notDone: "Nothing" });
   expect(f.output()).toEqual([{ ack: id, link: sourceThread }]);
 });
 
@@ -286,7 +288,7 @@ it("shares the per-raven reply budget across routing, reports and close without 
   await f.configure("ravenPerHour=1");
   const { quest, keeper } = await f.startFrom(id);
   await f.call(keeper.threadId, "tell", { to: "home", message: "Ready to close." });
-  await f.call(keeper.threadId, "close", { summary: "Done.", doneWhen: [], notDone: "Nothing" });
+  await f.harness.behavior.callRpc("quest.close", { questId: quest.questId, summary: "Done.", doneWhen: [], notDone: "Nothing" });
   const secondThread = "https://chat.example/notes/47";
   f.page([f.wire("second", { link: secondThread, replyThread: secondThread })]); await f.poll();
   const [, second] = f.ids();

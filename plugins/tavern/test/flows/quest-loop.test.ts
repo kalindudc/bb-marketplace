@@ -105,9 +105,16 @@ it("starts, plans, hires, reports, replaces the Keeper, verifies and closes on t
   await f.tool("report", { status: "done", summary: "Verified it", evidence: "Tests passed",
     verdict: { result: "verified", maker, commit, deliverable: "fixture" } }, checker);
   expect(await f.tool("ledger", { section: "plan" }, next)).toContain('"state":"seen"');
-  expect(await f.tool("close", { summary: "Finished", doneWhen: [{ id: "check", evidence: "Tests passed" }], notDone: "None" }, next))
-    .toContain('"state":"closed"');
-  expect(readHistory(f.db, questId, 1)[0]).toMatchObject({ kind: "quest-closed", detail: { observed: { verdicts: [{ commit, result: "verified" }] } } });
+  const verdict = String(f.db.prepare("SELECT id FROM verdicts").pluck().get());
+  expect(await f.tool("close", { summary: "Finished", doneWhen: [{ id: "check", evidence: verdict }], notDone: "None" }, next))
+    .toContain("::tavern-ask");
+  const [ask] = await f.rpc("ask.list", { questId }) as { id: string; version: number; why: string }[];
+  expect(ask.why).toContain("met, verified Warden verdict");
+  await f.rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
+  await f.sweep();
+  expect(readHistory(f.db, questId, 4)).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "quest-closed",
+    detail: expect.objectContaining({ observed: expect.objectContaining({ verdicts: [expect.objectContaining({ commit, result: "verified" })] }) }),
+  })]));
 });
 
 it("grants one held act, declines another, and escalates a third for the named button", async () => {

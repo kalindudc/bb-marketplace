@@ -33,7 +33,9 @@ function hook(env: NodeJS.ProcessEnv = { [TAVERN_LAB.guardVariable]: dir, BB_THR
 }
 
 function bash(call: ToolCallHook = hook()!, command = apply, cwd = root) {
-  return call({ toolName: "bash", input: { command } }, { cwd });
+  const result = call({ toolName: "bash", input: { command } }, { cwd });
+  if (result instanceof Promise) throw new Error("These fixtures do not configure the work guard RPC.");
+  return result;
 }
 
 function grant(command = apply, actor = threadId, cwd = root, expiresAt = Date.now() + 60_000) {

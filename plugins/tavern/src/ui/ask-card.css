@@ -62,7 +62,7 @@
 .tv-ask-details > div { padding: 5px 8px; }
 .tv-ask-details > div + div { border-top: 1px solid var(--border); }
 .tv-ask-details dt { min-inline-size: 0; color: inherit; }
-.tv-ask-details dd { white-space: pre-wrap; }
+.tv-ask-details dd, .tv-ask-body > p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tv-ask-trust {
   display: inline-block;
   margin-inline-start: 5px;

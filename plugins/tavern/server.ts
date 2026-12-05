@@ -33,10 +33,11 @@ import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
+import { createWork } from "./src/server/work.ts";
 import { readQuest } from "./src/store/quests.ts";
 import { readSlot } from "./src/store/slots.ts";
 import { openDatabase } from "./src/store/db.ts";
@@ -104,8 +105,10 @@ export function registerTavern(
   const pause = createPauseControl(bb, db, dataDir, () => settings.read().pauseStopTimeoutMs, invalidateSurfaces);
   const journal = createJournalStore(db, (threadId) => {
     bb.rpc.experimental_invalidate([journalTag(threadId)]);
-    if (resolveThreadIdentity(db, threadId)?.job === "keeper") invalidateSurfaces();
+    if (resolveThreadIdentity(db, threadId)) invalidateSurfaces();
   });
+  const work = createWork(bb, db, journal, forges, settings.read);
+  registerWorkGuardRpc(bb, work, standingAccess);
   const standing = liveStanding(db, journal, identity, dataDir);
   const workerStanding = standingForWorkerWake(bb, db, standing);
   registerStandingRpc(bb, standing, standingAccess);
@@ -113,7 +116,7 @@ export function registerTavern(
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
-  const quests = createQuestService(bb, db, identity, journal, readSettings, ravens, Date.now, askChanged);
+  const quests = createQuestService(bb, db, identity, journal, readSettings, ravens, Date.now, askChanged, asks, work.recipes);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
       if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {
@@ -159,7 +162,7 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes);
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes, work, db);
   const instructions = keeperInstructions(identity, import.meta.url);
   const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
@@ -233,6 +236,7 @@ export function registerTavern(
           ["failures", () => reconcileFailures(signal)],
           ["home health", home.sweepHealth],
           ["ask effects", () => home.sweepEffects(signal)],
+          ["auto-close", () => quests.sweepAutoClose(signal)],
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
           ["wakes", () => wakes.sweep(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,

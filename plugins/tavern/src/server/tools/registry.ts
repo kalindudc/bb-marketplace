@@ -20,6 +20,9 @@ import { registerGrantTool } from "./tavern-grant.ts";
 import { registerStartTool } from "./tavern-start.ts";
 import { registerReplaceTool } from "./tavern-replace.ts";
 import { registerRavenTool } from "./tavern-raven.ts";
+import { registerWorkTool } from "./tavern-work.ts";
+import type { Work } from "../work.ts";
+import type { Database } from "../../store/db.ts";
 import { registerWakeTool } from "./tavern-wake.ts";
 import type { Wakes } from "../wakes.ts";
 import type { Ravens } from "../ravens/reader.ts";
@@ -71,7 +74,7 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents, fe
 
 export function registerTavernTools(
   identity: PluginIdentity, agents?: Agents, authority?: Authority, journal?: JournalTools, quests?: QuestService, asks?: Asks,
-  workers?: Workers, fence?: (threadId: string) => void, home?: Home, ravens?: Ravens, wakes?: Wakes,
+  workers?: Workers, fence?: (threadId: string) => void, home?: Home, ravens?: Ravens, wakes?: Wakes, work?: Work, db?: Database,
 ) {
   const registry = createToolRegistry(identity, agents, fence);
   registerGrantTool(registry, authority);
@@ -81,6 +84,7 @@ export function registerTavernTools(
   registerPlanTool(registry, quests);
   registerLedgerTool(registry, quests, home);
   registerCloseTool(registry, quests);
+  registerWorkTool(registry, quests, home, work, db);
   registerAskTool(registry, asks);
   registerHireTool(registry, workers);
   registerTellTool(registry, workers, home);

@@ -49,6 +49,15 @@ const questView = z.object({
     evidence: z.array(z.object({ kind: z.enum(evidenceKinds), ref: z.string(), detail: z.string().optional(), exitCode: z.number().optional() })),
   })),
   asks: z.array(askView),
+  progress: z.object({
+    doneWhen: z.array(item.extend({ backing: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("verdict"), id: z.string(), commit: z.string() }),
+      z.object({ kind: z.literal("work"), id: z.string(), state: z.string(), url: z.string().nullable() }),
+    ]).nullable() })),
+    steps: z.array(z.object({ id: z.string(), work: z.array(z.object({ id: z.string(), state: z.string() })) })),
+    workers: z.array(z.object({ threadId, name: z.string(), done: z.number(), total: z.number(), blocked: z.number(), doing: z.number(),
+      current: item.extend({ state: z.enum(journalStatuses) }).nullable() })),
+  }).optional(),
 });
 export type SurfaceStanding = z.output<typeof standing>;
 export type RowIdentity = z.output<typeof rowIdentity>;

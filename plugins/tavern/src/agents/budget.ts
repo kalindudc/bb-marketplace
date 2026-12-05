@@ -45,6 +45,7 @@ export const AGENT_BUDGET = {
     report: 1_200,
     journal: 1_000,
     wake: 700,
+    work: 1_500,
   },
   settingsPointer: 199,
   instructionFiles: {

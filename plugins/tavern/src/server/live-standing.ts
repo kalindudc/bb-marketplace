@@ -49,6 +49,15 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
     ORDER BY (actor_thread_id = @threadId AND state = 'approved') DESC, rowid DESC
     LIMIT @limit
   `);
+  const workItems = db.prepare<[QuestId, number, ThreadId], { id: string; track: string; state: string }>(`
+    SELECT id, track, state FROM work_items WHERE quest_id = ? AND (? OR owner_thread_id = ?)
+      AND state NOT IN ('merged', 'deployed', 'closed', 'reverted')
+    ORDER BY state IN ('changes-requested', 'approved', 'deploy-failed') DESC, updated_at DESC LIMIT 3
+  `);
+  const workCounts = db.prepare<[QuestId, number, ThreadId], { state: string; count: number }>(`
+    SELECT state, count(*) AS count FROM work_items WHERE quest_id = ? AND (? OR owner_thread_id = ?)
+    GROUP BY state ORDER BY state
+  `);
   return (threadId: ThreadId): string | undefined => {
     const owner = resolveThreadIdentity(db, threadId);
     if (!owner || owner.job === "descendant") return;
@@ -73,6 +82,7 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
       ...(isKeeper ? {} : { worker: { brief: workerBrief(db, threadId)!, keeper: keeper.threadId } }),
       now: entries.find(({ status }) => status === "doing" || status === "blocked"),
       next: entries.find(({ status }) => status === "todo"),
+      work: { counts: workCounts.all(questId, Number(isKeeper), threadId), items: workItems.all(questId, Number(isKeeper), threadId) },
       wake: nextWake(db, { questId, ownerThreadId: isKeeper ? null : threadId }),
     });
   };

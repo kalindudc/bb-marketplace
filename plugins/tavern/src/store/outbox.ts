@@ -27,7 +27,7 @@ type Delivery = {
 export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
   const { id, questId, kind, event } = wake;
   const threadId = wake.threadId ?? null;
-  const foldKey = kind === "report" || kind === "raven" ? wake.foldKey ?? kind : null;
+  const foldKey = kind === "report" || kind === "raven" || kind === "work-unblocked" ? wake.foldKey ?? kind : null;
   const foldUntil = foldKey === null ? null : now + FOLD_WINDOW_MS;
   const notBefore = Math.max(wake.notBefore ?? now, foldUntil ?? now);
   return db.transaction(() => {

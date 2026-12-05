@@ -335,4 +335,52 @@ export const MIGRATIONS = [
     through INTEGER NOT NULL,
     at INTEGER NOT NULL
   );`,
+  `ALTER TABLE quests ADD COLUMN auto_close TEXT CHECK (auto_close = 'all-done-when');
+  CREATE TABLE work_items (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('pr', 'deploy', 'rollback')),
+    title TEXT NOT NULL,
+    track TEXT NOT NULL,
+    step TEXT,
+    owner_thread_id TEXT REFERENCES workers(thread_id),
+    state TEXT NOT NULL DEFAULT 'planned',
+    forge TEXT,
+    url TEXT,
+    checkout TEXT,
+    own INTEGER NOT NULL DEFAULT 0,
+    rollback_command TEXT,
+    rollback_undo TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (quest_id, id)
+  );
+  CREATE UNIQUE INDEX work_change ON work_items(quest_id, forge, url) WHERE kind = 'pr';
+  CREATE INDEX work_state ON work_items(quest_id, state, updated_at);
+  CREATE INDEX work_track ON work_items(quest_id, track, state);
+  CREATE INDEX work_step ON work_items(quest_id, step);
+  CREATE UNIQUE INDEX work_owned_change ON work_items(url) WHERE own = 1;
+  CREATE TABLE work_deps (
+    quest_id TEXT NOT NULL,
+    item TEXT NOT NULL,
+    dependency TEXT NOT NULL,
+    needs TEXT NOT NULL CHECK (needs IN ('merged', 'deployed')),
+    PRIMARY KEY (quest_id, item, dependency),
+    FOREIGN KEY (quest_id, item) REFERENCES work_items(quest_id, id),
+    FOREIGN KEY (quest_id, dependency) REFERENCES work_items(quest_id, id),
+    CHECK (item <> dependency)
+  );
+  CREATE INDEX work_unblocks ON work_deps(quest_id, dependency, item);
+  CREATE TABLE forge_cursors (
+    forge TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    cursor TEXT NOT NULL,
+    PRIMARY KEY (forge, repository)
+  );
+  CREATE TABLE done_when_evidence (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    criterion TEXT NOT NULL,
+    text TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    PRIMARY KEY (quest_id, criterion)
+  );`,
 ] as const;

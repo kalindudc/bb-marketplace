@@ -114,7 +114,7 @@ function workerAction(messages) {
   }
   if (command && last.role === "user") {
     const { tool, input } = JSON.parse(command.slice("fixture-work ".length));
-    return { name: `lab_${tool}`, arguments: input };
+    return tool === "bash" ? bash(input.command) : { name: `lab_${tool}`, arguments: input };
   }
   const job = lines.find((line) => line.startsWith("fixture-worker-"))?.slice("fixture-worker-".length);
   if (!job) return;
@@ -159,6 +159,7 @@ function fixtureReply(messages) {
   const result = readText(last);
   if (last.toolName === "lab_plan" && /"changeCount"\s*:\s*2/.test(result)) return "Fixture plan saved.";
   if (last.toolName === "lab_close" && /"state"\s*:\s*"closed"/.test(result)) return "Fixture quest closed.";
+  if (last.toolName === "lab_close" && result.includes("::tavern-ask")) return result;
   if (last.role === "user") {
     const lines = result.split("\n").map((line) => line.trim());
     if (lines.includes("fixture-quest-relayed")) return "Fixture relay received.";

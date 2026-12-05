@@ -1,5 +1,6 @@
 import { cliCommand, defineCli, PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId } from "../core/ids.ts";
+import { autoClose } from "../core/work.ts";
 import { questName } from "../core/quest-name.ts";
 import type { Database } from "../store/db.ts";
 import { readQuest } from "../store/quests.ts";
@@ -179,6 +180,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
           project: { type: "string", description: "Project ID for a new Keeper thread" },
           thread: { type: "string", description: "Existing Pi thread ID to adopt, instead of spawning" },
           name: { type: "string", description: "Short quest name: plain words, at most 32 characters" },
+          "auto-close": { type: "string", description: "Optional condition: all-done-when" },
           json: { type: "boolean", description: "Return the quest and Keeper as JSON" },
         },
         async run({ positionals: { goal }, options }, context) {
@@ -186,10 +188,23 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
           const name = questName.optional().safeParse(options.name);
           if (!name.success) throw new PluginCliError(name.error.issues[0].message, { code: "invalid_name" });
           const { quest, keeper } = await quests.start({
-            goal, name: name.data, threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
+            goal, name: name.data, autoClose: autoClose.optional().parse(options["auto-close"]), threadId: options.thread, projectId: options.project ?? (options.thread ? undefined : context.projectId),
           });
           return { exitCode: 0, stdout: options.json ? JSON.stringify({ quest, keeper })
             : `Started ${quest.name} (${quest.questId}) with Keeper ${keeper.name} in ${keeper.threadId}.` };
+        },
+      }),
+      "auto-close": cliCommand({
+        summary: "Set a quest's auto-close condition (user only)",
+        positionals: [
+          { name: "quest", description: "Quest ID", required: true },
+          { name: "condition", description: "all-done-when or off", required: true },
+        ],
+        run({ positionals: { quest, condition } }, { threadId }) {
+          if (threadId) throw new PluginCliError("Only the user can set auto-close directly.", { code: "forbidden" });
+          if (!/^qst_.+$/.test(quest)) throw new PluginCliError("Pass a Tavern quest ID.", { code: "invalid_quest" });
+          const { condition: applied } = quests.configureAutoClose(quest as QuestId, condition === "off" ? null : autoClose.parse(condition), "user setting");
+          return { exitCode: 0, stdout: applied ? "Auto-close is on when every done-when item is met." : "Auto-close is off." };
         },
       }),
       replace: cliCommand({

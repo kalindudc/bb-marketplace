@@ -146,8 +146,10 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     expect(await call("ledger", { section: "plan" })).toMatch(/Tests pass/);
     db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
       VALUES ('grant-sample', ?, ?, 'merge', '{}', 'example', 'user', 'used')`).run(quest.questId, keeper.id);
-    await call("close", closure);
+    expect(await call("close", closure)).toContain("::tavern-ask");
     const closed = () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").pluck().get(quest.questId);
+    expect(closed()).toBe("open");
+    await harness.behavior.callRpc("quest.close", { questId: quest.questId, ...closure });
     expect(closed()).toBe("closed");
     await expect(call("plan", { ...setCheck, basedOn: 1, text: "Change a closed quest" })).rejects.toThrow(/new message/);
     const again = await harness.behavior.callRpc("quest.close", { questId: quest.questId, ...closure });
@@ -171,7 +173,8 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     await dispatch({ initiator: "user", senderThreadId: null, origin: "app", originPluginId: null });
     expect(closed()).toBe("open");
     expect(readHistory(db, quest.questId, 2)).toMatchObject([
-      { kind: "quest-reopened" }, { kind: "quest-closed", detail: { claims: closure, observed: {
+      { kind: "quest-reopened" }, { kind: "quest-closed", detail: { claims: { ...closure,
+        doneWhen: [{ id: "check", evidence: "not met" }] }, observed: {
         verdicts: [], usedGrants: [{ id: "grant-sample", kind: "merge", target: "example" }],
       } } },
     ]);

@@ -55,11 +55,18 @@ try {
 
   await bb("plugin", "reload", labId);
   await bb("thread", "tell", id, "fixture-quest-revise", "--json");
-  await untilText("Fixture quest closed.");
+  await untilText("::tavern-ask");
+  const idMatch = /::tavern-ask\{id=\\?"([\da-f-]+)\\?"/.exec(await transcript());
+  assert(idMatch);
+  const ask = join(root, "close-answer.json");
+  writeFileSync(ask, JSON.stringify({ id: idMatch[1], version: 1, answer: { action: "option", option: 1 } }));
+  await bb("plugin", "rpc", "call", labId, "ask.answer", "--json", "--input-file", ask);
+  const end = Date.now() + 15_000;
+  while ((await status()).state !== "Done" && Date.now() < end) await setTimeout(200);
   assert.equal((await status()).state, "Done");
   const output = await transcript();
   assert.match(output, /Revised fixture deliverable/);
-  assert.match(output, /Fixture pass evidence/);
+  assert.match(output, /tavern-ask/);
   console.log("Reload: the Keeper revised one deliverable by id, saw it in its ledger and closed with evidence.");
 
   const sender = JSON.parse(await bb("thread", "spawn", "--project", project, "--environment", cwd, "--provider", "pi",

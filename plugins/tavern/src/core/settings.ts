@@ -98,6 +98,8 @@ export const SETTINGS_CATALOG = {
   ravenDedupeHours: number("ravens", "Remember source items (hours)", "How long to remember accepted reader item IDs.", 24),
   ravenReplyChars: number("ravens", "Reply characters", "Maximum plain-text size supported by the reply adapter.", 4000),
   ...workerModels,
+  trackUnblockWakes: field("quests", "Track unblock wakes", "Wake the Keeper when all dependencies of a waiting work item are met.", true, z.boolean()),
+  workBatchSize: number("quests", "Work planning batch size", "Maximum number of work items to plan in one call.", 50),
   workersPerQuest: number("workers", "Workers per quest", "How many workers a quest can have before the Keeper must release one.", 20),
   workerLongMinutes: number("workers", "Worker running long (minutes)", "How long a worker can run before Tavern wakes the Keeper once for that turn.", 60, z.number().positive()),
   askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). A longer field is refused so the Keeper shortens it.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),

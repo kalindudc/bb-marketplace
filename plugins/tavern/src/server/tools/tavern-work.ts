@@ -1,0 +1,64 @@
+import { z } from "zod";
+import type { QuestId } from "../../core/ids.ts";
+import { autoClose, workId } from "../../core/work.ts";
+import { readSlot } from "../../store/slots.ts";
+import { appendHistory } from "../../store/history.ts";
+import { setDoneWhenEvidence } from "../../store/progress.ts";
+import { readQuest } from "../../store/quests.ts";
+import type { Database } from "../../store/db.ts";
+import type { Home } from "../home.ts";
+import type { QuestService } from "../quests.ts";
+import type { Work, WorkDraft } from "../work.ts";
+import { directive } from "./tavern-ask.ts";
+import type { createToolRegistry } from "./registry.ts";
+
+const text = z.string().trim().min(1);
+const workDraft = z.strictObject({
+  id: workId, kind: z.enum(["pr", "deploy", "rollback"]).optional(), title: text.optional(), track: text.optional(),
+  step: workId.nullable().optional(), owner: text.nullable().optional(), forge: text.optional(), url: text.optional(),
+  command: text.optional(), undo: text.optional(),
+  dependsOn: z.array(z.string().regex(/^[\w.-]+(?::deployed)?$/)).optional(),
+});
+const params = z.strictObject({
+  action: z.enum(["plan", "update", "register", "open", "refresh", "back", "auto-close"]),
+  questId: z.string().optional(), id: z.string().optional(), forge: z.string().optional(), url: z.string().optional(),
+  value: z.string().nullable().optional(), items: z.array(workDraft).optional(),
+});
+
+export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService,
+  home?: Home, work?: Work, db?: Database) {
+  registry.register("work", ["questKeeper", "homeKeeper"], {
+    description: "Plan/update items (dependsOn: ID or ID:deployed). Register id/forge/url; open id/forge/value (base); refresh id. Back criterion id with evidence ID in value. Propose auto-close with value all-done-when or null.",
+    parameters: params,
+    async execute({ action, questId: target, id, forge, url, value, items }, { threadId, signal }) {
+      if (!quests || !work || !db) throw new Error("Tavern work is not loaded.");
+      const local = quests.keeperQuest(threadId);
+      const questId = target && home?.isCurrent(threadId) ? target as QuestId : local;
+      if (target && target !== questId) throw new Error("Choose your own quest.");
+      const quest = readQuest(db, questId);
+      if (!quest || quest.state !== "open" || quest.kind === "home") throw new Error("Choose an open quest.");
+      const drafts: WorkDraft[] = items?.map(({ dependsOn, ...item }) => ({ ...item,
+        dependsOn: dependsOn?.map(ref => ref.endsWith(":deployed") ? { item: ref.split(":")[0], needs: "deployed" } : ref) })) ?? [];
+      if (action === "plan") return JSON.stringify(work.plan(questId, drafts));
+      if (action === "update" && drafts.length === 1) return JSON.stringify(work.update(questId, drafts[0]));
+      if (action === "auto-close" && questId === local) {
+        if (value === undefined) throw new Error("Provide all-done-when or null.");
+        return directive(quests.proposeAutoClose(threadId, autoClose.nullable().parse(value)));
+      }
+      const entry = workId.parse(id ?? drafts[0]?.id);
+      if (action === "register" && forge && url && drafts.length <= 1) {
+        const keeper = readSlot(db, questId)!.threadId;
+        return JSON.stringify(await work.register(questId, keeper, { ...drafts[0], id: entry, forge, url }, signal));
+      }
+      if (action === "open" && forge && value && questId === local) return JSON.stringify(await work.open(questId, threadId, entry, forge, value, "", signal));
+      if (action === "refresh") return JSON.stringify(await work.refresh(questId, entry, signal));
+      if (action === "back" && value) {
+        if (setDoneWhenEvidence(db, questId, entry, value)) {
+          appendHistory(db, { questId, at: Date.now(), kind: "done-when-evidence", detail: { id: entry, evidence: value } });
+        }
+        return "Done-when evidence recorded.";
+      }
+      throw new Error("Read the work tool's fields and provide the inputs for this action.");
+    },
+  });
+}

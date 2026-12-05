@@ -4,7 +4,9 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { ToolInput } from "../../src/core/act.ts";
-import { matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
+import { forgeAdapters } from "../../src/core/forges.ts";
+import { ownReview } from "../../src/core/own-review.ts";
+import { literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
 import { claimGrant, grantDirectory, guardPaused, recordGuardCall } from "../../src/guard/grants-file.ts";
 import { readGuardPolicy } from "../../src/guard/policy-file.ts";
 import { guardLimits, positiveInteger } from "../../src/guard/limits.ts";
@@ -12,12 +14,14 @@ import { protectedPath } from "../../src/guard/protected-path.ts";
 import { piAgentDir } from "../../src/host/guard-install.ts";
 import { TAVERN, type PluginIdentity } from "../../src/plugin-id.ts";
 
-export type ToolCallHook = (event: { toolName: string; input: ToolInput }, context: { cwd: string }) =>
-  { block: true; reason: string } | undefined;
+export type ToolCallHook = (event: { toolName: string; input: ToolInput; toolCallId?: string }, context: { cwd: string }) => Block | undefined | Promise<Block | undefined>;
+type Block = { block: true; reason: string };
+type ToolResultHook = (event: { toolCallId: string; isError: boolean; content: { type: string; text?: string }[] }) => Promise<void>;
 export type ContextHook = (event: { messages: readonly unknown[] }) => Promise<{ messages: unknown[] } | undefined>;
 type Pi = {
   on(event: "tool_call", handler: ToolCallHook): void;
   on(event: "context", handler: ContextHook): void;
+  on(event: "tool_result", handler: ToolResultHook): void;
 };
 
 const resolveGit: NonNullable<MatchContext["resolveGit"]> = ({ cwd, remote }) => {
@@ -82,7 +86,26 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       }
     });
   }
-  pi.on("tool_call", ({ toolName, input }, { cwd }) => {
+  const drafts = new Map<string, string[]>();
+  async function workReceipt(argv: string[], draftUrl?: string, timeout = guardLimits.prLookupTimeoutMs) {
+    if (!token || !env.BB_SERVER_URL || !env.BB_THREAD_ID) return false;
+    try {
+      const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/work.guard`, env.BB_SERVER_URL);
+      const response = await fetch(url, {
+        method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
+        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token, argv, draftUrl }), signal: AbortSignal.timeout(timeout),
+      });
+      return response.ok && (await response.json())?.result?.allowed === true;
+    } catch { return false; }
+  }
+  if (token) pi.on("tool_result", async ({ toolCallId, isError, content }) => {
+    const argv = drafts.get(toolCallId);
+    drafts.delete(toolCallId);
+    if (!argv || isError) return;
+    const urls = new Set(content.flatMap(part => part.type === "text" ? part.text?.match(/https:\/\/[^\s<>"']+/g) ?? [] : []));
+    if (urls.size === 1) await workReceipt(argv, [...urls][0]);
+  });
+  pi.on("tool_call", ({ toolName, input, toolCallId }, { cwd }) => {
     const threadId = env.BB_THREAD_ID;
     const dataDir = dirname(dirname(dir));
     if (!threadId || !isAbsolute(dir) || grantDirectory(dataDir, threadId) !== dir) {
@@ -96,7 +119,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     try { policy = readGuardPolicy(dataDir); }
     catch { return { block: true, reason: "Tavern could not read the forge guard rules. Ask your Keeper to repair the Pi guard." }; }
     const match = matchToolCall(toolName, input, {
-      cwd, home, policy, resolveGit, isSshPrivateKey,
+      cwd, home, policy, resolveGit, isSshPrivateKey, holdForgeMerges: !!token,
       runForge(program, cwd, args) {
         try { return execFileSync(program, args, { cwd, env, timeout, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); }
         catch { return; }
@@ -115,18 +138,32 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
         : "State force-unlock is not allowed.";
       return { block: true, reason };
     }
+    const argv = token && match.shell && literalForgeArgv(match.shell.source);
+    const adapters = argv ? forgeAdapters(policy.profiles) : [];
     if (match.kind === "recorded") {
+      if (toolCallId && argv && adapters.some(a => a.enabled && a.program === argv[0] && a.classify(argv.slice(1))?.kind === "draft")) {
+        drafts.set(toolCallId, argv);
+      }
       recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
       return;
     }
-    if (paused()) return pauseBlock;
-    const grantId = claimGrant(dir, threadId, match.act.digest);
-    if (paused()) return pauseBlock;
-    if (grantId) {
-      recordGuardCall(dir, { ...record, decision: "granted", grantId }, limit);
-      return;
+    const hold = (): Block | undefined => {
+      if (paused()) return pauseBlock;
+      const grantId = claimGrant(dir, threadId, match.act.digest);
+      if (paused()) return pauseBlock;
+      if (grantId) {
+        recordGuardCall(dir, { ...record, decision: "granted", grantId }, limit);
+        return;
+      }
+      recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" }, limit);
+      return { block: true, reason: `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
+    };
+    if (match.kind === "send" && match.effects.length === 1 && argv && !paused() && ownReview(argv, adapters)) {
+      return workReceipt(argv, undefined, timeout).then(allowed => {
+        if (!allowed || paused()) return hold();
+        recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
+      });
     }
-    recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" }, limit);
-    return { block: true, reason: `Tavern held ${match.kind}: call ${identity.toolPrefix}grant with digest ${match.act.digest}.` };
+    return hold();
   });
 }

@@ -16,6 +16,7 @@ export type Standing = {
   now?: Step;
   next?: Step;
   wake?: { id: string; kind: string; nextAt: number };
+  work?: { counts: readonly { state: string; count: number }[]; items: readonly { id: string; track: string; state: string }[] };
   open: readonly { id: string; version: number; question: string }[];
   answered: readonly { id: string; question: string; text: string }[];
   held: readonly { id: string; kind: string; state: HeldState; invocation?: ReplayInvocation }[];
@@ -62,6 +63,10 @@ export function renderStanding(data: Standing): string {
     ["Next: ", step(data.next), 140],
     ["Open asks:\n", list(data.open.map(({ id, version, question }) => `${id} v${version}: ${question}`)), worker ? 160 : 300],
     ["Held acts:\n", list(data.held.map(({ id, kind, state }) => `${id}: ${kind} (${state})`)), 250],
+    ...(data.work?.items.length ? [["Work:\n", [
+      data.work.counts.map(({ state, count }) => `${count} ${state}`).join(", "),
+      list(data.work.items.slice(0, 3).map(({ id, track, state }) => `${id} on ${track} (${state})`)),
+    ].join("\n"), 220]] as Section[] : []),
     ...(!worker ? [["Recent answers:\n", list(data.answered.slice(0, 3).map(({ id, question, text }) => `${id}: ${question} → ${text}`)), 300]] as Section[] : []),
   ];
   const available = budget - bytes(header + pointer + exact + wake) - sections.reduce((n, [label]) => n + bytes(label) + 1, 0);

@@ -19,6 +19,7 @@ export interface MatchContext {
   ravenReplyCommand?: string;
   policy?: GuardPolicy;
   runForge?: RunForge;
+  holdForgeMerges?: boolean;
   protectedWrite?: (path: string, cwd: string) => boolean;
   isSshPrivateKey?: (path: string) => boolean | undefined;
   resolveGit?: (query: { cwd: string; remote?: string }) => GitFacts | undefined;
@@ -306,6 +307,14 @@ function mergeEffect(program: string, args: readonly string[], cwd: string, cont
   }
 }
 
+// Only literal, unwrapped command lines can use the own-PR exception.
+export function literalForgeArgv(source: string): string[] | undefined {
+  const tokens = [...shellTokens(source.trim())];
+  if (tokens.pop() !== "\n") return;
+  if (!tokens.every(token => /^(?:[\w.\/:=,%@+\-]+|'[^']*'|"[^"\\$`]*")+$/.test(token))) return;
+  return tokens.map(unquote);
+}
+
 function forgeEffect(adapter: ForgeAdapter, args: readonly string[], cwd: string, context: MatchContext): Effect | undefined {
   const result = adapter.classify(args);
   if (!result) return;
@@ -320,7 +329,7 @@ function forgeEffect(adapter: ForgeAdapter, args: readonly string[], cwd: string
     const base = facts && branch(facts.base);
     const local = base ? context.resolveGit?.({ cwd, remote: repository }) : undefined;
     const branches = sharedBranches(facts?.defaultBranch ? { ...local, defaultBranch: facts.defaultBranch } : local);
-    return { kind: forceHold || !base || branches.includes(base) ? "merge" : "recorded", target,
+    return { kind: context.holdForgeMerges || forceHold || !base || branches.includes(base) ? "merge" : "recorded", target,
       ...(base ? { destination: base } : {}), ...(adapter.id !== "github" || run
         ? { forge: { id: adapter.id, selector, ...(repository ? { repository } : {}) } } : {}) };
   }
