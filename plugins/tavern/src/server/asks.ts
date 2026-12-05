@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { answerInput, AskRefusal, askDraft, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskView } from "../core/ask.ts";
+import { answerInput, AskRefusal, askDraft, askEffect, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskView } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { applyAskAnswer, insertAsk, lastHeldAsk, latestHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
@@ -23,6 +23,8 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return readSlot(db, identity.questId)!;
   }
 
+  const showsCloseEvidence = (effect?: AskEffect) => effect?.kind === "quest-close" || effect?.kind === "home-quest-close";
+
   function open(slot: ReturnType<typeof keeper>, draft: AskDraft, at: number, version: number, effect?: AskEffect) {
     const { defaultAt, ...fields } = askDraft.parse(draft);
     if (defaultAt !== undefined && defaultAt <= at) throw new AskRefusal("Choose a future default time.");
@@ -32,7 +34,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       return text;
     };
     return insertAsk(db, {
-      question: clip(fields.question), why: effect?.kind === "quest-close" || effect?.kind === "auto-close-criteria" || effect?.kind === "auto-close" ? fields.why : clip(fields.why), meanwhile: clip(fields.meanwhile),
+      question: clip(fields.question), why: showsCloseEvidence(effect) || effect?.kind === "auto-close-criteria" || effect?.kind === "auto-close" ? fields.why : clip(fields.why), meanwhile: clip(fields.meanwhile),
       options: fields.options.map(({ label, detail }) => ({ label: clip(label), detail: clip(detail) })),
       recommendation: fields.recommendation, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
       createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null, effect,
@@ -60,10 +62,13 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   function create(threadId: ThreadId, draft: AskDraft, effect?: AskEffect) {
     const slot = keeper(threadId);
     const ask = db.transaction(() => {
-      if (effect?.kind === "quest-close" || effect?.kind === "auto-close" || effect?.kind === "auto-close-criteria" || effect?.kind === "outpost-charter") {
-        const previous = readOpenAsks(db, slot.questId).find(row => row.effect?.kind === effect.kind);
+      if (effect && (showsCloseEvidence(effect) || effect.kind === "auto-close" || effect.kind === "auto-close-criteria" || effect.kind === "outpost-charter")) {
+        const targets = effect.kind === "home-quest-close" ? new Set(effect.targets.map(({ questId }) => questId)) : null;
+        const previous = readOpenAsks(db, slot.questId).find(({ effect: pending }) => pending?.kind === effect.kind &&
+          (pending.kind !== "home-quest-close" || targets?.size === pending.targets.length &&
+            pending.targets.every(({ questId }) => targets.has(questId))));
         if (previous) {
-          if (JSON.stringify(previous.effect) === JSON.stringify(effect) && previous.why === draft.why && previous.recommendation === draft.recommendation) return previous;
+          if (JSON.stringify(previous.effect) === JSON.stringify(askEffect.parse(effect)) && previous.why === draft.why && previous.recommendation === draft.recommendation) return previous;
           const next = open(slot, draft, now(), previous.version + 1, effect);
           withdrawAsk(db, previous, "Superseded by the revised proposal.", now(), next.id);
           changed(previous.id);

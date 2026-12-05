@@ -219,6 +219,22 @@ export function createHome(
           const charter = parseCharterText(effect.charter);
           target = alreadyOpened ?? (await quests.startManaged({ kind: "outpost", goal: charter.instructions, charter, projectId: effect.projectId,
             openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
+        } else if (effect.kind === "home-quest-close") {
+          target = ask.questId;
+          const failures = await quests.applyHomeClose(ask, effect);
+          if (failures.length) {
+            const at = now();
+            const failed = db.transaction(() => {
+              if (!failAskEffect(db, ask, failures.map(({ message }) => message).join("\n"), at)) return false;
+              for (const { questId, message } of failures) {
+                enqueueWake(db, { id: `home-close-failure:${ask.id}:${questId}`, questId: ask.questId,
+                  kind: "decision-notice", event: `${message} Ask ${ask.id}.` }, at);
+              }
+              return true;
+            }).immediate();
+            if (failed) asks.refresh(ask.id);
+            continue;
+          }
         } else if (effect.kind === "quest-close" || effect.kind === "auto-close" || effect.kind === "auto-close-criteria" || effect.kind === "outpost-charter") {
           target = ask.questId;
           applied = await quests.applyQuestEffect(ask);

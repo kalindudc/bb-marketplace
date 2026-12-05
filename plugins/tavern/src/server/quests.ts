@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../core/ids.ts";
+import type { AskEffect } from "../core/ask.ts";
 import { charterOwnership, parseCharter, type Charter } from "../core/charter.ts";
 import { checkCharterProbes, scheduleProbes } from "./probes.ts";
 import { readCharter, writeCharter } from "../store/probes.ts";
@@ -379,6 +380,17 @@ export function createQuestService(
         return close(questId, claims, { source: "auto-close", revision, plan: readPlan(db, questId).changeCount });
       }
     }
+    const { lines, ready } = closeReview(questId, evidence, dropped);
+    return asks.create(threadId, {
+      question: dropped ? "Drop this quest?" : "Close this quest?",
+      why: [claims.summary, ...lines, `Not done: ${claims.notDone}`].join("\n\n"),
+      options: [{ label: "Close", detail: dropped ? "Drop the quest and release its workers." : "Close the quest and release its workers." },
+        { label: "Keep open", detail: "Leave the quest running." }],
+      recommendation: ready ? 1 : 2, meanwhile: "The quest stays open until you choose.",
+    }, { kind: "quest-close", revision, plan: readPlan(db, questId).changeCount, claims, dropped });
+  }
+
+  function closeReview(questId: QuestId, evidence: ReturnType<typeof doneWhenProgress>, dropped: boolean) {
     const lines = evidence.map(({ id, text, backing }) => {
       const fact = backing?.kind === "verdict" ? `met, verified Warden verdict ${backing.id} (${backing.commit})`
         : backing ? `met, ${backing.state} work item ${backing.id}${backing.url ? ` (${backing.url})` : ""}` : "not met";
@@ -387,13 +399,57 @@ export function createQuestService(
     const unfinished = db.prepare(`SELECT 1 FROM work_items WHERE quest_id = ?
       AND state NOT IN ('merged', 'deployed', 'closed', 'reverted') LIMIT 1`).get(questId);
     const ready = !dropped && evidence.length > 0 && evidence.every(row => row.backing) && !unfinished;
+    return { lines, ready };
+  }
+
+  async function requestHomeClose(threadId: ThreadId, questIds: QuestId[], input: Pick<CloseClaims, "summary"> & { notDone?: string }, dropped: boolean) {
+    if (requireQuest(keeperQuest(threadId)).kind !== "home") throw new Error("Only the home Keeper can pass questIds.");
+    if (!asks) throw new Error("Tavern asks are not loaded.");
+    const limits = await settings();
+    const rows = await Promise.all([...new Set(questIds)].map(async questId => (await standing(questId))[0]));
+    const targets = rows.map(({ quest, state, paused, liveness }) => {
+      const { questId, kind, name } = quest;
+      if (kind === "outpost") throw new Error("Outposts cannot close or drop. Only the user can retire them.");
+      if (kind !== "quest" || requireQuest(questId).state !== "open") throw new Error("Choose open, finite quests.");
+      const { claims, evidence } = checkedClose(questId, dropped ? { dropped: input.summary } : {
+        summary: input.summary, notDone: input.notDone ?? "See the done-when evidence.",
+        doneWhen: doneWhenProgress(db, questId).map(({ id, backing }) => ({ id, evidence: backing?.id ?? "not met" })),
+      }, limits);
+      const { lines, ready } = closeReview(questId, evidence, dropped);
+      const status = liveness === "Failed" ? "Keeper failed" : state;
+      const standingLabel = paused && state !== "Paused" ? `${status}, paused` : status;
+      return { target: { questId, revision: readSlot(db, questId)!.revision, plan: readPlan(db, questId).changeCount, claims },
+        ready, details: [`${name} (${standingLabel})`, ...lines].join("\n") };
+    });
+    const verb = dropped ? "Drop" : "Close";
+    const selected = targets.length === 1 ? "this quest" : `${targets.length} quests`;
     return asks.create(threadId, {
-      question: dropped ? "Drop this quest?" : "Close this quest?",
-      why: [claims.summary, ...lines, `Not done: ${claims.notDone}`].join("\n\n"),
-      options: [{ label: "Close", detail: dropped ? "Drop the quest and release its workers." : "Close the quest and release its workers." },
-        { label: "Keep open", detail: "Leave the quest running." }],
-      recommendation: ready ? 1 : 2, meanwhile: "The quest stays open until you choose.",
-    }, { kind: "quest-close", revision, plan: readPlan(db, questId).changeCount, claims, dropped });
+      question: `${verb} ${selected}?`,
+      why: [input.summary, ...targets.map(row => row.details), `Not done: ${targets[0].target.claims.notDone}`].join("\n\n"),
+      options: [{ label: verb, detail: `${verb} ${selected} and release ${targets.length === 1 ? "its" : "their"} workers.` },
+        { label: "Keep open", detail: "Leave the selected work as it is." }],
+      recommendation: targets.every(row => row.ready) ? 1 : 2, meanwhile: "Nothing changes until you choose.",
+    }, { kind: "home-quest-close", dropped, targets: targets.map(row => row.target) });
+  }
+
+  async function applyHomeClose(ask: StoredAsk, effect: Extract<AskEffect, { kind: "home-quest-close" }>) {
+    const failures: { questId: QuestId; message: string }[] = [];
+    const action = effect.dropped ? "Drop" : "Close";
+    for (const target of effect.targets) {
+      const questId = target.questId as QuestId;
+      const name = readQuest(db, questId)?.name ?? questId;
+      let reason: string;
+      try {
+        const result = await close(questId, target.claims, { source: "ask", askId: ask.id, revision: target.revision,
+          plan: target.plan, dropped: effect.dropped, byHome: true });
+        if (result) continue;
+        reason = "The decision is stale because the quest, its Keeper, or its evidence changed. Review it before asking again.";
+      } catch (error) {
+        reason = error instanceof Error ? error.message : String(error);
+      }
+      failures.push({ questId, message: `${action} did not finish for ${name}: ${reason}` });
+    }
+    return failures;
   }
 
   function saveEvidence(questId: QuestId, claims: CloseClaims) {
@@ -458,9 +514,12 @@ export function createQuestService(
   }
 
   async function close(questId: QuestId, input: CloseInput, approval: { source: "user" } | {
-    source: "ask" | "auto-close"; revision: number; plan: number; askId?: string; dropped?: boolean;
+    source: "ask" | "auto-close"; revision: number; plan: number; askId?: string; dropped?: boolean; byHome?: boolean;
   }) {
     const current = requireQuest(questId);
+    const byHome = approval.source === "ask" && approval.byHome === true;
+    if (byHome && current.state === "closed" && !db.prepare(`SELECT 1 FROM history WHERE quest_id = ? AND kind = 'quest-closed'
+      AND json_extract(detail, '$.approval.askId') = ?`).get(questId, approval.askId)) return;
     const placed = await checkPlacedWorkers(questId);
     if (current.kind === "quest" && current.state === "closed") {
       for (const [threadId, archive] of placed) if (archive) await bb.sdk.threads.archive({ threadId });
@@ -473,10 +532,10 @@ export function createQuestService(
       }
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
-      if (quest.state === state) return { result: { questId, state }, openAsks: [], workers: [], closed: false, summary: "" };
+      if (quest.state === state) return byHome ? undefined : { result: { questId, state }, openAsks: [], workers: [], closed: false, summary: "" };
       if (approval.source !== "user" && (readSlot(db, questId)?.revision !== approval.revision ||
         (approval.source === "ask" && !db.prepare(`SELECT 1 FROM asks a WHERE a.id = ?
-          AND NOT EXISTS (SELECT 1 FROM history h WHERE h.quest_id = a.quest_id AND h.kind = 'quest-closed' AND h.at >= a.created_at)`).get(approval.askId)) ||
+          AND NOT EXISTS (SELECT 1 FROM history h WHERE h.quest_id = ? AND h.kind = 'quest-closed' AND h.at >= a.created_at)`).get(approval.askId, questId)) ||
         readPlan(db, questId).changeCount !== approval.plan)) return;
       const dropped = "dropped" in input || (approval.source === "ask" && approval.dropped === true);
       const { claims } = checkedClose(questId, input, limits);
@@ -498,11 +557,12 @@ export function createQuestService(
       appendHistory(db, { questId, at, kind: "quest-closed", detail: {
         claims, observed: observedCloseFacts(db, questId), approval, ...(dropped && { dropped }),
         ...(approval.source === "auto-close" && { reason: "all-done-when" }),
+        ...(byHome && { reason: `${dropped ? "dropped" : "closed"} by the home Keeper at the user's answer` }),
       } });
       notifyOutpost(quest.outpostId, questId, quest.name, "closed", at);
       const home = readHome(db);
       if (home) enqueueWake(db, { id: randomUUID(), questId: home.questId, kind: "quest-closed",
-        event: `Quest ${questId} (${quest.title}) ${dropped ? "dropped" : "closed"}. ${claims.summary}` }, at);
+        event: `Quest ${questId} (${byHome ? quest.name : quest.title}) ${dropped ? "dropped" : "closed"}${byHome ? ` on your ask ${approval.askId}` : ""}. ${claims.summary}` }, at);
       return { result: { questId, state }, openAsks, workers, closed: true, summary: claims.summary };
     }).immediate();
     if (!closing) return;
@@ -677,7 +737,7 @@ export function createQuestService(
     return result;
   }
   return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, editCharter, ledger, projectLedger, rename, retire,
-    requestClose, proposeAutoClose, configureAutoClose, applyQuestEffect, sweepAutoClose,
+    requestClose, requestHomeClose, applyHomeClose, proposeAutoClose, configureAutoClose, applyQuestEffect, sweepAutoClose,
     close: async (questId: QuestId, claims: CloseClaims) => (await close(questId, claims, { source: "user" }))!,
     drop: async (questId: QuestId, reason: string) => (await close(questId, { dropped: reason }, { source: "user" }))!,
     status, standing,

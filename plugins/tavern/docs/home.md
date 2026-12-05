@@ -10,6 +10,8 @@ The home ledger lists waiting [ravens](ravens.md) and any charter matches as hin
 
 The home Keeper can replace a Keeper whose retries have ended in failure, whose thread is archived or gone, or who asked for a fresh start. A healthy replacement needs your **Replace Keeper** choice. The choice applies to the named holder, not its successor. A spend hold stops home from starting a replacement. A replacement you already approved through a proposal waits for the hold to lift; you can still replace the Keeper directly from the quest menu. The quest and its history stay in place.
 
+Ask the home Keeper to drop or close one or more quests without replacing their Keepers first. This also works if a Keeper is archived or failed, or the quest is paused. One card lists the quests and their standings. Your answer is the approval. If one quest cannot close, Tavern keeps it open when its checks fail and reports that separately without stopping the rest. Only you can retire an outpost.
+
 When configured, the home Keeper checks the exact sends and shared-branch changes requested by quest Keepers. Production writes still require your approval, and credentials reach you with the default **Always ask me** setting. The home Keeper cannot approve its own held acts.
 
 If there is no live home Keeper, the Common room explains that ravens and automatic Keeper replacements need one. **Start Home Keeper** opens the project picker. If the last home Keeper is unavailable, starting it again keeps the home notes and waiting work. **Dismiss** hides the warning through reloads for the current absence. It can return after home recovers and becomes unavailable again, or you can reset it in Tavern Settings.

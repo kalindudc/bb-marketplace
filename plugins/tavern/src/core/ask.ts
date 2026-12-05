@@ -27,6 +27,9 @@ export const askEffect = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("outpost-charter"), revision: z.int(), basedOn: z.int(), charter: text }),
   z.strictObject({ kind: z.literal("replace-keeper"), questId: text.regex(/^qst_.+$/), reason: text, revision: z.number().int().positive() }),
   z.strictObject({ kind: z.literal("quest-close"), revision: z.int(), plan: z.int(), claims: closeClaims, dropped: z.boolean() }),
+  z.strictObject({ kind: z.literal("home-quest-close"), dropped: z.boolean(), targets: z.array(z.strictObject({
+    questId: text.regex(/^qst_.+$/), revision: z.int(), plan: z.int(), claims: closeClaims,
+  })).min(1) }),
   z.strictObject({ kind: z.literal("auto-close"), revision: z.int(), condition: autoClose.nullable(), before: autoClose.nullable(),
     doneWhen: z.array(z.strictObject({ id: text, text })).optional() }),
   z.strictObject({ kind: z.literal("auto-close-criteria"), revision: z.int(), condition: autoClose,

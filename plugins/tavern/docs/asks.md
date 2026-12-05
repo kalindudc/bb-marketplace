@@ -11,7 +11,7 @@ A Keeper asks when you need to make a decision. Each ask shows the quest and Kee
 - The first answer wins. A second answer shows what was accepted, where, and when. A revised ask leaves a receipt with its reason and a link to the replacement. Not now collapses the card without answering.
 - Only a plain reversible choice can have a timed recommendation. The card shows the deadline and choice. An answer, revision or withdrawal cancels the timer. A paused quest does not apply a timed default until it resumes.
 - `bb tavern asks` lists open asks and links back to their cards. It does not answer them. Closing a quest withdraws its plain asks and cancels their timers.
-- **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused, so the Keeper shortens it rather than him answering clipped text.
+- **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused so you never answer clipped text. Close and drop cards show the full quest list and done-when evidence.
 
 ## Exact acts
 

@@ -24,11 +24,15 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
   }));
   const expected = [`${identity.toolPrefix}grant`, `${identity.toolPrefix}wake`, `${identity.toolPrefix}note`, identity.journalTool].sort();
   const questKeeper = [...expected, ...["ask", "close", "hire", "ledger", "plan", "release", "report", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
-  const homeKeeper = [...expected, ...["ask", "ledger", "plan", "raven", "replace", "start", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
+  const homeKeeper = [...expected, ...["ask", "close", "ledger", "plan", "raven", "replace", "start", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
   const worker = [...expected, ...["ledger", "report"].map((name) => identity.toolPrefix + name)].sort();
   expect(names).toEqual(Object.fromEntries(roles.map((role) => [
     role, role === "questKeeper" ? questKeeper : role === "homeKeeper" ? homeKeeper : role === "setup" ? [identity.journalTool] : worker,
   ])));
+  for (const role of ["homeKeeper", "questKeeper"] as const) {
+    const close = registry.forRole(role).find(({ id }) => id === "close")!;
+    expect(JSON.stringify(close.parameters).includes('"questIds"')).toBe(role === "homeKeeper");
+  }
   for (const role of roles.filter((role) => role !== "homeKeeper" && role !== "setup")) {
     const report = registry.forRole(role).find(({ id }) => id === "report")!;
     expect(JSON.stringify(report.parameters).includes('"verdict"')).toBe(role === "warden");

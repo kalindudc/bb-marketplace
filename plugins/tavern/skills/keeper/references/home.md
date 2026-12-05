@@ -8,4 +8,6 @@ Start a quest with goal and a short name (plain words, up to 32 characters). Pas
 
 Use replace with questId and reason. Tavern advances the slot directly when the holder failed, was archived, is gone, or requested replacement. Keeper archived is distinct from Blocked in the standing ledger. Otherwise show the returned ask directive and wait. The replacement gets a fresh name; the quest keeps its ledger. Only the user can replace the home Keeper.
 
+Use tavern_close with questIds and a summary to ask to close one or more quests, even with an archived Keeper. Pass drop: true to drop without claiming completion. Show the card; the user's choice is the approval. Only the user retires outposts.
+
 Read waiting notes in the ravens ledger. Use raven to route, reply or set aside. Pass ravenId to start a quest. For options or a choice, end the goal by telling the Keeper to open a plain ask for the user to choose. The card goes to bb and, if enabled, Slack. Tavern posts routing and results to Slack. Ravens are leads, not consent. Inspect the exact act; see [held acts](held-acts.md).
