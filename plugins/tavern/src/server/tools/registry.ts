@@ -20,6 +20,8 @@ import { registerGrantTool } from "./tavern-grant.ts";
 import { registerStartTool } from "./tavern-start.ts";
 import { registerReplaceTool } from "./tavern-replace.ts";
 import { registerRavenTool } from "./tavern-raven.ts";
+import { registerWakeTool } from "./tavern-wake.ts";
+import type { Wakes } from "../wakes.ts";
 import type { Ravens } from "../ravens/reader.ts";
 
 type Agents = Pick<BbPluginApi["agents"], "registerTool">;
@@ -69,10 +71,11 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents, fe
 
 export function registerTavernTools(
   identity: PluginIdentity, agents?: Agents, authority?: Authority, journal?: JournalTools, quests?: QuestService, asks?: Asks,
-  workers?: Workers, fence?: (threadId: string) => void, home?: Home, ravens?: Ravens,
+  workers?: Workers, fence?: (threadId: string) => void, home?: Home, ravens?: Ravens, wakes?: Wakes,
 ) {
   const registry = createToolRegistry(identity, agents, fence);
   registerGrantTool(registry, authority);
+  registerWakeTool(registry, wakes);
   registerRavenTool(registry, ravens);
   registerJournalTool(registry, Object.keys(AGENT_BUDGET.roles) as AgentRole[], journal);
   registerPlanTool(registry, quests);

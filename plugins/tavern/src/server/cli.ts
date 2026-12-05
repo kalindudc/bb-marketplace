@@ -16,10 +16,11 @@ import type { JournalStore } from "../store/journal.ts";
 import { settingsCommands } from "./settings/cli.ts";
 import type { SettingsStore } from "./settings/store.ts";
 import type { ForgeService } from "./forges/state.ts";
+import type { Wakes } from "./wakes.ts";
 import type { Ravens } from "./ravens/reader.ts";
 
 export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService, wakes: Wakes) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -66,6 +67,30 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
     commands: {
       ...settingsCommands(bb, settings),
       ...forges.commandsFor(settings.read),
+      wakes: cliCommand({
+        summary: "List pending Tavern wakes",
+        options: {
+          quest: { type: "string", description: "Filter by quest ID" },
+          offset: { type: "integer", min: 0, max: Number.MAX_SAFE_INTEGER, description: "Continue from nextOffset" },
+        },
+        run({ options: { quest, offset } }, { threadId }) {
+          if (quest !== undefined && !/^qst_.+$/.test(quest)) throw new PluginCliError("Pass a Tavern quest ID.");
+          if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0)) throw new PluginCliError("Use a nonnegative offset.");
+          if (threadId && quest) throw new PluginCliError("Use tavern_wake to list wakes in your quest.", { code: "forbidden" });
+          const result = threadId ? wakes.list(threadId, offset) : wakes.page(quest as QuestId | undefined, offset);
+          return { exitCode: 0, stdout: JSON.stringify(result) };
+        },
+      }),
+      "wakes cancel": cliCommand({
+        summary: "Cancel a pending Tavern wake (user only)",
+        positionals: [{ name: "id", description: "Wake ID", required: true }],
+        run({ positionals: { id } }, { threadId }) {
+          if (threadId) throw new PluginCliError("Only you can cancel another member's wake.", { code: "forbidden" });
+          try { wakes.cancelForUser(id); }
+          catch (error) { throw new PluginCliError((error as Error).message); }
+          return { exitCode: 0, stdout: "Wake cancelled." };
+        },
+      }),
       "placement check": cliCommand({
         summary: "Preview a worker's placement without spawning",
         options: {

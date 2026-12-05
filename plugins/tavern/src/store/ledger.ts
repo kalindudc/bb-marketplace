@@ -6,6 +6,7 @@ import { listQuests, readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
 import { countPendingRavens, pendingRavens } from "./ravens.ts";
 import { independence } from "./verdicts.ts";
+import { listWakes } from "./wakes.ts";
 import { workerBrief } from "./workers.ts";
 
 const openAsks = `FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
@@ -27,11 +28,14 @@ const sections = {
     result, evidence, journal_entry AS journalEntry, deliverable
     FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
   history: "SELECT at, kind, detail FROM history WHERE quest_id = ? ORDER BY id DESC",
-} satisfies Record<Exclude<LedgerSection, "plan">, string>;
+} satisfies Record<Exclude<LedgerSection, "plan" | "wakes">, string>;
 
 export function readLedger(
   db: Database, questId: QuestId, section: LedgerSection, offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
 ) {
+  if (section === "wakes") {
+    return { section, ...listWakes(db, { questId, ownerThreadId: worker }, offset, size) };
+  }
   if (section === "plan") {
     const plan = readPlan(db, questId);
     const items = PLAN_SECTIONS.flatMap((key) => plan[key].map((item) => ({ section: key, ...item })));
@@ -64,8 +68,8 @@ export function readLedger(
 }
 
 export function readWorkerLedger(db: Database, threadId: ThreadId, questId: QuestId, section: LedgerSection, offset: number) {
-  if (section !== "plan" && section !== "asks" && section !== "held") {
-    throw new Error("Workers can read their brief, plan, open asks and held acts.");
+  if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes") {
+    throw new Error("Workers can read their brief, plan, open asks, held acts and their wakes.");
   }
   return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true, threadId) };
 }

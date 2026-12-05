@@ -8,6 +8,7 @@ const fixture = (text: string): Standing => ({
   questId: "qst_fixture", goal: text, ledger: "tavern_ledger", grant: "tavern_grant",
   plan: { ...emptyPlan(), changeCount: 4, notes: [{ id: "decision-db", text }],
     doneWhen: [{ id: "done", text }], deliverables: [{ id: "patch", text, state: "seen" }], rules: [{ id: "rule", text }] },
+  wake: { id: "sample-wake", kind: "tick", nextAt: 60_000 },
   now: { id: "000002", text, status: "doing" }, next: { id: "000003", text, status: "todo" },
   open: Array.from({ length: 50 }, (_, i) => ({ id: "ask-" + i, version: 2, question: text })),
   answered: Array.from({ length: 4 }, (_, i) => ({ id: "answer-" + i, question: text, text })),
@@ -25,6 +26,7 @@ it.each([
   expect(ceiling).toBe(name === "Keeper" ? 2_600 : 1_400);
   expect(text).toMatch(/Now: \[000002\] doing: .*\nNext: \[000003\]/);
   expect(text).toContain("held-0");
+  expect(text).toContain("\nNext wake: sample-wake (1970-01-01T00:01:00.000Z)\n");
   expect(text).not.toContain("�");
   expect(text).toContain("Read tavern_ledger for anything not shown here.");
   assertByteCeiling(name, Buffer.byteLength(text), ceiling);

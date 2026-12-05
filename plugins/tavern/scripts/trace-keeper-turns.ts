@@ -48,8 +48,15 @@ export function traceTurns(
     if (!provenance && (tavernOrigin || origin === undefined) && text.startsWith(`Tavern quest ${quest}.`)) {
       const matching = wakes.filter((wake) => (!wake.target || wake.target === holder.thread) &&
         at >= holder.started && (holder.ended === null || at <= holder.ended) &&
-        wake.at <= at && wake.text && text.endsWith(wake.text));
-      if (matching.length === 1) provenance = `outbox/${matching[0].kind}: ${matching[0].id}`;
+        wake.at <= at && wake.text && (wake.kind === "wake"
+          ? eligible(`outbox:${wake.id}`, wake.at) && wake.id.startsWith("wake:") &&
+            text.includes(`\n\nYour wake ${wake.id.slice(5).replace(":", " #")} (approves nothing):`)
+          : text.endsWith(wake.text)));
+      if (matching.length === 1) {
+        const { id, kind } = matching[0];
+        used.add(`outbox:${id}`);
+        provenance = `outbox/${kind}: ${id}`;
+      }
     }
     if (!provenance && (source === "spawn" && tavernOrigin || source === undefined && turn === turns[0]?.turn)) {
       const receipt = receipts.find(({ id, kind, thread, at: time }) => kind.endsWith("-started") && thread === holder.thread && eligible(`history:${id}`, time));

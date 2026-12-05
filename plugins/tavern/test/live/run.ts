@@ -46,9 +46,12 @@ if (scenario === "lab-load") {
 } else if (scenario === "compaction") {
   assert(args.length === 0, "Usage: npm run test:live -- compaction");
   await import("./compaction.live.ts");
+} else if (scenario === "wakes") {
+  assert(args.length === 0, "Usage: npm run test:live -- wakes");
+  await import("./wakes.live.ts");
 } else if (scenario === "ravens") {
   assert(args.length === 0, "Usage: npm run test:live -- ravens");
   await import("./ravens.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, placement, home, forges, forge-watch, replace, compaction or ravens");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, placement, home, forges, forge-watch, replace, compaction, wakes or ravens");
 }

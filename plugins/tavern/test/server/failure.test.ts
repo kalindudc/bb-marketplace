@@ -1,5 +1,8 @@
 import { createFakePluginHost, makeQueueEntry, makeThreadResponse, makeTurnFailedEvent } from "@get-bb/plugin-sdk/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { defaultSettings } from "../../src/core/settings.ts";
+import { createWakes } from "../../src/server/wakes.ts";
+import { listWakes } from "../../src/store/wakes.ts";
 import { observeFailures } from "../../src/server/events.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { readHistory } from "../../src/store/history.ts";
@@ -49,6 +52,18 @@ it.each([false, true])("records both host events as one final failure regardless
     { kind: "thread-failed", detail: { threadId: worker, requestId: "request-1", error: "fixture error" } },
   ]);
   expect(dueDeliveries(db, now)).toHaveLength(1);
+});
+
+it("cancels worker wakes only when its failure is final", async () => {
+  const wakes = createWakes(db, defaultSettings, async () => true, () => now);
+  wakes.schedule(worker, { inMinutes: 1 });
+  await host.harness.behavior.emitThreadEvent("turn.failed", failure);
+  await reconcile();
+  expect(listWakes(db, { questId }, 0, 20).items).toHaveLength(1);
+  now += 5_000;
+  await reconcile();
+  expect(listWakes(db, { questId }, 0, 20).items).toEqual([]);
+  expect(readHistory(db, questId, 10).filter(({ kind }) => kind === "wakes-cancelled")).toHaveLength(1);
 });
 
 it("does not report a pending retry or a failed turn that succeeds on retry", async () => {

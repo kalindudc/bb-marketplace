@@ -5,6 +5,7 @@ import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readHome } from "../store/quests.ts";
+import { cancelWakes } from "../store/wakes.ts";
 import { stopWorkerActivity } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { SWEEP_MS } from "./outbox.ts";
@@ -114,6 +115,7 @@ export function observeFailures(bb: BbPluginApi, db: Database, now: () => number
     if (!updated.changes) return;
     stopWorkerActivity(db, threadId);
     const at = now();
+    if (owner.job !== "keeper") cancelWakes(db, { questId, ownerThreadId: threadId }, "worker finally failed", at);
     appendHistory(db, { questId, at, kind: "thread-failed", detail: { threadId, requestId, error } });
     const target = owner.job !== "keeper" ? { questId } : readHome(db);
     if (target && (owner.job !== "keeper" || target.questId !== questId)) {

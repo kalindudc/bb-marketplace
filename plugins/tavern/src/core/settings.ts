@@ -21,6 +21,7 @@ export const SETTINGS_SECTIONS = {
   ravens: "Ravens",
   outposts: "Outposts",
   forges: "Forges",
+  wakes: "Wakes and ticks",
 } as const;
 
 export type SettingSection = keyof typeof SETTINGS_SECTIONS;
@@ -101,6 +102,11 @@ export const SETTINGS_CATALOG = {
   workerLongMinutes: number("workers", "Worker running long (minutes)", "How long a worker can run before Tavern wakes the Keeper once for that turn.", 60, z.number().positive()),
   askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). A longer field is refused so the Keeper shortens it.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),
   pauseStopTimeoutMs: number("pause", "Pause stop timeout (ms)", "How long a pause waits for BB to confirm stops before you can resume from a client.", guardLimits.pauseStopTimeoutMs),
+  shortestTickMinutes: number("wakes", "Shortest tick (minutes)", "Minimum interval for a recurring member tick or an outpost round.", 10),
+  wakesPerMember: number("wakes", "Wakes per member", "Maximum pending schedules for each worker or Keeper slot.", 10),
+  wakesPerQuest: number("wakes", "Wakes per quest", "Maximum pending schedules across all members of a quest.", 50),
+  longestWakeDays: number("wakes", "Longest wake deadline (days)", "Farthest future time for any wake or tick deadline.", 7),
+  wakeNoteBytes: number("wakes", "Wake note (bytes)", "Truncate each member's scheduled note to this many UTF-8 bytes.", 500, z.int().min(3)),
   wakeBytes: bytes("Wake packet limit", DEFAULT_WAKE_BYTES, "Maximum UTF-8 bytes in a wake, including its ledger pointer. A worker tell must fit without clipping.", 256),
   planItemBytes: bytes("Plan item limit", 4_000, "Maximum UTF-8 bytes in one plan item's text."),
   reportSummaryBytes: bytes("Report summary limit", 4_000, "Maximum UTF-8 bytes in a report summary."),

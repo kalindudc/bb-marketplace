@@ -19,6 +19,7 @@ import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readHome, readQuest } from "../store/quests.ts";
 import { keeperNameUses, readSlot, recordKeeperDeletion } from "../store/slots.ts";
+import { cancelWakes } from "../store/wakes.ts";
 import { releaseWorker } from "../store/workers.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
 import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
@@ -205,6 +206,7 @@ export function createQuestService(
       for (const ask of openAsks) {
         if (!ask.heldActId) withdrawAsk(db, ask, "The quest closed", at);
       }
+      cancelWakes(db, { questId }, "quest closed", at);
       const workers = db.prepare<[QuestId], ThreadId>(
         "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'",
       ).pluck().all(questId);

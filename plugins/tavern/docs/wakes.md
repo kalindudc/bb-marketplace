@@ -1,0 +1,32 @@
+# Wakes and ticks
+
+A Keeper, home Keeper or worker can use `tavern_wake` to leave itself a reminder without starting an external timer. Tavern delivers it as a plugin message through the quest outbox. A wake is your own note. It does not approve an act or grant new permissions.
+
+## Schedule a wake
+
+Choose one timing form and an optional `note`:
+
+| Form | Example fields for `action: "schedule"` |
+| --- | --- |
+| At a time | `{"at":"2027-01-15T09:30:00-05:00"}` |
+| After a delay | `{"inMinutes":2}` |
+| Recurring tick | `{"everyMinutes":10,"count":3,"until":"2027-01-15T16:00:00Z"}` |
+| On a quest event | `{"when":{"kind":"quest","is":"ask-answered"}}` |
+
+Use an ISO timestamp with a UTC offset or `Z`. Delays and intervals use elapsed whole minutes. A tick needs an `until` deadline. Leave `count` out to tick until that deadline. A condition wakes once when the fact is recorded, or at its deadline with “deadline reached”. Its default deadline is 24 hours. Quest conditions recognize `ask-opened`, `ask-answered`, `keeper-replaced`, `worker-hired`, `worker-released` and `thread-failed` in your quest. Earlier events do not count.
+
+The condition interface also accepts `{"kind":"work-item","is":"merged","item":"W12"}` and `{"kind":"forge","is":"review","item":"W12"}`. A forge item filter is optional. These two forms need the work-item and forge event producers to match before the deadline. A wake never runs a shell command or calls a forge.
+
+## How delivery works
+
+Wakes survive a restart. A Keeper's schedule belongs to the quest's slot, so a new holder picks it up; a worker's schedule belongs to its own thread. Releasing or finally failing a worker cancels its wakes. Closing a quest cancels all its wakes. A failed Keeper's pending wakes wait for a replacement or recovery unless their tick deadlines pass.
+
+Pause all and per-quest Pause hold delivery. On Resume, Tavern sends at most one overdue tick per schedule rather than replaying every missed interval. A tick waits for the previous delivery and for the member to be idle. Its next interval starts after delivery, and only deliveries count against `count`. A tick that misses its deadline expires; one-time and condition wakes that fall due during a pause are delivered on Resume. Restart recovery uses the existing outbox delivery rules.
+
+## List or cancel
+
+Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake.
+
+From your terminal, run `bb tavern wakes` or `bb tavern wakes --quest <quest-id>` to list pending schedules, and `bb tavern wakes cancel <wake-id>` to cancel one.
+
+In **Wakes and ticks** settings, the defaults are a 10-minute shortest tick, 10 pending schedules per member, 50 per quest, a 7-day scheduling horizon and a 500-byte note. Longer notes are shortened with an ellipsis. The wake packet has its own size limit and may shorten the note further.

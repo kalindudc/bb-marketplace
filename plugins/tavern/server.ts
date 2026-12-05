@@ -33,9 +33,10 @@ import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
 import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWakesRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
+import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
 import { readQuest } from "./src/store/quests.ts";
 import { readSlot } from "./src/store/slots.ts";
 import { openDatabase } from "./src/store/db.ts";
@@ -126,7 +127,10 @@ export function registerTavern(
   const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
   registerRavenRpc(bb, ravens);
   bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
-  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges);
+  const readyForTick = threadReadyForTick(bb);
+  const wakes = createWakes(db, settings.read, readyForTick);
+  registerWakesRpc(bb, wakes);
+  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
@@ -155,7 +159,7 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens);
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes);
   const instructions = keeperInstructions(identity, import.meta.url);
   const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
@@ -230,7 +234,9 @@ export function registerTavern(
           ["home health", home.sweepHealth],
           ["ask effects", () => home.sweepEffects(signal)],
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
-          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding)],
+          ["wakes", () => wakes.sweep(signal)],
+          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
+            settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick)],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;

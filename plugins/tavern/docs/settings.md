@@ -20,6 +20,8 @@ Import also accepts `--toml "$text"`. It previews changed, unchanged, unknown an
 
 Any agent can change settings from its thread. For a batch changing **Always ask me**, a raven read or reply command, [forge profiles or send rules](forges.md), or [placement rules](placement.md), nothing applies until you choose **Apply changes** on the Tavern decision card in the requesting thread or at the top of Tavern Settings. The card shows who requested the change and the old and new values. **Decline** keeps all existing values. Conflicting newer edits make a card stale rather than overwriting newer settings. Saving your own draft with a trust setting opens the same review card before the draft is applied.
 
+Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.
+
 ## Adding a setting
 
 Add one field to `SETTINGS_CATALOG` in [src/core/settings.ts](../src/core/settings.ts), using an existing section and field helper. For example:

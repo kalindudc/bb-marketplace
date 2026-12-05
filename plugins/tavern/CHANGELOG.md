@@ -9,6 +9,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Added
 
 - Tavern’s rail opens Needs you, one queue for open asks and settings confirmations. Thread rows show a class icon and the Keeper’s quest state. Each quest has its own space for its goal, journal trail, open asks and current Keeper.
+- Keepers and workers can schedule their own wakes and recurring ticks. Pause holds them, missed ticks combine into one, and a replacement Keeper picks up the slot’s schedule.
 - Keepers and workers get a fresh view of their quest on each local Pi call, even after compaction. Wakes carry a snapshot for remote workers, and approved calls can be recovered by ID without spending a second approval.
 - Give each quest a short name, or let Tavern derive one from the goal. The goal still titles its Keeper thread and leads the quest page.
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.

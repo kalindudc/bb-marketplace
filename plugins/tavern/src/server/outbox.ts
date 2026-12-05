@@ -8,6 +8,9 @@ import { appendHistory } from "../store/history.ts";
 import { dueDeliveries, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
+import { finishScheduledWake, tickDeadline } from "../store/wakes.ts";
+import { readQuest } from "../store/quests.ts";
+import { memberFailed } from "./wakes.ts";
 import { ravenWakeMessage } from "./ravens/turns.ts";
 
 export const SWEEP_MS = 5_000;
@@ -34,6 +37,7 @@ export async function sweepOutbox(
   db: Database, send: Send, identity: PluginIdentity, now: () => number = Date.now, signal?: AbortSignal,
   warn?: (message: string) => void, wakeBytes = Number(DEFAULT_WAKE_BYTES), homeFailed?: (threadId: ThreadId) => boolean,
   workerStanding?: (threadId: ThreadId, signal?: AbortSignal) => Promise<string | undefined>,
+  readyForTick?: (threadId: ThreadId, signal?: AbortSignal) => Promise<boolean>,
 ): Promise<void> {
   async function deliver(id: string) {
     const row = readDelivery(db, id);
@@ -45,7 +49,10 @@ export async function sweepOutbox(
       const current = readDelivery(db, id);
       return !current || current.state !== "pending" || resolve(current) !== threadId;
     };
-    const quiet = row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
+    const memberWake = row.kind === "wake";
+    const wakeHeld = () => memberWake && (readQuest(db, row.questId)?.state !== "open" || (threadId && memberFailed(db, threadId)));
+    if (wakeHeld()) return;
+    const quiet = !memberWake && row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
       SELECT thread_id AS threadId, quiet_at AS at FROM worker_activity
       WHERE quest_id = ? AND quiet_at IS NOT NULL ORDER BY quiet_at, thread_id
     `).all(row.questId) : [];
@@ -59,7 +66,9 @@ export async function sweepOutbox(
         throw Object.assign(new Error(`Worker tell no longer fits the ${wakeBytes} bytes wake limit.`), { status: 422 });
       }
       const standing = row.threadId && row.kind !== "ask-refusal" ? await workerStanding?.(threadId, signal) : undefined;
-      if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId)) return;
+      const deadline = memberWake ? tickDeadline(db, id) : undefined;
+      if (deadline !== undefined && (now() > deadline || (readyForTick && !await readyForTick(threadId, signal)) || now() > deadline)) return;
+      if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId) || wakeHeld()) return;
       await send({
         threadId, mode: "queue-if-active",
         input: [{ type: "text", text: row.kind === "ask-refusal" ? event
@@ -74,6 +83,7 @@ export async function sweepOutbox(
         db.transaction(() => {
           const changed = db.prepare("UPDATE outbox SET state = 'failed', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);
           if (!changed.changes) return;
+          if (memberWake) finishScheduledWake(db, id, false, at);
           appendHistory(db, {
             questId: row.questId, at, kind: "delivery-failed",
             detail: { id, threadId, error: error instanceof Error ? error.message : String(error) },
@@ -89,6 +99,7 @@ export async function sweepOutbox(
     // Keep this outside the send catch: a local write failure is not a host refusal.
     db.transaction(() => {
       db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);
+      if (memberWake) finishScheduledWake(db, id, true, now());
       if (quiet.length) {
         const clear = db.prepare("UPDATE worker_activity SET quiet_at = NULL WHERE thread_id = ? AND quiet_at = ?");
         for (const { threadId, at } of quiet) clear.run(threadId, at);

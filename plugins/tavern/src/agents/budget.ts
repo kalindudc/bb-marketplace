@@ -44,6 +44,7 @@ export const AGENT_BUDGET = {
     raven: 1_200,
     report: 1_200,
     journal: 1_000,
+    wake: 700,
   },
   settingsPointer: 199,
   instructionFiles: {

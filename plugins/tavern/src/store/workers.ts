@@ -3,6 +3,7 @@ import type { WorkerJob } from "../core/jobs.ts";
 import type { Database } from "./db.ts";
 import { voidSlotGrants } from "./grants.ts";
 import { appendHistory } from "./history.ts";
+import { cancelWakes } from "./wakes.ts";
 
 type Worker = { threadId: ThreadId; questId: QuestId; job: WorkerJob; name: string; family: string; state: string; placementRule: string | null };
 type NewWorker = Omit<Worker, "state" | "placementRule"> & { brief: string; placementRule?: string };
@@ -24,6 +25,7 @@ export function releaseWorker(db: Database, questId: QuestId, target: ThreadId, 
   if (!changed.changes) return;
   voidSlotGrants(db, target);
   stopWorkerActivity(db, target);
+  cancelWakes(db, { questId, ownerThreadId: target }, "worker released", at);
   db.prepare("UPDATE outbox SET state = 'cancelled' WHERE target_thread_id = ? AND state = 'pending'").run(target);
   appendHistory(db, { questId, at, kind: "worker-released", detail: { threadId: target } });
 }

@@ -43,6 +43,8 @@ it("reads only the named quest in each section and bounds the handoff by bytes",
       db.prepare("INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha, checker_model_family, maker_model_family, result, evidence) VALUES (?, ?, ?, ?, 'sha', 'one', 'two', 'verified', '[]')")
         .run(id, quest.questId, id, id);
       db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, 0, ?, '{}')").run(quest.questId, id);
+      db.prepare(`INSERT INTO wakes (id, quest_id, kind, next_at, note, created_at, created_by, history_after)
+        VALUES (?, ?, 'once', 60000, ?, 0, ?, 0)`).run(id, quest.questId, id, `thr_${id}`);
     }
     for (const section of LEDGER_SECTIONS) {
       const read = JSON.stringify(readLedger(db, a.questId, section));

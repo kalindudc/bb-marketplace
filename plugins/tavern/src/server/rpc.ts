@@ -16,6 +16,7 @@ import { closeFields } from "./tools/tavern-close.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import { ravenRpc } from "../core/raven-rpc.ts";
 import type { Ravens } from "./ravens/reader.ts";
+import type { Wakes } from "./wakes.ts";
 import type { createStandingAccess, liveStanding } from "./live-standing.ts";
 
 const standingRpc = defineRpcContract({
@@ -24,6 +25,21 @@ const standingRpc = defineRpcContract({
     output: z.strictObject({ text: z.string() }),
   },
 });
+
+export function registerWakesRpc(bb: BbPluginApi, wakes: Wakes) {
+  const contract = defineRpcContract({
+    "wakes.list": { input: z.object({ questId: z.string().startsWith("qst_").optional(), offset: z.int().nonnegative().optional() }),
+      output: z.object({ items: z.array(z.json()), nextOffset: z.number().nullable() }) },
+  });
+  bb.rpc.register(contract, {
+    "wakes.list": ({ questId, offset }, { experimental_caller }) => {
+      if (experimental_caller.kind !== "client") {
+        throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Read wakes from the Tavern client." });
+      }
+      return wakes.page(questId as QuestId | undefined, offset);
+    },
+  });
+}
 
 export function registerStandingRpc(bb: BbPluginApi, standing: ReturnType<typeof liveStanding>, access: ReturnType<typeof createStandingAccess>) {
   bb.rpc.register(standingRpc, {

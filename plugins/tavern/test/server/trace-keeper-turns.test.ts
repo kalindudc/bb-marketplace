@@ -24,6 +24,18 @@ it("matches typed messages, a replacement dispatch and sent wakes without attrib
   ]);
 });
 
+it("traces each scheduled tick by its stable marker even when its note is shortened", () => {
+  const quest = "qst_example";
+  const holder = { thread: "thr_keeper", revision: 2, started: 1, ended: null };
+  const marker = (number: number) => `Your wake sample #${number} (approves nothing):`;
+  const trace = traceTurns(quest, holder, [1, 1, 2].map((number, index) => ({
+    at: 5 + index, turn: String(index), origin: "tavern-lab", text: `Tavern quest ${quest}.\n\n${marker(number)} "short…`,
+  })), [], [1, 2].map(number => ({
+    at: number, target: null, kind: "wake", id: `wake:sample:${number}`, text: `${marker(number)} "long note"`,
+  })), []);
+  expect(trace.map(({ provenance }) => provenance)).toEqual(["outbox/wake: wake:sample:1", "UNMATCHED", "outbox/wake: wake:sample:2"]);
+});
+
 it("uses the accepted BB message request when an immediate tell was also queued", () => {
   const holder = { thread: "thr_home", revision: 1, started: 1, ended: null };
   const text = "Start a quest";

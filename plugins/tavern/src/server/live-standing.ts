@@ -13,6 +13,7 @@ import { readStandingAsks } from "../store/ledger.ts";
 import { readPlan } from "../store/plans.ts";
 import { readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
+import { nextWake } from "../store/wakes.ts";
 import { readWorker, workerBrief } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
@@ -72,6 +73,7 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
       ...(isKeeper ? {} : { worker: { brief: workerBrief(db, threadId)!, keeper: keeper.threadId } }),
       now: entries.find(({ status }) => status === "doing" || status === "blocked"),
       next: entries.find(({ status }) => status === "todo"),
+      wake: nextWake(db, { questId, ownerThreadId: isKeeper ? null : threadId }),
     });
   };
 }

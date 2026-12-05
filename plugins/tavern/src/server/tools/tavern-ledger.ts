@@ -16,7 +16,7 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
     execute({ section, offset = 0, questId }, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
       if (home?.isCurrent(threadId)) {
-        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees standings, ravens, its own held acts, plans, notes and charters.");
+        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees standings, ravens, its own held acts and wakes, plans, notes and charters.");
         return home.ledger(threadId, section as HomeLedgerSection ?? "standing", offset, questId as QuestId | undefined);
       }
       if (questId || (section && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");

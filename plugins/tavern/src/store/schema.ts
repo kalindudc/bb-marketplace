@@ -308,4 +308,26 @@ export const MIGRATIONS = [
   `ALTER TABLE quests ADD COLUMN name TEXT NOT NULL DEFAULT '';
   UPDATE quests SET name = tavern_derive_quest_name(title);
   UPDATE quests SET short_name = tavern_quest_slug(name);`,
+  `CREATE TABLE wakes (
+    id TEXT PRIMARY KEY NOT NULL,
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    owner_thread_id TEXT REFERENCES workers(thread_id),
+    kind TEXT NOT NULL CHECK (kind IN ('once', 'tick', 'condition')),
+    next_at INTEGER NOT NULL,
+    interval_ms INTEGER,
+    remaining INTEGER,
+    deadline INTEGER,
+    condition TEXT,
+    note TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    history_after INTEGER NOT NULL,
+    matched_at INTEGER,
+    state TEXT NOT NULL DEFAULT 'scheduled' CHECK (state IN ('scheduled', 'fired', 'done', 'cancelled', 'expired')),
+    fire_count INTEGER NOT NULL DEFAULT 0,
+    last_fired_at INTEGER,
+    delivery_id TEXT UNIQUE REFERENCES outbox(id)
+  );
+  CREATE INDEX wakes_active ON wakes(quest_id, owner_thread_id, next_at) WHERE state IN ('scheduled', 'fired');
+  CREATE INDEX wakes_due ON wakes(next_at) WHERE state = 'scheduled';`,
 ] as const;
