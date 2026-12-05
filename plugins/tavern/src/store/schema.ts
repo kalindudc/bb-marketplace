@@ -383,4 +383,48 @@ export const MIGRATIONS = [
     evidence TEXT NOT NULL,
     PRIMARY KEY (quest_id, criterion)
   );`,
+  `CREATE TABLE forge_item_watch (
+    quest_id TEXT NOT NULL,
+    item TEXT NOT NULL,
+    cursor TEXT,
+    deploy_cursor TEXT,
+    next_watch INTEGER NOT NULL DEFAULT 0,
+    next_deploy INTEGER NOT NULL DEFAULT 0,
+    terminal_at INTEGER,
+    merge_commit TEXT,
+    deploy_settled INTEGER NOT NULL DEFAULT 0,
+    snapshot TEXT NOT NULL DEFAULT '{}',
+    revision INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (quest_id, item),
+    FOREIGN KEY (quest_id, item) REFERENCES work_items(quest_id, id)
+  );
+  CREATE TABLE forge_events (
+    quest_id TEXT NOT NULL,
+    item TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    observed_at INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    actor TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    text TEXT NOT NULL,
+    woke INTEGER NOT NULL,
+    PRIMARY KEY (quest_id, item, event_id),
+    FOREIGN KEY (quest_id, item) REFERENCES work_items(quest_id, id)
+  );
+  CREATE INDEX forge_event_ledger ON forge_events(quest_id, item, observed_at DESC);
+  CREATE TABLE forge_poll_health (
+    forge TEXT PRIMARY KEY NOT NULL,
+    last_good INTEGER,
+    last_error TEXT,
+    failures INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER NOT NULL DEFAULT 0,
+    limited_until INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE forge_poll_calls (
+    forge TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (forge, at)
+  );`,
 ] as const;

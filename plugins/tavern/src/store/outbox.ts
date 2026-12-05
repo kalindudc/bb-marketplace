@@ -11,6 +11,7 @@ export type Wake = {
   event: string;
   notBefore?: number;
   foldKey?: string;
+  foldMs?: number;
 };
 
 type Delivery = {
@@ -18,6 +19,7 @@ type Delivery = {
   kind: string;
   questId: QuestId;
   threadId: ThreadId | null;
+  foldKey: string | null;
   event: string;
   notBefore: number;
   state: "pending" | "folded" | "sent" | "failed" | "cancelled";
@@ -27,8 +29,8 @@ type Delivery = {
 export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
   const { id, questId, kind, event } = wake;
   const threadId = wake.threadId ?? null;
-  const foldKey = kind === "report" || kind === "raven" || kind === "work-unblocked" ? wake.foldKey ?? kind : null;
-  const foldUntil = foldKey === null ? null : now + FOLD_WINDOW_MS;
+  const foldKey = kind === "report" || kind === "raven" || kind === "work-unblocked" || kind === "forge" ? wake.foldKey ?? kind : null;
+  const foldUntil = foldKey === null ? null : now + (wake.foldMs ?? FOLD_WINDOW_MS);
   const notBefore = Math.max(wake.notBefore ?? now, foldUntil ?? now);
   return db.transaction(() => {
     const batch = foldKey === null ? undefined : db.prepare<
@@ -53,7 +55,7 @@ export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
 
 export function readDelivery(db: Database, id: string): Delivery | undefined {
   return db.prepare<[string], Delivery>(`
-    SELECT id, kind, quest_id AS questId, target_thread_id AS threadId, payload AS event,
+    SELECT id, kind, quest_id AS questId, target_thread_id AS threadId, fold_key AS foldKey, payload AS event,
       not_before AS notBefore, state, attempts
     FROM outbox WHERE id = ?
   `).get(id);

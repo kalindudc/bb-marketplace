@@ -26,6 +26,7 @@ export function releaseWorker(db: Database, questId: QuestId, target: ThreadId, 
   voidSlotGrants(db, target);
   stopWorkerActivity(db, target);
   cancelWakes(db, { questId, ownerThreadId: target }, "worker released", at);
+  db.prepare("UPDATE outbox SET target_thread_id = NULL WHERE target_thread_id = ? AND state = 'pending' AND kind = 'forge'").run(target);
   db.prepare("UPDATE outbox SET state = 'cancelled' WHERE target_thread_id = ? AND state = 'pending'").run(target);
   appendHistory(db, { questId, at, kind: "worker-released", detail: { threadId: target } });
 }

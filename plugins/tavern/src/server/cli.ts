@@ -17,11 +17,12 @@ import type { JournalStore } from "../store/journal.ts";
 import { settingsCommands } from "./settings/cli.ts";
 import type { SettingsStore } from "./settings/store.ts";
 import type { ForgeService } from "./forges/state.ts";
+import type { ForgePoller } from "./forges/poller.ts";
 import type { Wakes } from "./wakes.ts";
 import type { Ravens } from "./ravens/reader.ts";
 
 export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService, wakes: Wakes) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens, forges: ForgeService, wakes: Wakes, forgePoller: ForgePoller) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -68,6 +69,13 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
     commands: {
       ...settingsCommands(bb, settings),
       ...forges.commandsFor(settings.read),
+      "forges status": cliCommand({
+        summary: "Show background forge reads, retry times and hourly call counts",
+        run(_input, { threadId }) {
+          if (threadId) throw new PluginCliError("Run forge status outside an agent thread.");
+          return { exitCode: 0, stdout: JSON.stringify(forgePoller.status()) };
+        },
+      }),
       wakes: cliCommand({
         summary: "List pending Tavern wakes",
         options: {

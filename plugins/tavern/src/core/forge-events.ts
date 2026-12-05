@@ -34,7 +34,7 @@ export const forgeDeploy = z.object({
 });
 export type ForgeEvent = z.output<typeof forgeEvent>;
 export type ForgeDeploy = z.output<typeof forgeDeploy>;
-export type ForgePage<T> = { events: T[]; cursor: string };
+export type ForgePage<T> = { events: T[]; cursor: string; viewer?: string };
 export type WatchedChange = { url: string; head?: string };
 export type WatchedCommit = { repository: string; sha: string; change?: string };
 export type FindChange = { cwd: string; repository: string; head: string };
@@ -60,11 +60,12 @@ export function forgeJson(output?: string): unknown {
 }
 export function parseForgePage<T>(output: string, accept: (row: unknown) => T | undefined): ForgePage<T> {
   const rows = output.trim().split(/\r?\n/).map(forgeJson);
-  const footer = z.strictObject({ v: z.literal(1), cursor }).safeParse(rows.pop());
+  const footer = z.strictObject({ v: z.literal(1), cursor, viewer: id.optional() }).safeParse(rows.pop());
   if (!footer.success || rows.some(row => row && typeof row === "object" && "cursor" in row && !("kind" in row) && !("environment" in row))) {
     throw new Error("Forge output must end with one v1 cursor line.");
   }
-  return { events: rows.flatMap(row => accept(row) ?? []), cursor: footer.data.cursor };
+  return { events: rows.flatMap(row => accept(row) ?? []), cursor: footer.data.cursor,
+    ...(footer.data.viewer && { viewer: footer.data.viewer }) };
 }
 
 export const forgeDigest = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");

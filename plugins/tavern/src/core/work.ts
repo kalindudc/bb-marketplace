@@ -13,7 +13,8 @@ export const closeFields = {
 };
 export const closeClaims = z.strictObject(closeFields);
 export type CloseClaims = z.output<typeof closeClaims>;
-export const isMerged = (state: WorkState) => state === "merged" || state === "deployed";
+export const isMerged = ({ state, kind }: { state: WorkState; kind: string }) =>
+  state === "merged" || state === "deployed" || kind === "pr" && state === "deploy-failed";
 
 export const workFilters = {
   track: z.string().trim().min(1).optional(),

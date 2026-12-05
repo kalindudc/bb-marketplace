@@ -131,9 +131,14 @@ function requiredArray(value: unknown, resource: string): any[] {
   if (!Array.isArray(value)) throw new Error(`GitLab did not return ${resource}.`);
   return value;
 }
-async function gitlabWatch(...[run, { cwd, changes, textBytes }]: Parameters<NonNullable<ForgeAdapter["watch"]>>) {
+async function gitlabWatch(...[run, { cwd, changes, textBytes, readViewer }]: Parameters<NonNullable<ForgeAdapter["watch"]>>) {
   const events: ForgeEvent[] = [];
+  let viewer: string | undefined;
   for (const group of byRepository(changes, refs.path)) {
+    if (readViewer) {
+      const user = await readApi(run, cwd, group[0].host)("user");
+      if (typeof user?.username === "string") viewer = user.username;
+    }
     for (const ref of group) {
       const api = readApi(run, cwd, ref.host), project = `projects/${encodeURIComponent(ref.path)}`;
       const mr = `${project}/merge_requests/${ref.selector}`;
@@ -191,7 +196,7 @@ async function gitlabWatch(...[run, { cwd, changes, textBytes }]: Parameters<Non
       events.push(...add.events);
     }
   }
-  return snapshot(events);
+  return { ...snapshot(events), ...(viewer && { viewer }) };
 }
 
 async function gitlabDeploys(...[run, { cwd, commits, textBytes }]: Parameters<NonNullable<ForgeAdapter["deploys"]>>) {

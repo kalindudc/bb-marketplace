@@ -9,7 +9,7 @@ import type { createToolRegistry } from "./registry.ts";
 
 export function registerLedgerTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService, home?: Home) {
   const offset = z.number().int().min(0).optional();
-  const project = ["work", "progress"] as const;
+  const project = ["work", "progress", "forge"] as const;
   const local = z.strictObject({ section: z.enum([...LEDGER_SECTIONS, ...project]).optional(), offset, ...workFilters });
   const sections = [...new Set([...LEDGER_SECTIONS, ...HOME_LEDGER_SECTIONS, ...project])];
   registry.register("ledger", ["homeKeeper", "questKeeper", ...WORKER_JOBS], {
@@ -17,7 +17,7 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
     parameters: z.strictObject({ section: z.enum(sections).optional(), offset, questId: z.string().min(1).optional(), ...workFilters }),
     execute({ section, offset = 0, questId, ...filters }, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
-      if (section === "work" || section === "progress") {
+      if (section === "work" || section === "progress" || section === "forge") {
         if (home?.isCurrent(threadId) && questId) return quests.projectLedger(questId as QuestId, section, offset, filters);
         if (questId) throw new Error("Read your own quest ledger.");
         return quests.ledger(threadId, section, offset, filters);

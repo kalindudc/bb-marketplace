@@ -6,7 +6,8 @@ import type { JournalStore } from "../store/journal.ts";
 import { LEDGER_PAGE_SIZE, ledgerPage, type LedgerSection } from "../core/ledger.ts";
 import { autoClose, type AutoClose, type CloseClaims, type WorkFilters } from "../core/work.ts";
 import { doneWhenProgress, questProgress, setDoneWhenEvidence } from "../store/progress.ts";
-import { readWorkPage } from "../store/work.ts";
+import { readWork, readWorkPage } from "../store/work.ts";
+import { readForgeEvents } from "../store/forge-events.ts";
 import type { StoredAsk } from "../store/asks.ts";
 import type { Asks } from "./asks.ts";
 import type { Work } from "./work.ts";
@@ -350,7 +351,7 @@ export function createQuestService(
         if (!ask.heldActId) withdrawAsk(db, ask, dropped ? "The quest was dropped" : "The quest closed", at);
       }
       cancelWakes(db, { questId }, "quest closed", at);
-      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND kind = 'work-unblocked' AND state = 'pending'").run(questId);
+      db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND kind IN ('work-unblocked', 'forge') AND state = 'pending'").run(questId);
       const workers = db.prepare<[QuestId], ThreadId>(
         "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'",
       ).pluck().all(questId);
@@ -439,7 +440,7 @@ export function createQuestService(
     return (await standing(questId, page)).map(({ blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, ...row }) => row);
   }
 
-  async function projectLedger(questId: QuestId, section: "work" | "progress", offset: number, filters: WorkFilters) {
+  async function projectLedger(questId: QuestId, section: "work" | "progress" | "forge", offset: number, filters: WorkFilters) {
     const { ledgerPageBytes } = await settings();
     requireQuest(questId);
     const view = section === "progress" ? questProgress(db, journal, questId) : undefined;
@@ -451,6 +452,12 @@ export function createQuestService(
     for (let size = LEDGER_PAGE_SIZE; size >= 1; size--) {
       const page = rows ? { section, ...ledgerPage(rows.slice(offset, offset + size + 1), offset, size) } : workPage(size);
       function workPage(limit: number) {
+        if (section === "forge") {
+          const id = filters.query;
+          const item = id && readWork(db, questId, id);
+          if (!item || filters.owner && filters.owner !== item.owner) throw new Error("Choose a work item ID you can read.");
+          return readForgeEvents(db, questId, item.id, offset, limit);
+        }
         const work = readWorkPage(db, questId, offset, filters, limit);
         return { ...work, items: work.items.map(item => ({ ...item, recipes: recipesFor?.(item) ?? [] })) };
       }
@@ -461,10 +468,10 @@ export function createQuestService(
     throw new Error("No work page fits the ledger budget.");
   }
 
-  async function ledger(threadId: ThreadId, section: LedgerSection | "work" | "progress", offset: number, filters: WorkFilters = {}) {
+  async function ledger(threadId: ThreadId, section: LedgerSection | "work" | "progress" | "forge", offset: number, filters: WorkFilters = {}) {
     const owner = resolveThreadIdentity(db, threadId);
     const worker = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced";
-    if (section === "work" || section === "progress") {
+    if (section === "work" || section === "progress" || section === "forge") {
       if (worker && section === "progress") throw new Error("The quest progress view is for Keepers.");
       return projectLedger(worker ? owner.questId : keeperQuest(threadId), section, offset,
         worker ? { ...filters, owner: threadId } : filters);

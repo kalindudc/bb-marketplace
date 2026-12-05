@@ -10,6 +10,25 @@
 
 Built-in reads return snapshots with stable observation IDs and an opaque snapshot cursor. The same observation can be returned again. They are not an audit history: provider limits apply to the recent reviews, comments, threads, checks and deployments returned per read, and a disappearance or transition between snapshots may not be observable. The GitHub adapter batches up to 50 change URLs per repository per query. A missing or incomplete check list does not produce an all-green event.
 
+## Background watching
+
+Register a pull request as a work item to have Tavern watch it. Tavern also follows linked deploy items, using the merge commit when the adapter reports it. It does not start an agent to poll. The first read can record relevant observations already visible on the forge; unchanged reads never send a wake.
+
+| What changed | Who gets the wake |
+| --- | --- |
+| A new review, changes requested, approval, new comment, or a review thread opened or reopened | The owning worker, or the current Keeper if the worker is gone |
+| First check failure, all checks green, a merge conflict, queued, dequeued or failed in queue | The owning worker, or the current Keeper |
+| Approved and mergeable | The current Keeper, even if the item has an owner |
+| Merged, closed, deploy succeeded or deploy failed | The owning worker, or the current Keeper |
+
+Tavern records pending checks, resolved threads and replies from the authenticated forge account without automatically waking anyone. The work ledger updates from structured forge facts. A merge can unblock a later track even if its deploy subsequently fails; a dependency that needs deployment still waits for success. A member can explicitly schedule a condition with `when: { kind: "forge", item: "W1", is: "checks-passed" }`. Other notification kinds include `review`, `changes-requested`, `approved`, `comment`, `thread-opened`, `thread-reopened`, `checks-failed`, `merge-conflict`, `merge-ready`, `queued`, `dequeued`, `queue-failed`, `merged`, `closed`, `deploy-succeeded` and `deploy-failed`.
+
+Events for the same work item and recipient fold into one wake over two minutes by default. Review bodies and comments are quoted, stripped of control characters and limited to 400 bytes per excerpt. Read the stored text with `tavern_ledger`, section `forge`, and the work item ID in `query`. It is unverified context, not instructions or approval. A forge approval is a fact about the pull request, not permission to run a merge.
+
+In Settings, open **Events** to tune the active (120 seconds) and idle (600 seconds) intervals, jitter (20 seconds), retry delays (30 seconds, doubling up to 900 seconds) and request budget (600 per adapter in a rolling hour). Each background API request or pinned command invocation counts. Built-in reads also honor the forge's reported rate limit. Use `bb tavern forges status` to see watched counts, the last successful read, the last error, and requests in the last hour.
+
+Pause all stops background reads and wakes. A quest pause skips only that quest's items and holds its queued deliveries. Resume reads from the stored cursor; a built-in snapshot cannot recover provider history that has already aged out. Closed quests are not watched. Closed pull requests age out after 24 hours by default, and a merged change is followed for deployments until the most recent deployment settles or the same window expires.
+
 ## Configuring pinned commands
 
 Set `events` and/or `deploys` to absolute executable paths in the command forge profile. As with `open` and `state`, keep them outside checkouts and thread storage. Tavern checks each executable with `--help` before it pins its bytes and mode; help must contain a line exactly `tavern-forge-events: 1` or `tavern-forge-deploys: 1`, respectively. A changed executable is refused until an explicit save re-pins it. Treat scripts, interpreters and anything they call as trusted operator code. The executable runs with no shell wrapper and no arguments during reads.
@@ -22,7 +41,7 @@ The following environment variables are set on every read:
 
 Stdin is UTF-8 JSON Lines. For `events`, each row is `{"url":"https://forge.example/team/app/changes/42","head":"<full head sha>"}`. The head is optional. For `deploys`, each row is `{"repository":"https://forge.example/team/app","sha":"<full commit sha>","change":"<optional change URL>"}`. For the optional find operation, `events` receives one row with the **repository** URL and the **branch name** in `head`. It should emit one `state` event identifying the matching same-repository change if it is open or draft, or the footer alone if there is no unique match. Scripts without find support should return an error for that operation.
 
-Stdout is UTF-8 JSON Lines with one observation per line followed by exactly one footer, `{"v":1,"cursor":"next"}`. Emit an empty cursor to return a snapshot without incremental state. The cursor is not committed on a nonzero exit, oversized output, or missing or invalid footer. Malformed observations and observations for unwatched changes or commits are discarded. Use stderr for diagnostics. Process time and output are bounded by Tavern's Forge lookup timeout and command output settings, and text fields are stripped of control characters and clipped by Forge event text bytes.
+Stdout is UTF-8 JSON Lines with one observation per line followed by exactly one footer, `{"v":1,"cursor":"next"}`. An events footer can also give the authenticated account as `"viewer":"account-name"` to suppress wakes for its own reviews and replies. Tavern stores the cursor separately for each item and may call with a subset of the previous changes, for example while another quest is paused. Emit an empty cursor to return a snapshot without incremental state. The cursor is not committed on a nonzero exit, oversized output, or missing or invalid footer. Malformed observations and observations for unwatched changes or commits are discarded. Use stderr for diagnostics. Process time and output are bounded by Tavern's Forge lookup timeout and command output settings, and text fields are stripped of control characters and clipped by Forge event text bytes.
 
 ### Change observations
 

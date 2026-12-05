@@ -15,7 +15,8 @@ export type WorkItem = {
 export type Dependency = string | { item: string; needs: "merged" | "deployed" };
 const fields = `id, kind, title, track, step, owner_thread_id AS owner, state, forge, url, checkout, own,
   updated_at AS updatedAt, rollback_command AS command, rollback_undo AS undo`;
-const unsatisfied = "(needed.state <> d.needs AND NOT (needed.state = 'deployed' AND d.needs = 'merged'))";
+const unsatisfied = `(needed.state <> d.needs AND NOT (d.needs = 'merged' AND
+  (needed.state = 'deployed' OR (needed.kind = 'pr' AND needed.state = 'deploy-failed'))))`;
 const depsJoin = `FROM work_deps d JOIN work_items needed ON needed.quest_id = d.quest_id AND needed.id = d.dependency`;
 const canStart = `NOT EXISTS (SELECT 1 ${depsJoin}
   WHERE d.quest_id = w.quest_id AND d.item = w.id AND ${unsatisfied})`;

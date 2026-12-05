@@ -17,7 +17,7 @@ export type DraftRequest = { cwd: string; remote: string; base: string; head: st
 
 export type ForgeCapability = "watch" | "deploys" | WriteCapability;
 export type ForgeRecipe = { capability: WriteCapability; argv: readonly string[] };
-type ReadBatch<K extends string, T> = { cwd: string; cursor: string; textBytes: number } & Record<K, readonly T[]>;
+type ReadBatch<K extends string, T> = { cwd: string; cursor: string; textBytes: number; readViewer?: boolean } & Record<K, readonly T[]>;
 
 export interface ForgeAdapter {
   id: string;

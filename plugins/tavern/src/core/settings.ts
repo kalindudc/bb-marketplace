@@ -22,6 +22,7 @@ export const SETTINGS_SECTIONS = {
   outposts: "Outposts",
   forges: "Forges",
   wakes: "Wakes and ticks",
+  events: "Events",
 } as const;
 
 export type SettingSection = keyof typeof SETTINGS_SECTIONS;
@@ -68,6 +69,16 @@ export const SETTINGS_CATALOG = {
     [], sendToolsSchema, { multiline: true }),
   forgeProfiles: field("forges", "Forge profiles", "JSON list of command adapters and built-in overrides. GitHub and GitLab lookups are on by default.",
     [], forgeProfiles, { multiline: true }),
+  watchForges: field("events", "Watch forges", "Read registered forge work and wake the responsible member when something changes.", true, z.boolean()),
+  forgePollSeconds: number("events", "Poll interval (seconds)", "Time between reads while the quest is active.", 120),
+  forgeIdlePollSeconds: number("events", "Idle poll interval (seconds)", "Time between reads when no worker is active and nothing changed.", 600),
+  forgePollJitterSeconds: number("events", "Poll jitter (seconds)", "Maximum random time added to or subtracted from a poll or retry interval.", 20, z.number().int().nonnegative()),
+  forgeRetrySeconds: number("events", "First retry (seconds)", "Starting delay after a forge read fails.", 30),
+  forgeRetryMaxSeconds: number("events", "Maximum retry (seconds)", "Cap on retry delay unless the forge asks for longer.", 900),
+  forgeCallsPerHour: number("events", "Forge calls per hour per adapter", "Maximum number of background requests in any rolling hour, including failed requests.", 600),
+  forgeTerminalHours: number("events", "Watch finished changes for (hours)", "Stop reading a closed or merged change after this long, or when its deployment settles.", 24),
+  forgeFoldSeconds: number("events", "Forge wake fold window (seconds)", "Combine events for the same work item and recipient during this window.", 120),
+  forgeWakeTextBytes: number("events", "Event text in a wake (bytes)", "Maximum UTF-8 bytes of quoted text per forge observation in a wake.", 400),
   forgeEventTextBytes: number("forges", "Forge event text bytes", "Maximum UTF-8 bytes per text field read from forge events.", 8192),
   placementRules: field("forges", "Placement rules", "Ordered list matching worker jobs and project IDs to BB providers. Do not put credentials in inputs.",
     [], placementRulesSchema, { multiline: true }),

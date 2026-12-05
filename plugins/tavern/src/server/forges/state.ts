@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { cliCommand, PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import type { AskView } from "../../core/ask.ts";
 import { forgeAdapters, type DraftRequest, type ForgeAdapter, type ForgeLookup, type ForgeState, type RunForgeAsync } from "../../core/forges.ts";
-import { forgeChange, forgeCursor, forgeOid, forgeRepository, normalizeDeploy, normalizeEvent, parseForgePage,
+import { forgeChange, forgeCursor, forgeJson, forgeOid, forgeRepository, normalizeDeploy, normalizeEvent, parseForgePage,
   type FindChange, type WatchedChange, type WatchedCommit } from "../../core/forge-events.ts";
 import { foundChange } from "../../core/forge-observations.ts";
 import type { SettingChange, Settings } from "../../core/settings.ts";
@@ -12,6 +12,29 @@ import { readAsk } from "../../store/asks.ts";
 import { readHeld } from "../../store/held-acts.ts";
 import { inspectProgram, programRoots, runProgram } from "../ravens/program.ts";
 import { SettingsRefusal } from "../settings/store.ts";
+
+export type ForgePollControl = { beforeCall(): void; rateLimited(until: number): void };
+
+export function forgeResponse(output: string, stderr: string, now: number, fallback: number) {
+  const split = /\r?\n\r?\n/.exec(output);
+  const first = /^HTTP\/\S+\s+(\d+)/i.exec(output);
+  const status = Number(first?.[1] ?? /\bHTTP\s+(429)\b/.exec(stderr)?.[1]);
+  const headers = first && split ? output.slice(0, split.index) : "";
+  const body = headers ? output.slice(split!.index + split![0].length) : output;
+  const header = (name: string) => headers.split(/\r?\n/).find(line => line.toLowerCase().startsWith(name + ":"))?.slice(name.length + 1).trim();
+  const remaining = header("x-ratelimit-remaining") ?? header("ratelimit-remaining");
+  const reset = Number(header("x-ratelimit-reset") ?? header("ratelimit-reset")) * 1_000;
+  const retry = header("retry-after");
+  const retryAt = retry && (/^\d+$/.test(retry) ? now + Number(retry) * 1_000 : Date.parse(retry));
+  const response = status === 403 || status === 200
+    ? forgeJson(body) as { errors?: { type?: string }[]; message?: string } | undefined : undefined;
+  const { errors, message } = response ?? {};
+  const blocked = status === 429 || status === 403 && (remaining === "0" || retry !== undefined ||
+    typeof message === "string" && /secondary rate limit/i.test(message)) ||
+    Array.isArray(errors) && errors.some(error => error?.type === "RATE_LIMITED");
+  const until = Math.max(typeof retryAt === "number" && Number.isFinite(retryAt) ? retryAt : 0, Number.isFinite(reset) ? reset : 0);
+  return { body, blocked, until: blocked || remaining === "0" ? (until > now ? until : now + fallback) : undefined };
+}
 
 const commands = ["open", "state", "events", "deploys"] as const;
 const versioned = (command: Script) => command === "events" || command === "deploys";
@@ -84,13 +107,25 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     }
   }
 
-  const runner = (settings: Readonly<Settings>, signal?: AbortSignal): RunForgeAsync => (program, cwd, args) =>
-    new Promise(resolve => {
-      const child = execFile(program, args, { cwd, signal, timeout: settings.prLookupTimeoutMs, maxBuffer: settings.ravenOutputBytes,
-        encoding: "utf8", env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } },
-      (error, stdout) => resolve(error ? undefined : stdout.trim()));
+  const runner = (settings: Readonly<Settings>, signal?: AbortSignal, poll?: ForgePollControl): RunForgeAsync => async (program, cwd, args) => {
+    poll?.beforeCall();
+    return new Promise((resolve, reject) => {
+      const include = poll && args[0] === "api";
+      const child = execFile(program, include ? [...args, "--include"] : args,
+        { cwd, signal, timeout: settings.prLookupTimeoutMs, maxBuffer: settings.ravenOutputBytes,
+          encoding: "utf8", env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" } },
+        (error, stdout, stderr) => {
+          if (!include) { resolve(error ? undefined : stdout.trim()); return; }
+          try {
+            const response = forgeResponse(stdout, stderr, Date.now(), settings.forgeRetryMaxSeconds * 1_000);
+            if (response.until) poll.rateLimited(response.until);
+            if (response.blocked) throw new Error("Forge rate limit reached.");
+            resolve(error ? undefined : response.body.trim());
+          } catch (error) { reject(error); }
+        });
       child.stdin?.end();
     });
+  };
   function adapterFor(id: string, settings: Readonly<Settings>) {
     const adapter = forgeAdapters(settings.forgeProfiles).find(item => item.id === id && item.enabled && !item.invalid);
     if (!adapter) throw new Error("Choose an enabled forge adapter.");
@@ -146,7 +181,7 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
   }
 
   async function watch(id: string, cwd: string, changes: readonly WatchedChange[], cursor: string | undefined,
-    settings: () => Readonly<Settings>, signal?: AbortSignal) {
+    settings: () => Readonly<Settings>, signal?: AbortSignal, poll?: ForgePollControl) {
     signal?.throwIfAborted();
     const current = settings(), adapter = adapterFor(id, current), textBytes = current.forgeEventTextBytes;
     const watched = changes.map(({ url, head }) => {
@@ -156,18 +191,19 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     cursor = forgeCursor(cursor);
     if (adapter.profile?.events) {
       const urls = new Set(watched.map(item => item.url));
+      poll?.beforeCall();
       const output = await runPinned(adapter, "events", settings, cwd, { CONTRACT: "1", CURSOR: cursor }, jsonLines(watched), signal);
       return parseForgePage(output, row => {
         const event = normalizeEvent(row, textBytes);
         return event && urls.has(event.change) ? event : undefined;
       });
     }
-    if (adapter.watch) return adapter.watch(runner(current, signal), { cwd, changes: watched, cursor, textBytes });
+    if (adapter.watch) return adapter.watch(runner(current, signal, poll), { cwd, changes: watched, cursor, textBytes, readViewer: !!poll });
     throw new Error("This forge does not advertise watch.");
   }
 
   async function deploys(id: string, cwd: string, commits: readonly WatchedCommit[], cursor: string | undefined,
-    settings: () => Readonly<Settings>, signal?: AbortSignal) {
+    settings: () => Readonly<Settings>, signal?: AbortSignal, poll?: ForgePollControl) {
     signal?.throwIfAborted();
     const current = settings(), adapter = adapterFor(id, current), textBytes = current.forgeEventTextBytes;
     const watched = commits.map(commit => {
@@ -179,13 +215,14 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
     });
     cursor = forgeCursor(cursor);
     if (adapter.profile?.deploys) {
+      poll?.beforeCall();
       const output = await runPinned(adapter, "deploys", settings, cwd, { CONTRACT: "1", CURSOR: cursor }, jsonLines(watched), signal);
       return parseForgePage(output, row => {
         const event = normalizeDeploy(row, textBytes);
         return event && watched.some(item => item.sha === event.sha && (!event.change || item.change === event.change)) ? event : undefined;
       });
     }
-    if (adapter.deploys) return adapter.deploys(runner(current, signal), { cwd, commits: watched, cursor, textBytes });
+    if (adapter.deploys) return adapter.deploys(runner(current, signal, poll), { cwd, commits: watched, cursor, textBytes });
     throw new Error("This forge does not advertise deploys.");
   }
 

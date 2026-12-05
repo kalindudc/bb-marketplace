@@ -13,6 +13,7 @@ import { createJournalStore } from "./src/store/journal.ts";
 import { createHome } from "./src/server/home.ts";
 import { createAsks } from "./src/server/asks.ts";
 import { createForgeService } from "./src/server/forges/state.ts";
+import { createForgePoller } from "./src/server/forges/poller.ts";
 import { createRavens } from "./src/server/ravens/reader.ts";
 import { ravenCommandKeys, ravenPins } from "./src/server/ravens/pins.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
@@ -133,7 +134,13 @@ export function registerTavern(
   const readyForTick = threadReadyForTick(bb);
   const wakes = createWakes(db, settings.read, readyForTick);
   registerWakesRpc(bb, wakes);
-  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes);
+  const forgePoller = createForgePoller(db, forges, settings.read);
+  bb.background.service("forge-events", { start: signal => runOutbox(async () => {
+    try { await forgePoller.poll(signal); } catch (error) {
+      if (!signal.aborted) warn(`Tavern could not poll forges (${(error as Error)?.name ?? "error"})`);
+    }
+  }, signal) });
+  registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
@@ -240,7 +247,11 @@ export function registerTavern(
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
           ["wakes", () => wakes.sweep(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
-            settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick)],
+            settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick,
+            async (threadId, signal) => {
+              const thread = await bb.sdk.threads.get({ threadId, signal });
+              return thread.archivedAt === null && thread.deletedAt === null;
+            })],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;

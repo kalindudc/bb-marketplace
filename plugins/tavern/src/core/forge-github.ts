@@ -186,17 +186,19 @@ const prFields = `url state isDraft headRefOid updatedAt closedAt mergedAt merge
   } } } } } }
   mergeQueueEntry { id state enqueuedAt }`;
 
-export const githubWatch: NonNullable<ForgeAdapter["watch"]> = async (run, { cwd, changes, textBytes }) => {
+export const githubWatch: NonNullable<ForgeAdapter["watch"]> = async (run, { cwd, changes, textBytes, readViewer }) => {
   const events: ForgeEvent[] = [];
+  let viewer: string | undefined;
   for (const group of byRepository(changes, githubRefs.path)) {
     const { host, path } = group[0], [owner, repo, ...nested] = path.split("/");
     if (nested.length) throw new Error("A GitHub repository needs an owner and name.");
     for (let i = 0; i < group.length; i += 50) {
       const batch = group.slice(i, i + 50);
-      const query = `query { repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { ${batch.map(ref =>
+      const query = `query { ${readViewer ? "viewer { login } " : ""}repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) { ${batch.map(ref =>
         `p${ref.selector}: pullRequest(number: ${ref.selector}) { ${prFields} }`).join("\n")} } }`;
       const wire = parseView(await run("gh", cwd, ["api", "graphql", "--hostname", host, "-f", `query=${query}`]));
       if (wire?.errors?.length || !wire?.data?.repository) throw new Error("GitHub did not return the requested changes.");
+      if (readViewer && typeof wire.data.viewer?.login === "string") viewer = wire.data.viewer.login;
       for (const ref of batch) {
         const row = wire.data.repository[`p${ref.selector}`];
         if (!row || row.url?.toLowerCase() !== ref.change.toLowerCase()) throw new Error("GitHub did not return a watched change.");
@@ -240,7 +242,7 @@ export const githubWatch: NonNullable<ForgeAdapter["watch"]> = async (run, { cwd
       }
     }
   }
-  return snapshot(events);
+  return { ...snapshot(events), ...(viewer && { viewer }) };
 };
 
 export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, { cwd, commits, textBytes }) => {
@@ -253,10 +255,10 @@ export const githubDeploys: NonNullable<ForgeAdapter["deploys"]> = async (run, {
       if (!Array.isArray(result)) throw new Error("GitHub did not return deployment data.");
       return result;
     };
-    for (const row of await api(`repos/${path}/deployments?sha=${encodeURIComponent(commit.sha)}&per_page=100`)) {
+    for (const row of (await api(`repos/${path}/deployments?sha=${encodeURIComponent(commit.sha)}&per_page=100`)).reverse()) {
       if (!Number.isSafeInteger(row?.id) || row.sha !== commit.sha) continue;
       const statuses = await api(`repos/${path}/deployments/${row.id}/statuses?per_page=100`);
-      for (const status of statuses) {
+      for (const status of statuses.reverse()) {
         const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", host, path, row.id, status?.id),
           sha: row.sha, environment: status?.environment || row.environment, state: deployState(status?.state),
           change: commit.change, url: status?.environment_url || status?.log_url || undefined,

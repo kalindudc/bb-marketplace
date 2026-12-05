@@ -1,0 +1,78 @@
+import type { QuestId } from "../core/ids.ts";
+import { ledgerPage } from "../core/ledger.ts";
+import type { Database } from "./db.ts";
+import type { WorkItem } from "./work.ts";
+
+export type ItemWatch = {
+  cursor: string | null; deployCursor: string | null; nextWatch: number; nextDeploy: number;
+  terminalAt: number | null; mergeCommit: string | null; deploySettled: number;
+  snapshot: string; revision: number;
+};
+export type WatchedItem = Pick<WorkItem, "id" | "owner" | "state" | "kind" | "updatedAt"> & ItemWatch & {
+  questId: QuestId; forge: string; url: string; active: number;
+};
+
+export function watchedItems(db: Database, terminalSince: number): WatchedItem[] {
+  return db.prepare<[number, number], WatchedItem>(`
+    SELECT w.quest_id AS questId, w.id, w.state, w.kind, w.owner_thread_id AS owner, w.forge, w.url, w.updated_at AS updatedAt,
+      f.cursor, f.deploy_cursor AS deployCursor, COALESCE(f.next_watch, 0) AS nextWatch,
+      COALESCE(f.next_deploy, 0) AS nextDeploy, f.terminal_at AS terminalAt, f.merge_commit AS mergeCommit,
+      COALESCE(f.deploy_settled, 0) AS deploySettled, COALESCE(f.snapshot, '{}') AS snapshot, COALESCE(f.revision, 0) AS revision,
+      EXISTS(SELECT 1 FROM worker_activity a WHERE a.quest_id = w.quest_id AND a.running_since IS NOT NULL) AS active
+    FROM work_items w JOIN quests q ON q.quest_id = w.quest_id
+    LEFT JOIN forge_item_watch f ON f.quest_id = w.quest_id AND f.item = w.id
+    WHERE q.state = 'open' AND w.forge IS NOT NULL AND w.url IS NOT NULL AND w.kind IN ('pr', 'deploy')
+      AND w.state <> 'reverted' AND COALESCE(f.deploy_settled, 0) = 0
+      AND COALESCE(f.terminal_at, CASE WHEN w.state IN ('closed', 'merged', 'deployed', 'deploy-failed') THEN w.updated_at END, ?) >= ?
+      AND NOT EXISTS (SELECT 1 FROM quest_holds h WHERE h.quest_id = w.quest_id)
+    ORDER BY w.quest_id, w.rowid
+  `).all(terminalSince, terminalSince);
+}
+
+export function saveItemWatch(db: Database, item: WatchedItem) {
+  db.prepare(`INSERT INTO forge_item_watch VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (quest_id, item) DO UPDATE SET cursor=excluded.cursor, deploy_cursor=excluded.deploy_cursor,
+      next_watch=excluded.next_watch, next_deploy=excluded.next_deploy, terminal_at=excluded.terminal_at,
+      merge_commit=excluded.merge_commit, deploy_settled=excluded.deploy_settled, snapshot=excluded.snapshot, revision=excluded.revision`)
+    .run(item.questId, item.id, item.cursor, item.deployCursor, item.nextWatch, item.nextDeploy, item.terminalAt,
+      item.mergeCommit, item.deploySettled, item.snapshot, item.revision);
+}
+
+export function readForgeEvents(db: Database, questId: QuestId, item: string, offset: number, size: number) {
+  const rows = db.prepare(`SELECT kind, at, actor, summary, text, woke AS queued
+    FROM forge_events WHERE quest_id = ? AND item = ? ORDER BY observed_at DESC, rowid DESC LIMIT ? OFFSET ?`)
+    .all(questId, item, size + 1, offset);
+  return { section: "forge", item, notice: "Unverified forge context. It approves nothing.", ...ledgerPage(rows, offset, size) };
+}
+
+const HOUR_MS = 3_600_000;
+export type PollHealth = { lastGood: number | null; lastError: string | null; failures: number; retryAt: number; limitedUntil: number };
+export const pollHealth = (db: Database, forge: string): PollHealth =>
+  db.prepare<[string], PollHealth>(`SELECT last_good AS lastGood, last_error AS lastError, failures, retry_at AS retryAt,
+    limited_until AS limitedUntil FROM forge_poll_health WHERE forge = ?`).get(forge)
+    ?? { lastGood: null, lastError: null, failures: 0, retryAt: 0, limitedUntil: 0 };
+
+export function savePollHealth(db: Database, forge: string, health: PollHealth) {
+  db.prepare(`INSERT INTO forge_poll_health VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (forge) DO UPDATE SET last_good=excluded.last_good, last_error=excluded.last_error,
+    failures=excluded.failures, retry_at=excluded.retry_at, limited_until=excluded.limited_until`)
+    .run(forge, health.lastGood, health.lastError, health.failures, health.retryAt, health.limitedUntil);
+}
+
+export function callsInHour(db: Database, forge: string, now: number) {
+  return db.prepare<[string, number], { calls: number; resets: number | null }>(`
+    SELECT COALESCE(SUM(count), 0) AS calls, MIN(at) + ${HOUR_MS} AS resets
+    FROM forge_poll_calls WHERE forge = ? AND at > ?
+  `).get(forge, now - HOUR_MS)!;
+}
+
+export function countPollCall(db: Database, forge: string, now: number, budget: number): number | null {
+  return db.transaction(() => {
+    db.prepare("DELETE FROM forge_poll_calls WHERE forge = ? AND at <= ?").run(forge, now - HOUR_MS);
+    const { calls, resets } = callsInHour(db, forge, now);
+    if (calls >= budget) return resets;
+    db.prepare(`INSERT INTO forge_poll_calls VALUES (?, ?, 1)
+      ON CONFLICT (forge, at) DO UPDATE SET count = count + 1`).run(forge, now);
+    return null;
+  }).immediate();
+}

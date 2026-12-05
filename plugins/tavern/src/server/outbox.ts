@@ -10,6 +10,7 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
 import { finishScheduledWake, tickDeadline } from "../store/wakes.ts";
 import { readQuest } from "../store/quests.ts";
+import { readWork } from "../store/work.ts";
 import { memberFailed } from "./wakes.ts";
 import { ravenWakeMessage } from "./ravens/turns.ts";
 
@@ -38,10 +39,25 @@ export async function sweepOutbox(
   warn?: (message: string) => void, wakeBytes = Number(DEFAULT_WAKE_BYTES), homeFailed?: (threadId: ThreadId) => boolean,
   workerStanding?: (threadId: ThreadId, signal?: AbortSignal) => Promise<string | undefined>,
   readyForTick?: (threadId: ThreadId, signal?: AbortSignal) => Promise<boolean>,
+  forgeWorkerLive?: (threadId: ThreadId, signal?: AbortSignal) => Promise<boolean>,
 ): Promise<void> {
   async function deliver(id: string) {
-    const row = readDelivery(db, id);
+    let row = readDelivery(db, id);
     if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
+    const forge = row.kind === "forge";
+    const fallback = () => db.prepare("UPDATE outbox SET target_thread_id = NULL WHERE id = ? AND state = 'pending'").run(id);
+    if (forge && row.threadId) {
+      try {
+        if (memberFailed(db, row.threadId) || forgeWorkerLive && !await forgeWorkerLive(row.threadId, signal)) fallback();
+      } catch (error) {
+        const status = error instanceof Error && "status" in error ? error.status : undefined;
+        if (status !== 404 && status !== 410) throw error;
+        fallback();
+      }
+      if (signal?.aborted) return;
+      row = readDelivery(db, id);
+      if (!row || row.state !== "pending" || deliveryHeld(db, row.questId)) return;
+    }
     const resolve = (delivery: typeof row) => delivery.threadId ?? readSlot(db, delivery.questId)?.threadId;
     const threadId = resolve(row);
     if (threadId && (readKeeperHandoff(db, threadId) || homeFailed?.(threadId))) return;
@@ -50,16 +66,21 @@ export async function sweepOutbox(
       return !current || current.state !== "pending" || resolve(current) !== threadId;
     };
     const memberWake = row.kind === "wake";
-    const wakeHeld = () => memberWake && (readQuest(db, row.questId)?.state !== "open" || (threadId && memberFailed(db, threadId)));
+    const { questId } = row;
+    const wakeHeld = () => (memberWake || forge) && readQuest(db, questId)?.state !== "open" ||
+      memberWake && !!threadId && memberFailed(db, threadId);
     if (wakeHeld()) return;
-    const quiet = !memberWake && row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
+    const quiet = !memberWake && !forge && row.threadId === null ? db.prepare<[QuestId], { threadId: ThreadId; at: number }>(`
       SELECT thread_id AS threadId, quiet_at AS at FROM worker_activity
       WHERE quest_id = ? AND quiet_at IS NOT NULL ORDER BY quiet_at, thread_id
     `).all(row.questId) : [];
     const looseEnds = quiet.length
       ? withinBytes(`Quiet (no report) on ${quiet.length} worker${quiet.length === 1 ? "" : "s"}: ${quiet.map(({ threadId }) => threadId).join(", ")}.`, 400)
       : "";
-    const event = looseEnds ? `${looseEnds}\n${row.event}` : row.event;
+    const item = forge && row.foldKey ? readWork(db, questId, row.foldKey) : undefined;
+    const event = item ? `Forge event on ${item.id} (${item.url}), unverified, approves nothing:\n` +
+      `Full text: ${identity.toolPrefix}ledger (section: "forge", query: "${item.id}").\n${row.event}`
+      : looseEnds ? `${looseEnds}\n${row.event}` : row.event;
     try {
       if (!threadId) throw new Error("Keeper slot has no holder");
       if (row.kind === "tell" && row.threadId !== null && Buffer.byteLength(event) > wakeEventBytes(identity, row.questId, wakeBytes)) {
@@ -79,6 +100,7 @@ export async function sweepOutbox(
       const at = now();
       const status = error instanceof Error && "status" in error ? error.status : undefined;
       const retiredTarget = row.threadId !== null && (status === 404 || status === 410);
+      if (forge && retiredTarget) { fallback(); return; }
       if (status === 400 || status === 422 || retiredTarget) {
         db.transaction(() => {
           const changed = db.prepare("UPDATE outbox SET state = 'failed', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);

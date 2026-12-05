@@ -14,7 +14,7 @@ export function backing(db: Database, questId: QuestId, evidence: string) {
   `).get(questId, evidence);
   if (verdict) return { kind: "verdict" as const, ...verdict };
   const work = readWork(db, questId, evidence);
-  if (work && isMerged(work.state)) return { kind: "work" as const, id: work.id, state: work.state, url: work.url };
+  if (work && isMerged(work)) return { kind: "work" as const, id: work.id, state: work.state, url: work.url };
   return null;
 }
 
