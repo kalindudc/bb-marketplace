@@ -18,7 +18,7 @@ function receipt(ask: AskView) {
     : ask.exact?.state === "approved" ? `You approved once · until ${stamp(ask.exact.expiresAt!)}`
     : ask.exact?.state === "declined" ? "You declined"
     : `${prefix}: ${answer.text}`;
-  return <>{label}{answer.note && <> · {answer.note}</>} · {stamp(answer.at)} · {answer.surface}</>;
+  return <>{label}{answer.note && <> · {answer.note}</>} · {stamp(answer.at)} · {answer.surface === "slack" ? "answered from Slack" : answer.surface}</>;
 }
 
 export function AskCard({ ask, unavailable = false }: { ask: AskView; unavailable?: boolean }) {

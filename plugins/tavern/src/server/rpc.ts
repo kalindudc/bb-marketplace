@@ -11,6 +11,8 @@ import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
 import { closeFields } from "./tools/tavern-close.ts";
 import type { PauseControl } from "./guard/pause.ts";
+import { ravenRpc } from "../core/raven-rpc.ts";
+import type { Ravens } from "./ravens/reader.ts";
 
 const questId = z.custom<QuestId>((value) => typeof value === "string" && /^qst_.+$/.test(value));
 const scope = z.strictObject({ questId: questId.optional() });
@@ -73,6 +75,20 @@ export function registerHomeRpc(bb: BbPluginApi, home: Home) {
       return home.start(projectId);
     },
     "home.status": () => home.status(),
+  });
+}
+
+export function registerRavenRpc(bb: BbPluginApi, ravens: Ravens) {
+  bb.rpc.register(ravenRpc, {
+    async "raven.send"(input, { experimental_caller }) {
+      if (experimental_caller.kind !== "client")
+        throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Use the Tavern client or the raven CLI." });
+      try { return await ravens.send(input, "bb message"); }
+      catch (error) {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: error instanceof Error ? error.message : "Tavern could not accept the raven." });
+      }
+    },
+    "ravens.status": () => ravens.status(),
   });
 }
 

@@ -8,14 +8,17 @@ import { readFirstLedgerMessage, readLedger, readWorkerLedger } from "../../src/
 import { writePlan } from "../../src/store/plans.ts";
 import { createQuest } from "../../src/store/quests.ts";
 
-it("retains home notes and 50 open quest ids in the handoff ceiling", () => {
+it("retains waiting ravens, home notes and all 50 open quest ids in the handoff ceiling", () => {
   const home = { kind: "home", questId: newQuestId(), shortName: "home", title: "Home", mandate: "Lead", state: "open", outpostId: null } as const;
   const open = Array.from({ length: 50 }, (_, index) => ({ ...home, questId: newQuestId(), kind: index % 3 ? "quest" as const : "outpost" as const,
     title: "🌿".repeat(80) + "\nMore" }));
   const message = firstHomeMessage(home, [{ id: "remember", text: "Read before routing" }], open,
-    { handoffMessageBytes: 8_000, handoffSectionBytes: 500 });
+    { handoffMessageBytes: 8_000, handoffSectionBytes: 500 },
+    { count: 80, items: [{ id: "k7m2", line: "See the report" }, { id: "a2bc", line: "🌿".repeat(300) }] });
   expect(Buffer.byteLength(message)).toBeLessThanOrEqual(6_000);
   expect(message).toContain("Read before routing");
+  expect(message).toContain("Waiting ravens (80; unverified leads)");
+  expect(message).toContain("k7m2: See the report");
   expect(message).not.toContain("�");
   for (const quest of open) expect(message).toContain(quest.questId);
   expect(message.split("\n").filter((line) => line.startsWith("qst_"))).toHaveLength(50);

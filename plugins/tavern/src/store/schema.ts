@@ -251,4 +251,46 @@ export const MIGRATIONS = [
     quest_id TEXT NOT NULL REFERENCES quests(quest_id),
     thread_id TEXT PRIMARY KEY NOT NULL REFERENCES slot_holders(thread_id)
   );`,
+  `ALTER TABLE ravens ADD COLUMN raven_id TEXT;
+  ALTER TABLE ravens ADD COLUMN arrived_at INTEGER;
+  ALTER TABLE ravens ADD COLUMN facts TEXT;
+  ALTER TABLE ravens ADD COLUMN reason TEXT;
+  CREATE UNIQUE INDEX ravens_public_id ON ravens(raven_id);
+  CREATE INDEX ravens_arrived ON ravens(source, arrived_at);
+  CREATE INDEX ravens_waiting ON ravens(outcome) WHERE outcome = 'waiting';
+  CREATE TABLE raven_seen (
+    source TEXT NOT NULL,
+    author TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (source, author, item_id)
+  );
+  CREATE INDEX raven_seen_at ON raven_seen(at);
+  CREATE TABLE raven_readers (
+    source TEXT PRIMARY KEY NOT NULL,
+    cursor TEXT NOT NULL,
+    last_good INTEGER,
+    last_error TEXT,
+    failures INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    count INTEGER NOT NULL
+  );
+  CREATE TABLE raven_pins (
+    key TEXT PRIMARY KEY NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    mode INTEGER NOT NULL,
+    structured INTEGER NOT NULL
+  );
+  CREATE TABLE raven_asks (
+    raven_id TEXT NOT NULL REFERENCES ravens(raven_id),
+    handle INTEGER NOT NULL,
+    ask_id TEXT UNIQUE NOT NULL REFERENCES asks(id),
+    version INTEGER NOT NULL,
+    thread TEXT NOT NULL,
+    sent_at INTEGER,
+    closed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (raven_id, handle)
+  );
+  CREATE INDEX raven_asks_open ON raven_asks(closed) WHERE sent_at IS NOT NULL;`,
 ] as const;

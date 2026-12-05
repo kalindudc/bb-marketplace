@@ -1,0 +1,217 @@
+import { createFakePluginHost, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { registerTavern } from "../../server.ts";
+import { TAVERN } from "../../src/plugin-id.ts";
+import { createAsks } from "../../src/server/asks.ts";
+import { createRavens } from "../../src/server/ravens/reader.ts";
+import { ravenCommandKeys, ravenPins } from "../../src/server/ravens/pins.ts";
+import { createSettingsStore } from "../../src/server/settings/store.ts";
+import { insertAsk } from "../../src/store/asks.ts";
+import { readDelivery } from "../../src/store/outbox.ts";
+import { readRaven } from "../../src/store/ravens.ts";
+import { createQuest } from "../../src/store/quests.ts";
+import { replaceKeeper } from "../../src/store/slots.ts";
+import { sweepOutbox } from "../../src/server/outbox.ts";
+import { setGlobalPause } from "../../src/store/pause.ts";
+
+const sourceThread = "https://chat.example/notes/42";
+const draft = {
+  question: "Which fixture?", why: "The test needs a choice.", meanwhile: "Prepare both.",
+  options: [{ label: "Alpha", detail: "First" }, { label: "Beta", detail: "Second" }], recommendation: 2,
+};
+type Wire = { id: string; kind: "answer" | "raven"; by: string; typed: boolean; line: string; at: number; link: string;
+  links: string[]; replyThread: string; ravenIds: string[] };
+
+function fixture() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "raven-test-"));
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, sdk: {
+    projects: { list: async () => [] }, environments: { list: async () => [] },
+    threads: { get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, projectId: "proj_fixture" }) },
+  } });
+  const db = registerTavern(bb, TAVERN);
+  const makeQuest = (kind: "home" | "quest", threadId: string) => createQuest(db, {
+    kind, shortName: kind, title: kind, mandate: "Fixture", keeper: { name: "Ada", threadId },
+  }, 0).questId;
+  const quest = makeQuest("quest", "thr_quest");
+  const settings = createSettingsStore(bb, db, () => {}, () => {}, Date.now,
+    { keys: ravenCommandKeys, prepare: ravenPins(bb, db).prepare });
+  let now = 1000;
+  const clock = () => now;
+  const asks = createAsks(db, () => {}, clock);
+  const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), settings.read, clock, () => .5);
+  const reader = join(root, "reader"), writer = join(root, "reply"), inbox = join(root, "inbox.json"), outbox = join(root, "outbox.jsonl");
+  writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inbox}"\n`, { mode: 0o700 });
+  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s"}\\n' "$TAVERN_RAVEN_ID" >> "${outbox}"; else cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
+  writeFileSync(outbox, "");
+  const output = () => readFileSync(outbox, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  const load = () => settings.write({ ravenSource: reader, ravenReply: writer, ravenAck: writer, ravenIntervalMs: 1, ravenJitterMs: 0 }, null);
+  const page = (items: unknown[], cursor = "page") => writeFileSync(inbox, JSON.stringify({ me: "self", cursor, items }));
+  const poll = async (step = 10) => { now += step; await ravens.poll(new AbortController().signal); };
+  const wire = (id: string, patch: Partial<Wire> = {}): Wire => ({
+    id, kind: "raven", by: "self", typed: true, line: "raven@tavern Check the fixture", at: clock(),
+    link: sourceThread, links: [], replyThread: sourceThread, ravenIds: [], ...patch,
+  });
+  const answer = (id: string, line: string, patch: Partial<Wire> = {}) => wire(id, { kind: "answer", at: clock() + 1, line, ...patch });
+  const ids = () => db.prepare<[], string>("SELECT raven_id FROM ravens ORDER BY rowid").pluck().all();
+  return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer, ids, output, reader, clock };
+}
+
+let f: ReturnType<typeof fixture>;
+beforeEach(() => { f = fixture(); });
+afterEach(async () => { await f.harness.lifecycle.dispose(); rmSync(f.root, { recursive: true }); });
+
+it("baselines, rejects overfull pages, persists dedupe, waits for home and folds reader wakes", async () => {
+  await expect(f.ravens.send({ text: "no home" }, "CLI")).rejects.toThrow(/home start/);
+  await f.load();
+  f.page([f.wire("baseline")]);
+  await f.poll();
+  expect(f.ids()).toEqual([]);
+  f.page([f.wire("a"), f.wire("a"), f.wire("not-me", { by: "other" }), null]);
+  await f.poll();
+  expect(f.ids()).toHaveLength(1);
+  expect(f.output()).toEqual([{ ack: f.ids()[0] }]);
+  expect(readDelivery(f.db, `raven-in:${f.ids()[0]}`)).toBeUndefined();
+  const home = f.makeQuest("home", "thr_home");
+  f.page([f.wire("b")]);
+  await f.poll();
+  const [a, b] = f.ids();
+  expect(readDelivery(f.db, `raven-in:${a}`)).toMatchObject({ questId: home, state: "pending", event: expect.stringContaining(b) });
+  expect(readDelivery(f.db, `raven-in:${b}`)?.state).toBe("folded");
+  const direct = await f.ravens.send({ text: "check this", link: sourceThread }, "CLI");
+  expect(readDelivery(f.db, `raven-in:${direct.id}`)?.notBefore).toBe(f.clock());
+  await expect(f.ravens.act("thr_quest", { action: "route", id: a, quest: f.quest })).rejects.toThrow(/home Keeper/);
+  await f.ravens.act("thr_home", { action: "route", id: a, quest: f.quest });
+  expect(readDelivery(f.db, `raven-route:${a}`)).toMatchObject({ threadId: null, questId: f.quest, state: "pending" });
+  await f.ravens.act("thr_home", { action: "aside", id: b, text: "Not needed" });
+  expect(readRaven(f.db, b)).toMatchObject({ outcome: "set aside", reason: "Not needed" });
+  await f.settings.write({ ravenItemsPerRead: 1 }, null);
+  const good = f.ravens.status().lastGoodRead;
+  f.page([f.wire("over-a"), f.wire("over-b")], "do not commit");
+  await f.poll();
+  expect(f.ravens.status()).toMatchObject({ lastGoodRead: good, lastError: expect.stringContaining("item limit") });
+  f.page([f.wire("b")]);
+  await f.poll(15_000);
+  expect(f.ids()).toHaveLength(3);
+});
+
+it("requires confirmation to pin agent-edited commands, refuses changed bytes, and stops under pause", async () => {
+  const pending = await f.settings.write({ ravenSource: f.reader }, "thr_agent");
+  expect(pending.confirmation).not.toBeNull();
+  expect(f.settings.read().ravenSource).toBe("");
+  expect(f.db.prepare("SELECT * FROM raven_pins").all()).toHaveLength(0);
+  await f.settings.answer(pending.confirmation!, 1, true);
+  expect(f.settings.read().ravenSource).toBe(f.reader);
+  await f.load();
+  f.page([]);
+  await f.poll();
+  const good = f.ravens.status().lastGoodRead;
+  appendFileSync(f.reader, "# changed\n");
+  setGlobalPause(f.db, true, f.clock());
+  await f.poll(100);
+  expect(f.ravens.status()).toMatchObject({ paused: true, lastGoodRead: good, lastError: null });
+  setGlobalPause(f.db, false);
+  await f.poll();
+  expect(f.ravens.status().lastError).toContain("changed since it was pinned");
+  await f.settings.write({ ravenSource: f.reader }, null);
+  await f.poll(15_000);
+  expect(f.ravens.status().lastError).toBeNull();
+});
+
+it("sends each version once, refuses stale, untyped, pre-send and duplicate answers, and voids a timed default", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
+  const first = f.asks.create("thr_quest", draft);
+  await f.poll(); await f.poll();
+  expect(f.output().filter(row => row.asks?.[0]?.handle === 1)).toHaveLength(1);
+  const current = f.asks.revise("thr_quest", first.id, 1, "New choices.", { ...draft, defaultAt: f.clock() + 200 });
+  await f.poll();
+  expect(f.output().filter(row => row.asks?.[0]?.handle === 2)).toHaveLength(1);
+  f.page([
+    f.answer("stale", `raven@tavern ${id}.1 1`), f.answer("old", `raven@tavern ${id}.2 1`, { at: 0 }),
+    f.answer("reaction", `raven@tavern ${id}.2 1`, { typed: false }), f.answer("other", `raven@tavern ${id}.2 1`, { by: "other" }),
+    f.answer("context", "approve", { ravenIds: [id] }),
+  ]);
+  await f.poll();
+  expect(f.asks.get(current.id)?.answer).toBeNull();
+  f.page([f.answer("valid", `raven@tavern ${id}.2 bEtA`), f.answer("duplicate", `raven@tavern ${id}.2 1`)]);
+  await f.poll();
+  expect(f.asks.get(current.id)?.answer).toMatchObject({ text: "Beta", option: 2, surface: "slack" });
+  expect(readDelivery(f.db, `ask-default:${current.id}`)).toBeUndefined();
+  expect(f.output().some(row => row.text?.includes("Already answered: Beta"))).toBe(true);
+  expect(f.output().some(row => row.text?.includes("Answered from Slack: Beta"))).toBe(true);
+});
+
+it("sends unnumbered context to a replacement Keeper without treating it as approval", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
+  replaceKeeper(f.db, f.quest, 1, "thr_replacement", "Fixture replacement", f.clock());
+  f.page([f.answer("unbound", "approve", { ravenIds: [id] })]);
+  await f.poll();
+  const sent: [string, string][] = [];
+  await sweepOutbox(f.db, async ({ threadId, input }) => {
+    sent.push([threadId, JSON.stringify(input)]);
+    return {} as never;
+  }, TAVERN, f.clock);
+  expect(sent).toHaveLength(2);
+  expect(sent.every(([threadId]) => threadId === "thr_replacement")).toBe(true);
+  expect(sent[1][1]).toContain("approves nothing");
+  expect(f.db.prepare("SELECT count(*) FROM consent_uses").pluck().get()).toBe(0);
+});
+
+it("accepts a number and own words, rejects an answer to a withdrawn card and holds pushes while paused", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
+  const first = f.asks.create("thr_quest", draft), second = f.asks.create("thr_quest", draft), closed = f.asks.create("thr_quest", draft);
+  setGlobalPause(f.db, true, f.clock());
+  await f.poll();
+  expect(f.output().filter(row => row.asks?.length)).toHaveLength(0);
+  setGlobalPause(f.db, false);
+  await f.poll();
+  expect(f.output().filter(row => row.asks?.length)).toHaveLength(3);
+  f.asks.withdraw("thr_quest", closed.id, 1, "Changed plans.");
+  f.page([f.answer("first", `${id}.1 1`), f.answer("second", `${id}.2 Both suites, please`),
+    f.answer("closed", `${id}.3 2`)]);
+  await f.poll();
+  expect(f.asks.get(first.id)?.answer).toMatchObject({ option: 1, text: "Alpha", surface: "slack" });
+  expect(f.asks.get(second.id)?.answer).toMatchObject({ text: "Both suites, please", surface: "slack" });
+  expect(f.asks.get(closed.id)).toMatchObject({ status: "withdrawn", answer: null });
+});
+
+it("never publishes production cards, and lets no exact act be answered from Slack", async () => {
+  f.makeQuest("home", "thr_home");
+  await f.load();
+  f.page([]); await f.poll();
+  f.page([f.wire("raven")]); await f.poll();
+  const [id] = f.ids();
+  await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
+  const make = (kind: string) => {
+    const match = { kind, target: "fixture", effects: [{ kind, target: "fixture" }], act: { type: "shell", source: "Never transmit this command", cwd: "/tmp" } };
+    f.db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
+      VALUES (?, ?, 'thr_quest', ?, ?, 'fixture', 'user', 'waiting')`).run(kind, f.quest, kind, JSON.stringify(match));
+    return insertAsk(f.db, { ...draft, questId: f.quest, threadId: "thr_quest", asker: "Ada",
+      version: 1, createdAt: f.clock(), defaultAt: null, heldActId: kind });
+  };
+  const production = make("production"), send = make("send");
+  await f.poll(); await f.poll();
+  const posts = f.output().filter(row => row.text);
+  expect(posts).toHaveLength(1);
+  expect(posts[0]).toMatchObject({ text: expect.stringContaining(`#ask-${send.id}`), asks: [] });
+  expect(JSON.stringify(posts)).not.toMatch(/Never transmit|production/);
+  expect(() => f.asks.answer(production.id, 1, { action: "words", text: "approve" }, "slack")).toThrow(/needs you in bb/);
+  expect(f.db.prepare("SELECT state FROM held_acts WHERE id = 'production'").pluck().get()).toBe("waiting");
+});

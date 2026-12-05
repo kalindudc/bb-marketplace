@@ -1,0 +1,73 @@
+import { randomInt, randomUUID } from "node:crypto";
+import type { QuestId } from "../core/ids.ts";
+import { RAVEN_ID_CHARS, ravenId } from "../core/raven.ts";
+import type { Database } from "./db.ts";
+
+export type RavenFacts = {
+  origin: "reader" | "bb message" | "CLI"; author: string | null; typed: boolean; at: number;
+  link: string | null; thread: string | null; links: string[];
+};
+export type Raven = RavenFacts & {
+  id: string; source: string; itemId: string; arrivedAt: number; line: string; questId: QuestId | null;
+  outcome: "routed" | "set aside" | "waiting" | null; reason: string | null;
+};
+
+const columns = "raven_id AS id, source, item_id AS itemId, arrived_at AS arrivedAt, quest_id AS questId, line, outcome, reason, facts";
+type Row = Pick<Raven, "id" | "source" | "itemId" | "arrivedAt" | "questId" | "line" | "outcome" | "reason"> & { facts: string };
+function decode({ facts, ...row }: Row): Raven {
+  return { ...row, ...JSON.parse(facts) as RavenFacts };
+}
+export function readRaven(db: Database, id: string) {
+  const row = db.prepare<[string], Row>(`SELECT ${columns} FROM ravens WHERE raven_id = ?`).get(id);
+  return row && decode(row);
+}
+export function waitingRavens(db: Database) {
+  return db.prepare<[], Row>(`SELECT ${columns} FROM ravens WHERE outcome = 'waiting' ORDER BY rowid`).all().map(decode);
+}
+const pending = "raven_id IS NOT NULL AND (outcome IS NULL OR outcome = 'waiting')";
+export const ravenPending = (raven: Raven | undefined): raven is Raven =>
+  !!raven && (raven.outcome === null || raven.outcome === "waiting");
+
+export function pendingRavens(db: Database, offset: number, size: number) {
+  return db.prepare<[number, number], Row>(`SELECT ${columns} FROM ravens WHERE ${pending} ORDER BY rowid LIMIT ? OFFSET ?`).all(size, offset).map(decode);
+}
+
+export function countPendingRavens(db: Database) {
+  return db.prepare<[], number>(`SELECT count(*) FROM ravens WHERE ${pending}`).pluck().get()!;
+}
+
+export function newestRaven(db: Database, questId: QuestId, source: string) {
+  const row = db.prepare<[QuestId, string], Row>(`SELECT ${columns} FROM ravens WHERE quest_id = ? AND source = ? AND outcome = 'routed'
+    AND json_extract(facts, '$.thread') IS NOT NULL ORDER BY rowid DESC LIMIT 1`).get(questId, source);
+  return row && decode(row);
+}
+
+export function insertRaven(db: Database, source: string, itemId: string | undefined, line: string, facts: RavenFacts, arrivedAt: number) {
+  const insert = db.prepare(`INSERT INTO ravens (raven_id, source, item_id, line, facts, arrived_at, outcome)
+    VALUES (?, ?, ?, ?, ?, ?, 'waiting') ON CONFLICT(raven_id) DO NOTHING`);
+  let id: string;
+  do {
+    id = Array.from({ length: 4 }, () => RAVEN_ID_CHARS[randomInt(RAVEN_ID_CHARS.length)]).join("");
+  } while (!ravenId.test(id) || !insert.run(id, source, itemId ?? randomUUID(), line, JSON.stringify(facts), arrivedAt).changes);
+  return readRaven(db, id)!;
+}
+export function routeRaven(db: Database, id: string, questId: QuestId) {
+  return db.prepare(`UPDATE ravens SET quest_id = ?, outcome = 'routed', reason = NULL WHERE raven_id = ? AND ${pending}`)
+    .run(questId, id).changes === 1;
+}
+
+export function setRavenAside(db: Database, id: string, reason: string) {
+  return db.prepare(`UPDATE ravens SET outcome = 'set aside', reason = ? WHERE raven_id = ? AND ${pending}`)
+    .run(reason, id).changes === 1;
+}
+
+export type ReaderState = { cursor: string; lastGoodRead: number | null; lastError: string | null; failures: number; day: number; itemsToday: number };
+export function readReader(db: Database, source: string): ReaderState {
+  return db.prepare<[string], ReaderState>(`SELECT cursor, last_good AS lastGoodRead, last_error AS lastError,
+    failures, day, count AS itemsToday FROM raven_readers WHERE source = ?`).get(source)
+    ?? { cursor: "", lastGoodRead: null, lastError: null, failures: 0, day: 0, itemsToday: 0 };
+}
+export function saveReader(db: Database, source: string, { cursor, lastGoodRead, lastError, failures, day, itemsToday }: ReaderState) {
+  db.prepare("INSERT OR REPLACE INTO raven_readers VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(source, cursor, lastGoodRead, lastError, failures, day, itemsToday);
+}

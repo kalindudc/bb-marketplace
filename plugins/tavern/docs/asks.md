@@ -1,5 +1,7 @@
 # Asks
 
+A current plain ask from a [raven quest](ravens.md) can also be answered in its Slack thread. The receipt shows that source. Exact-act approvals stay in bb, and production cards are never sent to Slack.
+
 A Keeper asks when you need to make a decision. Each ask shows the quest and Keeper it belongs to, why it needs you, the options and recommendation, and what keeps going while it waits.
 
 - Pick an option and add a note if it helps, or answer in your own words. A tagged reply in the Keeper's thread also works for a plain ask: `answer <id> v<version>: <your words>`. To pick an option there, use `answer <id> v<version> option <number>: <optional note>`.

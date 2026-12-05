@@ -11,12 +11,12 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
   const local = z.strictObject({ section: z.enum(LEDGER_SECTIONS).optional(), offset });
   const sections = [...new Set([...LEDGER_SECTIONS, ...HOME_LEDGER_SECTIONS])] as [LedgerSection | HomeLedgerSection, ...(LedgerSection | HomeLedgerSection)[]];
   registry.register("ledger", ["homeKeeper", "questKeeper", ...WORKER_JOBS], {
-    description: "Read your ledger. Home defaults to standings; optionally read a quest plan, notes or outpost charter by questId. Other roles default to plan. Page with nextOffset.",
+    description: "Read your ledger. Home defaults to standings. Read ravens at home, or a plan, notes or charter by questId. Other roles default to plan. Page with nextOffset.",
     parameters: z.strictObject({ section: z.enum(sections).optional(), offset, questId: z.string().min(1).optional() }),
     execute({ section, offset = 0, questId }, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
       if (home?.isCurrent(threadId)) {
-        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees only standings, plans, notes and charters.");
+        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees only standings, ravens, plans, notes and charters.");
         return home.ledger(threadId, section as HomeLedgerSection ?? "standing", offset, questId as QuestId | undefined);
       }
       if (questId || (section && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");

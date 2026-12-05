@@ -83,16 +83,17 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return get(id)!;
   }
 
-  function answer(id: string, version: number, raw: AnswerInput) {
+  function answer(id: string, version: number, raw: AnswerInput, surface: "card" | "slack" = "card") {
     const input = answerInput.parse(raw);
     db.transaction(() => {
       const ask = requireOpenAsk(db, id, version);
       const at = now();
       if (!ask.heldActId) {
         if (readQuest(db, ask.questId)?.state !== "open") throw new AskRefusal("The quest closed.");
-        applyAskAnswer(db, ask, plainReceipt(ask, input, "card", at), true);
+        applyAskAnswer(db, ask, plainReceipt(ask, input, surface, at), true);
         return;
       }
+      if (surface === "slack") throw new AskRefusal("This exact act needs you in bb.");
       const held = readHeld(db, ask.heldActId);
       if (!held || !["waiting", "escalated"].includes(held.state) || held.cardThread !== ask.threadId
           || readSlot(db, ask.questId)?.threadId !== ask.threadId) {

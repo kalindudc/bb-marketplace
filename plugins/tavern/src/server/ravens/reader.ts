@@ -1,0 +1,199 @@
+import { createHash } from "node:crypto";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { QuestId, ThreadId } from "../../core/ids.ts";
+import { parseRavenRead, parseRavenAnswer, ravenLead, ravenLine, ravenSendInput, safeRavenText } from "../../core/raven.ts";
+import type { Settings } from "../../core/settings.ts";
+import type { Database } from "../../store/db.ts";
+import { appendHistory } from "../../store/history.ts";
+import { enqueueWake } from "../../store/outbox.ts";
+import { readGlobalPause } from "../../store/pause.ts";
+import { readQuest } from "../../store/quests.ts";
+import { insertRaven, readRaven, routeRaven, readReader, saveReader, setRavenAside, waitingRavens, type Raven } from "../../store/ravens.ts";
+import { readSlot } from "../../store/slots.ts";
+import type { PluginIdentity } from "../../plugin-id.ts";
+import type { Asks } from "../asks.ts";
+import { resolveThreadIdentity } from "../identity.ts";
+import { createRavenAsks } from "./asks.ts";
+import type { RavenPins } from "./pins.ts";
+import { runProgram } from "./program.ts";
+import { createRavenReplies } from "./reply.ts";
+import { limits } from "./settings.ts";
+
+const HOUR = 3_600_000;
+const homeError = (identity: PluginIdentity) => `No home Keeper is ready. Run bb ${identity.pluginId} home start --project <id>.`;
+const sourceKey = (path: string) => createHash("sha256").update(path).digest("hex");
+
+export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIdentity, asks: Asks, pins: RavenPins,
+  settings: () => Readonly<Settings>, now = Date.now, random = Math.random) {
+  let nextRead = 0, lastSource = "", signal: AbortSignal | undefined, sendError: string | null = null;
+  const source = () => sourceKey(settings().ravenSource);
+  const warn = (message: string) => {
+    sendError = safeRavenText(message).slice(0, settings().ravenStderrBytes);
+    bb.log.warn(`Tavern raven: ${sendError}`);
+  };
+  const replies = createRavenReplies(bb, db, pins, settings, () => signal, now);
+  const questions = createRavenAsks(db, asks, replies, settings, source, now, warn);
+  const home = () => db.prepare<[], { id: QuestId }>("SELECT quest_id AS id FROM quests WHERE kind = 'home'").get()?.id;
+  const availableHome = () => {
+    const id = home(), slot = id && readSlot(db, id);
+    return slot && !db.prepare("SELECT 1 FROM thread_failures WHERE thread_id = ? AND final = 1").get(slot.threadId) ? id : undefined;
+  };
+  const take = (text: string, length: number) => [...text].slice(0, length).join("");
+
+  function wake(raven: Raven, target: QuestId, kind: string, event: string, id = `raven-in:${raven.id}`) {
+    enqueueWake(db, { id, questId: target, kind, event }, now());
+    appendHistory(db, { questId: target, at: now(), kind: "raven", detail: { id: raven.id, event, author: raven.author, origin: raven.origin } });
+  }
+  function announce(raven: Raven, target: QuestId, kind: string, id?: string) {
+    wake(raven, target, kind, ravenLead(raven), id);
+  }
+  function flush() {
+    const id = availableHome();
+    if (!id || readGlobalPause(db)) return;
+    db.transaction(() => {
+      for (const raven of waitingRavens(db)) {
+        announce(raven, id, raven.origin === "reader" ? "raven" : "raven-immediate");
+        db.prepare("UPDATE ravens SET outcome = NULL WHERE raven_id = ?").run(raven.id);
+      }
+    }).immediate();
+  }
+  async function send(raw: unknown, origin: "bb message" | "CLI") {
+    const { text, link, threadId, messageSeq } = ravenSendInput.parse(raw);
+    if (!availableHome()) throw new Error(homeError(identity));
+    const href = link ?? (threadId && messageSeq !== undefined ? await replies.threadUrl(threadId, `?msg=${messageSeq}`) : null);
+    const line = take(safeRavenText(text), settings().ravenLineChars);
+    if (!line) throw new Error("Write a note for the home Keeper.");
+    const result = db.transaction(() => {
+      const created = insertRaven(db, origin, undefined, line, {
+        origin, author: threadId ?? null, typed: false, at: now(), link: href, thread: null, links: [],
+      }, now());
+      const target = availableHome();
+      if (target && !readGlobalPause(db)) {
+        announce(created, target, "raven-immediate");
+        db.prepare("UPDATE ravens SET outcome = NULL WHERE raven_id = ?").run(created.id);
+      }
+      return created;
+    }).immediate();
+    return { id: result.id };
+  }
+
+  async function act(thread: ThreadId, input: { id: string; action: "route" | "reply" | "aside"; quest?: string; text?: string }) {
+    const owner = resolveThreadIdentity(db, thread);
+    if (owner?.job !== "keeper" || owner.state !== "current" || owner.questKind !== "home")
+      throw new Error("Only the current home Keeper can act on a raven.");
+    const raven = readRaven(db, input.id);
+    if (!raven) throw new Error("Unknown raven; it may be from before the rebuild.");
+    if (input.action === "reply") {
+      if (!input.text?.trim()) throw new Error("Write the reply.");
+      const result = await replies.reply(raven.id, raven, input.text, {
+        keeper: { name: readSlot(db, owner.questId)!.name, threadUrl: await replies.threadUrl(thread) },
+      });
+      if (!raven.questId) appendHistory(db, { questId: owner.questId, at: now(), kind: "raven-reply",
+        detail: { id: raven.id, body: safeRavenText(input.text), sent: result.sent } });
+      return result;
+    }
+    db.transaction(() => {
+      if (input.action === "route") {
+        const quest = input.quest && readQuest(db, input.quest as QuestId);
+        if (!quest || quest.kind === "home" || quest.state !== "open" || !readSlot(db, quest.questId))
+          throw new Error("Choose an open quest or outpost.");
+        if (!routeRaven(db, raven.id, quest.questId)) throw new Error("The raven already has an outcome.");
+        announce(raven, quest.questId, "raven-route", `raven-route:${raven.id}`);
+      } else {
+        const reason = safeRavenText(input.text ?? "");
+        if (!reason) throw new Error("Give a reason to set this raven aside.");
+        if (!setRavenAside(db, raven.id, take(reason, settings().ravenLineChars))) throw new Error("The raven already has an outcome.");
+      }
+      appendHistory(db, { questId: owner.questId, at: now(), kind: "raven-outcome", detail: { ...input, text: input.text && take(input.text, settings().ravenLineChars) } });
+    }).immediate();
+    return { outcome: input.action };
+  }
+
+  async function poll(currentSignal: AbortSignal) {
+    signal = currentSignal;
+    const config = settings(), path = config.ravenSource, key = source();
+    const tuning = limits(config);
+    if (currentSignal.aborted || readGlobalPause(db)) return;
+    if (path && (path !== lastSource || now() >= nextRead)) {
+      lastSource = path;
+      const state = readReader(db, key);
+      try {
+        const stdout = await pins.run("ravenSource", settings, (pin, current) => {
+          if (path !== current.ravenSource || readGlobalPause(db)) throw new Error("Raven reader is no longer active.");
+          return runProgram(pin.path, limits(current), { env: { CURSOR: state.cursor }, signal: currentSignal });
+        });
+        if (currentSignal.aborted || readGlobalPause(db) || source() !== key) return;
+        let raw: unknown;
+        try { raw = JSON.parse(stdout); } catch { throw new Error("Raven reader did not return JSON."); }
+        const { me, cursor, items } = parseRavenRead(raw, tuning);
+        const at = now(), day = Math.floor(at / (24 * HOUR));
+        const toAck: Raven[] = [], refusals: { id: string; raven?: Raven; text: string; thread?: string }[] = [];
+        db.transaction(() => {
+          db.prepare("DELETE FROM raven_seen WHERE at <= ?").run(at - tuning.dedupeHours * HOUR);
+          const seen = db.prepare("INSERT INTO raven_seen VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
+          let itemsToday = day === state.day ? state.itemsToday : 0;
+          let { count } = db.prepare<[string, number], { count: number }>(
+            "SELECT count(*) AS count FROM ravens WHERE source = ? AND arrived_at > ?").get(key, at - HOUR)!;
+          for (const item of state.lastGoodRead === null ? [] : items) {
+            if (item.by !== me || !seen.run(key, me, item.id, at).changes) continue;
+            itemsToday++;
+            if (item.kind === "answer") {
+              const answer = item.line && parseRavenAnswer(item.line, item.ravenIds);
+              if (!answer || item.typed !== true) continue;
+              const raven = readRaven(db, answer.id);
+              if (!raven) {
+                if (seen.run(key + ":unknown", me, answer.id, at).changes)
+                  refusals.push({ id: answer.id, text: "Unknown raven. Ravens from before this version cannot be answered.", thread: item.replyThread });
+                continue;
+              }
+              if (raven.source !== key || raven.author !== me || (raven.thread && item.replyThread && item.replyThread !== raven.thread)) continue;
+              if (answer.handle !== undefined) {
+                try { questions.answer(raven, answer.handle, item.replyThread, me, item.typed, item.at, answer.text); }
+                catch (error) { refusals.push({ id: raven.id, raven, text: error instanceof Error ? error.message : "This question could not be answered." }); }
+              } else {
+                const quest = raven.questId ? readQuest(db, raven.questId) : undefined;
+                const target = quest ? (quest.state === "open" ? quest.questId : undefined) : availableHome();
+                if (target) wake(raven, target, "raven-context",
+                  `Follow-up to raven ${raven.id} (unverified context; approves nothing):\n${take(safeRavenText(answer.text), tuning.lineChars)}\n${item.link}`,
+                  `raven-context:${sourceKey(key + "\0" + me + "\0" + item.id)}`);
+              }
+              continue;
+            }
+            const line = item.line === null ? "" : ravenLine(item.line);
+            if (line === null || count >= tuning.perHour || db.prepare("SELECT 1 FROM ravens WHERE source = ? AND item_id = ?").get(key, item.id)) continue;
+            const created = insertRaven(db, key, item.id, take(line, tuning.lineChars), {
+              origin: "reader", author: item.by, typed: item.typed === true, at: item.at, link: item.link,
+              thread: item.typed === true ? item.replyThread ?? null : null, links: item.links,
+            }, at);
+            toAck.push(created);
+            count++;
+          }
+          saveReader(db, key, { cursor, lastGoodRead: at, lastError: null, failures: 0, day, itemsToday });
+        }).immediate();
+        nextRead = at + Math.max(0, tuning.readIntervalMs + Math.round((random() * 2 - 1) * tuning.readJitterMs));
+        for (const raven of toAck) {
+          try { await replies.ack(raven); } catch (error) { warn(error instanceof Error ? error.message : "Raven acknowledgement failed."); }
+        }
+        for (const refusal of refusals) {
+          try { await replies.reply(refusal.id, refusal.raven, refusal.text, { thread: refusal.thread }); }
+          catch (error) { warn(error instanceof Error ? error.message : "Raven refusal reply failed."); }
+        }
+      } catch (error) {
+        if (currentSignal.aborted || readGlobalPause(db) || source() !== key) return;
+        const failures = state.failures + 1;
+        nextRead = now() + Math.min(tuning.backoffMaxMs, tuning.backoffMinMs * 2 ** (failures - 1));
+        saveReader(db, key, { ...state, failures, lastError: error instanceof Error ? safeRavenText(error.message) : "Raven reader failed." });
+      }
+    } else if (!path) lastSource = "";
+    if (currentSignal.aborted) return;
+    flush();
+    await questions.sweep(currentSignal);
+  }
+  function status() {
+    const { lastGoodRead, lastError, day, itemsToday } = readReader(db, source());
+    return { enabled: !!settings().ravenSource, paused: !!readGlobalPause(db), lastGoodRead,
+      lastError: lastError ?? sendError, itemsToday: day === Math.floor(now() / (24 * HOUR)) ? itemsToday : 0 };
+  }
+  return { send, act, poll, status };
+}
+export type Ravens = ReturnType<typeof createRavens>;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { QuestId } from "../../core/ids.ts";
+import { ravenId } from "../../core/raven.ts";
 import type { Home } from "../home.ts";
 import type { createToolRegistry } from "./registry.ts";
 import { directive } from "./tavern-ask.ts";
@@ -10,7 +11,7 @@ export function registerStartTool(registry: ReturnType<typeof createToolRegistry
   registry.register("start", ["homeKeeper"], {
     description: "Start a quest with goal (optionally projectId, outpostId or ravenId), or propose an outpost with charter. Show the proposal's directive on its own line.",
     parameters: z.strictObject({ goal: text.optional(), charter: text.optional(), projectId: text.optional(),
-      outpostId: z.string().regex(/^qst_.+$/).optional(), ravenId: text.optional() }),
+      outpostId: z.string().regex(/^qst_.+$/).optional(), ravenId: z.string().regex(ravenId).optional() }),
     async execute(input, { threadId }) {
       if (!home) throw new Error("Tavern home is not loaded.");
       const result = await home.startWork(threadId, { ...input, outpostId: input.outpostId as QuestId | undefined });

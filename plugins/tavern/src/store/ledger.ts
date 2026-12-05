@@ -4,6 +4,7 @@ import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
 import { listQuests, readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
+import { countPendingRavens, pendingRavens } from "./ravens.ts";
 import { independence } from "./verdicts.ts";
 import { workerBrief } from "./workers.ts";
 
@@ -71,7 +72,9 @@ export function readFirstLedgerMessage(
   const quest = readQuest(db, questId);
   if (!quest) throw new Error("Quest not found.");
   if (quest.kind === "home") {
-    return firstHomeMessage(quest, readPlan(db, questId).notes, listQuests(db).filter(({ kind, state }) => kind !== "home" && state === "open"), limits);
+    const open = listQuests(db).filter(({ kind, state }) => kind !== "home" && state === "open");
+    return firstHomeMessage(quest, readPlan(db, questId).notes, open, limits,
+      { count: countPendingRavens(db), items: pendingRavens(db, 0, LEDGER_PAGE_SIZE) });
   }
   const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
     .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));

@@ -1,4 +1,7 @@
 .tavern.journal { display: flex; flex-direction: column; min-height: 100%; font-size: 13px; }
+.tavern-raven-notice { position: fixed; z-index: 60; inset: auto 1rem 1rem auto; display: flex; align-items: center; gap: .75rem; max-width: calc(100vw - 2rem); padding: .75rem 1rem; background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius); }
+.tavern-raven-notice button { color: inherit; text-decoration: underline; }
+
 .tavern .journal-head { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 8px; background: var(--background); border-bottom: 1px solid var(--tavern-line); }
 .tavern .journal-title { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .tavern .journal-title h2 { flex: 1; min-width: 0; }

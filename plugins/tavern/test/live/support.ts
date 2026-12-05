@@ -70,7 +70,7 @@ export function stageLab(root: string, projectId?: string, probe: "provenance" |
       cpSync(join(pluginDir, file), join(labDir, file), { recursive: true });
     }
     for (const pkg of ["zod", "smol-toml", "@get-bb/plugin-sdk", "@tanstack", "cross-spawn", "which", "isexe",
-      "path-key", "shebang-command", "shebang-regex"]) {
+      "path-key", "shebang-command", "shebang-regex", "smol-toml"]) {
       const path = join("node_modules", pkg);
       cpSync(join(pluginDir, path), join(labDir, path), { recursive: true });
     }

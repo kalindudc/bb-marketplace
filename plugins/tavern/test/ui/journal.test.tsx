@@ -168,6 +168,19 @@ it("omits absent scope keys from the settings card's RPC input", () => {
   expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "settings.pending", input: { threadId: thread.threadId } }));
 });
 
+it("registers Send to Tavern beside the journal action and passes its message link inputs", async () => {
+  const { slots } = registrations();
+  const [journal, raven] = slots.messageAction.mock.calls.map(([action]) => action);
+  expect(journal.id).toBe("add-to-journal");
+  expect(raven).toMatchObject({ id: "send-to-tavern", title: "Send to Tavern", icon: "tavern/raven" });
+  const [{ component }] = slots.experimental_appOverlay.mock.calls[0]!;
+  mocks.useEffect.mockImplementationOnce(effect => effect()).mockImplementationOnce(effect => effect());
+  mocks.call.mockResolvedValueOnce({ id: "k7m2" });
+  component();
+  await raven.run({ threadId: "thr_fixture", message: { text: "entire message", experimental_messageSeq: 42 }, selectedText: "selection" });
+  expect(mocks.call).toHaveBeenCalledWith("raven.send", { text: "selection", threadId: "thr_fixture", messageSeq: 42 });
+});
+
 it("uses selected message text to prefill the tab", () => {
   const { slots } = registrations();
   const [action] = slots.messageAction.mock.calls[0]!;

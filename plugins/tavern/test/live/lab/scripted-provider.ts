@@ -161,7 +161,9 @@ export default function (pi) {
       const fixture = Object.keys(calls).find((key) => text.split("\n").some((line) => line.trim() === `fixture-${key}`));
       const journal = text.split("\n").find((line) => line.startsWith("fixture-journal "));
       const ask = text.split("\n").find((line) => line.startsWith("fixture-ask "));
-      const action = ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
+      const raven = text.split("\n").find((line) => line.startsWith("fixture-raven "));
+      const action = raven ? { name: "lab_raven", arguments: JSON.parse(raven.slice("fixture-raven ".length)) }
+        : ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
         : fixture ? calls[fixture] : workerAction(context.messages) ?? questAction(context.messages) ?? homeAction(context.messages) ?? authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,

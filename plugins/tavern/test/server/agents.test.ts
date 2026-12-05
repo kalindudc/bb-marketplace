@@ -13,7 +13,7 @@ const skills = ["journal", "tavern-settings"];
 it.each<[string, ThreadIdentity | undefined, string[]]>([
   ["plain", undefined, ["journal"]],
   ["Keeper", keeper, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_plan", "tavern_release", "tavern_report", "tavern_tell"]],
-  ["home Keeper", { ...keeper, questKind: "home" }, ["journal", "tavern_ask", "tavern_grant", "tavern_ledger", "tavern_plan", "tavern_replace", "tavern_start", "tavern_tell"]],
+  ["home Keeper", { ...keeper, questKind: "home" }, ["journal", "tavern_ask", "tavern_grant", "tavern_ledger", "tavern_plan", "tavern_raven", "tavern_replace", "tavern_start", "tavern_tell"]],
   ["fenced Keeper", { ...keeper, state: "fenced" }, ["journal"]],
   ["child thread of a Keeper", { ...scope, job: "descendant", rootThreadId: "thr_keeper", state: "current" } as ThreadIdentity, ["journal"]],
   ...(["warden", "smith", "ranger", "wanderer"] as const).map(

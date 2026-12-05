@@ -15,6 +15,7 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readPlan } from "../store/plans.ts";
 import { questProject, readHome, readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
+import { pendingRavens } from "../store/ravens.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { requireBytes } from "./limit-settings.ts";
@@ -97,8 +98,8 @@ export function createHome(
     const projectId = input.projectId ?? questProject(db, home.questId);
     if (!projectId) throw new Error("Pass a bb project ID.");
     if (input.goal && !input.charter) {
-      if (input.ravenId) throw new Error("Raven intake is not available yet. Omit ravenId to start without a raven.");
-      return quests.startManaged({ kind: "quest", goal: input.goal, projectId, outpostId: input.outpostId, startedBy: threadId });
+      return quests.startManaged({ kind: "quest", goal: input.goal, projectId, outpostId: input.outpostId, startedBy: threadId,
+        ravenId: input.ravenId });
     }
     if (input.charter && !input.goal && !input.outpostId && !input.ravenId) {
       return propose(threadId, { kind: "open-outpost", projectId, charter: input.charter },
@@ -158,6 +159,9 @@ export function createHome(
         return { questId: quest.questId, kind: quest.kind, title: quest.title, outpostId: quest.outpostId,
           keeper: keeper.threadId, state, whoseMove, openAsks, ...detail };
       }), offset, LEDGER_PAGE_SIZE);
+    } else if (section === "ravens" && !target) {
+      const rows = pendingRavens(db, offset, LEDGER_PAGE_SIZE + 1).map(({ id, line, link }) => ({ id, line, link }));
+      page = ledgerPage(rows, offset, LEDGER_PAGE_SIZE);
     } else if (section === "plan") {
       page = readLedger(db, questId, "plan", offset);
     } else if (section === "notes") {
@@ -165,7 +169,7 @@ export function createHome(
     } else if (section === "charter" && quest.kind === "outpost") {
       page = { charter: quest.mandate };
     } else {
-      throw new Error("Read home standings, a quest plan or notes, or an outpost charter.");
+      throw new Error("Read home standings or ravens, a quest plan or notes, or an outpost charter.");
     }
     requireHome(threadId);
     const json = JSON.stringify({ section, ...page });

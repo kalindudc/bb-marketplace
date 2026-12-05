@@ -1,5 +1,6 @@
 import { definePluginApp, useRpc, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { ravenRpc } from "./src/core/raven-rpc.ts";
 import { ASK_DIRECTIVE } from "./src/core/ask.ts";
 import { journalRpc } from "./src/server/journal-rpc.ts";
 import { AskDirectiveCard, HeldAskCard } from "./src/ui/ask-card.tsx";
@@ -13,10 +14,22 @@ import "./src/ui/kit/components.css";
 
 export default definePluginApp((app) => {
   let journalClient: PluginRpcClient<typeof journalRpc> | null = null;
+  let ravenClient: PluginRpcClient<typeof ravenRpc> | null = null;
+  let reportRaven: ((status: string) => void) | undefined;
   function JournalClient() {
     const rpc = useRpc<typeof journalRpc>();
+    const raven = useRpc<typeof ravenRpc>();
+    const [status, setStatus] = useState("");
     useEffect(() => { journalClient = rpc; return () => { journalClient = null; }; }, [rpc]);
-    return null;
+    useEffect(() => {
+      ravenClient = raven;
+      reportRaven = setStatus;
+      return () => { ravenClient = null; reportRaven = undefined; };
+    }, [raven]);
+    return status && <div className="tavern-raven-notice">
+      <span role="status">{status}</span>
+      <button type="button" onClick={() => setStatus("")}>Dismiss</button>
+    </div>;
   }
 
   app.slots.messageDirective({ id: ASK_DIRECTIVE, component: AskDirectiveCard });
@@ -42,6 +55,20 @@ export default definePluginApp((app) => {
     run: ctx => { ctx.experimental_panel.openTab({
       tab: JOURNAL_TAB, params: { text: [...(ctx.selectedText ?? ctx.message.text)].slice(0, 500).join("") },
     }); },
+  });
+  app.slots.messageAction({
+    id: "send-to-tavern", title: "Send to Tavern", icon: "tavern/raven",
+    async run({ selectedText, message, threadId }) {
+      try {
+        if (!ravenClient) throw new Error("Tavern is still loading. Try again.");
+        const { id } = await ravenClient.call("raven.send", {
+          text: selectedText ?? message.text, threadId, messageSeq: message.experimental_messageSeq,
+        });
+        reportRaven?.(`Sent raven ${id}.`);
+      } catch (error) {
+        reportRaven?.(error instanceof Error ? error.message : "Tavern could not accept the raven.");
+      }
+    },
   });
   app.composer.customize({
     id: "tavern-journal", scopes: ["thread"], sendMenu: [{

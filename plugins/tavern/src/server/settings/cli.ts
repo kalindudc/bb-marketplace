@@ -10,9 +10,9 @@ const keyArg = [{ name: "key", description: "Key from settings list", required: 
 const hostOpt = { type: "string", description: "Host containing the file (defaults to your thread host, or BB's primary host)" } as const;
 
 export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
-  function write(entries: Record<string, unknown>, ctx: PluginCliContext) {
+  async function write(entries: Record<string, unknown>, ctx: PluginCliContext) {
     ctx.signal?.throwIfAborted();
-    try { return store.write(entries, ctx.threadId ?? null); }
+    try { return await store.write(entries, ctx.threadId ?? null); }
     catch (error) {
       if (!(error instanceof SettingsRefusal)) throw error;
       throw new PluginCliError(error.message, { code: "invalid_setting" });
@@ -57,7 +57,7 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
     "settings set": cliCommand({
       summary: "Set one or more values; trust changes from agents wait for your confirmation",
       positionals: [{ name: "assignments", description: "key=value pairs", required: true, variadic: true }],
-      run({ positionals: { assignments } }, ctx) {
+      async run({ positionals: { assignments } }, ctx) {
         const entries = new Map<string, unknown>();
         for (const item of assignments) {
           const at = item.indexOf("=");
@@ -69,15 +69,15 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
           entries.set(key, type === "number" && raw.trim() ? Number(raw)
             : type === "boolean" && /^(true|false)$/.test(raw) ? raw === "true" : raw);
         }
-        return success(write(Object.fromEntries(entries), ctx));
+        return success(await write(Object.fromEntries(entries), ctx));
       },
     }),
     "settings reset": cliCommand({
       summary: "Restore a setting's default",
       positionals: [...keyArg],
-      run({ positionals: { key } }, ctx) {
+      async run({ positionals: { key } }, ctx) {
         if (!isSettingKey(key)) throw new PluginCliError(`Unknown setting: ${key}.`);
-        return success(write({ [key]: SETTINGS_CATALOG[key].default }, ctx));
+        return success(await write({ [key]: SETTINGS_CATALOG[key].default }, ctx));
       },
     }),
     "settings export": cliCommand({
@@ -117,7 +117,7 @@ export function settingsCommands(bb: BbPluginApi, store: SettingsStore) {
         const preview = previewToml(source, store.read());
         if (preview.invalid.length || preview.unknown.length) return { exitCode: 1, stdout: JSON.stringify({ ...preview, applied: false }, null, 2) };
         if (!options.apply) return success({ ...preview, applied: false });
-        const result = write(Object.fromEntries(preview.changed.map(({ key, after }) => [key, after])), ctx);
+        const result = await write(Object.fromEntries(preview.changed.map(({ key, after }) => [key, after])), ctx);
         return success({ ...preview, applied: result.confirmation === null, confirmation: result.confirmation });
       },
     }),

@@ -34,6 +34,9 @@ if (scenario === "lab-load") {
   await import("./home.live.ts");
 } else if (scenario === "replace") {
   await import("./replace.live.ts");
+} else if (scenario === "ravens") {
+  assert(args.length === 0, "Usage: npm run test:live -- ravens");
+  await import("./ravens.live.ts");
 } else {
-  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, home or replace");
+  throw new Error("Expected lab-load, provenance, delivery, hold, pause, authority, journal, quest, asks, workers, home, replace or ravens");
 }

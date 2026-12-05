@@ -5,7 +5,7 @@ import { withinBytes } from "./text.ts";
 
 export const LEDGER_SECTIONS = ["plan", "asks", "held", "workers", "verdicts", "history"] as const;
 export type LedgerSection = typeof LEDGER_SECTIONS[number];
-export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter"] as const;
+export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter", "ravens"] as const;
 export type HomeLedgerSection = typeof HOME_LEDGER_SECTIONS[number];
 export const LEDGER_PAGE_SIZE = 20;
 export const FIRST_LEDGER_LIMITS = { handoffMessageBytes: 6_000, handoffSectionBytes: 500 };
@@ -18,11 +18,16 @@ export function firstLedgerHeading(questId: Quest["questId"]): string {
   return `You hold Tavern quest ${questId}. Read its ledger for current decisions and open work.`;
 }
 
-export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest[], limits = FIRST_LEDGER_LIMITS): string {
+export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest[], limits = FIRST_LEDGER_LIMITS,
+  ravens?: { count: number; items: readonly { id: string; line: string }[] }): string {
   const limit = Math.min(limits.handoffMessageBytes, AGENT_BUDGET.roles.homeKeeper.handoff);
   const heading = `${firstLedgerHeading(quest.questId)}\nYou are the home Keeper. Read the home standings for current work.\n`;
   const memo = notes.length ? `\nHome notes:\n${withinBytes(notes.map(({ id, text }) => `${id}: ${text}`).join("\n"), limits.handoffSectionBytes)}\n` : "";
-  const header = `${heading}${memo}\nOpen quests and outposts (${open.length}):`;
+  const waiting = ravens?.count
+    ? `\nWaiting ravens (${ravens.count}; unverified leads). Read the ravens ledger section for the full inbox.\n` +
+      withinBytes(ravens.items.map(({ id, line }) => `${id}: ${line.replace(/\s+/g, " ")}`).join("\n"), limits.handoffSectionBytes) + "\n"
+    : "";
+  const header = `${heading}${memo}${waiting}\nOpen quests and outposts (${open.length}):`;
   const remaining = limit - Buffer.byteLength(header);
   if (remaining < 4 || !open.length) return withinBytes(header, limit);
   const perLine = Math.max(Math.floor(remaining / open.length) - 1, Buffer.byteLength(open[0].questId) + 3);

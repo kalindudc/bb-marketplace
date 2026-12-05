@@ -11,6 +11,8 @@ import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
 import { createJournalStore } from "./src/store/journal.ts";
 import { createHome } from "./src/server/home.ts";
 import { createAsks } from "./src/server/asks.ts";
+import { createRavens } from "./src/server/ravens/reader.ts";
+import { ravenCommandKeys, ravenPins } from "./src/server/ravens/pins.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
 import { observeAssistantText, observeFailures } from "./src/server/events.ts";
@@ -28,7 +30,7 @@ import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc, registerRavenRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { readQuest } from "./src/store/quests.ts";
@@ -60,8 +62,9 @@ export function registerTavern(
       if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
     }).catch(() => warn(`Could not notify about the Tavern card in ${threadId}.`));
   }
+  const pins = ravenPins(bb, db);
   const settings = createSettingsStore(bb, db, threadId => settingsChanged(bb, threadId),
-    threadId => notify(threadId, "Open this thread to review the settings change."));
+    threadId => notify(threadId, "Open this thread to review the settings change."), Date.now, { keys: ravenCommandKeys, prepare: pins.prepare });
   registerSettingsRpc(bb, settings);
   const readSettings = async () => settings.read();
   const ancestry = createThreadAncestry(bb, db);
@@ -74,7 +77,10 @@ export function registerTavern(
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const home = createHome(bb, db, identity, quests, asks, replacement, settings.read,
     threadId => notify(threadId, "Replace it to pick up its notes and waiting work.", "Tavern home Keeper failed"));
-  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings, home);
+  const ravens = createRavens(bb, db, identity, asks, pins, settings.read);
+  registerRavenRpc(bb, ravens);
+  bb.background.service("ravens", { start: signal => runOutbox(() => ravens.poll(signal), signal) });
+  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings, home, ravens);
   registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
@@ -102,7 +108,7 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home);
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens);
   const instructions = keeperInstructions(identity, import.meta.url);
   const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),

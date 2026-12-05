@@ -29,7 +29,7 @@ export const answerInput = z.discriminatedUnion("action", [
 ]);
 export type AnswerInput = z.output<typeof answerInput>;
 export const receipt = z.object({
-  by: z.enum(["user", "default"]), surface: z.enum(["card", "thread", "timer"]), at: z.number(),
+  by: z.enum(["user", "default"]), surface: z.enum(["card", "thread", "timer", "slack"]), at: z.number(),
   text: z.string(), option: pick.optional(), note: z.string().optional(),
 });
 export type Receipt = z.output<typeof receipt>;

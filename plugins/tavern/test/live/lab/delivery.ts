@@ -7,11 +7,13 @@ import { enqueueWake, readDelivery } from "../../../src/store/outbox.ts";
 import { setGlobalPause, setQuestHold } from "../../../src/store/pause.ts";
 import { createQuest, readQuest } from "../../../src/store/quests.ts";
 import { replaceKeeper } from "../../../src/store/slots.ts";
+import { createAsks } from "../../../src/server/asks.ts";
 
 const questId = z.custom<QuestId>((value) => typeof value === "string" && value.startsWith("qst_"));
 const threadId = z.string();
 const rpc = defineRpcContract({
   "delivery.setup": { input: z.object({ threadId, workerId: threadId }), output: questId },
+  "delivery.ravenEffectAsk": { input: threadId, output: z.string() },
   "delivery.enqueue": { input: z.object({ questId, id: z.string(), notBefore: z.number() }), output: z.boolean() },
   "delivery.row": { input: z.string(), output: z.json() },
   "delivery.replace": { input: z.object({ questId, threadId }), output: z.null() },
@@ -58,6 +60,14 @@ export function registerDeliveryProbe(bb: BbPluginApi, db: Database, projectId: 
           .run(workerId, quest.questId);
         return quest.questId;
       }).immediate();
+    },
+    "delivery.ravenEffectAsk": async (threadId) => {
+      await owned(threadId);
+      return createAsks(db, () => {}).create(threadId, {
+        question: "Open the fixture outpost?", why: "Check that a plain ask can carry an effect.", meanwhile: "Wait.",
+        options: [{ label: "Open it", detail: "Start the fixture outpost." }, { label: "Decline", detail: "Leave it closed." }],
+        recommendation: 1,
+      }, { kind: "open-outpost", projectId, charter: "Watch the fixture repository" }).id;
     },
     "delivery.enqueue": ({ questId, id, notBefore }) => {
       requireQuest(questId);

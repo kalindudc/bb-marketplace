@@ -10,9 +10,10 @@ import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { settingsCommands } from "./settings/cli.ts";
 import type { SettingsStore } from "./settings/store.ts";
+import type { Ravens } from "./ravens/reader.ts";
 
 export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home, ravens: Ravens) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -85,6 +86,31 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
           if (threadId) throw new PluginCliError("Replace the home Keeper from outside an agent thread.", { code: "forbidden" });
           const keeper = await home.replaceHome(reason);
           return { exitCode: 0, stdout: `${keeper.name} now holds the home in ${keeper.threadId}.` };
+        },
+      }),
+      raven: cliCommand({
+        summary: "Send an unverified note to the home Keeper",
+        positionals: [{ name: "text", description: "Note for the home Keeper", required: true }],
+        options: { link: { type: "string", description: "Optional HTTPS context link" } },
+        async run({ positionals: { text }, options: { link } }, context) {
+          try {
+            const { id } = await ravens.send({ text, link, threadId: context.threadId ?? undefined }, "CLI");
+            return { exitCode: 0, stdout: `Sent raven ${id}.` };
+          } catch (error) {
+            throw new PluginCliError(error instanceof Error ? error.message : "Tavern could not accept the raven.");
+          }
+        },
+      }),
+      ravens: cliCommand({
+        summary: "Show the Raven reader’s state",
+        options: { json: { type: "boolean", description: "Return the reader state as JSON" } },
+        run({ options: { json } }) {
+          const state = ravens.status();
+          return { exitCode: 0, stdout: json ? JSON.stringify(state) : [
+            state.paused ? "Reader paused." : state.enabled ? "Reader enabled." : "Reader off.",
+            state.lastGoodRead === null ? "No successful read." : `Last read: ${new Date(state.lastGoodRead).toISOString()}`,
+            `${state.itemsToday} source items today.`, state.lastError,
+          ].filter(Boolean).join("\n") };
         },
       }),
       start: cliCommand({

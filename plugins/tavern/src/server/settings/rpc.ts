@@ -49,8 +49,8 @@ function clientOnly(kind: string) {
   });
 }
 
-function asConflict<T>(run: () => T): T {
-  try { return run(); }
+async function asConflict<T>(run: () => T | Promise<T>): Promise<T> {
+  try { return await run(); }
   catch (error) {
     if (!(error instanceof SettingsRefusal)) throw error;
     throw new experimental_PluginRpcRefusal({ code: "conflict", message: error.message });

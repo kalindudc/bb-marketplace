@@ -65,7 +65,7 @@ function fixture() {
   const sweep = async (afterMs = 0) => {
     now += afterMs;
     const controller = new AbortController();
-    const service = harness.inspection.registrations.services[0];
+    const service = harness.inspection.registrations.services.find(({ name }) => name === "outbox")!;
     const done = service.start(controller.signal);
     await vi.advanceTimersByTimeAsync(0);
     controller.abort();

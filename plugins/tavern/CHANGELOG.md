@@ -9,6 +9,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Added
 
 - Start one home Keeper to route goals, start quests and take over a failed Keeper’s handoff. It asks before opening an outpost or replacing a healthy Keeper, and tells you if the home itself needs a replacement.
+- Send notes to the home Keeper from a message, the CLI or a trusted chat adapter. Answer current plain asks in the raven’s Slack thread. Exact-act approvals still stay in bb.
 - Find Tavern settings by section, label, help or key. Filter to settings you have changed, reset individual values, and export or preview a TOML import. Agents can tune settings from their threads. Changes record who made them, and the Always ask me list needs your confirmation when an agent requests it.
 
 ### Fixed

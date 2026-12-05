@@ -24,9 +24,11 @@ import { refuseFencedKeeper, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { Settings } from "../core/settings.ts";
 import { requireBytes } from "./limit-settings.ts";
+import { ravenLead } from "../core/raven.ts";
+import { ravenPending, readRaven, routeRaven } from "../store/ravens.ts";
 
 type Start = { goal: string; projectId?: string; threadId?: string };
-type ManagedStart = { goal: string; projectId: string; kind: QuestKind; startedBy?: ThreadId; outpostId?: QuestId; openingAskId?: string };
+type ManagedStart = { goal: string; projectId: string; kind: QuestKind; startedBy?: ThreadId; outpostId?: QuestId; openingAskId?: string; ravenId?: string };
 export type CloseClaims = { summary: string; doneWhen: { id: string; evidence: string }[]; notDone: string };
 
 export function createQuestService(
@@ -55,9 +57,11 @@ export function createQuestService(
         kind, title, shortName, mandate: goal, keeper: { name, threadId }, projectId,
         outpostId: launch?.outpostId, openingAskId: launch?.openingAskId,
       }, at);
+      if (launch?.ravenId && !routeRaven(db, launch.ravenId, quest.questId))
+        throw new Error("The raven already has an outcome.");
       appendHistory(db, { questId: quest.questId, at, kind: launch ? `${kind}-started` : "quest-adopted",
         detail: { threadId, name, ...(launch?.startedBy && { startedBy: launch.startedBy }),
-          ...(launch?.openingAskId && { askId: launch.openingAskId }) } });
+          ...(launch?.openingAskId && { askId: launch.openingAskId }), ...(launch?.ravenId && { ravenId: launch.ravenId }) } });
       return { quest, keeper: readSlot(db, quest.questId)! };
     }).immediate();
   }
@@ -85,18 +89,25 @@ export function createQuestService(
     if (options.kind === "home" && (readHome(db) || [...starting.values()].some(({ kind }) => kind === "home"))) {
       throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Tavern already has a home Keeper." });
     }
+    const { ravenId } = options;
+    const raven = ravenId ? readRaven(db, ravenId) : undefined;
+    if (ravenId && (options.kind !== "quest" || !ravenPending(raven)))
+      throw new Error("Choose a waiting raven without an outcome to start a quest.");
+    if (ravenId && [...starting.values()].some(launch => launch.ravenId === ravenId))
+      throw new Error("A quest is already starting from this raven.");
     const token = randomUUID();
     const pending: ManagedStart & { bound?: ReturnType<typeof bind> } = { ...options };
     starting.set(token, pending);
     try {
-      const { keeperModel, keeperReasoning } = await settings();
+      const { keeperModel, keeperReasoning, wakeBytes } = await settings();
       const { goal: body, kind, outpostId } = options;
       const charter = outpostId ? requireQuest(outpostId) : undefined;
       if (charter && charter.kind !== "outpost") throw new Error("Choose an outpost for this quest.");
       const thread = await bb.sdk.threads.spawn({
         projectId: pending.projectId, providerId: "pi", environment: { type: "project-default" },
         title: kind === "home" ? "Tavern home Keeper" : withinBytes(body.split("\n", 1)[0], 200),
-        prompt: charter ? `${body}\n\nOutpost charter:\n${charter.mandate}` : body,
+        prompt: [body, charter ? `Outpost charter:\n${charter.mandate}` : "",
+          raven ? withinBytes(ravenLead(raven), wakeBytes) : ""].filter(Boolean).join("\n\n"),
         pluginMetadata: {}, pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
@@ -117,6 +128,9 @@ export function createQuestService(
     if (!pending || pending.bound || pending.projectId !== thread.projectId || thread.providerId !== "pi" ||
         (pending.startedBy && !pending.openingAskId && (starter?.questKind !== "home" || starter.job !== "keeper" || starter.state !== "current"))) {
       return { action: "reject" as const, message: "Tavern could not bind this thread before its first turn. Start the quest again." };
+    }
+    if (pending.ravenId && !ravenPending(readRaven(db, pending.ravenId))) {
+      return { action: "reject" as const, message: "The raven already has an outcome." };
     }
     pending.bound = bind(thread.id, thread.projectId, pending.goal, pending);
   }

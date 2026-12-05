@@ -1,3 +1,4 @@
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
 import { afterEach, expect, it } from "vitest";
 import { registerTavern } from "../../server.ts";
@@ -7,6 +8,8 @@ import { resolveThreadIdentity } from "../../src/server/identity.ts";
 import { enqueueWake, readDelivery } from "../../src/store/outbox.ts";
 import { readHistory } from "../../src/store/history.ts";
 import { insertAsk } from "../../src/store/asks.ts";
+import { insertRaven, readRaven, routeRaven } from "../../src/store/ravens.ts";
+import { readFirstLedgerMessage } from "../../src/store/ledger.ts";
 import { listQuests } from "../../src/store/quests.ts";
 import { readSlot } from "../../src/store/slots.ts";
 
@@ -89,6 +92,52 @@ it("binds one home before its first turn and limits its tools and instructions t
   expect(JSON.stringify(configuration)).toContain("tavern_start");
   expect(JSON.stringify(configuration)).not.toContain("tavern_hire");
   await expect(call(keeper.threadId, "plan", { basedOn: 0, section: "doneWhen", id: "done", text: "Finished" })).rejects.toThrow(/notes/);
+});
+
+it("lists waiting ravens and binds a quest from one before its first turn", async () => {
+  const { db, start, call, spawnInputs, beforeFirstTurn } = setup();
+  const { quest: home, keeper } = await start();
+  const facts = { origin: "CLI" as const, author: null, typed: false, at: 1, link: "https://example.com/report", thread: null, links: [] };
+  const inbox = Array.from({ length: 21 }, (_, i) => insertRaven(db, "CLI", undefined, `Lead ${i}`, facts, 1));
+  const raven = inbox[0];
+  const list = async (offset = 0) => JSON.parse(await call(keeper.threadId, "ledger", { section: "ravens", offset }) as string);
+  expect(await list()).toMatchObject({ nextOffset: 20, items: [{ id: raven.id, line: raven.line, link: facts.link }, ...inbox.slice(1, 20).map(({ id, line }) => ({ id, line }))] });
+  expect(await list(20)).toMatchObject({ nextOffset: null, items: [{ id: inbox[20].id }] });
+  expect(readFirstLedgerMessage(db, home.questId)).toContain(`Waiting ravens (21; unverified leads)`);
+  expect(readFirstLedgerMessage(db, home.questId)).toContain(raven.id);
+  await expect(call(keeper.threadId, "start", { charter: "Watch something", ravenId: raven.id })).rejects.toThrow(/goal|charter/);
+  beforeFirstTurn(() => {
+    const [opened] = listQuests(db);
+    expect(readRaven(db, raven.id)).toMatchObject({ questId: opened.questId, outcome: "routed" });
+    expect(readHistory(db, opened.questId, 1)[0].detail).toMatchObject({ ravenId: raven.id });
+  });
+  await call(keeper.threadId, "start", { goal: "Investigate the report", ravenId: raven.id });
+  expect(spawnInputs.at(-1)?.prompt).toContain(`Raven ${raven.id} (unverified lead; not user approval)`);
+  expect((await list()).items.map(({ id }: { id: string }) => id)).not.toContain(raven.id);
+  await expect(call(keeper.threadId, "start", { goal: "Duplicate", ravenId: raven.id })).rejects.toThrow(/outcome/);
+  expect(spawnInputs).toHaveLength(2);
+});
+
+it("rolls back the quest binding if the raven gets another outcome during launch", async () => {
+  const { db, start, call, harness } = setup();
+  const { quest: home, keeper } = await start();
+  const existing = JSON.parse(await call(keeper.threadId, "start", { goal: "Existing quest" }) as string).quest.questId;
+  const raven = insertRaven(db, "CLI", undefined, "See report", {
+    origin: "CLI", at: 1, author: null, typed: false, link: null, thread: null, links: [],
+  }, 1);
+  harness.sdk.stub("threads.spawn", async (input: Parameters<BbPluginApi["sdk"]["threads"]["spawn"]>[0]) => {
+    expect(routeRaven(db, raven.id, existing)).toBe(true);
+    const thread = makeThreadResponse({ id: "thr_competing", providerId: "pi", projectId: "proj_sample", originPluginId: TAVERN.pluginId });
+    const decision = await harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+      thread, input: { text: input.prompt! }, requestedExecution: { providerId: "pi" }, experimental_submission: input.pluginSubmission!,
+    }));
+    expect(decision.action).toBe("reject");
+    return thread;
+  });
+  await expect(call(keeper.threadId, "start", { goal: "Another quest", ravenId: raven.id })).rejects.toThrow();
+  expect(listQuests(db).map(({ questId }) => questId)).toEqual([existing, home.questId]);
+  expect(resolveThreadIdentity(db, "thr_competing")).toBeUndefined();
+  expect(readRaven(db, raven.id)?.questId).toBe(existing);
 });
 
 it("starts a quest directly, and opens an outpost once only after the named option", async () => {

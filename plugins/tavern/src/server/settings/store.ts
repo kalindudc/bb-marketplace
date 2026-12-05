@@ -43,7 +43,11 @@ function migrateLegacy(db: Database, serverDir: string, pluginId: string, apply:
 }
 
 export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (threadId?: string) => void,
-  opened: (threadId: string) => void, now = Date.now) {
+  opened: (threadId: string) => void, now = Date.now,
+  programs?: {
+    keys: readonly string[];
+    prepare(changes: readonly SettingChange[], next: Readonly<Settings>): Promise<(() => void) | undefined>;
+  }) {
   const readOverrides = db.prepare("SELECT key, value FROM settings_values");
   const upsert = db.prepare("INSERT INTO settings_values (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   const remove = db.prepare("DELETE FROM settings_values WHERE key = ?");
@@ -80,13 +84,19 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     if (isSettingKey(key)) Object.assign(values, { [key]: SETTINGS_CATALOG[key].schema.parse(JSON.parse(value)) });
   }
 
-  function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[]) {
+  const isStale = (changes: readonly SettingChange[]) => changes.some(({ key, before, after }) =>
+    !isSettingKey(key) || values[key] !== before || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
+  const prepare = (changes: readonly SettingChange[]) => programs?.prepare(changes,
+    { ...values, ...Object.fromEntries(changes.map(({ key, after }) => [key, after])) });
+
+  async function write(entries: Record<string, unknown>, threadId: string | null, expected?: readonly SettingChange[]) {
     for (const key of Object.keys(entries)) if (!isSettingKey(key)) throw new SettingsRefusal(`Unknown setting: ${key}.`);
     const changes = settingKeys.flatMap(key => {
       if (!Object.hasOwn(entries, key)) return [];
       const checked = SETTINGS_CATALOG[key].schema.safeParse(entries[key]);
       if (!checked.success) throw new SettingsRefusal(`${key}: ${checked.error.issues[0].message}`);
-      return checked.data === values[key] ? [] : [{ key, before: values[key], after: checked.data }];
+      return checked.data === values[key] && !(checked.data && expected === undefined && programs?.keys.includes(key))
+        ? [] : [{ key, before: values[key], after: checked.data }];
     });
     if (expected && (expected.length !== changes.length || changes.some(next =>
       !expected.some(was => was.key === next.key && was.before === next.before && was.after === next.after)))) {
@@ -100,27 +110,40 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       opened(threadId);
       return { changed: changes, confirmation: id };
     }
-    db.transaction(() => apply(changes, threadId, false)).immediate();
+    const pin = await prepare(changes);
+    db.transaction(() => {
+      if (isStale(changes)) throw new SettingsRefusal("Settings changed while checking the commands. Save again.");
+      pin?.();
+      apply(changes, threadId, false);
+    }).immediate();
     updateValues(changes);
     changed();
     return { changed: changes, confirmation: null };
   }
 
-  function answer(id: string, version: number, approve: boolean) {
-    const { threadId, changes, stale } = db.transaction(() => {
-      const pending = readPending.get(id) as PendingRow | undefined;
-      if (!pending || version !== settingVersion) throw new SettingsRefusal("This settings change is no longer pending.");
-      const changes = parseChanges(pending.changes);
-      const stale = approve && changes.some(({ key, before, after }) =>
-        !isSettingKey(key) || values[key] !== before || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
-      if (approve && !stale) apply(changes, pending.threadId, true);
-      removePending.run(id);
-      return { threadId: pending.threadId, changes, stale };
-    }).immediate();
-    if (approve && !stale) updateValues(changes);
-    changed(threadId);
-    if (stale) throw new SettingsRefusal("A setting changed since this card opened. Nothing was applied; ask for a fresh change.");
-    return { applied: approve };
+  const applying = new Set<string>();
+  async function answer(id: string, version: number, approve: boolean) {
+    const pending = readPending.get(id) as PendingRow | undefined;
+    if (!pending || version !== settingVersion || applying.has(id))
+      throw new SettingsRefusal("This settings change is no longer pending or is already being applied.");
+    const changes = parseChanges(pending.changes);
+    applying.add(id);
+    try {
+      const pin = approve && !isStale(changes) ? await prepare(changes) : undefined;
+      const stale = db.transaction(() => {
+        const stale = approve && isStale(changes);
+        if (approve && !stale) {
+          pin?.();
+          apply(changes, pending.threadId, true);
+        }
+        removePending.run(id);
+        return stale;
+      }).immediate();
+      if (approve && !stale) updateValues(changes);
+      changed(pending.threadId);
+      if (stale) throw new SettingsRefusal("A setting changed since this card opened. Nothing was applied; ask for a fresh change.");
+      return { applied: approve };
+    } finally { applying.delete(id); }
   }
 
   function history(before?: number) {
