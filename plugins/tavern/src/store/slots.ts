@@ -51,7 +51,7 @@ export function replaceKeeper(
     const { slot } = replacement;
     db.prepare("UPDATE slot_holders SET ended_at = ?, reason = ? WHERE quest_id = ? AND revision = ?")
       .run(at, reason, questId, current.revision);
-    db.prepare("UPDATE slots SET revision = ? WHERE quest_id = ?").run(slot.revision, questId);
+    db.prepare("UPDATE slots SET revision = ?, replace_requested = 0 WHERE quest_id = ?").run(slot.revision, questId);
     insertHolder(db, slot, at);
     appendHistory(db, {
       questId, at, kind: "keeper-replaced",

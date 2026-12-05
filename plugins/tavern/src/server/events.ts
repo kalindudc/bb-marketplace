@@ -4,6 +4,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
+import { readHome } from "../store/quests.ts";
 import { stopWorkerActivity } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { SWEEP_MS } from "./outbox.ts";
@@ -83,12 +84,10 @@ export function observeFailures(bb: BbPluginApi, db: Database, now: () => number
     stopWorkerActivity(db, threadId);
     const at = now();
     appendHistory(db, { questId, at, kind: "thread-failed", detail: { threadId, requestId, error } });
-    const target = owner.job !== "keeper" ? { questId } : db.prepare<[], { questId: QuestId }>(
-      "SELECT quest_id AS questId FROM quests WHERE kind = 'home'",
-    ).get();
+    const target = owner.job !== "keeper" ? { questId } : readHome(db);
     if (target && (owner.job !== "keeper" || target.questId !== questId)) {
       enqueueWake(db, {
-        ...target, id: `failure:${threadId}:${requestId ?? observedAt}`, kind: "failure",
+        questId: target.questId, id: `failure:${threadId}:${requestId ?? observedAt}`, kind: "failure",
         event: `Thread ${threadId} in quest ${questId} failed with no retry pending.${error ? ` ${error}` : ""}`,
       }, at);
     }

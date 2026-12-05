@@ -5,6 +5,7 @@ import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Asks } from "../asks.ts";
 import type { Authority } from "../guard/route.ts";
 import type { QuestService } from "../quests.ts";
+import type { Home } from "../home.ts";
 import type { Workers } from "../workers.ts";
 import { registerHireTool } from "./tavern-hire.ts";
 import { registerReleaseTool } from "./tavern-release.ts";
@@ -16,6 +17,8 @@ import { registerCloseTool } from "./tavern-close.ts";
 import { registerLedgerTool } from "./tavern-ledger.ts";
 import { registerPlanTool } from "./tavern-plan.ts";
 import { registerGrantTool } from "./tavern-grant.ts";
+import { registerStartTool } from "./tavern-start.ts";
+import { registerReplaceTool } from "./tavern-replace.ts";
 
 type Agents = Pick<BbPluginApi["agents"], "registerTool">;
 type Registration = Parameters<Agents["registerTool"]>[0];
@@ -64,17 +67,19 @@ export function createToolRegistry(identity: PluginIdentity, agents?: Agents, fe
 
 export function registerTavernTools(
   identity: PluginIdentity, agents?: Agents, authority?: Authority, journal?: JournalTools, quests?: QuestService, asks?: Asks,
-  workers?: Workers, fence?: (threadId: string) => void,
+  workers?: Workers, fence?: (threadId: string) => void, home?: Home,
 ) {
   const registry = createToolRegistry(identity, agents, fence);
   registerGrantTool(registry, authority);
   registerJournalTool(registry, Object.keys(AGENT_BUDGET.roles) as AgentRole[], journal);
   registerPlanTool(registry, quests);
-  registerLedgerTool(registry, quests);
+  registerLedgerTool(registry, quests, home);
   registerCloseTool(registry, quests);
   registerAskTool(registry, asks);
   registerHireTool(registry, workers);
-  registerTellTool(registry, workers);
+  registerTellTool(registry, workers, home);
+  registerStartTool(registry, home);
+  registerReplaceTool(registry, home);
   registerReleaseTool(registry, workers);
   registerReportTool(registry, workers);
   return registry;

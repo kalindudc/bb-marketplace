@@ -4,7 +4,7 @@ import type { Asks } from "../asks.ts";
 import type { createToolRegistry } from "./registry.ts";
 
 export function registerAskTool(registry: ReturnType<typeof createToolRegistry>, asks?: Asks) {
-  registry.register("ask", ["questKeeper"], {
+  registry.register("ask", ["questKeeper", "homeKeeper"], {
     description: "Ask, revise or withdraw a plain decision. Put the returned directive on its own line. See the Keeper skill.",
     parameters: z.strictObject({
       action: z.enum(["ask", "revise", "withdraw"]), id: askId.optional(), version: askVersion.optional(),
@@ -27,5 +27,5 @@ export function registerAskTool(registry: ReturnType<typeof createToolRegistry>,
   });
 }
 
-const directive = ({ id, version }: { id: string; version: number }) =>
+export const directive = ({ id, version }: { id: string; version: number }) =>
   `::${ASK_DIRECTIVE}{id="${id}"}\nAsk ${id} v${version}. To answer in chat: answer ${id} v${version}: <your words>`;

@@ -39,6 +39,27 @@ function authorityAction(messages) {
   if (command === comment) return bash(review);
 }
 
+const fixturePush = "git push origin HEAD:trunk";
+
+function homeAction(messages) {
+  if (!process.env.FIXTURE_HOME_PUSH) return;
+  const user = messages.findLastIndex(({ role }) => role === "user");
+  const input = readText(messages[user]);
+  const last = messages.at(-1);
+  const result = readText(last);
+  if (input.trim() === "fixture-home-push") {
+    if (last.role === "user") return bash(fixturePush);
+    const digest = last.toolName === "bash" && /call lab_grant with digest ([a-f0-9]{64})/.exec(result)?.[1];
+    if (digest) return { name: "lab_grant", arguments: { digest } };
+  }
+  const id = /Approval requested for merge .*\(id ([a-f0-9-]+)\)\./.exec(input)?.[1];
+  if (id && last.role === "user") return { name: "lab_grant", arguments: { id } };
+  if (id && last.toolName === "lab_grant" && /git push origin HEAD:trunk/.test(result)) {
+    return { name: "lab_grant", arguments: { id, decision: "approve", check: "Checked the exact ref and local fixture remote. The hook logs one invocation; no external destination." } };
+  }
+  if (last.role === "user" && /Act [a-f0-9-]+ is approved\. Repeat the original call exactly once\./.test(input)) return bash(fixturePush);
+}
+
 function questAction(messages) {
   const user = messages.findLastIndex(({ role }) => role === "user");
   const text = readText(messages[user]);
@@ -142,7 +163,7 @@ export default function (pi) {
       const ask = text.split("\n").find((line) => line.startsWith("fixture-ask "));
       const action = ask ? { name: "lab_ask", arguments: JSON.parse(ask.slice("fixture-ask ".length)) }
         : journal ? { name: "lab_journal", arguments: JSON.parse(journal.slice("fixture-journal ".length)) }
-        : fixture ? calls[fixture] : workerAction(context.messages) ?? questAction(context.messages) ?? authorityAction(context.messages);
+        : fixture ? calls[fixture] : workerAction(context.messages) ?? questAction(context.messages) ?? homeAction(context.messages) ?? authorityAction(context.messages);
       const message = { role: "assistant", api: model.api, provider: model.provider, model: model.id,
         timestamp: Date.now(), usage, content: [], stopReason: action ? "toolUse" : "stop" };
       stream.push({ type: "start", partial: message });
@@ -169,7 +190,8 @@ export default function (pi) {
           reply = `Fixture tools: ${tools.join(",")}; journal skill: ${prompt.includes("/journal/SKILL.md")}`;
         }
         if (last?.role === "toolResult" && last.toolName === "lab_journal") reply = `Fixture journal: ${readText(last)}`;
-        if (last?.role === "toolResult" && last.toolName === "lab_ask") reply = readText(last);
+        if (last?.role === "toolResult" && (last.toolName === "lab_ask" ||
+            (["lab_start", "lab_replace"].includes(last.toolName) && readText(last).includes("::tavern-ask")))) reply = readText(last);
         for (const marker of ["Fixture own answer", "Fixture note for Keeper", "Fixture exact-act message"]) {
           if (text.includes(marker)) reply = `Received once: ${marker}`;
         }

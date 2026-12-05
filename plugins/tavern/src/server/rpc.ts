@@ -7,6 +7,7 @@ import type { Authority } from "./guard/route.ts";
 import type { QuestId } from "../core/ids.ts";
 import { STANDINGS } from "../core/standing.ts";
 import type { QuestService } from "./quests.ts";
+import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
 import { closeFields } from "./tools/tavern-close.ts";
 import type { PauseControl } from "./guard/pause.ts";
@@ -59,6 +60,22 @@ export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacem
     "quest.status": ({ questId }) => quests.status(questId),
   });
 }
+export function registerHomeRpc(bb: BbPluginApi, home: Home) {
+  const contract = defineRpcContract({
+    "home.start": { input: z.strictObject({ projectId: z.string().trim().min(1) }), output: z.object(started) },
+    "home.status": { input: z.strictObject({}), output: started.keeper.extend({ failed: z.boolean() }).nullable() },
+  });
+  bb.rpc.register(contract, {
+    "home.start": ({ projectId }, { experimental_caller }) => {
+      if (experimental_caller.kind !== "client") throw new experimental_PluginRpcRefusal({
+        code: "forbidden", message: "Use the Tavern client to start the home Keeper.",
+      });
+      return home.start(projectId);
+    },
+    "home.status": () => home.status(),
+  });
+}
+
 export const ASKS_TAG = "asks";
 export const askTag = (id: string) => `ask:${id}`;
 export const askRpc = defineRpcContract({

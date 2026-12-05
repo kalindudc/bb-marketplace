@@ -16,6 +16,11 @@ export const draftFields = {
 export const askDraft = z.strictObject(draftFields)
   .refine(({ options, recommendation }) => recommendation <= options.length, "Recommend one of the listed options.");
 export type AskDraft = z.output<typeof askDraft>;
+export const askEffect = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("open-outpost"), projectId: text, charter: text }),
+  z.strictObject({ kind: z.literal("replace-keeper"), questId: text.regex(/^qst_.+$/), reason: text, revision: z.number().int().positive() }),
+]);
+export type AskEffect = z.output<typeof askEffect>;
 
 export const answerInput = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("option"), option: pick, note: text.optional() }),

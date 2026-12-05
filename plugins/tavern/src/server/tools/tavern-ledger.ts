@@ -1,16 +1,26 @@
 import { z } from "zod";
 import { WORKER_JOBS } from "../../core/jobs.ts";
-import { LEDGER_SECTIONS } from "../../core/ledger.ts";
+import { HOME_LEDGER_SECTIONS, LEDGER_SECTIONS, type HomeLedgerSection, type LedgerSection } from "../../core/ledger.ts";
+import type { QuestId } from "../../core/ids.ts";
+import type { Home } from "../home.ts";
 import type { QuestService } from "../quests.ts";
 import type { createToolRegistry } from "./registry.ts";
 
-export function registerLedgerTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService) {
-  registry.register("ledger", ["questKeeper", ...WORKER_JOBS], {
-    description: "Read a section of your quest ledger. Defaults to plan. Workers see their brief, plan and open asks and held acts only. Pass nextOffset as offset to read the next page.",
-    parameters: z.strictObject({ section: z.enum(LEDGER_SECTIONS).optional(), offset: z.number().int().min(0).optional() }),
-    execute({ section = "plan", offset = 0 }, { threadId }) {
+export function registerLedgerTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService, home?: Home) {
+  const offset = z.number().int().min(0).optional();
+  const local = z.strictObject({ section: z.enum(LEDGER_SECTIONS).optional(), offset });
+  const sections = [...new Set([...LEDGER_SECTIONS, ...HOME_LEDGER_SECTIONS])] as [LedgerSection | HomeLedgerSection, ...(LedgerSection | HomeLedgerSection)[]];
+  registry.register("ledger", ["homeKeeper", "questKeeper", ...WORKER_JOBS], {
+    description: "Read your ledger. Home defaults to standings; optionally read a quest plan, notes or outpost charter by questId. Other roles default to plan. Page with nextOffset.",
+    parameters: z.strictObject({ section: z.enum(sections).optional(), offset, questId: z.string().min(1).optional() }),
+    execute({ section, offset = 0, questId }, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
-      return quests.ledger(threadId, section, offset);
+      if (home?.isCurrent(threadId)) {
+        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees only standings, plans, notes and charters.");
+        return home.ledger(threadId, section as HomeLedgerSection ?? "standing", offset, questId as QuestId | undefined);
+      }
+      if (questId || (section && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");
+      return quests.ledger(threadId, section as LedgerSection ?? "plan", offset);
     },
-  });
+  }, { roles: ["questKeeper", ...WORKER_JOBS], parameters: local });
 }

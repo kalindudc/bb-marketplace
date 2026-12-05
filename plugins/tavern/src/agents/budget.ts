@@ -19,7 +19,7 @@ const worker = {
 
 const roles = {
   questKeeper: keeper,
-  homeKeeper: { ...keeper, homeInstructions: 1_500 },
+  homeKeeper: { ...keeper, homeInstructions: 1_500, homeReference: 2_000, handoff: 6_000 },
   ranger: worker,
   smith: worker,
   warden: { ...worker, tools: 4_500 },
@@ -55,6 +55,7 @@ export const AGENT_BUDGET = {
     "src/agents/wanderer.md": worker.jobInstructions,
     "skills/keeper/SKILL.md": keeper.startSkill,
     "skills/keeper/references/held-acts.md": keeper.heldActReference,
+    "skills/keeper/references/home.md": roles.homeKeeper.homeReference,
     "skills/worker/SKILL.md": worker.startSkill,
     "skills/journal/SKILL.md": keeper.journalSkill,
     "skills/tavern-settings/SKILL.md": 1_500,

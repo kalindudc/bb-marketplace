@@ -242,4 +242,13 @@ export const MIGRATIONS = [
     changes TEXT NOT NULL
   );
   CREATE INDEX settings_pending_thread ON settings_pending(thread_id, at);`,
+  `ALTER TABLE quests ADD COLUMN project_id TEXT;
+  ALTER TABLE quests ADD COLUMN opening_ask_id TEXT REFERENCES asks(id);
+  CREATE UNIQUE INDEX quests_opening_ask ON quests(opening_ask_id) WHERE opening_ask_id IS NOT NULL;
+  ALTER TABLE slots ADD COLUMN replace_requested INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE asks ADD COLUMN effect TEXT;
+  CREATE TABLE home_failure_notices (
+    quest_id TEXT NOT NULL REFERENCES quests(quest_id),
+    thread_id TEXT PRIMARY KEY NOT NULL REFERENCES slot_holders(thread_id)
+  );`,
 ] as const;

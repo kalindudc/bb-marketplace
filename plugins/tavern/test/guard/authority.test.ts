@@ -14,7 +14,7 @@ import { authorityHandlers, authorityRpc } from "../../src/server/authority-rpc.
 import { createDispatchHandler } from "../../src/server/dispatch.ts";
 import { createAuthority } from "../../src/server/guard/route.ts";
 import { openDatabase } from "../../src/store/db.ts";
-import { createQuest } from "../../src/store/quests.ts";
+import { createQuest, readHome } from "../../src/store/quests.ts";
 import { replaceKeeper } from "../../src/store/slots.ts";
 import { scratchRepo } from "../fixtures/scratch.ts";
 
@@ -188,6 +188,31 @@ it("allows a Keeper's exact citation for its worker even when that kind is on th
   expect(authority.decide(keeper, held.id, "approve", undefined, "typed-request").state).toBe("approved");
   expect(authority.card(keeper)).toBeNull();
   expect(call(worker, comment).output).toBeUndefined();
+});
+
+it("checks a quest Keeper’s holds at home without letting either Keeper approve itself", () => {
+  const { authority, db, hold, call } = fixture;
+  const homeId = readHome(db)!.questId;
+  const merge = "gh pr merge 123";
+  for (const command of [comment, merge]) {
+    const held = hold(keeper, command);
+    expect(held.next).toContain(home);
+    expect(() => authority.decide(keeper, held.id, "approve", "No")).toThrow(/assigned approver/);
+    expect(authority.decide(home, held.id, "approve", "Checked exact fixture target").state).toBe("approved");
+    expect(call(keeper, command).output).toBeUndefined();
+    expect(call(keeper, command).output?.block).toBe(true);
+  }
+  expect(hold(keeper, "gh auth token").next).toContain("user");
+  expect(hold(keeper, production).next).toContain("user");
+  expect(hold(home, comment).next).toContain("user");
+  const child = "thr_home_child";
+  db.prepare("INSERT INTO guard_descendants (thread_id, quest_id, root_thread_id) VALUES (?, ?, ?)").run(child, homeId, home);
+  const pending = hold(child, merge);
+  expect(pending.next).toContain(home);
+  expect(() => authority.decide(child, pending.id, "approve", "No")).toThrow(/assigned approver/);
+  expect(authority.decide(home, pending.id, "approve", "Checked the child’s exact act").state).toBe("approved");
+  replaceKeeper(db, homeId, 1, "thr_newhome", "Context spent", Date.now());
+  expect(call(child, merge).output?.block).toBe(true);
 });
 
 it("routes one level up, refuses self and unrelated approval, and escalates one level at a time", () => {

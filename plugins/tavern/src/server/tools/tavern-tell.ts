@@ -1,12 +1,20 @@
 import { z } from "zod";
+import type { QuestId } from "../../core/ids.ts";
+import type { Home } from "../home.ts";
 import type { Workers } from "../workers.ts";
 import type { createToolRegistry } from "./registry.ts";
 
-export function registerTellTool(registry: ReturnType<typeof createToolRegistry>, workers?: Workers) {
-  registry.register("tell", ["questKeeper"], {
-    description: "Send instructions to one of your workers through the durable quest outbox.",
-    parameters: z.strictObject({ threadId: z.string().min(1), message: z.string().trim().min(1) }),
-    execute({ threadId: worker, message }, { threadId }) {
+export function registerTellTool(registry: ReturnType<typeof createToolRegistry>, workers?: Workers, home?: Home) {
+  registry.register("tell", ["questKeeper", "homeKeeper"], {
+    description: "Send to a worker by threadId, to the home with to: home (optional replaceMe), or from the home to a quest by questId.",
+    parameters: z.strictObject({ threadId: z.string().min(1).optional(), message: z.string().trim().min(1),
+      to: z.literal("home").optional(), replaceMe: z.boolean().optional(), questId: z.string().regex(/^qst_.+$/).optional() }),
+    execute({ threadId: worker, message, to, replaceMe, questId }, { threadId }) {
+      if (!worker && Boolean(to) !== Boolean(questId) && (replaceMe === undefined || to)) {
+        if (!home) throw new Error("Tavern home is not loaded.");
+        return home.tell(threadId, message, (questId as QuestId | undefined) ?? to!, replaceMe);
+      }
+      if (!worker || to || questId || replaceMe !== undefined) throw new Error("Give exactly one destination.");
       if (!workers) throw new Error("Tavern workers are not loaded.");
       return workers.tell(threadId, worker, message);
     },

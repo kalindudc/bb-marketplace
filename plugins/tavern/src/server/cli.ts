@@ -4,6 +4,7 @@ import type { PluginIdentity } from "../plugin-id.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import type { Asks } from "./asks.ts";
 import type { QuestService } from "./quests.ts";
+import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
@@ -11,7 +12,7 @@ import { settingsCommands } from "./settings/cli.ts";
 import type { SettingsStore } from "./settings/store.ts";
 
 export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
-  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore) {
+  quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home) {
   const command = (action: "pause" | "resume" | "status", summary: string) => cliCommand({
     summary,
     options: { quest: { type: "string", description: "The quest ID, or omit for all of Tavern" } },
@@ -45,8 +46,8 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
       }
       const rows = await quests.status(quest as QuestId | undefined);
       if (json) return { exitCode: 0, stdout: JSON.stringify(rows) };
-      const lines = rows.map(({ state, quest, keeper, paused }) =>
-        `${state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId}`);
+      const lines = rows.map(({ state, quest, keeper, paused, keeperFailed }) =>
+        `${quest.kind === "home" && keeperFailed ? "home Keeper failed" : state}${paused && state !== "Paused" ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${quest.title} · ${keeper.name} · ${quest.questId}`);
       const hold = await pause.status(quest as QuestId | undefined, "observe", true);
       if (hold.global || hold.quest) lines.unshift(hold.label, hold.detail, ...hold.stopping);
       return { exitCode: 0, stdout: lines.join("\n") || "No Tavern quests yet." };
@@ -57,6 +58,35 @@ export function registerTavernCli(bb: BbPluginApi, identity: PluginIdentity, pau
     summary: "Manage Tavern quests, work and settings",
     commands: {
       ...settingsCommands(bb, settings),
+      home: cliCommand({
+        summary: "Show the home Keeper",
+        options: { json: { type: "boolean", description: "Return the home status as JSON" } },
+        async run({ options: { json } }) {
+          const row = await home.status();
+          return { exitCode: 0, stdout: json ? JSON.stringify(row) : row
+            ? `${row.failed ? "home Keeper failed" : "Home Keeper"}: ${row.name} · ${row.threadId} · ${row.questId}`
+            : "No home Keeper yet." };
+        },
+      }),
+      "home start": cliCommand({
+        summary: "Start the home Keeper in a project (user only)",
+        options: { project: { type: "string", description: "Project ID", required: true },
+          json: { type: "boolean", description: "Return the new home as JSON" } },
+        async run({ options: { project, json } }, { threadId }) {
+          if (threadId) throw new PluginCliError("Start the home Keeper from outside an agent thread.", { code: "forbidden" });
+          const result = await home.start(project);
+          return { exitCode: 0, stdout: json ? JSON.stringify(result) : `Started home Keeper ${result.keeper.name} in ${result.keeper.threadId}.` };
+        },
+      }),
+      "home replace": cliCommand({
+        summary: "Replace the home Keeper (user only)",
+        options: { reason: { type: "string", description: "Why the home Keeper is being replaced", required: true } },
+        async run({ options: { reason } }, { threadId }) {
+          if (threadId) throw new PluginCliError("Replace the home Keeper from outside an agent thread.", { code: "forbidden" });
+          const keeper = await home.replaceHome(reason);
+          return { exitCode: 0, stdout: `${keeper.name} now holds the home in ${keeper.threadId}.` };
+        },
+      }),
       start: cliCommand({
         summary: "Start a quest on Pi or adopt an existing Pi thread",
         positionals: [{ name: "goal", description: "The quest goal", required: true }],

@@ -1,18 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal, type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
-import type { QuestId } from "../core/ids.ts";
+import type { QuestId, ThreadId } from "../core/ids.ts";
 import { closed, journalOrder } from "../core/journal.ts";
 import { firstLedgerHeading } from "../core/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
-import { readQuest } from "../store/quests.ts";
+import { questProject, readQuest } from "../store/quests.ts";
 import { readFirstLedgerMessage } from "../store/ledger.ts";
 import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper } from "../store/slots.ts";
 import { SWEEP_MS } from "./outbox.ts";
 import type { Settings } from "../core/settings.ts";
-
-const retired = (error: unknown) => error instanceof Error && "status" in error && (error.status === 404 || error.status === 410);
+import { resolveThreadIdentity } from "./identity.ts";
+import { retiredThread } from "./quests.ts";
 
 export function createKeeperReplacement(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
@@ -23,11 +23,14 @@ export function createKeeperReplacement(
   const finish = db.prepare("DELETE FROM keeper_handoffs WHERE thread_id = ? AND prepared = 1");
   bb.events.on("thread.active", ({ thread }) => { finish.run(thread.id); });
 
-  async function replace(questId: QuestId, rawReason: string) {
+  async function replace(questId: QuestId, rawReason: string, expectedRevision?: number, requestedBy?: ThreadId) {
     const reason = rawReason.trim();
     if (!reason) throw new experimental_PluginRpcRefusal({ code: "invalid", message: "Give a reason for replacing the Keeper." });
     const slot = readSlot(db, questId);
     if (!slot) throw new experimental_PluginRpcRefusal({ code: "not_found", message: "Quest not found." });
+    if (expectedRevision !== undefined && expectedRevision !== slot.revision) {
+      throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This Keeper has already been replaced." });
+    }
     const requireOpen = () => {
       if (readQuest(db, questId)?.state === "closed") {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Reopen the quest first" });
@@ -40,9 +43,13 @@ export function createKeeperReplacement(
     const token = randomUUID();
     starting.set(questId, token);
     try {
-      const old = await bb.sdk.threads.get({ threadId: slot.threadId });
-      if (!old.environmentId) {
-        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "The old Keeper has no environment to reuse." });
+      const old = await bb.sdk.threads.get({ threadId: slot.threadId }).catch((error: unknown) => {
+        if (!retiredThread(error)) throw error;
+        return undefined;
+      });
+      const projectId = old?.projectId ?? questProject(db, questId);
+      if (!projectId) {
+        throw new experimental_PluginRpcRefusal({ code: "conflict", message: "The old Keeper has no recorded project or environment." });
       }
       const options = await settings();
       const { keeperModel, keeperReasoning } = options;
@@ -50,14 +57,17 @@ export function createKeeperReplacement(
       const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
       const thread = await bb.sdk.threads.spawn({
-        projectId: old.projectId, environment: { type: "reuse", environmentId: old.environmentId }, providerId: "pi",
-        title: slot.name, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: old.id, openJournal }, options),
+        projectId, environment: old?.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
+        title: slot.name, prompt: readFirstLedgerMessage(db, questId, { name: slot.name, previousThread: slot.threadId, openJournal }, options),
         pluginSubmission: { pluginId: identity.pluginId, data: token },
         ...(keeperModel.trim() ? { model: keeperModel.trim() } : {}),
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
       });
       try {
         requireOpen();
+        if (requestedBy && resolveThreadIdentity(db, requestedBy)?.state !== "current") {
+          throw new Error("The home Keeper changed during the handoff.");
+        }
         return replaceKeeper(db, questId, slot.revision, thread.id, reason, now(), true).slot;
       } catch (error) {
         try { await bb.sdk.threads.stop({ threadId: thread.id }); }
@@ -88,13 +98,13 @@ export function createKeeperReplacement(
             const holder = await bb.sdk.threads.get({ threadId: handoff.threadId, signal });
             if (holder.status !== "pending" || holder.archivedAt !== null || holder.deletedAt !== null) finish.run(handoff.threadId);
           } catch (error) {
-            if (!retired(error)) throw error;
+            if (!retiredThread(error)) throw error;
             finish.run(handoff.threadId);
           }
           continue;
         }
         try { await bb.sdk.threads.stop({ threadId: handoff.previousThreadId, signal }); }
-        catch (error) { if (!retired(error)) throw error; }
+        catch (error) { if (!retiredThread(error)) throw error; }
         const workers = db.prepare<[QuestId], string>(
           "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released' ORDER BY rowid",
         ).pluck().all(handoff.questId);
@@ -105,7 +115,7 @@ export function createKeeperReplacement(
             if (worker.archivedAt !== null || worker.deletedAt !== null || worker.parentThreadId === handoff.threadId) continue;
             if (!db.prepare("SELECT 1 FROM workers WHERE thread_id = ? AND state <> 'released'").get(threadId)) continue;
             await bb.sdk.threads.update({ threadId, parentThreadId: handoff.threadId });
-          } catch (error) { if (!retired(error)) throw error; }
+          } catch (error) { if (!retiredThread(error)) throw error; }
         }
         if (signal.aborted) return;
         prepared.run(handoff.threadId);

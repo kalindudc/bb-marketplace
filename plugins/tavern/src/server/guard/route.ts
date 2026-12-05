@@ -10,6 +10,7 @@ import { GRANT_MS, publishGrant, reconcileGrant, useGrantDirectory } from "../..
 import { approvedForCall, getOrInsertHeld, holdsForSweep, openCard, readHeld, rememberConsent, type HeldAct } from "../../store/held-acts.ts";
 import { appendHistory } from "../../store/history.ts";
 import { enqueueWake } from "../../store/outbox.ts";
+import { readHome } from "../../store/quests.ts";
 import { readSlot } from "../../store/slots.ts";
 import { newestTypedMessage, readTypedMessage, type TypedMessage } from "../../store/typed-messages.ts";
 import { resolveThreadIdentity } from "../identity.ts";
@@ -24,7 +25,7 @@ export function createAuthority({ db, dataDir, identity, alwaysAsk, changed, ask
   opened: (threadId: ThreadId) => void; warn: (message: string) => void;
 }) {
   useGrantDirectory(db, dataDir);
-  const home = () => db.prepare<[], { id: QuestId }>("SELECT quest_id AS id FROM quests WHERE kind = 'home'").get()?.id;
+  const home = () => readHome(db)?.questId;
   const live = (threadId: ThreadId) => {
     const actor = resolveThreadIdentity(db, threadId);
     return actor?.state === "fenced" ? undefined : actor;

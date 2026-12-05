@@ -1,8 +1,8 @@
 import type { QuestId, ThreadId } from "../core/ids.ts";
-import { firstLedgerMessage, ledgerPage, LEDGER_PAGE_SIZE, type LedgerSection } from "../core/ledger.ts";
+import { firstHomeMessage, firstLedgerMessage, ledgerPage, LEDGER_PAGE_SIZE, type LedgerSection } from "../core/ledger.ts";
 import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
-import { readQuest } from "./quests.ts";
+import { listQuests, readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
 import { independence } from "./verdicts.ts";
 import { workerBrief } from "./workers.ts";
@@ -70,9 +70,28 @@ export function readFirstLedgerMessage(
 ): string {
   const quest = readQuest(db, questId);
   if (!quest) throw new Error("Quest not found.");
+  if (quest.kind === "home") {
+    return firstHomeMessage(quest, readPlan(db, questId).notes, listQuests(db).filter(({ kind, state }) => kind !== "home" && state === "open"), limits);
+  }
   const pages = Object.fromEntries((["asks", "held", "workers", "verdicts", "history"] as const)
     .map((section) => [section, readLedger(db, questId, section, 0, LEDGER_PAGE_SIZE, section === "asks" || section === "held").items]));
   return firstLedgerMessage(quest, readPlan(db, questId), pages, handoff, limits);
+}
+
+export function standingDetail(db: Database, questId: QuestId, now: number) {
+  const oldest = db.prepare<[QuestId], number>(`SELECT MIN(a.created_at) ${openAsks}`).pluck().get(questId);
+  const held = db.prepare<[QuestId], number>(`SELECT COUNT(*) FROM held_acts WHERE quest_id = ? AND state IN ('waiting', 'escalated')`).pluck().get(questId)!;
+  const workers = db.prepare<[QuestId], { threadId: ThreadId; failed: number }>(`
+    SELECT w.thread_id AS threadId, COALESCE(f.final, 0) AS failed FROM workers w
+    LEFT JOIN worker_activity a ON a.thread_id = w.thread_id LEFT JOIN thread_failures f ON f.thread_id = w.thread_id
+    WHERE w.quest_id = ? AND w.state <> 'released' AND (a.quiet_at IS NOT NULL OR f.final = 1)
+  `).all(questId).map(({ threadId, failed }) => ({ threadId, state: failed ? "failed" : "quiet" }));
+  const plan = readPlan(db, questId);
+  const latest = db.prepare<[QuestId], string>(`SELECT detail FROM history WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`).pluck().get(questId);
+  const claims: { doneWhen?: { id: string; evidence: string }[] } | undefined = latest ? JSON.parse(latest).claims : undefined;
+  return { oldestAskAgeMs: oldest == null ? null : Math.max(0, now - oldest), held, workers, doneWhen: {
+    total: plan.doneWhen.length, reportedMet: claims?.doneWhen?.filter(({ evidence }) => evidence.trim().toLowerCase() !== "not met").length ?? 0,
+  } };
 }
 
 export function observedCloseFacts(db: Database, questId: QuestId) {

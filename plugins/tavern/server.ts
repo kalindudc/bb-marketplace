@@ -9,6 +9,7 @@ import { JournalRefusal } from "./src/core/journal.ts";
 import { observeJournal } from "./src/server/journal-events.ts";
 import { journalTag, registerJournalRpc } from "./src/server/journal-rpc.ts";
 import { createJournalStore } from "./src/store/journal.ts";
+import { createHome } from "./src/server/home.ts";
 import { createAsks } from "./src/server/asks.ts";
 import { registerTavernCli } from "./src/server/cli.ts";
 import { createDispatchHandler, reopenOnTypedDispatch } from "./src/server/dispatch.ts";
@@ -27,7 +28,7 @@ import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
 import { runOutbox, sweepOutbox } from "./src/server/outbox.ts";
-import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc } from "./src/server/rpc.ts";
+import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerHomeRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
 import { readQuest } from "./src/store/quests.ts";
@@ -50,10 +51,10 @@ export function registerTavern(
   const db = openDatabase(bb.storage);
   const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
   const warn = (message: string) => bb.log.warn(message);
-  function notify(threadId: string, body: string) {
+  function notify(threadId: string, body: string, title = "Tavern needs your approval") {
     void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
       pluginId: "push-notifications", method: "notifications.send",
-      input: { title: "Tavern needs your approval", body, threadId },
+      input: { title, body, threadId },
       outputSchema: z.object({ ok: z.literal(true), channels: z.array(z.enum(["web", "desktop", "mobile"])) }),
     })).then(({ channels }) => {
       if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
@@ -71,7 +72,10 @@ export function registerTavern(
   const quests = createQuestService(bb, db, identity, journal, readSettings, Date.now, askChanged);
   const replacement = createKeeperReplacement(bb, db, identity, journal, readSettings);
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
-  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings);
+  const home = createHome(bb, db, identity, quests, asks, replacement, settings.read,
+    threadId => notify(threadId, "Replace it to pick up its notes and waiting work.", "Tavern home Keeper failed"));
+  registerTavernCli(bb, identity, pause, journal, quests, asks, replacement, settings, home);
+  registerHomeRpc(bb, home);
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal));
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
@@ -98,11 +102,13 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId));
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home);
   const instructions = keeperInstructions(identity, import.meta.url);
+  const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
   registerAgentConfiguration(bb, identity, registry, (threadId) => resolveThreadIdentity(db, threadId),
     (questId) => instructions(questId, settings.read().houseRules), workerInstructions(identity, import.meta.url),
-    (questId) => readQuest(db, questId)?.state === "open" ? readSlot(db, questId)?.threadId : undefined);
+    (questId) => readQuest(db, questId)?.state === "open" ? readSlot(db, questId)?.threadId : undefined,
+    (questId) => homeInstructions(questId, settings.read().houseRules));
   const lastAssistantText = observeAssistantText(bb, db);
   const dispatch = createDispatchHandler(
     db, lastAssistantText, Date.now, (error) => bb.log.error(`Tavern could not record dispatch provenance: ${String(error)}`),
@@ -166,8 +172,10 @@ export function registerTavern(
           ["authority", authority.sweep],
           ["ask defaults", asks.sweepDefaults],
           ["failures", () => reconcileFailures(signal)],
+          ["home health", home.sweepHealth],
+          ["ask effects", () => home.sweepEffects(signal)],
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
-          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings.read().wakeBytes)],
+          ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn, settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId))],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;

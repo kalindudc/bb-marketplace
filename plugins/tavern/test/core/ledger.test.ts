@@ -1,11 +1,25 @@
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { expect, it } from "vitest";
 import { changePlan, emptyPlan } from "../../src/core/plan.ts";
-import { firstLedgerMessage, LEDGER_SECTIONS } from "../../src/core/ledger.ts";
+import { firstHomeMessage, firstLedgerMessage, LEDGER_SECTIONS } from "../../src/core/ledger.ts";
+import { newQuestId } from "../../src/core/ids.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { readFirstLedgerMessage, readLedger, readWorkerLedger } from "../../src/store/ledger.ts";
 import { writePlan } from "../../src/store/plans.ts";
 import { createQuest } from "../../src/store/quests.ts";
+
+it("retains home notes and 50 open quest ids in the handoff ceiling", () => {
+  const home = { kind: "home", questId: newQuestId(), shortName: "home", title: "Home", mandate: "Lead", state: "open", outpostId: null } as const;
+  const open = Array.from({ length: 50 }, (_, index) => ({ ...home, questId: newQuestId(), kind: index % 3 ? "quest" as const : "outpost" as const,
+    title: "🌿".repeat(80) + "\nMore" }));
+  const message = firstHomeMessage(home, [{ id: "remember", text: "Read before routing" }], open,
+    { handoffMessageBytes: 8_000, handoffSectionBytes: 500 });
+  expect(Buffer.byteLength(message)).toBeLessThanOrEqual(6_000);
+  expect(message).toContain("Read before routing");
+  expect(message).not.toContain("�");
+  for (const quest of open) expect(message).toContain(quest.questId);
+  expect(message.split("\n").filter((line) => line.startsWith("qst_"))).toHaveLength(50);
+});
 
 it("reads only the named quest in each section and bounds the handoff by bytes", async () => {
   const { bb, harness } = createFakePluginHost();

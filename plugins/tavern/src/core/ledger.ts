@@ -1,9 +1,12 @@
+import { AGENT_BUDGET } from "../agents/budget.ts";
 import { PLAN_SECTIONS, type Plan } from "./plan.ts";
 import type { Quest } from "./quest.ts";
 import { withinBytes } from "./text.ts";
 
 export const LEDGER_SECTIONS = ["plan", "asks", "held", "workers", "verdicts", "history"] as const;
 export type LedgerSection = typeof LEDGER_SECTIONS[number];
+export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter"] as const;
+export type HomeLedgerSection = typeof HOME_LEDGER_SECTIONS[number];
 export const LEDGER_PAGE_SIZE = 20;
 export const FIRST_LEDGER_LIMITS = { handoffMessageBytes: 6_000, handoffSectionBytes: 500 };
 
@@ -13,6 +16,19 @@ export function ledgerPage<T>(rows: T[], offset: number, size: number) {
 
 export function firstLedgerHeading(questId: Quest["questId"]): string {
   return `You hold Tavern quest ${questId}. Read its ledger for current decisions and open work.`;
+}
+
+export function firstHomeMessage(quest: Quest, notes: Plan["notes"], open: Quest[], limits = FIRST_LEDGER_LIMITS): string {
+  const limit = Math.min(limits.handoffMessageBytes, AGENT_BUDGET.roles.homeKeeper.handoff);
+  const heading = `${firstLedgerHeading(quest.questId)}\nYou are the home Keeper. Read the home standings for current work.\n`;
+  const memo = notes.length ? `\nHome notes:\n${withinBytes(notes.map(({ id, text }) => `${id}: ${text}`).join("\n"), limits.handoffSectionBytes)}\n` : "";
+  const header = `${heading}${memo}\nOpen quests and outposts (${open.length}):`;
+  const remaining = limit - Buffer.byteLength(header);
+  if (remaining < 4 || !open.length) return withinBytes(header, limit);
+  const perLine = Math.max(Math.floor(remaining / open.length) - 1, Buffer.byteLength(open[0].questId) + 3);
+  const lines = open.slice(0, Math.floor(remaining / (perLine + 1)))
+    .map(({ questId, kind, title }) => withinBytes(`${questId} ${kind} ${title.replace(/\s+/g, " ")}`, perLine));
+  return [header, ...lines].join("\n");
 }
 
 export function firstLedgerMessage(

@@ -1,20 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { AskRefusal, OWN_WORDS, type AskView, type Receipt } from "../core/ask.ts";
+import { askEffect, AskRefusal, OWN_WORDS, type AskEffect, type AskView, type Receipt } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
 import { enqueueWake } from "./outbox.ts";
 
-export type StoredAsk = Omit<AskView, "questId" | "status" | "exact"> & { questId: QuestId; heldActId: string | null };
+export type StoredAsk = Omit<AskView, "questId" | "status" | "exact"> & { questId: QuestId; heldActId: string | null; effect: AskEffect | null };
 type Insert = Pick<StoredAsk, "questId" | "threadId" | "asker" | "createdAt" | "question" | "why" | "options" |
-  "recommendation" | "meanwhile" | "defaultAt" | "heldActId" | "version">;
+  "recommendation" | "meanwhile" | "defaultAt" | "heldActId" | "version"> & { effect?: AskEffect };
 
 const fields = `id, quest_id AS questId, asker_thread_id AS threadId, asker, created_at AS createdAt,
   question, why, options, CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
-  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer`;
-type Row = Omit<StoredAsk, "options" | "answer" | "custom"> & { options: string; answer: string | null };
+  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer, effect`;
+type Row = Omit<StoredAsk, "options" | "answer" | "custom" | "effect"> & { options: string; answer: string | null; effect: string | null };
 const decode = (row: Row): StoredAsk => ({
   ...row, options: JSON.parse(row.options), answer: row.answer === null ? null : JSON.parse(row.answer), custom: OWN_WORDS,
+  effect: row.effect === null ? null : askEffect.parse(JSON.parse(row.effect)),
 });
 const open = "answer IS NULL AND withdrawn_reason IS NULL";
 const deadlineId = (id: string) => `ask-default:${id}`;
@@ -49,12 +50,15 @@ export function readOpenAsks(db: Database, questId?: QuestId): StoredAsk[] {
 
 export function insertAsk(db: Database, input: Insert): StoredAsk {
   if (input.heldActId && input.defaultAt !== null) throw new AskRefusal("An exact act cannot have a timed default.");
+  if (input.effect && (input.defaultAt !== null || input.heldActId)) {
+    throw new AskRefusal("An ask with an effect must be a plain ask without a timed default.");
+  }
   const id = randomUUID();
   db.transaction(() => {
     db.prepare(`INSERT INTO asks (id, quest_id, asker_thread_id, asker, created_at, question, why, options,
-      recommendation, meanwhile, default_at, held_act_id, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      recommendation, meanwhile, default_at, held_act_id, version, effect) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, input.questId, input.threadId, input.asker, input.createdAt, input.question, input.why, JSON.stringify(input.options),
-        input.recommendation, input.meanwhile, input.defaultAt, input.heldActId, input.version);
+        input.recommendation, input.meanwhile, input.defaultAt, input.heldActId, input.version, input.effect ? JSON.stringify(askEffect.parse(input.effect)) : null);
     appendHistory(db, { questId: input.questId, at: input.createdAt, kind: "ask-opened", detail: { id, version: input.version } });
     if (input.defaultAt !== null) enqueueWake(db, {
       id: deadlineId(id), questId: input.questId, kind: "ask-default", event: id, notBefore: input.defaultAt,
@@ -94,6 +98,9 @@ export function applyAskAnswer(db: Database, ask: StoredAsk, answer: Receipt, wa
     voidDefault(db, ask.id);
     appendHistory(db, { questId: ask.questId, at: answer.at, kind: "ask-answered",
       detail: { askId: ask.id, version: ask.version, answer } });
+    if (ask.effect && answer.by === "user" && answer.option === 1) {
+      enqueueWake(db, { id: `ask-effect:${ask.id}`, questId: ask.questId, kind: "ask-effect", event: ask.id }, answer.at);
+    }
     if (wake && !enqueueWake(db, {
       id: `ask-answer:${ask.id}`, questId: ask.questId, kind: "answer",
       event: `Ask ${ask.id} v${ask.version} was answered: ${answer.text}${answer.note ? `\nNote: ${answer.note}` : ""}`,

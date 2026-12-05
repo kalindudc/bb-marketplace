@@ -2,6 +2,8 @@
 
 Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. In a project context the project flag can be omitted. To give a non-running Pi thread a quest, use `--thread <thread-id>` instead. Tavern will not adopt a thread that already has a role on a quest. In Settings, **Default job for a new thread** can give a new Pi thread its own quest on your first message. The default is None.
 
+The [home Keeper](home.md) can also start quests and propose outposts.
+
 The **Keeper model** and **Keeper reasoning** [settings](settings.md) control new Keeper threads. Blank fields use Pi's defaults. **House rules** adds up to 1,000 bytes of guidance to Keeper instructions.
 
 The Keeper shows [asks](asks.md) when a decision needs you. The Keeper edits the plan one item at a time by ID, using the ledger's change count to avoid overwriting newer revisions. The ledger can be read in sections: plan, asks, held acts, workers, verdicts, and recent history. The Keeper can do small work itself. Its own checks are author evidence, not independent verification. It closes with a summary, evidence or "not met" for each done-when, and any unfinished work. Tavern records the verdicts and used grants it observed separately.
@@ -16,4 +18,4 @@ The **Limits** settings cap plan items, close summaries, evidence, ledger pages,
 
 Any program that can reach bb's local API, including an agent's `bb plugin rpc call`, can press a card's button. BB also reports those callers alike for `quest.replaceKeeper`.
 
-Closing a quest releases its workers and withdraws its plain asks. Closing it again leaves it unchanged. Write a new message in a closed quest's Keeper thread to reopen it. Relays from other threads and plugin wakes do not reopen it. Outposts are standing quests with no finish line and cannot close; creating Outposts is not part of this slice.
+Closing a quest releases its workers and withdraws its plain asks. Closing it again leaves it unchanged. Write a new message in a closed quest's Keeper thread to reopen it. Relays from other threads and plugin wakes do not reopen it. Outposts are standing quests with no finish line and cannot close. The home Keeper proposes outposts; you decide whether to open them.

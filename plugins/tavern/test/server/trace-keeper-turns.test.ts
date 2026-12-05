@@ -23,3 +23,19 @@ it("matches typed messages, a replacement dispatch and sent wakes without attrib
     "outbox/report: r1", "UNMATCHED", "UNMATCHED",
   ]);
 });
+
+it("uses the accepted BB message request when an immediate tell was also queued", () => {
+  const holder = { thread: "thr_home", revision: 1, started: 1, ended: null };
+  const text = "Start a quest";
+  const message = { request: "creq_example", source: "tell", text };
+  const turns = traceTurns("qst_home", holder, [
+    { ...message, turn: "queued", at: 4 },
+    { ...message, turn: "duplicate", at: 5 },
+    { ...message, request: "creq_wrong", text: "Other text", turn: "wrong", at: 6 },
+  ], [
+    { id: "inline:example", at: 2, text }, { id: "qmsg_example", at: 3, text },
+  ], [], []);
+  expect(turns.map(({ provenance }) => provenance)).toEqual([
+    "message: creq_example", "UNMATCHED", "UNMATCHED",
+  ]);
+});

@@ -29,6 +29,10 @@ export function traceTurns(
     if (!origin) {
       const dispatch = dispatches.filter(({ id, at: time, text: body }) => eligible(id, time) && body !== null && body === text);
       if (dispatch.length === 1) provenance = mark(dispatch[0].id, "dispatch");
+      else if (dispatch.length > 1 && source === "tell" && request && text.trim() && !used.has(request)) {
+        // BB can record both an inline and a queued dispatch for one accepted request.
+        provenance = mark(request, "message");
+      }
     }
     if (!provenance && !used.has("replacement") && text.startsWith(firstLedgerHeading(quest))) {
       const receipt = receipts.find(({ kind, at: time, thread }) => kind === "keeper-replaced" && thread === holder.thread && time <= at);
@@ -40,15 +44,16 @@ export function traceTurns(
           : mark(`history:${receipt.id}`, "replacement");
       }
     }
-    if (!provenance && (origin === "tavern" || origin === undefined) && text.startsWith(`Tavern quest ${quest}.`)) {
+    const tavernOrigin = origin === "tavern" || origin === "tavern-lab";
+    if (!provenance && (tavernOrigin || origin === undefined) && text.startsWith(`Tavern quest ${quest}.`)) {
       const matching = wakes.filter((wake) => (!wake.target || wake.target === holder.thread) &&
         at >= holder.started && (holder.ended === null || at <= holder.ended) &&
         wake.at <= at && wake.text && text.endsWith(wake.text));
       if (matching.length === 1) provenance = `outbox/${matching[0].kind}: ${matching[0].id}`;
     }
-    if (!provenance && (source === "spawn" && origin === "tavern" || source === undefined && turn === turns[0]?.turn)) {
-      const receipt = receipts.find(({ id, kind, thread, at: time }) => kind === "quest-started" && thread === holder.thread && eligible(`history:${id}`, time));
-      if (receipt) provenance = mark(`history:${receipt.id}`, "quest start");
+    if (!provenance && (source === "spawn" && tavernOrigin || source === undefined && turn === turns[0]?.turn)) {
+      const receipt = receipts.find(({ id, kind, thread, at: time }) => kind.endsWith("-started") && thread === holder.thread && eligible(`history:${id}`, time));
+      if (receipt) provenance = mark(`history:${receipt.id}`, receipt.kind.replace("-started", " start"));
     }
     return { at: new Date(at).toISOString(), turn, request, initiator, provenance: provenance ?? "UNMATCHED" };
   });
@@ -118,7 +123,7 @@ export function main(args: string[]): void {
   `).all(quest) as unknown as Wake[];
   const receipts = tavern.prepare(`
     SELECT id, at, kind, coalesce(json_extract(detail, '$.newThreadId'), json_extract(detail, '$.threadId')) AS thread
-    FROM history WHERE quest_id = ? AND kind IN ('quest-started', 'keeper-replaced')
+    FROM history WHERE quest_id = ? AND kind IN ('quest-started', 'home-started', 'outpost-started', 'keeper-replaced')
   `).all(quest) as unknown as Receipt[];
   for (const holder of holders) {
     const authoritative = bb ? bbTurns(bb, holder.thread) : [];

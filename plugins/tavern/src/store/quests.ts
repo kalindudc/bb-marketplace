@@ -5,19 +5,21 @@ import { createSlot } from "./slots.ts";
 
 type NewQuest = Omit<Quest, "questId" | "state" | "outpostId"> & {
   outpostId?: QuestId;
+  projectId?: string | null;
+  openingAskId?: string;
   keeper: { name: string; threadId: ThreadId };
 };
 
-export function createQuest(db: Database, { keeper, outpostId, ...definition }: NewQuest, at: number): Quest {
+export function createQuest(db: Database, { keeper, outpostId, projectId, openingAskId, ...definition }: NewQuest, at: number): Quest {
   return db.transaction(() => {
     if (outpostId !== undefined && readQuest(db, outpostId)?.kind !== "outpost") {
       throw new Error("The linked quest is not an outpost");
     }
     const quest: Quest = { ...definition, questId: newQuestId(), state: "open", outpostId: outpostId ?? null };
     db.prepare(`
-      INSERT INTO quests (quest_id, kind, short_name, title, mandate, outpost_id, state)
-      VALUES (@questId, @kind, @shortName, @title, @mandate, @outpostId, @state)
-    `).run(quest);
+      INSERT INTO quests (quest_id, kind, short_name, title, mandate, outpost_id, state, project_id, opening_ask_id)
+      VALUES (@questId, @kind, @shortName, @title, @mandate, @outpostId, @state, @projectId, @openingAskId)
+    `).run({ ...quest, projectId: projectId ?? null, openingAskId: openingAskId ?? null });
     createSlot(db, { ...keeper, questId: quest.questId }, at);
     return quest;
   }).immediate();
@@ -27,6 +29,14 @@ const fields = "quest_id AS questId, kind, short_name AS shortName, title, manda
 
 export function readQuest(db: Database, questId: QuestId): Quest | undefined {
   return db.prepare<[QuestId], Quest>(`SELECT ${fields} FROM quests WHERE quest_id = ?`).get(questId);
+}
+
+export function readHome(db: Database): Quest | undefined {
+  return db.prepare<[], Quest>(`SELECT ${fields} FROM quests WHERE kind = 'home'`).get();
+}
+
+export function questProject(db: Database, questId: QuestId): string | null | undefined {
+  return db.prepare<[QuestId], string | null>("SELECT project_id FROM quests WHERE quest_id = ?").pluck().get(questId);
 }
 
 export function listQuests(db: Database): Quest[] {

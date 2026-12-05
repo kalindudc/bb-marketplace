@@ -31,14 +31,14 @@ type Send = BbPluginApi["sdk"]["threads"]["send"];
 
 export async function sweepOutbox(
   db: Database, send: Send, identity: PluginIdentity, now: () => number = Date.now, signal?: AbortSignal,
-  warn?: (message: string) => void, wakeBytes = Number(DEFAULT_WAKE_BYTES),
+  warn?: (message: string) => void, wakeBytes = Number(DEFAULT_WAKE_BYTES), homeFailed?: (threadId: ThreadId) => boolean,
 ): Promise<void> {
   async function deliver(id: string) {
     const row = readDelivery(db, id);
     if (!row || row.state !== "pending" || row.notBefore > now() || deliveryHeld(db, row.questId)) return;
     const resolve = (delivery: typeof row) => delivery.threadId ?? readSlot(db, delivery.questId)?.threadId;
     const threadId = resolve(row);
-    if (threadId && readKeeperHandoff(db, threadId)) return;
+    if (threadId && (readKeeperHandoff(db, threadId) || homeFailed?.(threadId))) return;
     const retargeted = () => {
       const current = readDelivery(db, id);
       return !current || resolve(current) !== threadId;

@@ -1,0 +1,217 @@
+import { randomUUID } from "node:crypto";
+import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
+import { wakeEventBytes } from "../agents/wake.ts";
+import type { AskEffect } from "../core/ask.ts";
+import type { QuestId, ThreadId } from "../core/ids.ts";
+import { ledgerPage, LEDGER_PAGE_SIZE, type HomeLedgerSection } from "../core/ledger.ts";
+import type { Settings } from "../core/settings.ts";
+import type { PluginIdentity } from "../plugin-id.ts";
+import { readAsk } from "../store/asks.ts";
+import type { Database } from "../store/db.ts";
+import { appendHistory } from "../store/history.ts";
+import { readLedger, standingDetail } from "../store/ledger.ts";
+import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
+import { deliveryHeld } from "../store/pause.ts";
+import { readPlan } from "../store/plans.ts";
+import { questProject, readHome, readQuest } from "../store/quests.ts";
+import { readSlot } from "../store/slots.ts";
+import type { Asks } from "./asks.ts";
+import { resolveThreadIdentity } from "./identity.ts";
+import { requireBytes } from "./limit-settings.ts";
+import { SWEEP_MS } from "./outbox.ts";
+import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
+import type { KeeperReplacement } from "./replace.ts";
+
+export function createHome(
+  bb: BbPluginApi, db: Database, identity: PluginIdentity, quests: QuestService, asks: Asks,
+  replacement: KeeperReplacement, settings: () => Readonly<Settings>, notify: (threadId: ThreadId) => void, now = Date.now,
+) {
+  let observed: { threadId: ThreadId; retired: boolean } | undefined;
+  for (const event of ["thread.archived", "thread.deleted", "thread.unarchived"] as const) {
+    bb.events.on(event, ({ thread }) => {
+      const holder = resolveThreadIdentity(db, thread.id);
+      if (holder?.job === "keeper" && holder.questKind === "home" && holder.state === "current") {
+        observed = { threadId: thread.id, retired: event !== "thread.unarchived" };
+      }
+    });
+  }
+
+  function requireHome(threadId?: ThreadId) {
+    const home = readHome(db);
+    if (!home) throw new Error(`Start the home Keeper with bb ${identity.pluginId} home start --project <id>.`);
+    if (threadId !== undefined && readSlot(db, home.questId)?.threadId !== threadId) {
+      throw new Error("Only the current home Keeper can use this tool.");
+    }
+    return home;
+  }
+
+  const isCurrent = (threadId: ThreadId) => {
+    const owner = resolveThreadIdentity(db, threadId);
+    return owner?.job === "keeper" && owner.questKind === "home" && owner.state === "current";
+  };
+
+  async function threadRetired(threadId: ThreadId) {
+    try {
+      const thread = await bb.sdk.threads.get({ threadId });
+      return thread.archivedAt !== null || thread.deletedAt !== null;
+    } catch (error) {
+      if (!retiredThread(error)) throw error;
+      return true;
+    }
+  }
+
+  const failed = (threadId: ThreadId) => finalFailure(db, threadId) || !!(observed?.threadId === threadId && observed.retired);
+  async function sweepHealth() {
+    const home = readHome(db);
+    const keeper = home && readSlot(db, home.questId);
+    if (!keeper) return;
+    if (observed?.threadId !== keeper.threadId) {
+      const retired = await threadRetired(keeper.threadId);
+      if (readSlot(db, keeper.questId)?.threadId !== keeper.threadId) return;
+      if (observed?.threadId !== keeper.threadId) observed = { threadId: keeper.threadId, retired };
+    }
+    if (failed(keeper.threadId) && db.prepare("INSERT OR IGNORE INTO home_failure_notices (quest_id, thread_id) VALUES (?, ?)").run(keeper.questId, keeper.threadId).changes) {
+      notify(keeper.threadId);
+    }
+  }
+
+  async function status() {
+    const home = readHome(db);
+    if (!home) return null;
+    const keeper = readSlot(db, home.questId)!;
+    return { ...keeper, failed: failed(keeper.threadId) || await threadRetired(keeper.threadId) };
+  }
+
+  const start = (projectId: string) => quests.startManaged({ kind: "home", projectId,
+    goal: "Lead the Tavern home. Wait for a goal, a Keeper update or an approval request before starting work." });
+  const replaceHome = (reason: string) => replacement.replace(requireHome().questId, reason);
+
+  function propose(threadId: ThreadId, effect: AskEffect, question: string, why: string, label: string) {
+    return asks.create(threadId, { question, why, options: [
+      { label, detail: "Apply this proposal once." }, { label: "Decline", detail: "Keep Tavern as it is." },
+    ], recommendation: 1, meanwhile: "Nothing changes before you choose." }, effect);
+  }
+
+  function startWork(threadId: ThreadId, input: { goal?: string; charter?: string; projectId?: string; outpostId?: QuestId; ravenId?: string }) {
+    const home = requireHome(threadId);
+    const projectId = input.projectId ?? questProject(db, home.questId);
+    if (!projectId) throw new Error("Pass a bb project ID.");
+    if (input.goal && !input.charter) {
+      if (input.ravenId) throw new Error("Raven intake is not available yet. Omit ravenId to start without a raven.");
+      return quests.startManaged({ kind: "quest", goal: input.goal, projectId, outpostId: input.outpostId, startedBy: threadId });
+    }
+    if (input.charter && !input.goal && !input.outpostId && !input.ravenId) {
+      return propose(threadId, { kind: "open-outpost", projectId, charter: input.charter },
+        "Open this outpost?", input.charter, "Open it");
+    }
+    throw new Error("Give a goal for a quest, or a charter for a proposed outpost.");
+  }
+
+  async function replaceWork(threadId: ThreadId, questId: QuestId, reason: string) {
+    const home = requireHome(threadId);
+    if (questId === home.questId) throw new Error("Only the user can replace the home Keeper.");
+    const slot = readSlot(db, questId);
+    if (!slot || readQuest(db, questId)?.state !== "open") throw new Error("Choose an open quest or outpost.");
+    const unavailable = finalFailure(db, slot.threadId) || await threadRetired(slot.threadId);
+    requireHome(threadId);
+    if (readSlot(db, questId)?.revision !== slot.revision || readQuest(db, questId)?.state !== "open") {
+      throw new Error("The quest or its Keeper changed. Read the current standing.");
+    }
+    const requested = db.prepare<[QuestId], number>("SELECT replace_requested FROM slots WHERE quest_id = ?").pluck().get(questId);
+    if (unavailable || requested) return replacement.replace(questId, reason, slot.revision, threadId);
+    return propose(threadId, { kind: "replace-keeper", questId, reason, revision: slot.revision },
+      `Replace ${slot.name}, Keeper of ${questId}?`, reason, "Replace Keeper");
+  }
+
+  function tell(threadId: ThreadId, message: string, destination: QuestId | "home", replaceMe = false) {
+    return db.transaction(() => {
+      const home = requireHome();
+      const from = quests.keeperQuest(threadId);
+      const to = destination === "home" ? home.questId : destination;
+      if (destination === "home" ? from === home.questId : from !== home.questId || to === home.questId || replaceMe) {
+        throw new Error("Quest Keepers can tell the home; only the home Keeper can tell another quest.");
+      }
+      if (readQuest(db, to)?.state !== "open" || readQuest(db, from)?.state !== "open") throw new Error("Choose an open quest.");
+      const event = `Keeper of ${from}${replaceMe ? " requests replacement and" : ""} says: ${message}`;
+      requireBytes("Keeper tell", event, wakeEventBytes(identity, to, settings().wakeBytes));
+      const at = now();
+      const id = randomUUID();
+      if (replaceMe) db.prepare("UPDATE slots SET replace_requested = 1 WHERE quest_id = ?").run(from);
+      appendHistory(db, { questId: from, at, kind: replaceMe ? "keeper-requests-replacement" : "keeper-tell", detail: { id, threadId, to, message } });
+      enqueueWake(db, { id, questId: to, kind: "tell", event }, at);
+      return "Message queued.";
+    }).immediate();
+  }
+
+  async function ledger(threadId: ThreadId, section: HomeLedgerSection, offset: number, target?: QuestId) {
+    const home = requireHome(threadId);
+    const questId = target ?? home.questId;
+    const quest = readQuest(db, questId);
+    if (!quest) throw new Error("Quest not found.");
+    let page;
+    if (section === "standing" && !target) {
+      const at = now();
+      const rows = await quests.status(undefined, { offset, size: LEDGER_PAGE_SIZE + 1 });
+      page = ledgerPage(rows.map(({ quest, keeper, state, keeperFailed, openAsks }) => {
+        const detail = standingDetail(db, quest.questId, at);
+        const whoseMove = state === "Done" ? null : openAsks ? "user" : keeperFailed ? "home" : "keeper";
+        return { questId: quest.questId, kind: quest.kind, title: quest.title, outpostId: quest.outpostId,
+          keeper: keeper.threadId, state, whoseMove, openAsks, ...detail };
+      }), offset, LEDGER_PAGE_SIZE);
+    } else if (section === "plan") {
+      page = readLedger(db, questId, "plan", offset);
+    } else if (section === "notes") {
+      page = ledgerPage(readPlan(db, questId).notes.slice(offset, offset + LEDGER_PAGE_SIZE + 1), offset, LEDGER_PAGE_SIZE);
+    } else if (section === "charter" && quest.kind === "outpost") {
+      page = { charter: quest.mandate };
+    } else {
+      throw new Error("Read home standings, a quest plan or notes, or an outpost charter.");
+    }
+    requireHome(threadId);
+    const json = JSON.stringify({ section, ...page });
+    requireBytes("Home ledger page", json, settings().ledgerPageBytes);
+    return json;
+  }
+
+  async function sweepEffects(signal: AbortSignal) {
+    for (const id of dueDeliveries(db, now(), "ask-effect")) {
+      if (signal.aborted) return;
+      const row = readDelivery(db, id)!;
+      if (deliveryHeld(db, row.questId)) continue;
+      const ask = readAsk(db, row.event);
+      if (!ask?.effect || ask.heldActId || ask.answer?.by !== "user" || ask.answer.option !== 1) {
+        throw new Error("A queued ask effect must refer to an approved proposal.");
+      }
+      const effect = ask.effect;
+      try {
+        let target: string;
+        let applied = true;
+        if (effect.kind === "open-outpost") {
+          const alreadyOpened = db.prepare<[string], string>("SELECT quest_id FROM quests WHERE opening_ask_id = ?").pluck().get(ask.id);
+          target = alreadyOpened ?? (await quests.startManaged({ kind: "outpost", goal: effect.charter, projectId: effect.projectId,
+            openingAskId: ask.id, startedBy: ask.threadId })).quest.questId;
+        } else {
+          const questId = effect.questId as QuestId;
+          target = questId;
+          if (deliveryHeld(db, questId)) continue;
+          applied = readSlot(db, questId)?.revision === effect.revision && readQuest(db, questId)?.state === "open";
+          if (applied) await replacement.replace(questId, effect.reason, effect.revision);
+        }
+        db.transaction(() => {
+          const state = applied ? "sent" : "cancelled";
+          if (!db.prepare("UPDATE outbox SET state = ? WHERE id = ? AND state = 'pending'").run(state, id).changes) return;
+          appendHistory(db, { questId: row.questId, at: now(), kind: applied ? "ask-effect-applied" : "ask-effect-superseded",
+            detail: { askId: ask.id, effect: effect.kind, target } });
+        }).immediate();
+      } catch (error) {
+        db.prepare("UPDATE outbox SET attempts = attempts + 1, not_before = ? WHERE id = ? AND state = 'pending'")
+          .run(now() + SWEEP_MS * (row.attempts + 1), id);
+        bb.log.warn(`Tavern could not apply ask ${ask.id}: ${String(error)}`);
+      }
+    }
+  }
+
+  return { start, status, failed, isCurrent, replaceHome, startWork, replaceWork, tell, ledger, sweepHealth, sweepEffects };
+}
+
+export type Home = ReturnType<typeof createHome>;

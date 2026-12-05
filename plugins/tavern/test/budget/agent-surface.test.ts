@@ -24,9 +24,10 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
   }));
   const expected = [`${identity.toolPrefix}grant`, identity.journalTool].sort();
   const questKeeper = [...expected, ...["ask", "close", "hire", "ledger", "plan", "release", "report", "tell"].map((name) => identity.toolPrefix + name)].sort();
+  const homeKeeper = [...expected, ...["ask", "ledger", "plan", "replace", "start", "tell"].map((name) => identity.toolPrefix + name)].sort();
   const worker = [...expected, ...["ledger", "report"].map((name) => identity.toolPrefix + name)].sort();
   expect(names).toEqual(Object.fromEntries(roles.map((role) => [
-    role, role === "questKeeper" ? questKeeper : role === "homeKeeper" ? expected : worker,
+    role, role === "questKeeper" ? questKeeper : role === "homeKeeper" ? homeKeeper : worker,
   ])));
   for (const role of roles.filter((role) => role !== "homeKeeper")) {
     const report = registry.forRole(role).find(({ id }) => id === "report")!;

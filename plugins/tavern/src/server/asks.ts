@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { answerInput, AskRefusal, askDraft, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskView } from "../core/ask.ts";
+import { answerInput, AskRefusal, askDraft, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskView } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { applyAskAnswer, insertAsk, lastHeldAsk, latestHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
@@ -22,7 +22,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return readSlot(db, identity.questId)!;
   }
 
-  function open(slot: ReturnType<typeof keeper>, draft: AskDraft, at: number, version: number) {
+  function open(slot: ReturnType<typeof keeper>, draft: AskDraft, at: number, version: number, effect?: AskEffect) {
     const { defaultAt, ...fields } = askDraft.parse(draft);
     if (defaultAt !== undefined && defaultAt <= at) throw new AskRefusal("Choose a future default time.");
     const limit = textBytes();
@@ -34,7 +34,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       question: clip(fields.question), why: clip(fields.why), meanwhile: clip(fields.meanwhile),
       options: fields.options.map(({ label, detail }) => ({ label: clip(label), detail: clip(detail) })),
       recommendation: fields.recommendation, questId: slot.questId, threadId: slot.threadId, asker: slot.name,
-      createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null,
+      createdAt: at, version, defaultAt: defaultAt ?? null, heldActId: null, effect,
     });
   }
 
@@ -44,7 +44,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return requireOpenAsk(db, id, version);
   }
 
-  function view({ heldActId, ...ask }: StoredAsk, held?: HeldAct): AskView {
+  function view({ heldActId, effect: _effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
     return { ...ask, exact: held ? actCardDetails(held) : null, status: ask.withdrawnReason ? "withdrawn"
       : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
   }
@@ -55,8 +55,8 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return view(ask, ask.heldActId ? readHeld(db, ask.heldActId) : undefined);
   }
 
-  function create(threadId: ThreadId, draft: AskDraft) {
-    const ask = open(keeper(threadId), draft, now(), 1);
+  function create(threadId: ThreadId, draft: AskDraft, effect?: AskEffect) {
+    const ask = open(keeper(threadId), draft, now(), 1, effect);
     changed(ask.id);
     return view(ask);
   }
@@ -66,6 +66,7 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     const at = now();
     const next = db.transaction(() => {
       const old = owned(slot.questId, id, version);
+      if (old.effect) throw new AskRefusal("Withdraw this proposal and open a new one to change its terms.");
       const next = open(slot, draft, at, version + 1);
       withdrawAsk(db, old, reason, at, next.id);
       return next;

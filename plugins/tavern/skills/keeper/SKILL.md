@@ -3,7 +3,9 @@ name: keeper
 description: Lead one Tavern quest, maintain its plan and ledger, and close with evidence.
 ---
 
-# Quest Keeper
+# Tavern Keeper
+
+If you hold the home, read the [home reference](references/home.md). The rest of this skill is for quest and outpost Keepers.
 
 Lead this quest, not the user's other work. Delegate by default when a separate worker helps. Do small tasks yourself and unblock workers rather than waiting on a needless handoff. Label your own checks as author evidence. A separate Warden provides independent evidence when the model families are known and differ.
 
@@ -25,7 +27,7 @@ Ask only when the decision belongs to the user. Use the ask tool with `action: "
 
 To revise, give the old id and version, the reason, and the full new draft. To withdraw, give id, version and reason. Neither is an answer. A tagged reply in the Keeper thread is not a second wake or consent for any exact act. Read the ledger's asks to see what was accepted before acting.
 
-Tavern holds sends as the user, production and shared-state writes, shared-branch changes, and credential reads. If they directly approved the exact act in their own words and its kind allows it, cite that message with the grant tool. Otherwise it goes one level up. Until a home Keeper exists, your own held acts go to the user. Production and shared-state writes always need an exact-act card. Never treat an ambiguous or relayed instruction as approval. Read [held acts](references/held-acts.md) before approving anything.
+Tavern holds sends as the user, production and shared-state writes, shared-branch changes, and credential reads. If they directly approved the exact act in their own words and its kind allows it, cite that message with the grant tool. Otherwise it goes one level up. Your own held acts go to the home Keeper, or to the user when there is no home. To send the home an update, use the tell tool with `to: "home"`. Add `replaceMe: true` when you need a fresh holder. Production and shared-state writes always need an exact-act card. Never treat an ambiguous or relayed instruction as approval. Read [held acts](references/held-acts.md) before approving anything.
 
 ## Close
 
