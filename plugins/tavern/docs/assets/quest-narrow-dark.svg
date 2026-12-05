@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1368" width="420" height="1368" role="img" aria-labelledby="t d">
+<title id="t">How a quest works</title>
+<desc id="d">One quest, in six steps. 1: you give a goal with its done-when, and the quest's Keeper writes the plan into the quest's ledger. The ledger holds the plan, asks, held acts, workers, verdicts and history. It is the quest's memory, not the Keeper's context. 2: the Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Their reports go to the quest's outbox, which wakes the Keeper on events, never on a timer, and folds reports that arrive close together into one wake. 3: each step moves along a track in its thread's journal: to do, doing, done when the maker says so, and verified only by a Warden's verdict on the exact commit and tree. No one verifies their own work, and the verdict is written to the ledger. 4: when a decision is yours, the Keeper asks. The ask waits in the ledger and in Needs you until you answer, and your answer goes through the outbox and wakes the Keeper. 5: when a Keeper fails, the home Keeper starts a new one, and the new Keeper's first message is the ledger. 6: the Keeper closes the quest by naming every done-when with evidence or 'not met'. Tavern records the verdicts it saw beside those claims, and a new message from you reopens the quest. Nothing is forgotten: after the Keeper's context is compacted, every wake starts by pointing it back to the ledger; a worker that runs long wakes the Keeper once, after 60 minutes by default; and every thread keeps a journal of steps, blockers and evidence.</desc>
+<defs><symbol id="i-keeper" viewBox="0 0 24 24"><path d="M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5Z" fill="currentColor"/></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5ZM8 11.42 8 14.08 12 10.58 16 14.08 16 11.42 12 7.92Z" fill="currentColor" fill-rule="evenodd" stroke="none"/><path d="M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5Z"/></symbol><symbol id="i-ranger" viewBox="0 0 24 24"><path d="M5 21.5V2.5M5 3.5h14l-3.5 5 3.5 5H5"/></symbol><symbol id="i-smith" viewBox="0 0 24 24"><path d="M5 3.5h2V7h4V3.5h2V7h4V3.5h2v5l-2.5 2.5V18h2.5v3H5v-3h2.5v-7L5 8.5Z"/></symbol><symbol id="i-warden" viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12ZM12 9.25 14.75 12 12 14.75 9.25 12Z"/></symbol><symbol id="i-wanderer" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18ZM7 12c1.7-2.3 3.3-2.3 5 0s3.3 2.3 5 0"/></symbol><symbol id="i-raven" viewBox="0 0 24 24"><path d="M5 15L2 21l7-3h3l4-4V9l3-2-3-1-2-3h-3L9 5v4l-4 6Zm4 0 3-3m0-6h.01M16 9h6v6h-6m1-5 2 2 2-2M9 18v3m4-4v4m-6 0h8"/></symbol><symbol id="i-outbox" viewBox="0 0 24 24"><path d="M2.5 13.5h5.5l1.5 3h5l1.5-3h5.5M2.5 13.5l3-9h13l3 9v7h-19Z"/></symbol><radialGradient id="lantern" cx="0.4" cy="0.25" r="0.55"><stop offset="0" stop-color="#51442e"/><stop offset="1" stop-color="#38322e"/></radialGradient><style>
+svg{font-size:12.5px}
+text{font-family:"JetBrains Mono","JetBrainsMono Nerd Font",ui-monospace,SFMono-Regular,Menlo,Consolas,"DejaVu Sans Mono",monospace}
+.paper{fill:#38322e}.f-paper{fill:#38322e}.s-paper{stroke:#38322e}.c-paper{color:#38322e}
+.ink{fill:#ebdbb2}.f-ink{fill:#ebdbb2}.s-ink{stroke:#ebdbb2}.c-ink{color:#ebdbb2}
+.card{fill:#3c3836}.f-card{fill:#3c3836}.s-card{stroke:#3c3836}.c-card{color:#3c3836}
+.muted{fill:#d3c5a4}.f-muted{fill:#d3c5a4}.s-muted{stroke:#d3c5a4}.c-muted{color:#d3c5a4}
+.teal{fill:#9ab8a7}.f-teal{fill:#9ab8a7}.s-teal{stroke:#9ab8a7}.c-teal{color:#9ab8a7}
+.plum{fill:#e6b6b2}.f-plum{fill:#e6b6b2}.s-plum{stroke:#e6b6b2}.c-plum{color:#e6b6b2}
+.wax{fill:#f7bb41}.f-wax{fill:#f7bb41}.s-wax{stroke:#f7bb41}.c-wax{color:#f7bb41}
+.you{fill:#fabd2f}.f-you{fill:#fabd2f}.s-you{stroke:#fabd2f}.c-you{color:#fabd2f}
+.youFill{fill:#534835}.f-youFill{fill:#534835}.s-youFill{stroke:#534835}.c-youFill{color:#534835}
+.held{fill:#fda14b}.f-held{fill:#fda14b}.s-held{stroke:#fda14b}.c-held{color:#fda14b}
+.heldFill{fill:#4f4338}.f-heldFill{fill:#4f4338}.s-heldFill{stroke:#4f4338}.c-heldFill{color:#4f4338}
+.recess{fill:#2f2d2c}.f-recess{fill:#2f2d2c}.s-recess{stroke:#2f2d2c}.c-recess{color:#2f2d2c}
+.rule{fill:#4d463e}.f-rule{fill:#4d463e}.s-rule{stroke:#4d463e}.c-rule{color:#4d463e}
+.spine{fill:#5f574b}.f-spine{fill:#5f574b}.s-spine{stroke:#5f574b}.c-spine{color:#5f574b}
+.edge{fill:#a3977f}.f-edge{fill:#a3977f}.s-edge{stroke:#a3977f}.c-edge{color:#a3977f}
+.iron{fill:#b1a489}.f-iron{fill:#b1a489}.s-iron{stroke:#b1a489}.c-iron{color:#b1a489}
+.page{fill:#3b3634}.f-page{fill:#3b3634}.s-page{stroke:#3b3634}.c-page{color:#3b3634}
+.glow{fill:#51442e}.f-glow{fill:#51442e}.s-glow{stroke:#51442e}.c-glow{color:#51442e}
+.f-none{fill:none}.ln{fill:none;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}
+use{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:square;stroke-linejoin:miter}</style></defs>
+<rect width="420" height="1368" class="f-paper"/>
+<rect width="420" height="1368" fill="url(#lantern)"/>
+<path d="M5 0V1368" class="ln s-spine" stroke-width="2" stroke-dasharray="5 5"/>
+<rect x="16" y="16" width="388" height="56" class="f-youFill s-you" stroke-width="1.25"/>
+<text x="28" y="40" class="you" font-size="14" font-weight="700">You</text>
+<text x="28" y="60" class="muted" font-size="12">in bb</text>
+<text x="392" y="40" class="you" font-size="12" font-weight="700" text-anchor="end">Needs you</text>
+<text x="392" y="60" class="muted" font-size="12" text-anchor="end">lists asks</text>
+<path d="M242 246H12V1090H408V246H319.8" class="ln s-edge" stroke-width="1.25"/>
+<text x="248" y="250" class="muted" font-size="11.5" font-weight="700">ONE QUEST</text>
+<rect x="20" y="262" width="200" height="56" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-keeper" x="29" y="280" width="20" height="20" class="c-ink"/>
+<text x="56" y="287" class="ink" font-weight="700">Keeper</text>
+<text x="56" y="303" class="muted" font-size="12">leads the quest</text>
+<rect x="262" y="254" width="140" height="108" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-outbox" x="272" y="263" width="18" height="18" class="c-ink"/>
+<text x="298" y="277" class="ink" font-weight="700">Outbox</text>
+<text x="274" y="297" class="muted" font-size="12">events,</text>
+<text x="274" y="312" class="muted" font-size="12">never a timer;</text>
+<text x="274" y="327" class="muted" font-size="12">reports fold</text>
+<text x="274" y="342" class="muted" font-size="12">into one wake</text>
+<path d="M49.5 72L49.3 77L49 82L48.6 87L48.2 92L48 97L48 102L48 107L48 112L48 117L48 122L48 127L48 132L48.1 137L48.1 142L48.1 147L48.1 152L48.2 157L48.2 162L48.2 167L48.2 172L48.2 177L48.2 182L48.2 187L48.2 192L48.2 197L48.2 202L48.2 207L48.1 212L48.1 217L48.1 222L48 227L48 232L48 237L48 242L48 247L48 251.2L52 251.2L52 247L52 242L52 237L52 232L52 227L51.9 222L51.9 217L51.9 212L51.8 207L51.8 202L51.8 197L51.8 192L51.8 187L51.8 182L51.8 177L51.8 172L51.8 167L51.8 162L51.8 157L51.9 152L51.9 147L51.9 142L51.9 137L52 132L52 127L52 122L52 117L52 112L52 107L52 102L52 97L51.8 92L51.4 87L51 82L50.7 77L50.6 72Z" class="f-you"/>
+<path d="M50 262L42.5 247L50 252.7L57.5 247Z" class="f-you"/>
+<circle cx="50" cy="96" r="10.5" class="f-ink"/>
+<text x="50" y="100.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">1</text>
+<text x="64" y="118" class="you" font-size="12" font-weight="700">a goal, with</text>
+<text x="64" y="133" class="you" font-size="12" font-weight="700">its done-when</text>
+<path d="M174 262L174 257L174 252L174 247L174 242L174 237L174 232L174 227L174 222L174 217L174 212L174 207L174 202L174 197L174 192L174 187L174 182L174 177L174 172L174 167L174 162L174 157L174 152L174 147L174 142L174 137L174 132L174 127L174 122L174 117L174 112L174 107L174 102L174 97L174 92L174 87L174 82L174 77L174 74" class="ln s-muted" stroke-width="1.5"/><path d="M170 262L170 257L170 252L170 247L170 242L170 237L170 232L170 227L170 222L170 217L170 212L170 207L170 202L170 197L170 192L170 187L170 182L170 177L170 172L170 167L170 162L170 157L170 152L170 147L170 142L170 137L170 132L170 127L170 122L170 117L170 112L170 107L170 102L170 97L170 92L170 87L170 82L170 77L170 74" class="ln s-muted" stroke-width="1.5"/>
+<path d="M179 84L172 72L165 84" class="ln s-muted" stroke-width="2.6" stroke-linejoin="miter"/>
+<circle cx="172" cy="222" r="10.5" class="f-ink"/>
+<text x="172" y="226.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">4</text>
+<text x="158" y="172" class="ink" font-size="12" font-weight="700" text-anchor="end">an ask waits</text>
+<text x="158" y="187" class="muted" font-size="12" text-anchor="end">until you</text>
+<text x="158" y="202" class="muted" font-size="12" text-anchor="end">answer</text>
+<path d="M204.6 262L204.7 257L205 252L205.4 247L205.8 242L206 237L206 232L206 227L206 222L206 217L206 212L206 207L206 202L205.9 197L205.9 192L205.9 187L205.9 182L205.8 177L205.8 172L205.8 167L205.8 162L205.8 157L205.8 152L205.8 147L205.8 142L205.8 137L205.8 132L205.8 127L205.9 122L205.9 117L205.9 112L206 107L206 102L206 97L206 92L206 87L206 82.8L202 82.8L202 87L202 92L202 97L202 102L202 107L202.1 112L202.1 117L202.1 122L202.2 127L202.2 132L202.2 137L202.2 142L202.2 147L202.2 152L202.2 157L202.2 162L202.2 167L202.2 172L202.2 177L202.1 182L202.1 187L202.1 192L202.1 197L202 202L202 207L202 212L202 217L202 222L202 227L202 232L202 237L202.2 242L202.6 247L203 252L203.3 257L203.5 262Z" class="f-ink"/>
+<path d="M204 72L211.5 87L204 81.3L196.5 87Z" class="f-ink"/>
+<circle cx="204" cy="96" r="10.5" class="f-ink"/>
+<text x="204" y="100.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">6</text>
+<text x="218" y="118" class="ink" font-size="12" font-weight="700">closes: every</text>
+<text x="218" y="133" class="muted" font-size="12">done-when, with</text>
+<text x="218" y="148" class="muted" font-size="12">evidence or</text>
+<text x="218" y="163" class="muted" font-size="12">'not met'</text>
+<path d="M383.5 72L383.3 76.9L383 81.8L382.6 86.8L382.2 91.7L382 96.6L382 101.5L382 106.4L382 111.4L382 116.3L382 121.2L382 126.1L382 131L382.1 135.9L382.1 140.9L382.1 145.8L382.1 150.7L382.2 155.6L382.2 160.5L382.2 165.5L382.2 170.4L382.2 175.3L382.2 180.2L382.2 185.1L382.2 190.1L382.2 195L382.2 199.9L382.2 204.8L382.1 209.7L382.1 214.6L382.1 219.6L382.1 224.5L382 229.4L382 234.3L382 239.2L382 243.2L386 243.2L386 239.2L386 234.3L386 229.4L385.9 224.5L385.9 219.6L385.9 214.6L385.9 209.7L385.8 204.8L385.8 199.9L385.8 195L385.8 190.1L385.8 185.1L385.8 180.2L385.8 175.3L385.8 170.4L385.8 165.5L385.8 160.5L385.8 155.6L385.9 150.7L385.9 145.8L385.9 140.9L385.9 135.9L386 131L386 126.1L386 121.2L386 116.3L386 111.4L386 106.4L386 101.5L386 96.6L385.8 91.7L385.4 86.8L385 81.8L384.7 76.9L384.6 72Z" class="f-you"/>
+<path d="M384 254L376.5 239L384 244.7L391.5 239Z" class="f-you"/>
+<text x="370" y="214" class="you" font-size="12" font-weight="700" text-anchor="end">your answer</text>
+<path d="M262 299.5L257.3 299.3L252.7 299L248 298.6L243.3 298.3L238.7 298L234 298L230.8 298L230.8 302L234 302L238.7 302L243.3 301.7L248 301.4L252.7 301L257.3 300.7L262 300.6Z" class="f-ink"/>
+<path d="M220 300L235 292.5L229.3 300L235 307.5Z" class="f-ink"/>
+<text x="222" y="290" class="ink" font-size="12" font-weight="700">wakes</text>
+<rect x="80" y="412" width="232" height="112" class="f-recess s-edge" stroke-width="1.25"/>
+<rect x="88" y="420" width="108" height="46" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-ranger" x="97" y="433" width="20" height="20" class="c-teal"/>
+<text x="124" y="440" class="ink" font-weight="700">Ranger</text>
+<text x="124" y="456" class="muted" font-size="12">scouts</text>
+<rect x="198" y="420" width="108" height="46" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-wanderer" x="207" y="433" width="20" height="20" class="c-teal"/>
+<text x="234" y="440" class="ink" font-weight="700">Wanderer</text>
+<text x="234" y="456" class="muted" font-size="12">side work</text>
+<rect x="88" y="470" width="108" height="46" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-warden" x="97" y="483" width="20" height="20" class="c-plum"/>
+<text x="124" y="490" class="ink" font-weight="700">Warden</text>
+<text x="124" y="506" class="muted" font-size="12">checks</text>
+<rect x="198" y="470" width="108" height="46" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-smith" x="207" y="483" width="20" height="20" class="c-ink"/>
+<text x="234" y="490" class="ink" font-weight="700">Smith</text>
+<text x="234" y="506" class="muted" font-size="12">builds</text>
+<path d="M149.5 318L149.3 322.9L149 327.9L148.6 332.8L148.2 337.8L148 342.7L148 347.7L148 352.6L148 357.6L148 362.5L148 367.5L148 372.4L148 377.4L148.1 382.3L148.1 387.3L148.1 392.2L148.1 397.2L148.2 401.2L151.8 401.2L151.9 397.2L151.9 392.2L151.9 387.3L151.9 382.3L152 377.4L152 372.4L152 367.5L152 362.5L152 357.6L152 352.6L152 347.7L152 342.7L151.8 337.8L151.4 332.8L151 327.9L150.7 322.9L150.6 318Z" class="f-ink"/>
+<path d="M150 412L142.5 397L150 402.7L157.5 397Z" class="f-ink"/>
+<circle cx="150" cy="342" r="10.5" class="f-ink"/>
+<text x="150" y="346.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">2</text>
+<text x="164" y="372" class="ink" font-size="12" font-weight="700">hires</text>
+<text x="164" y="387" class="ink" font-size="12">by job</text>
+<path d="M290.6 412L290.7 407L291 402L291.4 397L291.8 392L292 387L292 382L292 377L292 372.8L288 372.8L288 377L288 382L288 387L288.2 392L288.6 397L289 402L289.3 407L289.5 412Z" class="f-ink"/>
+<path d="M290 362L297.5 377L290 371.3L282.5 377Z" class="f-ink"/>
+<text x="304" y="392" class="ink" font-size="12" font-weight="700">reports</text>
+<path d="M31.6 318L31.5 323L31.4 328L31.1 332.9L30.9 337.9L30.8 342.9L30.8 347.9L30.8 352.9L30.8 357.8L30.8 362.8L30.8 367.8L30.8 372.8L30.9 377.8L30.9 382.8L30.9 387.7L30.9 392.7L30.9 397.7L30.9 402.7L31 407.7L31 412.6L31 417.6L31 422.6L31 427.6L31 432.6L31 437.5L31 442.5L30.9 447.5L30.9 452.5L30.9 457.5L30.9 462.4L30.9 467.4L30.9 472.4L30.9 477.4L30.8 482.4L30.8 487.3L30.8 492.3L30.8 497.3L30.8 502.3L30.8 507.3L30.8 512.3L30.8 517.2L30.9 522.2L30.9 527.2L30.9 532.2L30.9 537.2L30.9 542.1L30.9 547.1L31 552.1L31 557.1L31 562.1L31 567L31 572L31 577L31 582L31 587L30.9 591.9L30.9 596.9L30.9 601.9L30.9 606.9L30.9 611.9L30.9 616.8L30.9 621.8L30.8 626.8L30.8 631.8L30.8 636.8L30.8 641.8L30.8 646.7L30.8 651.7L30.8 656.7L30.8 661.7L30.9 666.7L30.9 671.6L30.9 676.6L30.9 681.6L30.9 686.6L30.9 691.6L31 696.5L31 701.5L31 706.5L31 711.5L31 716.5L31 721.4L31 726.4L31 731.4L30.9 736.4L30.9 741.4L30.9 746.3L30.9 751.3L30.9 756.3L30.9 761.3L30.9 766.3L30.8 771.3L30.8 776.2L30.8 781.2L30.8 786.2L30.8 791.2L30.8 796.2L30.8 801.1L30.8 806.1L30.9 811.1L30.9 816.1L30.9 821.1L30.9 826L30.9 828.8L33.1 828.8L33.1 826L33.1 821.1L33.1 816.1L33.1 811.1L33.2 806.1L33.2 801.1L33.2 796.2L33.2 791.2L33.2 786.2L33.2 781.2L33.2 776.2L33.2 771.3L33.1 766.3L33.1 761.3L33.1 756.3L33.1 751.3L33.1 746.3L33.1 741.4L33.1 736.4L33 731.4L33 726.4L33 721.4L33 716.5L33 711.5L33 706.5L33 701.5L33 696.5L33.1 691.6L33.1 686.6L33.1 681.6L33.1 676.6L33.1 671.6L33.1 666.7L33.2 661.7L33.2 656.7L33.2 651.7L33.2 646.7L33.2 641.8L33.2 636.8L33.2 631.8L33.2 626.8L33.1 621.8L33.1 616.8L33.1 611.9L33.1 606.9L33.1 601.9L33.1 596.9L33.1 591.9L33 587L33 582L33 577L33 572L33 567L33 562.1L33 557.1L33 552.1L33.1 547.1L33.1 542.1L33.1 537.2L33.1 532.2L33.1 527.2L33.1 522.2L33.2 517.2L33.2 512.3L33.2 507.3L33.2 502.3L33.2 497.3L33.2 492.3L33.2 487.3L33.2 482.4L33.1 477.4L33.1 472.4L33.1 467.4L33.1 462.4L33.1 457.5L33.1 452.5L33.1 447.5L33 442.5L33 437.5L33 432.6L33 427.6L33 422.6L33 417.6L33 412.6L33 407.7L33.1 402.7L33.1 397.7L33.1 392.7L33.1 387.7L33.1 382.8L33.1 377.8L33.2 372.8L33.2 367.8L33.2 362.8L33.2 357.8L33.2 352.9L33.2 347.9L33.2 342.9L33.1 337.9L32.9 332.9L32.6 328L32.5 323L32.4 318Z" class="f-muted"/>
+<path d="M32 836L27.5 826L32 829.8L36.5 826Z" class="f-muted"/>
+<text x="44" y="350" class="muted" font-size="12" font-weight="400">writes</text>
+<text x="44" y="365" class="muted" font-size="12">the plan</text>
+<circle cx="98" cy="560" r="10.5" class="f-ink"/>
+<text x="98" y="564.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">3</text>
+<text x="116" y="564" class="muted" font-size="11.5" font-weight="700">EACH STEP</text>
+<text x="116" y="580" class="muted" font-size="12">in its thread's journal</text>
+<path d="M98 610V730" class="ln s-muted" stroke-width="2"/>
+<circle cx="98" cy="610" r="6.5" class="f-paper s-ink" stroke-width="2"/>
+<text x="116" y="614" class="ink" font-weight="700">to do</text>
+<circle cx="98" cy="642" r="6.5" class="f-paper s-ink" stroke-width="2"/><path d="M98 635.5A6.5 6.5 0 0 1 98 648.5Z" class="f-ink"/>
+<text x="116" y="646" class="ink" font-weight="700">doing</text>
+<circle cx="98" cy="674" r="6.5" class="f-ink s-ink" stroke-width="2"/>
+<text x="116" y="678" class="ink" font-weight="700">done</text>
+<text x="116" y="693" class="muted" font-size="12">the maker says so</text>
+<use href="#i-warden" x="88" y="720" width="20" height="20" class="c-plum"/>
+<text x="116" y="734" class="plum" font-weight="700">verified</text>
+<text x="116" y="749" class="muted" font-size="12">a Warden's verdict on</text>
+<text x="116" y="764" class="muted" font-size="12">the exact commit and tree</text>
+<text x="116" y="800" class="ink" font-size="12">No one verifies their own work.</text>
+<path d="M97.6 742L97.5 746.9L97.4 751.9L97.1 756.8L96.9 761.8L96.8 766.7L96.8 771.7L96.8 776.6L96.8 781.6L96.8 786.5L96.8 791.5L96.8 796.4L96.9 801.4L96.9 806.3L96.9 811.3L96.9 816.2L96.9 821.2L96.9 826.1L96.9 828.8L99.1 828.8L99.1 826.1L99.1 821.2L99.1 816.2L99.1 811.3L99.1 806.3L99.1 801.4L99.2 796.4L99.2 791.5L99.2 786.5L99.2 781.6L99.2 776.6L99.2 771.7L99.2 766.7L99.1 761.8L98.9 756.8L98.6 751.9L98.5 746.9L98.4 742Z" class="f-muted"/>
+<path d="M98 836L93.5 826L98 829.8L102.5 826Z" class="f-muted"/>
+<text x="86" y="800" class="muted" font-size="12" font-weight="400" text-anchor="end">writes</text>
+<path d="M24 838Q94 828 164 838Q234 828 304 838V932Q234 922 164 932Q94 922 24 932Z" class="f-page s-edge" stroke-width="1.4"/>
+<path d="M164 838V932" class="ln s-spine" stroke-width="2" stroke-dasharray="4 3"/>
+<path d="M108 820h8v22l-4-4-4 4Z" class="f-wax"/>
+<path d="M36 868H154" class="ln s-rule" stroke-width="1"/>
+<text x="36" y="862" class="muted" font-size="12">plan</text>
+<path d="M36 888H154" class="ln s-rule" stroke-width="1"/>
+<text x="36" y="882" class="muted" font-size="12">asks</text>
+<path d="M36 908H154" class="ln s-rule" stroke-width="1"/>
+<text x="36" y="902" class="muted" font-size="12">held acts</text>
+<path d="M176 868H292" class="ln s-rule" stroke-width="1"/>
+<text x="176" y="862" class="muted" font-size="12">workers</text>
+<path d="M176 888H292" class="ln s-rule" stroke-width="1"/>
+<text x="176" y="882" class="muted" font-size="12">verdicts</text>
+<path d="M176 908H292" class="ln s-rule" stroke-width="1"/>
+<text x="176" y="902" class="muted" font-size="12">history</text>
+<text x="24" y="956" class="muted" font-size="11.5" font-weight="700">THE QUEST'S LEDGER</text>
+<text x="24" y="973" class="muted" font-size="12">its memory, not</text>
+<text x="24" y="988" class="muted" font-size="12">the Keeper's context</text>
+<rect x="120" y="1004" width="200" height="52" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-keeper" x="129" y="1020" width="20" height="20" class="c-ink"/>
+<text x="156" y="1027" class="ink" font-weight="700">New Keeper</text>
+<text x="156" y="1043" class="muted" font-size="12">takes over the quest</text>
+<path d="M279.6 932L279.5 936.8L279.4 941.6L279.2 946.4L279 951.2L278.8 956L278.8 960.8L278.8 965.6L278.8 970.4L278.8 975.2L278.8 980L278.8 984.8L278.9 989.6L278.9 994.4L278.9 996.8L281.1 996.8L281.1 994.4L281.1 989.6L281.2 984.8L281.2 980L281.2 975.2L281.2 970.4L281.2 965.6L281.2 960.8L281.2 956L281 951.2L280.8 946.4L280.6 941.6L280.5 936.8L280.4 932Z" class="f-muted"/>
+<path d="M280 1004L275.5 994L280 997.8L284.5 994Z" class="f-muted"/>
+<text x="294" y="956" class="muted" font-size="12" font-weight="400">reads the</text>
+<text x="294" y="971" class="muted" font-size="12">ledger first</text>
+<rect x="16" y="1120" width="200" height="52" class="f-card s-edge" stroke-width="1.25"/>
+<use href="#i-home" x="25" y="1136" width="20" height="20" class="c-ink"/>
+<text x="52" y="1143" class="ink" font-weight="700">Home Keeper</text>
+<text x="52" y="1159" class="muted" font-size="12">when a Keeper fails</text>
+<path d="M180.6 1120L180.7 1115.1L181 1110.2L181.4 1105.2L181.8 1100.3L182 1095.4L182 1090.5L182 1085.5L182 1080.6L182 1075.7L182 1070.8L182 1066.8L178 1066.8L178 1070.8L178 1075.7L178 1080.6L178 1085.5L178 1090.5L178 1095.4L178.2 1100.3L178.6 1105.2L179 1110.2L179.3 1115.1L179.5 1120Z" class="f-ink"/>
+<path d="M180 1056L187.5 1071L180 1065.3L172.5 1071Z" class="f-ink"/>
+<circle cx="180" cy="1074" r="10.5" class="f-ink"/>
+<text x="180" y="1078.3" class="paper" font-size="12" font-weight="700" text-anchor="middle">5</text>
+<text x="194" y="1108" class="ink" font-size="12" font-weight="700">starts a new Keeper</text>
+<rect x="16" y="1196" width="388" height="156" class="f-card s-edge" stroke-width="1.25"/>
+<text x="28" y="1218" class="muted" font-size="11.5" font-weight="700">NOTHING IS FORGOTTEN</text>
+<text x="28" y="1246" class="ink" font-weight="700">Context compacted</text>
+<text x="28" y="1263" class="muted" font-size="12">every wake points back to the ledger</text>
+<text x="28" y="1284" class="ink" font-weight="700">A worker runs long</text>
+<text x="28" y="1301" class="muted" font-size="12">its Keeper wakes once, after an hour</text>
+<text x="28" y="1322" class="ink" font-weight="700">Every thread</text>
+<text x="28" y="1339" class="muted" font-size="12">keeps a journal of steps, blockers, evidence</text>
+</svg>

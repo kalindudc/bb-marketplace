@@ -41,6 +41,15 @@ Tavern installs its Pi guard on bb's main host by itself.
 
 ## How it works
 
+<picture>
+  <source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="docs/assets/quest-narrow-dark.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/quest-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/quest-narrow-light.svg">
+  <img alt="How a quest works, in six steps. 1: you give a goal with its done-when, and the quest's Keeper writes the plan into the quest's ledger. The ledger holds the plan, asks, held acts, workers, verdicts and history, and it is the quest's memory, not the Keeper's context. 2: the Keeper hires workers by job: a Ranger scouts, a Wanderer does side work, a Warden checks and a Smith builds. Their reports go to the quest's outbox, which wakes the Keeper on events, never on a timer, and folds reports into one wake. 3: each step moves along a track in its thread's journal: to do, doing, done when the maker says so, and verified only by a Warden's verdict on the exact commit and tree, which is written to the ledger. No one verifies their own work. 4: when a decision is yours, an ask waits in Needs you until you answer. The first answer wins, and it goes through the outbox to the Keeper. 5: when a Keeper fails, the home Keeper starts a new one, which reads the ledger first. 6: the Keeper closes the quest by naming every done-when with evidence or 'not met'. Nothing is forgotten: after the Keeper's context is compacted, every wake points back to the ledger; a worker that runs long wakes its Keeper once, after an hour by default; and every thread keeps a journal of steps, blockers and evidence." src="docs/assets/quest-light.svg" width="900">
+</picture>
+
+*How a quest works*
+
 ### Quests and Keepers
 
 Everything belongs to a quest: its plan, asks, held acts, workers, verdicts and history. Together they are the quest's ledger. A quest has exactly one Keeper. The Keeper can do small work itself, but its own checks count as author evidence, not independent checks. If a Keeper fails or runs out of room, replace it with `bb tavern replace <quest-id> --reason "..."`. The new Keeper gets the plan, the asks, the workers and the history, so the quest stays whole. See [Quests and Keepers](docs/quests.md).
