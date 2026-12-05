@@ -325,6 +325,38 @@ async function routedRaven() {
   return id;
 }
 
+it.each([false, true])("delivers batch questions one by one and accepts Slack and Tavern together: %s", async mixed => {
+  const id = await routedRaven();
+  const questions = ["Forge", "Notes", "Alerts"].map(header => ({
+    header, question: `${header}?`, options: draft.options, recommendation: draft.recommendation,
+  }));
+  const ask = f.asks.createBatch("thr_quest", questions);
+  const sent = () => f.output().filter(row => row.asks?.length);
+  await f.poll();
+  expect(sent().map(row => row.body)).toEqual(["Card 1, question 1 of 3: Forge"]);
+  const first = f.answer("first", `${id}.1 2`);
+  f.page([f.answer("untyped-batch", `${id}.1 2`, { typed: false }), first, f.answer("too-soon", `${id}.1 1`)]);
+  await f.poll();
+  expect(f.asks.get(ask.id)).toMatchObject({ status: "open", slackAnswers: [{ action: "option", option: 2 }] });
+  expect(readDelivery(f.db, `ask-answer:${ask.id}`)).toBeUndefined();
+  expect(sent().map(row => row.body)).toEqual(["Card 1, question 1 of 3: Forge", "Card 1, question 2 of 3: Notes"]);
+  f.page([first, f.answer("second", "skip", { ravenIds: [id] })]);
+  await f.poll();
+  expect(sent()).toHaveLength(3);
+  expect(f.asks.get(ask.id)?.answer).toBeNull();
+  if (mixed) {
+    f.asks.answer(ask.id, ask.version, { action: "batch", answers: [
+      { action: "option", option: 2 }, { action: "skip" }, { action: "words", text: "Only when needed." },
+    ] });
+  } else f.page([f.answer("third", `${id}.1 my answer: Only when needed.`)]);
+  await f.poll(); await f.poll();
+  expect(f.asks.get(ask.id)?.answer).toMatchObject({ surface: mixed ? "card" : "slack", batch: [
+    { header: "Forge", answer: "Beta" }, { header: "Notes", answer: "Skipped" }, { header: "Alerts", answer: "In your own words: Only when needed." },
+  ] });
+  expect(f.output().filter(row => row.body === (mixed ? "Card 1 was answered in Tavern." : "Card 1 answered. All 3 answers were saved for Ada."))).toHaveLength(1);
+  expect((await f.wakes()).filter(row => row.input.some(part => part.type === "text" && part.text.includes("Only when needed.")))).toHaveLength(1);
+});
+
 it("posts one routing line to the source thread after routing to an existing quest", async () => {
   f.makeQuest("home", "thr_home");
   await f.load();

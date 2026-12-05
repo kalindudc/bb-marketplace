@@ -10,11 +10,11 @@ const keeper = {
 } as const;
 
 const worker = {
-  typeInstructions: 800,
-  jobInstructions: 600,
-  startSkill: 1_500,
+  typeInstructions: 450,
+  jobInstructions: 330,
+  startSkill: 1_400,
   journalSkill: 1_500,
-  tools: 4_000,
+  tools: 4_720,
   brief: 8_000,
   standing: 1_400,
 } as const;
@@ -24,7 +24,7 @@ const roles = {
   homeKeeper: { ...keeper, homeInstructions: 1_500, homeReference: 2_000, handoff: 6_000 },
   ranger: worker,
   smith: worker,
-  warden: { ...worker, tools: 4_500 },
+  warden: { ...worker, tools: worker.tools + 500 },
   wanderer: worker,
   setup: { tools: 1_002 },
 } as const;

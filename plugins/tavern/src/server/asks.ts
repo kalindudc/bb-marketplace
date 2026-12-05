@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { answerInput, AskRefusal, askDraft, askEffect, DEFAULT_ASK_TEXT_BYTES, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskView } from "../core/ask.ts";
+import { answerInput, AskRefusal, askDraft, askEffect, askQuestions, DEFAULT_ASK_TEXT_BYTES, DEFAULT_QUESTIONS_PER_ASK, exactBatchReply, plainReceipt, threadAnswer, type AnswerInput, type AskDraft, type AskEffect, type AskQuestion, type AskView } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { applyAskAnswer, insertAsk, lastHeldAsk, latestHeldAsk, readAsk, readOpenAsks, requireOpenAsk, withdrawAsk, type StoredAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
@@ -10,10 +10,29 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
 import { readSlot } from "../store/slots.ts";
 import { readSpendHold } from "../store/spend.ts";
+import { latestSetupThread } from "../store/setup.ts";
+import { answerSetupAsk, insertSetupAsk, openSetupAsks, setupAsk } from "../store/setup-asks.ts";
+import { readWorker } from "../store/workers.ts";
 import { actCardDetails } from "./guard/card-reply.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
-export function createAsks(db: Database, changed: (id: string) => void, now = Date.now, textBytes = () => DEFAULT_ASK_TEXT_BYTES) {
+function bareBatch(db: Database, threadId: ThreadId, text: string) {
+  const owner = resolveThreadIdentity(db, threadId);
+  if (!owner && latestSetupThread(db)?.threadId !== threadId) return;
+  const open = owner ? readOpenAsks(db, owner.questId) : openSetupAsks(db);
+  const matches = open.filter(ask => ask.threadId === threadId && ask.questions);
+  if (matches.length !== 1) return;
+  const ask = matches[0];
+  const answers = exactBatchReply(text, ask.questions!);
+  if (answers) return { ask, answers };
+}
+
+export function isAskReply(db: Database, threadId: ThreadId, text: string) {
+  return !!threadAnswer(text) || /^\s*1(?:[abc](?=\s|$)|\s+skip\b)/i.test(text) && !!bareBatch(db, threadId, text);
+}
+
+export function createAsks(db: Database, changed: (id: string) => void, now = Date.now, textBytes = () => DEFAULT_ASK_TEXT_BYTES,
+  questionsPerAsk = () => DEFAULT_QUESTIONS_PER_ASK) {
   function keeper(threadId: ThreadId) {
     const identity = resolveThreadIdentity(db, threadId);
     if (identity?.job !== "keeper" || identity.state !== "current") {
@@ -41,6 +60,47 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     });
   }
 
+  function batchFields(raw: unknown) {
+    const questions = askQuestions.parse(raw);
+    const cap = questionsPerAsk();
+    if (questions.length > cap) throw new AskRefusal(`Use at most ${cap} questions on one card.`);
+    const limit = textBytes();
+    let total = 0;
+    for (const { header, question, why, options } of questions) {
+      const bytes = [header, question, why ?? "", ...options.flatMap(({ label, detail }) => [label, detail])]
+        .reduce((sum, field) => sum + Buffer.byteLength(field), 0);
+      if (bytes > limit) throw new AskRefusal(`Shorten each question to ${limit} bytes.`);
+      total += bytes;
+    }
+    if (total > limit) throw new AskRefusal(`Shorten the batch to ${limit} bytes in total.`);
+    return { questions, question: `Questions: ${questions.map(({ header }) => header).join(", ")}`,
+      why: "", meanwhile: "", options: [], recommendation: null };
+  }
+
+  function createBatch(threadId: ThreadId, raw: AskQuestion[]) {
+    const identity = resolveThreadIdentity(db, threadId);
+    if (!identity || identity.job === "descendant" || identity.state === "fenced")
+      throw new AskRefusal("Only the current Keeper or an active worker can open a batch ask.");
+    if (readQuest(db, identity.questId)?.state !== "open") throw new AskRefusal("Reopen the quest before asking.");
+    const member = identity.job === "keeper" ? readSlot(db, identity.questId) : readWorker(db, threadId);
+    if (!member) throw new AskRefusal("This thread is not a current member of the quest.");
+    const ask = insertAsk(db, { ...batchFields(raw), questId: identity.questId, threadId, asker: member.name,
+      createdAt: now(), version: 1, defaultAt: null, heldActId: null });
+    changed(ask.id);
+    return view(ask);
+  }
+
+  function createSetup(threadId: ThreadId, raw: AskDraft | { questions: AskQuestion[] }) {
+    if (latestSetupThread(db)?.threadId !== threadId) throw new AskRefusal("Only the current setup interview can ask these questions.");
+    const fields = "questions" in raw ? batchFields(raw.questions) : askDraft.parse(raw);
+    if ("defaultAt" in fields && fields.defaultAt !== undefined) throw new AskRefusal("Setup questions do not have timed defaults.");
+    if (!("questions" in fields) && [fields.question, fields.why, fields.meanwhile, ...fields.options.flatMap(row => [row.label, row.detail])]
+      .some(field => Buffer.byteLength(field) > textBytes())) throw new AskRefusal("Shorten the setup question and options.");
+    const ask = insertSetupAsk(db, threadId, now(), fields);
+    changed(ask.id);
+    return ask;
+  }
+
   function owned(questId: QuestId, id: string, version: number) {
     const ask = readAsk(db, id);
     if (!ask || ask.questId !== questId || ask.heldActId) throw new AskRefusal("Choose an open decision on this quest.");
@@ -55,8 +115,9 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
 
   function get(id: string, threadId?: ThreadId) {
     const ask = readAsk(db, id);
-    if (!ask || (threadId && ask.threadId !== threadId)) return null;
-    return view(ask, ask.heldActId ? readHeld(db, ask.heldActId) : undefined);
+    if (ask) return threadId && ask.threadId !== threadId ? null : view(ask, ask.heldActId ? readHeld(db, ask.heldActId) : undefined);
+    const setup = setupAsk(db, id);
+    return setup && (!threadId || setup.threadId === threadId) ? setup : null;
   }
 
   function create(threadId: ThreadId, draft: AskDraft, effect?: AskEffect) {
@@ -81,13 +142,15 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return view(ask);
   }
 
-  function revise(threadId: ThreadId, id: string, version: number, reason: string, draft: AskDraft) {
+  function revise(threadId: ThreadId, id: string, version: number, reason: string, draft: AskDraft | { questions: AskQuestion[] }) {
     const slot = keeper(threadId);
     const at = now();
     const next = db.transaction(() => {
       const old = owned(slot.questId, id, version);
       if (old.effect) throw new AskRefusal("Withdraw this proposal and open a new one to change its terms.");
-      const next = open(slot, draft, at, version + 1);
+      const next = "questions" in draft ? insertAsk(db, { ...batchFields(draft.questions), questId: slot.questId,
+        threadId, asker: slot.name, createdAt: at, version: version + 1, defaultAt: null, heldActId: null })
+        : open(slot, draft, at, version + 1);
       withdrawAsk(db, old, reason, at, next.id);
       return next;
     }).immediate();
@@ -108,11 +171,17 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   function answer(id: string, version: number, raw: AnswerInput, surface: "card" | "slack" = "card") {
     const input = answerInput.parse(raw);
     db.transaction(() => {
-      const ask = requireOpenAsk(db, id, version);
       const at = now();
+      const setup = setupAsk(db, id);
+      if (setup) {
+        if (surface !== "card") throw new AskRefusal("Answer setup questions in bb.");
+        answerSetupAsk(db, setup, version, plainReceipt(setup, input, surface, at, textBytes()), true);
+        return;
+      }
+      const ask = requireOpenAsk(db, id, version);
       if (!ask.heldActId) {
         if (readQuest(db, ask.questId)?.state !== "open") throw new AskRefusal("The quest closed.");
-        applyAskAnswer(db, ask, plainReceipt(ask, input, surface, at), true);
+        applyAskAnswer(db, ask, plainReceipt(ask, input, surface, at, textBytes()), true);
         return;
       }
       if (surface === "slack") throw new AskRefusal("This exact act needs you in bb.");
@@ -134,7 +203,23 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
 
   function reply(threadId: ThreadId, text: string, at: number) {
     const parsed = threadAnswer(text);
-    if (!parsed) return;
+    const bare = !parsed && bareBatch(db, threadId, text);
+    const target = parsed ? get(parsed.id) : bare ? get(bare.ask.id) : null;
+    if (target?.questions || target?.setup) {
+      if (target.threadId !== threadId || at < target.createdAt || target.status !== "open" ||
+          !target.setup && readQuest(db, target.questId as QuestId)?.state !== "open") return;
+      const answers = (bare && bare.answers) || (parsed?.input.action === "words" && target.questions && exactBatchReply(parsed.input.text, target.questions));
+      const input: AnswerInput | undefined = answers ? { action: "batch", answers } : target.questions ? undefined : parsed?.input;
+      if (!input || parsed && parsed.version !== target.version) return;
+      db.transaction(() => {
+        const receipt = plainReceipt(target, input, "thread", now(), textBytes());
+        if (target.setup) answerSetupAsk(db, setupAsk(db, target.id)!, target.version, receipt, false);
+        else applyAskAnswer(db, requireOpenAsk(db, target.id, target.version), receipt, false);
+      }).immediate();
+      changed(target.id);
+      return;
+    }
+    if (!parsed || latestSetupThread(db)?.threadId === threadId) return;
     const identity = resolveThreadIdentity(db, threadId);
     if (identity?.job !== "keeper" || identity.state !== "current") {
       throw new AskRefusal("Answer this ask in its Keeper's thread.");
@@ -170,7 +255,13 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   }
 
   return {
-    create, revise, withdraw, get, answer, reply, sweepDefaults, refresh: changed,
+    create, createBatch, createSetup, revise, withdraw, get, answer, reply, sweepDefaults, refresh: changed,
+    canSetupAsk: (threadId: ThreadId) => latestSetupThread(db)?.threadId === threadId,
+    forThread: (threadId: ThreadId) => {
+      const owner = resolveThreadIdentity(db, threadId);
+      return (owner ? readOpenAsks(db, owner.questId).filter(ask => ask.questions && ask.threadId === threadId).map(ask => view(ask))
+        : openSetupAsks(db).filter(ask => ask.threadId === threadId));
+    },
     heldCard: (threadId: ThreadId) => {
       const held = openCard(db, threadId);
       const ask = held ? latestHeldAsk(db, held.id) : lastHeldAsk(db, threadId);
@@ -179,7 +270,8 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     list: (questId?: QuestId) => {
       const rows = readOpenAsks(db, questId);
       const acts = readHeldByIds(db, rows.flatMap(({ heldActId }) => heldActId ? [heldActId] : []));
-      return rows.map((row) => view(row, row.heldActId ? acts.get(row.heldActId) : undefined)).filter(({ status }) => status === "open");
+      const plain = rows.map((row) => view(row, row.heldActId ? acts.get(row.heldActId) : undefined)).filter(({ status }) => status === "open");
+      return questId ? plain : [...plain, ...openSetupAsks(db)];
     },
   };
 }

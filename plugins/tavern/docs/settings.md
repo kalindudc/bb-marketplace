@@ -32,7 +32,7 @@ Under **Forges**, **Forge clock skew (seconds)** (`forgeClockSkewSeconds`) allow
 
 Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.
 
-Use **Ravens** to set the [raven fold and wait notice](ravens.md). Use **Workers** for the [report fold](workers.md), or **Events** for the work-unblocked fold and the [delivery retry ceiling](wakes.md).
+Use **Asks** to set **Questions per ask** and the text budget for [batch cards](asks.md). Use **Ravens** to set the [raven fold and wait notice](ravens.md). Use **Workers** for the [report fold](workers.md), or **Events** for the work-unblocked fold and the [delivery retry ceiling](wakes.md).
 
 Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.
 

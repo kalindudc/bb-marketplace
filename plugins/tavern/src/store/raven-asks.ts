@@ -1,7 +1,7 @@
 import type { Database } from "./db.ts";
 
-export type RavenAsk = { ravenId: string; handle: number; askId: string; version: number; thread: string; sentAt: number | null; closed: number };
-const fields = "raven_id AS ravenId, handle, ask_id AS askId, version, thread, sent_at AS sentAt, closed";
+export type RavenAsk = { ravenId: string; handle: number; askId: string; version: number; thread: string; sentAt: number | null; closed: number; batchSent: number };
+const fields = "raven_id AS ravenId, handle, ask_id AS askId, version, thread, sent_at AS sentAt, closed, batch_sent AS batchSent";
 export const ravenAsk = (db: Database, id: string, handle: number) =>
   db.prepare<[string, number], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE raven_id = ? AND handle = ?`).get(id, handle);
 export const ravenOfferForAsk = (db: Database, askId: string) =>
@@ -9,7 +9,7 @@ export const ravenOfferForAsk = (db: Database, askId: string) =>
 export const threadRavenAsks = (db: Database, id: string, thread: string) =>
   db.prepare<[string, string], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE raven_id = ? AND thread = ?`).all(id, thread);
 export const offeredRavenAsks = (db: Database) =>
-  db.prepare<[], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE sent_at IS NOT NULL AND closed = 0 ORDER BY rowid`).all();
+  db.prepare<[], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE (sent_at IS NOT NULL OR batch_sent > 0) AND closed = 0 ORDER BY rowid`).all();
 export function reserveRavenAsk(db: Database, id: string, askId: string, version: number, thread: string, numbered: boolean) {
   return db.transaction(() => {
     const handle = numbered

@@ -75,7 +75,7 @@ export function AskRows({ items, unavailable, expanded, focusAsk, standings, ste
       const standing = quests.get(item.questId);
       const quest = standing?.quest;
       const heldStep = stepByQuest?.get(item.questId);
-      const row = <AskSummary who={item.asker} questName={quest?.name} job={quest?.kind === "home" ? "home-keeper" : "keeper"} standing={standing}
+      const row = <AskSummary who={item.asker} questName={quest?.name} job={item.setup ? undefined : quest?.kind === "home" ? "home-keeper" : "keeper"} standing={standing}
         at={item.createdAt} title={item.exact?.kind === "production" ? item.exact.summary ?? item.exact.target : item.question}
         tag={item.exact ? tags[item.exact.kind] : undefined} production={item.exact?.kind === "production"} heldStep={heldStep ?? undefined} />;
       return <AskWithReceipt key={item.id} ask={item} unavailable={unavailable} defaultExpanded={expanded === item.id}

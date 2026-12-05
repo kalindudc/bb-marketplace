@@ -601,4 +601,17 @@ export const MIGRATIONS = [
   );
   CREATE INDEX raven_waiting_since ON ravens(source, arrived_at) WHERE outcome IS NULL OR outcome = 'waiting';
   CREATE INDEX outbox_fold_members ON outbox(fold_parent_id) WHERE fold_parent_id IS NOT NULL;`,
+  `ALTER TABLE asks ADD COLUMN questions TEXT;
+  ALTER TABLE asks ADD COLUMN slack_answers TEXT;
+  ALTER TABLE raven_asks ADD COLUMN batch_sent INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE setup_asks (
+    id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT NOT NULL REFERENCES setup_threads(thread_id),
+    created_at INTEGER NOT NULL,
+    draft TEXT NOT NULL,
+    answer TEXT,
+    delivered_at INTEGER
+  );
+  CREATE INDEX setup_asks_thread ON setup_asks(thread_id, created_at);
+  CREATE INDEX setup_asks_delivery ON setup_asks(created_at) WHERE answer IS NOT NULL AND delivered_at IS NULL;`,
 ] as const;

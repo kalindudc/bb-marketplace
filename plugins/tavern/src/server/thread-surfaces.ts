@@ -130,7 +130,7 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       ]);
       if (keeper && resolveThreadIdentity(db, threadId)?.state !== "current") return [];
       const all = await read();
-      const byId = new Map((keeper ? asks.list(keeper.questId) : []).map(item => [item.id, item]));
+      const byId = new Map((keeper ? asks.list(keeper.questId) : asks.forThread(threadId)).map(item => [item.id, item]));
       for (const row of all.localHeld) {
         const item = asks.get(row.id, threadId);
         if (item && (item.status !== "open" || !byId.has(row.id))) byId.set(row.id, item);

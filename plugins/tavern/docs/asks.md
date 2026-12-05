@@ -2,7 +2,7 @@
 
 A current plain ask from a [raven quest](ravens.md) can also be answered in its chat thread. Tavern names the accepted choice in the card update. A later numeric reply to an answered card gets that choice back rather than waking a Keeper. On a close card, Tavern recommends **Close** if every listed criterion is met and no tracked work is unfinished, even if the quest has no done-when list. Exact-act approvals stay in bb, and production cards are never sent to chat.
 
-A Keeper asks when you need to make a decision. Each ask shows the quest and Keeper it belongs to, why it needs you, the options and recommendation, and what keeps going while it waits.
+A Keeper or worker asks when you need to make a decision. Each ask shows the quest and Keeper it belongs to, why it needs you, the options and recommendation, and what keeps going while it waits.
 
 - Pick an option and add a note if it helps, or answer in your own words. Open **Answer in the Keeper’s thread instead** on a plain card for the tagged reply format: `answer <id> v<version>: <your words>`. To pick an option there, use `answer <id> v<version> option <number>: <optional note>`.
 - While focus is inside an ask, press **J** or **K** to move to the next or previous ask. For an expanded plain decision, press **1–4** to pick a choice (the last number is your own words). **Command-Enter** sends a plain answer, but not one that applies a change such as closing a quest or raising a cap. Use the answer button for those decisions. Exact acts have no answer shortcut. Answer buttons are disabled when Tavern is reconnecting or cannot refresh the ask; you can still edit your draft.
@@ -12,6 +12,14 @@ A Keeper asks when you need to make a decision. Each ask shows the quest and Kee
 - Only a plain reversible choice can have a timed recommendation. The card shows the deadline and choice. An answer, revision or withdrawal cancels the timer. A paused quest does not apply a timed default until it resumes.
 - `bb tavern asks` lists open asks and links back to their cards. It does not answer them. Closing a quest withdraws its plain asks and cancels their timers.
 - **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused so you never answer clipped text. Close and drop cards show the full quest list and done-when evidence.
+
+## Several questions on one card
+
+Use the headers on the card, or **Back** and **Next**, to move between questions. Each question starts with the recommended choice. Pick a different option, choose **Skip**, or write your own answer. With focus on a question, **1**, **2** and **3** select options, and **Enter** moves to the next step when you are not editing text. Review all choices and select **Submit all**. Nothing is sent before then. Your draft stays when you navigate away and back. The card and quest history keep the whole answer; Tavern sends it to the requester in one message.
+
+If this is the only batch open in the requesting agent's thread, a typed reply such as `1A 2B 3 skip` records all three choices together. Give each question exactly once, in order; letters stand for the listed options. Anything incomplete or ambiguous stays a message to the agent, and the card stays open. Use the card for written answers or when several batches are waiting.
+
+Agents open a batch with `tavern_ask` and `action: "ask"`, passing `questions` instead of `draft`. Every question has a short `header` (up to 12 characters), its `question`, one to three `options` with `label` and `detail`, a one-based `recommendation`, and optional `why`. **Questions per ask** defaults to eight. **Ask text limit (bytes)** applies to each question and to their combined text; the same setting bounds all written answers together. Batches are plain decisions. Timed defaults, held acts, close proposals and settings confirmations stay on single-question cards. [Ravens](ravens.md) offer batch questions one at a time.
 
 ## Exact acts
 

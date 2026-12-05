@@ -22,7 +22,7 @@ export function projectNeeds<A extends Timed & { questId: string }, S extends Ti
   for (const { kind, item, questId } of sorted) {
     const seen = counts.get(questId) ?? 0;
     if (kind === "settings") queue.push({ kind, item });
-    else if (seen < 2) queue.push({ kind, item });
+    else if (!questId || seen < 2) queue.push({ kind, item });
     else {
       const group = hidden.get(questId);
       if (group) group.count++;

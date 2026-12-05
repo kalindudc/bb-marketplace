@@ -1,6 +1,7 @@
 import type { MessageDispatchHookContext, MessageDispatchHookDecision } from "@get-bb/plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { AskRefusal, threadAnswer } from "../core/ask.ts";
+import { AskRefusal } from "../core/ask.ts";
+import { isAskReply } from "./asks.ts";
 import { mightBindConsent } from "../core/binding.ts";
 import type { ThreadId } from "../core/ids.ts";
 import type { Database } from "../store/db.ts";
@@ -66,7 +67,7 @@ export function createDispatchHandler(
           const [inline] = classifyDispatch(context);
           if (inline.kind === "typed" && inline.text.trim() && !pause?.wait(context)) {
             const at = now();
-            if ((onAskReply && threadAnswer(inline.text)) || mightBindConsent(inline.text) || (cardAnswer(inline.text) && openCard(db, threadId))) {
+            if ((onAskReply && isAskReply(db, threadId, inline.text)) || mightBindConsent(inline.text) || (cardAnswer(inline.text) && openCard(db, threadId))) {
               // Give consent a stable row ID even when BB would have dispatched inline.
               return { action: "wait", reason: "Tavern is recording this message.", sendAt: at };
             }
@@ -82,7 +83,7 @@ export function createDispatchHandler(
             for (const { rowId, at, kind, text } of classifyDispatch(context, seen)) {
               if (rowId === null || at === null || kind === "reattempt") continue;
               const typed = kind === "typed" && Boolean(text.trim());
-              if (typed && onAskReply && threadAnswer(text)) {
+              if (typed && onAskReply && isAskReply(db, threadId, text)) {
                 // An answer or note is not a source of exact-act consent.
                 if (write(rowId, at)) {
                   try { onAskReply(threadId, text, at); }

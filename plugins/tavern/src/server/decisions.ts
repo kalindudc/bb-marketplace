@@ -7,6 +7,7 @@ import { withinBytes } from "../core/text.ts";
 import { latestHeldAsk, readAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { readHeld } from "../store/held-acts.ts";
+import { setupAsk } from "../store/setup-asks.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readQuest } from "../store/quests.ts";
 import { sendAgentMessage } from "./agent-message.ts";
@@ -85,7 +86,10 @@ export function registerDecisionNotices(bb: BbPluginApi, db: Database, settings:
       return;
     }
     const ask = readAsk(db, id);
-    if (!ask) return;
+    if (!ask) {
+      const setup = setupAsk(db, id);
+      return setup && { threadId: setup.threadId, subject: setup.question, pending: setup.status === "open", state: setup.status };
+    }
     const held = ask.heldActId ? readHeld(db, ask.heldActId) : undefined;
     const quest = readQuest(db, ask.questId);
     return { threadId: held?.actor ?? ask.threadId, subject: `${held ? "exact-act card" : "ask"} ${id}`,

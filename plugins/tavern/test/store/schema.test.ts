@@ -13,7 +13,7 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
         "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       ).all();
     const notOwned = new Set(["_bb_migrations", "settings", "journal_owners", "settings_history", "settings_migrated", "settings_pending", "settings_values",
-      "raven_seen", "raven_readers", "raven_pins", "notes_pin", "probe_pins", "raven_asks", "forge_pins", "forge_cursors", "forge_poll_health", "forge_poll_calls", "looked", "transcript_receipts", "deployments", "setup", "setup_threads", "setup_holds",
+      "raven_seen", "raven_readers", "raven_pins", "notes_pin", "probe_pins", "raven_asks", "forge_pins", "forge_cursors", "forge_poll_health", "forge_poll_calls", "looked", "transcript_receipts", "deployments", "setup", "setup_threads", "setup_holds", "setup_asks",
       "decision_failure_reports", "settings_decided", "raven_notices"]);
     const optionallyOwned = new Set(["journal", "ravens"]);
     expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining([
@@ -23,6 +23,7 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
       "forge_events", "forge_item_watch", "forge_poll_health", "forge_poll_calls", "deployments", "work_deployments", "rollback_notes",
       "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices",
     ]));
+    expect(tables.find(({ name }) => name === "setup_asks")?.sql).toMatch(/thread_id TEXT NOT NULL REFERENCES setup_threads\(thread_id\)/);
     for (const { name, sql } of tables) {
       if (notOwned.has(name)) continue;
       if (optionallyOwned.has(name)) {

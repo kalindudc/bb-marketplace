@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { askEffect, AskRefusal, OWN_WORDS, type AskEffect, type AskView, type Receipt } from "../core/ask.ts";
+import { z } from "zod";
+import { askEffect, askQuestions, AskRefusal, OWN_WORDS, questionAnswer, type AskEffect, type AskView, type Receipt } from "../core/ask.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
@@ -8,15 +9,20 @@ import { enqueueWake } from "./outbox.ts";
 
 export type StoredAsk = Omit<AskView, "questId" | "status" | "exact" | "hasEffect"> & { questId: QuestId; heldActId: string | null; effect: AskEffect | null };
 type Insert = Pick<StoredAsk, "questId" | "threadId" | "asker" | "createdAt" | "question" | "why" | "options" |
-  "recommendation" | "meanwhile" | "defaultAt" | "heldActId" | "version"> & { effect?: AskEffect };
+  "recommendation" | "meanwhile" | "defaultAt" | "heldActId" | "version" | "questions"> & { effect?: AskEffect };
 
 const fields = `id, quest_id AS questId, asker_thread_id AS threadId, asker, created_at AS createdAt,
   question, why, options, CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
-  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer, effect, effect_failure AS effectFailure`;
-type Row = Omit<StoredAsk, "options" | "answer" | "custom" | "effect"> & { options: string; answer: string | null; effect: string | null };
-const decode = (row: Row): StoredAsk => ({
+  held_act_id AS heldActId, version, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy, answer, effect, effect_failure AS effectFailure, questions, slack_answers AS slackAnswers`;
+type Row = Omit<StoredAsk, "options" | "answer" | "custom" | "effect" | "questions" | "slackAnswers"> & {
+  options: string; answer: string | null; effect: string | null; questions: string | null; slackAnswers: string | null;
+};
+const slackAnswersSchema = z.array(questionAnswer);
+const decode = ({ questions, slackAnswers, ...row }: Row): StoredAsk => ({
   ...row, options: JSON.parse(row.options), answer: row.answer === null ? null : JSON.parse(row.answer), custom: OWN_WORDS,
   effect: row.effect === null ? null : askEffect.parse(JSON.parse(row.effect)),
+  ...(questions !== null && { questions: askQuestions.parse(JSON.parse(questions)) }),
+  ...(slackAnswers !== null && { slackAnswers: slackAnswersSchema.parse(JSON.parse(slackAnswers)) }),
 });
 const open = "answer IS NULL AND withdrawn_reason IS NULL";
 const deadlineId = (id: string) => `ask-default:${id}`;
@@ -61,6 +67,9 @@ export function readOpenAsks(db: Database, questId?: QuestId): StoredAsk[] {
 }
 
 export function insertAsk(db: Database, input: Insert): StoredAsk {
+  if (input.questions && (input.heldActId || input.effect || input.defaultAt !== null)) {
+    throw new AskRefusal("A batch cannot run an act, apply a change or use a timed default.");
+  }
   if (input.heldActId && input.defaultAt !== null) throw new AskRefusal("An exact act cannot have a timed default.");
   if (input.effect && (input.defaultAt !== null || input.heldActId)) {
     throw new AskRefusal("An ask with an effect must be a plain ask without a timed default.");
@@ -68,9 +77,10 @@ export function insertAsk(db: Database, input: Insert): StoredAsk {
   const id = randomUUID();
   db.transaction(() => {
     db.prepare(`INSERT INTO asks (id, quest_id, asker_thread_id, asker, created_at, question, why, options,
-      recommendation, meanwhile, default_at, held_act_id, version, effect) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      recommendation, meanwhile, default_at, held_act_id, version, effect, questions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, input.questId, input.threadId, input.asker, input.createdAt, input.question, input.why, JSON.stringify(input.options),
-        input.recommendation, input.meanwhile, input.defaultAt, input.heldActId, input.version, input.effect ? JSON.stringify(askEffect.parse(input.effect)) : null);
+        input.recommendation, input.meanwhile, input.defaultAt, input.heldActId, input.version, input.effect ? JSON.stringify(askEffect.parse(input.effect)) : null,
+        input.questions ? JSON.stringify(askQuestions.parse(input.questions)) : null);
     appendHistory(db, { questId: input.questId, at: input.createdAt, kind: "ask-opened", detail: { id, version: input.version } });
     if (input.defaultAt !== null) enqueueWake(db, {
       id: deadlineId(id), questId: input.questId, kind: "ask-default", event: id, notBefore: input.defaultAt,
@@ -123,8 +133,10 @@ export function applyAskAnswer(db: Database, ask: StoredAsk, answer: Receipt, wa
       }
     }
     if (wake && !enqueueWake(db, {
+      ...(answer.batch && { threadId: ask.threadId }),
       id: `ask-answer:${ask.id}`, questId: ask.questId, kind: "answer",
-      event: `Answer to “${ask.question}”: ${answer.text}\nAsk ${ask.id} v${ask.version}.${answer.note ? `\nNote: ${answer.note}` : ""}`,
+      event: answer.batch ? `Answers to your questions:\n\n${answer.text}`
+        : `Answer to “${ask.question}”: ${answer.text}\nAsk ${ask.id} v${ask.version}.${answer.note ? `\nNote: ${answer.note}` : ""}`,
     }, answer.at)) throw new Error("Answer already has a delivery");
   }).immediate();
 }

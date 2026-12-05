@@ -77,7 +77,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
     summary: "Manage Tavern quests, work and settings",
     commands: {
       ...settingsCommands(bb, settings),
-      ...setupCommands(bb, setup, settings.read),
+      ...setupCommands(bb, setup, settings.read, asks),
       ...forges.commandsFor(settings.read),
       "forges status": cliCommand({
         summary: "Show background forge reads, retry times and hourly call counts",

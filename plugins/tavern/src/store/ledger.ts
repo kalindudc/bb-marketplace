@@ -19,7 +19,7 @@ const openAsks = `FROM asks a LEFT JOIN held_acts h ON h.id = a.held_act_id
 const sections = {
   asks: `SELECT id, asker, asker_thread_id AS threadId, created_at AS createdAt, question, why, options,
     CAST(recommendation AS INTEGER) AS recommendation, meanwhile, default_at AS defaultAt,
-    version, held_act_id AS heldActId, answer, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy
+    version, held_act_id AS heldActId, questions, answer, withdrawn_reason AS withdrawnReason, replaced_by AS replacedBy
     FROM asks WHERE quest_id = ? ORDER BY answer IS NOT NULL OR withdrawn_reason IS NOT NULL, rowid DESC`,
   held: `SELECT id, kind, target, actor_thread_id AS actorThreadId, approver, state, checked_by AS checkedBy, exact_act
     FROM held_acts WHERE quest_id = ? ORDER BY state NOT IN ('waiting', 'escalated'), rowid DESC`,
@@ -62,7 +62,8 @@ export function readLedger(
   const rows = db.prepare<(string | number)[], Record<string, unknown>>(
     `${sql} LIMIT ? OFFSET ?`,
   ).all(questId, ...filter, size + 1, offset).map((row) => {
-    for (const field of ["options", "answer", "evidence", "detail", "exact_act"]) {
+    if (row.questions === null) delete row.questions;
+    for (const field of ["options", "questions", "answer", "evidence", "detail", "exact_act"]) {
       const value = row[field];
       if (typeof value === "string") row[field] = JSON.parse(value);
     }

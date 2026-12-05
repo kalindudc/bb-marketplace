@@ -13,16 +13,18 @@ Before approval, use only these read-only probes: BB reads and stdout settings e
 
 ## Ask once
 
-Ask all eight in one message, with the default you found for each. "Yes to all" accepts those defaults. Follow up only on changes or missing choices.
+Write a JSON draft to thread storage. Run `bb tavern setup ask --file <absolute-path>` and show its directive on its own line. On a rerun first ask "Keep your current setup?" as a plain draft (question, why, options, recommendation, meanwhile). Offer Keep all or Review some; ask for the section names in a note. Stop on Keep all.
 
-1. Forges: Which remote hosts and CLIs? Offer a matching built-in, a user-supplied command profile, or plain Git. List unmatched hosts. Never invent or execute a profile.
-2. Machines: Keep everything local, or match jobs and projects to known BB providers and inputs? Do not ask for credentials.
-3. Models: Use Pi's default unless the current choices are in its catalog. Offer model and reasoning per Keeper and job. Suggest a different family for the Warden and Smith if available.
-4. Approvals: Confirm Always ask me (production and credentials by default). List found send CLIs and send tools already held or proposed. Classify cluster context names without reading credentials.
-5. Memory: Keep Markdown only or ask for an absolute Notes command path outside checkouts, thread storage and plugin storage. Ask before changing the Notes folder. Verify with `test -x` only. Tavern checks help and pins on approval.
-6. House rules: Keep or edit the rules within 1,000 UTF-8 bytes.
-7. Ravens: Keep them off unless wanted. Ask for trusted read, reply and optional acknowledgement paths outside checkouts and thread storage. Verify with `test -x` only. Tavern checks help and pins programs when applying.
-8. Notifications: Keep current settings, or choose asks and failures, asks only or none, and quiet hours. The user sends any test.
+For first run put all eight choices on one card; on a rerun include only named sections. Pass `{"questions":[...]}`: header (up to 12 characters), question, options (label and detail), recommendation (one-based index), optional why. Recommend the current choice or default. Wait for the submitted answers; skipping leaves a section alone.
+
+1. Forges: Match hosts to a built-in, user-supplied command profile or plain Git. Never invent or run a profile.
+2. Machines: Local or known BB providers with inputs by job or project. No credentials.
+3. Models: Keep Pi defaults or offer models and reasoning found in the catalog.
+4. Approvals: Confirm Always ask me (production and credentials by default) and any named send tools or commands.
+5. Memory: Markdown or a trusted Notes command path. Ask before changing the folder.
+6. House rules: Keep or edit within the setting's text budget.
+7. Ravens: Off or trusted reader, reply and optional acknowledgement paths.
+8. Notifications: Keep current or choose what to send and quiet hours. The user sends tests.
 
 ## Preview, ask and read back
 

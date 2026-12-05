@@ -1,5 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { posix, win32 } from "node:path";
+import { z } from "zod";
+import { askDraft, askQuestions } from "../core/ask.ts";
+import type { Asks } from "./asks.ts";
+import { directive } from "./tools/tavern-ask.ts";
 import { homedir } from "node:os";
 import { cliCommand, PLUGIN_CLI_OUTPUT_MAX_BYTES, PluginCliError,
   type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
@@ -130,7 +135,7 @@ export async function discoverSetup(bb: BbPluginApi, settings: Readonly<Settings
       .filter(value => !claimed.has(value)) };
 }
 
-export function setupCommands(bb: BbPluginApi, setup: Setup, settings: () => Readonly<Settings>) {
+export function setupCommands(bb: BbPluginApi, setup: Setup, settings: () => Readonly<Settings>, asks: Asks) {
   return {
     "setup status": cliCommand({
       summary: "Show the first-run setup state",
@@ -142,6 +147,29 @@ export function setupCommands(bb: BbPluginApi, setup: Setup, settings: () => Rea
         if (threadId) throw new PluginCliError("Only you can start Tavern setup. Run this outside an agent thread.", { code: "forbidden" });
         const result = await setup.start();
         return { exitCode: 0, stdout: JSON.stringify(result) };
+      },
+    }),
+    "setup ask": cliCommand({
+      summary: "Open a decision card in the current setup interview",
+      options: { file: { type: "string", required: true, description: "Absolute path to a JSON draft or questions list" } },
+      async run({ options: { file } }, { threadId, signal }) {
+        if (!threadId || !asks.canSetupAsk(threadId)) throw new PluginCliError("Only the current setup interview can open this card.", { code: "forbidden" });
+        if (!posix.isAbsolute(file) && !win32.isAbsolute(file)) throw new PluginCliError("Use an absolute file path on the setup host.");
+        const thread = await bb.sdk.threads.get({ threadId, signal });
+        const environment = thread.environmentId && await bb.sdk.environments.get({ environmentId: thread.environmentId, signal });
+        const hostId = (environment ? environment.hostId : undefined) ?? (await bb.sdk.system.config()).primaryHostId;
+        if (!hostId) throw new PluginCliError("Could not find the setup thread's host.");
+        const row = await bb.sdk.files.read({ hostId, path: file, signal });
+        let raw: unknown;
+        try { raw = JSON.parse(row.contentEncoding === "base64" ? Buffer.from(row.content, "base64").toString("utf8") : row.content); }
+        catch { throw new PluginCliError("The setup draft is not valid JSON."); }
+        try {
+          const parsed = z.union([askDraft, z.strictObject({ questions: askQuestions })]).parse(raw);
+          signal?.throwIfAborted();
+          return { exitCode: 0, stdout: directive(asks.createSetup(threadId, parsed)) };
+        } catch (error) {
+          throw new PluginCliError(error instanceof Error ? error.message : "Could not open the setup question.");
+        }
       },
     }),
     "setup discover": cliCommand({

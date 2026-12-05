@@ -2,7 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { SETTINGS_CATALOG } from "../core/settings.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { withinBytes } from "../core/text.ts";
-import { DEFAULT_WAKE_BYTES, formatWakePacket, wakeEventBytes } from "../agents/wake.ts";
+import { DEFAULT_WAKE_BYTES, formatWakePacket, wakeEventBytes, wakeHeader } from "../agents/wake.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import { readAsk } from "../store/asks.ts";
@@ -219,7 +219,9 @@ export async function sweepOutbox(
       const label = forge ? formatForgeReceipt(forgeDeliveryReviewers(db, id), item?.id)
         : formatDeliveryReceipt(kind, wake?.note ?? "", kind === "report" ? reportDeliveryNames(db, id, questId) : [], wake?.at);
       let homeNoteThrough: number | undefined;
-      let packet = withinBytes(event, wakeBytes);
+      // A batch answer carries every part the user submitted, so it is never clipped.
+      const fullAnswer = kind === "answer" && !!readAsk(db, id.slice("ask-answer:".length))?.answer?.batch;
+      let packet = fullAnswer ? event : withinBytes(event, wakeBytes);
       if (!direct(row)) {
         const eventBytes = wakeEventBytes(identity, questId, wakeBytes);
         if (workerTell(row) && Buffer.byteLength(event) > eventBytes) {
@@ -235,7 +237,8 @@ export async function sweepOutbox(
             homeNoteThrough = through;
           }
         }
-        packet = formatWakePacket(identity, questId, payload, wakeBytes, undefined, metadata);
+        packet = fullAnswer ? [payload, wakeHeader(identity, questId), metadata].filter(Boolean).join("\n\n")
+          : formatWakePacket(identity, questId, payload, wakeBytes, undefined, metadata);
       }
       return { row, packet, quiet, homeNoteThrough, label: label ?? "Tavern delivered an update" };
     }

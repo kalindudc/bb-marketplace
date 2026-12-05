@@ -4,7 +4,7 @@ import { DEFAULT_WAKE_BYTES } from "../agents/wake.ts";
 import { guardLimits } from "../guard/limits.ts";
 import { forgeProfiles } from "./forge-profile.ts";
 import { sendCommandsSchema, sendToolsSchema } from "./send-tools.ts";
-import { DEFAULT_ASK_TEXT_BYTES } from "./ask.ts";
+import { DEFAULT_ASK_TEXT_BYTES, DEFAULT_QUESTIONS_PER_ASK } from "./ask.ts";
 import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
 import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
 import { FIRST_LEDGER_LIMITS } from "./ledger.ts";
@@ -178,7 +178,8 @@ export const SETTINGS_CATALOG = {
   workBatchSize: number("quests", "Work planning batch size", "Maximum number of work items to plan in one call.", 50),
   workersPerQuest: number("workers", "Workers per quest", "How many workers a quest can have before the Keeper must release one.", 20),
   workerLongMinutes: number("workers", "Worker running long (minutes)", "How long a worker can run before Tavern wakes the Keeper once for that turn.", 60, z.number().positive()),
-  askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per Keeper draft field (question, why, meanwhile, option label or detail). Also caps the error detail sent to the requesting thread after a card fails.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),
+  questionsPerAsk: number("asks", "Questions per ask", "Maximum questions an agent can put on one card.", DEFAULT_QUESTIONS_PER_ASK),
+  askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per single-ask field, per batch question and across a batch. Also caps written batch answers and error details sent after a card fails.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),
   decisionFailureWindowSeconds: number("asks", "Duplicate card failure window (seconds)", "Repeat failures for the same card, action and error send one message in this many seconds.", 60),
   spendCapPerQuestUsd: number("quests", "Spend cap per quest (USD)", "Hold a quest when its own spend reaches this cap. 0 means no cap. Only you can set a cap.", 0, usd),
   costSourcePlugin: text("quests", "Cost source plugin", "The plugin ID must answer costs with per-thread costs in USD. Only you can change this.", "burn"),

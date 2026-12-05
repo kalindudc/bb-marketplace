@@ -56,6 +56,8 @@ import { transcriptTag } from "./src/core/thread-rpc.ts";
 import { setupHoldTag } from "./src/core/setup-rpc.ts";
 import { mayNotify } from "./src/core/notifications.ts";
 import { createSetup } from "./src/server/setup.ts";
+import { deliverSetupAnswers } from "./src/server/setup-answers.ts";
+import { classifyDispatch } from "./src/server/provenance.ts";
 import { createSetupHolds } from "./src/server/guard/setup-holds.ts";
 import { notesTag } from "./src/core/notes.ts";
 import { createNotes } from "./src/server/notes.ts";
@@ -154,7 +156,7 @@ export function registerTavern(
   observeCompactions(bb, db);
   observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);
-  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
+  const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes, () => settings.read().questionsPerAsk);
   const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
   const outboxPacer = createOutboxPacer();
   const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read, Date.now, Math.random, outboxPacer.wakeAt);
@@ -250,19 +252,22 @@ export function registerTavern(
       return { action: "proceed" as const };
     }
   });
+  async function decideSetup(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
+    const gate = pause.wait(context) ?? await prepareGuard(context);
+    if (gate && gate.action !== "proceed") return gate;
+    const at = Date.now();
+    for (const row of classifyDispatch(context)) if (row.kind === "typed") asks.reply(context.thread.id, row.text, row.at ?? at);
+    return gate ?? { action: "proceed" };
+  }
   async function decide(context: MessageDispatchHookContext): Promise<MessageDispatchHookDecision> {
-    if (setup.bind(context) || resolveSetupIdentity(db, context.thread.id)) {
-      return pause.wait(context) ?? await prepareGuard(context) ?? { action: "proceed" };
-    }
+    if (setup.bind(context) || resolveSetupIdentity(db, context.thread.id)) return decideSetup(context);
     const handoff = replacement.wait(context);
     if (handoff) return handoff;
     const workerDecision = await workers.bindFirstTurn(context);
     if (workerDecision) return workerDecision;
     if (context.thread.parentThreadId) {
       await ancestry.resolve(context.thread.id, context.thread);
-      if (resolveSetupIdentity(db, context.thread.id)) {
-        return pause.wait(context) ?? await prepareGuard(context) ?? { action: "proceed" };
-      }
+      if (resolveSetupIdentity(db, context.thread.id)) return decideSetup(context);
     }
     const refused = quests.bindFirstTurn(context);
     if (refused) return refused;
@@ -300,6 +305,7 @@ export function registerTavern(
           ["authority", authority.sweep],
           ["setup holds", setupHolds.sweep],
           ["ask defaults", asks.sweepDefaults],
+          ["setup answers", () => deliverSetupAnswers(db, bb.sdk.threads.send, signal)],
           ["failures", () => reconcileFailures(signal)],
           ["home health", home.sweepHealth],
           ["ask effects", () => home.sweepEffects(signal)],

@@ -10,7 +10,7 @@ Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, 
 
 ## Asks and the journal
 
-An ask shows options, a recommendation and room for your own words. The first answer wins. **Answer ask** opens the card. Tavern tells the requester when a card action fails or a settings change is applied, declined or stale. Tavern remembers your page, folds and scroll. An archived Keeper isn't blocked: replace it or drop the quest. Every thread gets a journal for steps, blockers and evidence.
+An ask shows options, a recommendation and space for your own words. Answer related questions on one card and submit once. The first answer wins. **Answer ask** opens the card. Tavern tells the requester when a card fails or a settings change is applied, declined or stale. Tavern remembers your page, folds and scroll. An archived Keeper isn't blocked: replace it or drop the quest. Every thread gets a journal for steps, blockers and evidence.
 
 ## Safety
 

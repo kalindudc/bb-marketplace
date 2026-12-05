@@ -128,6 +128,11 @@
 /* Some bb palettes' unmodified primary pair falls below 4.5:1. */
 .tavern .tv-ask-actions .btn.pri { --primary: var(--tv-ask-primary); }
 .tv-ask-actions { --tv-ask-primary: color-mix(in oklab, var(--primary) 55%, var(--foreground)); }
+.tv-batch-steps, .tv-batch-answers { display: grid; min-inline-size: 0; gap: 8px; }
+.tv-batch-steps .btn[aria-current="step"] { background: var(--tavern-you-fill); border-color: var(--tavern-you); }
+.tv-batch-steps > h4 { font-weight: 600; }
+.tv-batch-answers li { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); white-space: pre-wrap; }
+.tv-batch-steps .tv-ask-note textarea { white-space: pre-wrap; }
 
 @media (pointer: coarse), (max-width: 560px) {
   .tavern .tv-ask-note textarea { font-size: 16px; }

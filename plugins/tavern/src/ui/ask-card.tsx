@@ -8,6 +8,7 @@ import { askRpc } from "../server/rpc.ts";
 import { setupRpc } from "../core/setup-rpc.ts";
 import { PageLink, questPath } from "./page/sidebar.tsx";
 import { adjacentAskToggle, focusAskToggle } from "./ask-focus.ts";
+import { BatchAskSteps, BatchReceipt, forgetBatchDraft } from "./batch-ask.tsx";
 import { decisionsRpc, type DecisionAction, type DecisionFailure } from "../core/decisions-rpc.ts";
 import { useRpcMutation } from "./rpc-input.ts";
 import "./ask-card.css";
@@ -134,14 +135,15 @@ export function SetupHoldCard({ threadId }: { threadId: string }) {
   </DecisionCard>;
 }
 
-function DecisionResult({ children, error, focus, id, context, details, announce = true }: {
-  children: ReactNode; error?: boolean; focus?: boolean; id?: string; context?: ReactNode; details?: string; announce?: boolean;
+function DecisionResult({ children, error, focus, id, context, details, body, announce = true }: {
+  children: ReactNode; body?: ReactNode; error?: boolean; focus?: boolean; id?: string; context?: ReactNode; details?: string; announce?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (focus) ref.current?.focus(); }, [focus]);
   return <div id={id && anchor(id)} ref={ref} className="tavern tv-ask-result" role={error ? "alert" : announce ? "status" : undefined} tabIndex={-1}>
     {context && <div className="tv-ask-result-context">{context}</div>}
     <p>{children}</p>
+    {body}
     {details && <details><summary>Error details</summary><pre className="tv-ask-command">{details}</pre></details>}
   </div>;
 }
@@ -157,6 +159,7 @@ function receipt(ask: AskView) {
   if (ask.exact?.refusal) return `Refused at use: ${ask.exact.refusal.reason}`;
   if (ask.status === "expired") return ask.answer ? "Approval expired unused · nothing ran." : "Exact act expired · nothing ran.";
   const answer = ask.answer!;
+  if (answer.batch) return `You answered ${answer.batch.length} questions · ${decisionTime(answer.at)}${answer.surface === "slack" ? " · answered from Slack" : ""}`;
   const prefix = answer.by === "default" ? "Default applied" : "You answered";
   const label = ask.exact?.state === "used" ? "Used once"
     : ask.exact?.state === "approved" ? `You approved once · expires ${new Date(ask.exact.expiresAt!).toLocaleString(undefined, {
@@ -198,13 +201,14 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   const group = useId();
 
   const closed = ask.status !== "open" ? ask : answered;
-  const blocked = offline || mutation.isPending || mutation.error?.code === "conflict";
+  const blocked = offline || mutation.isPending || !ask.questions && mutation.error?.code === "conflict";
   const submit = (answer: AnswerInput) => {
     if (blocked) return;
     void mutation.mutate({ id: ask.id, version: ask.version, answer }).then((result) => {
       if (result.exact && answer.action === "words") { changeDraft(""); setSent(true); }
       else if (result.status !== "open") {
         drafts.delete(ask.id);
+        if (result.questions) forgetBatchDraft(ask);
         if (onResolved) onResolved(result);
         else {
           const card = entry.current?.querySelector<HTMLElement>(".tv-ask-card");
@@ -235,12 +239,13 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     {!closed && <DecisionCard id={ask.id} title={title} summary={panel ? title : ask.exact ? "review a held act" : "answer an ask"}
     byline={row ? revision : <>{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel} focusOnOpen={focusOnOpen}
-    shortcuts={ask.exact || blocked ? undefined : {
+    shortcuts={ask.exact || ask.questions || blocked ? undefined : {
       choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index),
       submit: ask.hasEffect ? undefined : submitPlain,
     }}
-    details={<>{!production && <p>{ask.why}</p>}{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
+    details={<>{!production && !ask.questions && <p>{ask.why}</p>}{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
     {collapse => <>
+    {ask.questions ? <BatchAskSteps key={ask.version} ask={ask} blocked={blocked} submit={submit} collapse={collapse} /> : <>
     {heldStep !== undefined && !row && <p className="tv-ask-byline">holds step {heldStep}</p>}
     {ask.exact ? <>
       <dl className="tv-ask-details">
@@ -321,6 +326,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       </button>}
       <button type="button" className="btn ghost" onClick={collapse}>Not now</button>
     </div>
+    </>}
     {mutation.isPending && <p role="status">Sending your answer…</p>}
     {sent && <DecisionResult focus>Queued for {ask.asker} · approves nothing; the act is still held.</DecisionResult>}
     {offline && <p role="status" id={`${group}-reconnect`}>{reconnecting}</p>}
@@ -328,7 +334,8 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     </>}
     </DecisionCard>}
     <div aria-live="polite" aria-atomic="true">
-      {closed && <DecisionResult id={panel ? undefined : ask.id} announce={false} focus={focusReceipt.current} context={row ?? <strong>{ask.question}</strong>}>
+      {closed && <DecisionResult id={panel ? undefined : ask.id} announce={false} focus={focusReceipt.current} context={row ?? <strong>{ask.question}</strong>}
+        body={closed.answer?.batch && <BatchReceipt answers={closed.answer.batch} />}>
         {receipt(closed)}
       </DecisionResult>}
     </div>

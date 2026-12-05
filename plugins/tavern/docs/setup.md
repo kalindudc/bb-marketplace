@@ -3,7 +3,7 @@
 Tavern works on its defaults. It never starts a setup thread on its own.
 
 1. Open the Common room or Tavern's settings. Choose **Set up with an agent** to open one Pi thread in Personal using bb's default model. Clicking again while the thread runs, or within the **Reuse recent setup (minutes)** window in the Setup group (two minutes by default), returns you to the same thread. From a terminal, run `bb tavern setup start`.
-2. The setup agent reads your current choices and asks about forges, machines, models, approvals, durable notes, House rules, ravens and notifications. You can accept the defaults in one reply. Tavern saves member notes as [Markdown](notes.md). You can also provide a trusted **Notes command** to sync them with another store.
+2. The setup agent reads your current choices and asks about forges, machines, models, approvals, durable notes, House rules, ravens and notifications. Review the eight choices on one card, then submit them together. For another pass, choose **Keep all** or **Review some** and name the parts you want to revisit. The next card covers just those parts. Tavern saves member notes as [Markdown](notes.md). You can also provide a trusted **Notes command** to sync them with another store.
 3. The agent writes only your chosen settings to `$BB_THREAD_STORAGE/tavern-setup/tavern.toml` and previews the import. Check the before and after values. The agent waits for your yes in the thread before applying anything.
 4. If any choices change trust settings, use **Apply changes** on the settings confirmation card. Until then the whole batch waits. The agent reads back the settings and offers to export them to a path you choose.
 
