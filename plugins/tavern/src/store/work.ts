@@ -46,7 +46,10 @@ export function setDependencies(db: Database, questId: QuestId, id: string, inpu
 export function applyWorkFact(db: Database, questId: QuestId, id: string, state: WorkState, at: number, notify: boolean): void {
   db.transaction(() => {
     const old = readWork(db, questId, id);
-    if (!old || old.state === state) return;
+    if (!old || old.state === "reverted" || old.state === state) return;
+    if (state === "merged" && old.kind === "pr" && old.reverts) {
+      applyWorkFact(db, questId, old.reverts, "reverted", at, notify);
+    }
     const nextReady = db.prepare<[QuestId, string], { id: string; track: string }>(`
       SELECT w.id, w.track FROM work_items w JOIN work_deps d
       ON d.quest_id = w.quest_id AND d.item = w.id

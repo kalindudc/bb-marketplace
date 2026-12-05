@@ -115,7 +115,7 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
         ].filter(Boolean).join("\n");
         enqueueWake(db, { id: `forge:${forgeDigest(questId, id, event.id)}`, questId, kind: "forge", foldKey: id, foldMs: settings.forgeFoldSeconds * 1_000,
           threadId: wakeKind === "merge-ready" ? undefined : slotOwner(db, item),
-          ...(event.kind === "review" && actor && { forgeReviewer: actor }),
+          ...(event.kind === "review" && actor && { forgeReviewer: withinBytes(actor, 64) }),
           event: `${label}${information ? "\n" + quote(information) : ""}` }, at);
         woke = true;
       }
@@ -204,7 +204,7 @@ export async function intakeDeploys(db: Database, forge: string, repository: str
         if (latestDeploy(db, item.questId, item.id)?.id === deployment) {
           applyWorkFact(db, item.questId, item.id, event.state === "success" ? "deployed" : "deploy-failed", at, settings.trackUnblockWakes);
         }
-        const threadId = slotOwner(db, { ...item, owner: work.owner });
+        const threadId = label === "deploy-failed" ? undefined : slotOwner(db, { ...item, owner: work.owner });
         const key = JSON.stringify([item.questId, threadId]);
         const recipient = recipients.get(key) ?? { questId: item.questId, threadId, ids: [] };
         recipient.ids.push(item.id);

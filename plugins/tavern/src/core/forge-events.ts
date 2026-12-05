@@ -31,6 +31,7 @@ export const forgeEvent = z.discriminatedUnion("kind", [
 export const forgeDeploy = z.object({
   v: z.literal(1), id, environment: z.string().min(1), at: date, sha, change: https.optional(), url: https.optional(),
   state: z.enum(["pending", "in-progress", "success", "failure", "error", "inactive"]),
+  sourceId: z.int().optional(),
 });
 export type ForgeEvent = z.output<typeof forgeEvent>;
 export type ForgeDeploy = z.output<typeof forgeDeploy>;

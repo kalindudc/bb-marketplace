@@ -14,7 +14,8 @@ const cacheMs = 60_000;
 const costs = z.object({ threads: z.array(z.object({ threadId: z.string(), cost: usd.nullable() })) });
 const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const capLabel = (cap: number) => `$${cap}`;
-type Sample = { key: string; expiresAt: number; result: Promise<number | null> };
+type Reading = { amount: number | null; repeatedUnknown: boolean };
+type Sample = { key: string; expiresAt: number; result: Promise<Reading> };
 
 export function createSpend(bb: BbPluginApi, db: Database, settings: () => Readonly<Settings>, askChanged: (id: string) => void,
   changed: () => void, now = Date.now) {
@@ -45,9 +46,9 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
         if (threads.length !== threadIds.length || own.size !== threads.length) return null;
         for (const id of threadIds) {
           const cost = own.get(id);
-          if (cost == null) return null;
+          if (cost === undefined || (cost !== null && !Number.isFinite(cost))) return null;
           // Keep fractional-cent costs when adding them to a large total.
-          const adjusted = cost - correction;
+          const adjusted = (cost ?? 0) - correction;
           const next = sum + adjusted;
           correction = (next - sum) - adjusted;
           sum = next;
@@ -65,11 +66,15 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
     const key = JSON.stringify([source, ...ids]);
     const previous = cache.get(questId);
     if (previous?.key === key && now() < previous.expiresAt) return previous;
-    const next: Sample = { key, expiresAt: Infinity, result: total(source, ids) };
+    const result = total(source, ids).then(async amount => ({
+      amount, repeatedUnknown: amount === null && (await previous?.result)?.amount === null,
+    }));
+    const next: Sample = { key, expiresAt: Infinity, result };
     cache.set(questId, next);
-    void next.result.then(async amount => {
+    void result.then(async reading => {
       next.expiresAt = now() + cacheMs;
-      if (cache.get(questId) === next && previous && amount !== await previous.result && cache.get(questId) === next) changed();
+      const prior = await previous?.result;
+      if (cache.get(questId) === next && prior && reading.amount !== prior.amount) changed();
     });
     return next;
   }
@@ -77,8 +82,8 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
   async function measure(questId: QuestId) {
     for (;;) {
       const current = sample(questId);
-      const amount = await current.result;
-      if (current === sample(questId)) return amount;
+      const reading = await current.result;
+      if (current === sample(questId)) return reading;
     }
   }
 
@@ -89,15 +94,16 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
     return ask?.id;
   }
 
-  function reconcile(questId: QuestId, amount: number | null) {
+  function reconcile(questId: QuestId, reading?: Reading) {
     const ids = db.transaction(() => {
       const row = quest.get(questId);
       const cap = row?.cap ?? settings().spendCapPerQuestUsd;
       const at = now();
-      if (!row || row.state !== "open" || !cap || amount === null || amount < cap - cap * Number.EPSILON) {
-        return [release(questId, at)];
-      }
+      if (!row || row.state !== "open" || !cap || !reading) return [release(questId, at)];
+      const { amount, repeatedUnknown } = reading;
       const hold = readSpendHold(db, questId);
+      if (amount === null) return hold?.cap === cap && !repeatedUnknown ? [] : [release(questId, at)];
+      if (amount < cap - cap * Number.EPSILON) return [release(questId, at)];
       if (hold?.cap === cap) return [];
       const old = release(questId, at);
       const slot = readSlot(db, questId);
@@ -125,14 +131,16 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
 
   async function checkCap(questId: QuestId) {
     const row = quest.get(questId);
-    reconcile(questId, row?.state === "open" && (row.cap ?? settings().spendCapPerQuestUsd) > 0 ? await measure(questId) : null);
+    reconcile(questId, row?.state === "open" && (row.cap ?? settings().spendCapPerQuestUsd) > 0 ? await measure(questId) : undefined);
   }
 
   async function view(questId: QuestId): Promise<SpendView> {
-    const amount = await measure(questId);
-    if (amount === null) return { usd: null, cap: null, held: false, line: "spend unknown; cap not enforced" };
+    const { amount } = await measure(questId);
     const cap = quest.get(questId)?.cap ?? settings().spendCapPerQuestUsd;
     const held = readSpendHold(db, questId)?.cap === cap;
+    if (amount === null) return held
+      ? { usd: null, cap, held, line: "spend unknown; existing cap hold remains" }
+      : { usd: null, cap: null, held, line: "spend unknown; cap not enforced" };
     return { usd: amount, cap, held,
       line: `Spend: ${dollars.format(amount)}${cap ? ` of ${capLabel(cap)} cap` : " (no cap)"}${held ? " · Held at spend cap" : ""}` };
   }
@@ -142,8 +150,8 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
     async sweep(signal?: AbortSignal) {
       if (signal?.aborted) return;
       await Promise.all(capped.all(settings().spendCapPerQuestUsd).map(async id => {
-        const amount = await measure(id);
-        if (!signal?.aborted) reconcile(id, amount);
+        const reading = await measure(id);
+        if (!signal?.aborted) reconcile(id, reading);
       }));
     },
     view,

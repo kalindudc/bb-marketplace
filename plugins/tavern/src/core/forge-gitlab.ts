@@ -220,8 +220,8 @@ async function gitlabDeploys(...[run, { cwd, commits, textBytes, byRepository }]
     const repo = forgeRepository(commit.repository, refs.defaultHost);
     const api = readApi(run, cwd, repo.host);
     const filter = byRepository ? "" : `sha=${encodeURIComponent(commit.sha)}&`;
-    const rows = requiredArray(await api(`projects/${encodeURIComponent(repo.path)}/deployments?${filter}per_page=100`), "deployments");
-    for (const row of rows) {
+    const rows = requiredArray(await api(`projects/${encodeURIComponent(repo.path)}/deployments?${filter}order_by=id&sort=desc&per_page=100`), "deployments");
+    for (const row of rows.reverse()) {
       if (!row?.id || (!byRepository && row.sha !== commit.sha)) continue;
       const event = normalizeDeploy({ v: 1, id: forgeDigest("deployment", repo.url, row.id, row.status), sha: row.sha,
         environment: row.environment?.name, state: deployState(row.status), change: byRepository ? undefined : commit.change,

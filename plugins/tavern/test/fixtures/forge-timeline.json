@@ -22,6 +22,6 @@
     "projects/team%2Fapp/merge_requests/42/discussions?per_page=100": [{"id": "t1", "notes": [{"id": 17, "resolvable": true, "resolved": true, "author": {"username": "reader"}, "body": "Inline note"}]}],
     "projects/team%2Fapp/pipelines/1/jobs?per_page=100": [{"id": 1, "name": "CI", "status": "failed"}],
     "projects/team%2Fapp/merge_trains/merge_requests/42": {"id": 1, "status": "fresh"},
-    "projects/team%2Fapp/deployments?sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&per_page=100": [{"id": 1, "environment": {"name": "preview"}, "status": "success", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "updated_at": "2026-11-10T10:00:00Z"}]
+    "projects/team%2Fapp/deployments?sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&order_by=id&sort=desc&per_page=100": [{"id": 1, "environment": {"name": "preview"}, "status": "success", "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "updated_at": "2026-11-10T10:00:00Z"}]
   }
 }

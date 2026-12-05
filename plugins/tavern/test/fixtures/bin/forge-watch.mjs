@@ -7,6 +7,7 @@ export function watchFixture(dir, program, argv) {
   const log = join(dir, "reads.jsonl");
   const print = value => {
     appendFileSync(log, JSON.stringify({ program, argv }) + "\n");
+    if (argv.at(-1) === "--include") process.stdout.write("HTTP/2.0 200 OK\r\n\r\n");
     console.log(JSON.stringify(value));
     return true;
   };
@@ -36,8 +37,9 @@ export function watchFixture(dir, program, argv) {
       if (!Object.keys(data).length) throw new Error("Missing pull requests");
       return print({ data: { repository: data } });
     }
-    const args = argv.join(" ");
-    if (args === `api --hostname github.com repos/team/app/deployments?sha=${sha}&per_page=100`)
+    const args = (argv.at(-1) === "--include" ? argv.slice(0, -1) : argv).join(" ");
+    if (args === `api --hostname github.com repos/team/app/deployments?sha=${sha}&per_page=100` ||
+        args === "api --hostname github.com repos/team/app/deployments?per_page=100")
       return print([{ id: 1, sha, environment: "preview", created_at: at }]);
     if (args === "api --hostname github.com repos/team/app/deployments/1/statuses?per_page=100")
       return print([{ id: 2, state: "success", created_at: at }]);

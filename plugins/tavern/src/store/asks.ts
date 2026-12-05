@@ -6,7 +6,7 @@ import { appendHistory } from "./history.ts";
 import { clearSpendHold, readSpendHold, writeSpendCap } from "./spend.ts";
 import { enqueueWake } from "./outbox.ts";
 
-export type StoredAsk = Omit<AskView, "questId" | "status" | "exact"> & { questId: QuestId; heldActId: string | null; effect: AskEffect | null };
+export type StoredAsk = Omit<AskView, "questId" | "status" | "exact" | "hasEffect"> & { questId: QuestId; heldActId: string | null; effect: AskEffect | null };
 type Insert = Pick<StoredAsk, "questId" | "threadId" | "asker" | "createdAt" | "question" | "why" | "options" |
   "recommendation" | "meanwhile" | "defaultAt" | "heldActId" | "version"> & { effect?: AskEffect };
 

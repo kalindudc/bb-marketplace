@@ -61,7 +61,7 @@ export const askView = z.object({
   recommendation: pick.nullable(), custom: z.literal(OWN_WORDS), defaultAt: z.number().nullable(),
   version: askVersion, status: z.enum(["open", "answered", "withdrawn", "expired"]),
   withdrawnReason: z.string().nullable(), replacedBy: askId.nullable(), answer: receipt.nullable(),
-  exact: exactCard.nullable(), effectFailure: z.string().nullable().optional(),
+  exact: exactCard.nullable(), hasEffect: z.boolean().optional(), effectFailure: z.string().nullable().optional(),
 });
 export type AskView = z.output<typeof askView>;
 

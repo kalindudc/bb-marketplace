@@ -7,6 +7,7 @@ import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { createForgeService } from "../../src/server/forges/state.ts";
 import { defaultSettings, type Settings } from "../../src/core/settings.ts";
+import { recordDeployment } from "../../src/store/deploys.ts";
 import { openDatabase } from "../../src/store/db.ts";
 
 it("pins the v1 handshake, drops a malformed event, and fails closed after a script change", async () => {
@@ -59,7 +60,8 @@ it("batches 50 GitHub changes in one repository call and reads GitLab and comman
   host.harness.sdk.stub("projects.list", async () => []);
   host.harness.sdk.stub("environments.list", async () => []);
   try {
-    const service = createForgeService(host.bb, openDatabase(host.bb.storage));
+    const db = openDatabase(host.bb.storage);
+    const service = createForgeService(host.bb, db);
     const script = join(root, "forge-event-script");
     writeFileSync(script, `#!/bin/sh
 if [ "$1" = --help ]; then
@@ -89,6 +91,18 @@ exec forgecli
       expect.objectContaining({ kind: "review", state: "approved" }), expect.objectContaining({ kind: "thread", state: "resolved" }),
       expect.objectContaining({ kind: "check", state: "first-failure" }), expect.objectContaining({ kind: "queue", state: "queued" }),
     ]));
+    const repository = "https://github.com/team/app", sha = "a".repeat(40);
+    const commits = [{ repository, sha, change: github }];
+    const poll = { beforeCall: vi.fn(), rateLimited: vi.fn(), oldestMerge: Date.parse("2026-11-10T10:00:00Z") };
+    const first = await service.deploys("github", root, commits, undefined, settings, undefined, poll);
+    expect(poll.beforeCall).toHaveBeenCalledTimes(2);
+    expect(first.events).toEqual([expect.objectContaining({ state: "success", sourceId: 1 })]);
+    for (const event of first.events) recordDeployment(db, "github", repository, event);
+    poll.beforeCall.mockClear();
+    const reopened = createForgeService(host.bb, db);
+    expect(await reopened.deploys("github", root, commits, undefined, settings, undefined, poll)).toEqual(first);
+    expect(poll.beforeCall).toHaveBeenCalledOnce();
+
     for (const [forge, repository, change] of [["github", "https://github.com/team/app", github],
       ["gitlab", "https://gitlab.com/team/app", gitlab], ["example", "https://forge.example/team/app", "https://forge.example/team/app/changes/42"]]) {
       expect(await service.find(forge, { cwd: root, repository, head: "work/topic" }, settings)).toBe(change);

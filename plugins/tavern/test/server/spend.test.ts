@@ -93,9 +93,43 @@ it("reports missing, refusing and incomplete sources as unknown and never enforc
   f.prices.mockResolvedValueOnce({ threads: [] });
   await f.advance(60_000);
   await unknown();
-  f.costs.set(worker, null);
+  f.costs.set(worker, Number.POSITIVE_INFINITY);
   await f.advance(60_000);
   await unknown();
+});
+
+it("counts an unreported worker as zero and keeps the existing hold and ask", async () => {
+  const f = fixture();
+  f.source();
+  f.costs.set(keeper, 5);
+  f.costs.set(worker, 0);
+  expect((await f.set("1")).exitCode).toBe(0);
+  const [ask] = await f.asks();
+  expect(ask).toBeDefined();
+  const running = f.harness.behavior.runService("outbox");
+  try {
+    f.costs.set(worker, null);
+    await f.advance(65_000);
+    expect(await f.view()).toMatchObject({ spend: { usd: 5, cap: 1, held: true } });
+    expect(await f.asks()).toEqual([ask]);
+  } finally {
+    running.controller.abort();
+    await running.done;
+  }
+});
+
+it("refuses a Keeper's cost source change without disturbing its hold or ask", async () => {
+  const f = fixture();
+  f.source();
+  expect((await f.set(".5")).exitCode).toBe(0);
+  const [ask] = await f.asks();
+  const result = await f.cli(["settings", "set", "costSourcePlugin=nothing-here"], keeper);
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr).toContain("Only you can change the cost source plugin");
+  await f.advance(60_000);
+  expect(await f.view()).toMatchObject({ spend: { usd: .75, cap: .5, held: true } });
+  expect(await f.asks()).toEqual([ask]);
+  expect((await f.cli(["settings", "set", "costSourcePlugin=nothing-here"])).exitCode).toBe(0);
 });
 
 it("holds automatic wakes, ticks and hires, records reports, keeps one ask, layers pause, and releases for your choice", async () => {
@@ -110,7 +144,7 @@ it("holds automatic wakes, ticks and hires, records reports, keeps one ask, laye
   await f.advance(15 * 60_000);
   const [ask] = await f.asks();
   expect(await f.asks()).toEqual([ask]);
-  expect(ask).toMatchObject({ question: `${title} reached its $1 cap`, options: [{ label: "Raise to $2" }, { label: "Keep it stopped" }] });
+  expect(ask).toMatchObject({ question: `${title} reached its $1 cap`, hasEffect: true, options: [{ label: "Raise to $2" }, { label: "Keep it stopped" }] });
   const pending = f.db.prepare<[], string>("SELECT id FROM outbox WHERE kind = 'report'").pluck().get()!;
   expect(readDelivery(f.db, pending)?.state).toBe("pending");
   expect(f.db.prepare("SELECT kind FROM history WHERE kind = 'worker-report'").pluck().get()).toBe("worker-report");
@@ -195,8 +229,17 @@ it("clears a stale inherited ask when you change the default, and fails open if 
   await f.set("1");
   expect(await f.view()).toMatchObject({ spend: { held: true, cap: 1 } });
   const [held] = await f.asks();
-  f.costs.set(keeper, null);
   await f.report();
+  f.prices.mockRejectedValueOnce(new Error("transient source error"));
+  await f.advance(65_000);
+  expect(await f.view()).toMatchObject({ spend: { usd: null, cap: 1, held: true, line: "spend unknown; existing cap hold remains" } });
+  expect(await f.asks()).toEqual([held]);
+  expect(f.received).toEqual([]);
+  await f.advance(60_000);
+  expect(await f.view()).toMatchObject({ spend: { usd: 1.25, cap: 1, held: true } });
+  expect(await f.asks()).toEqual([held]);
+
+  f.prices.mockRejectedValue(new Error("source offline"));
   await f.advance(125_000);
   expect(await f.view()).toMatchObject({ spend: { usd: null, held: false, line: "spend unknown; cap not enforced" } });
   expect(readAsk(f.db, held.id)?.withdrawnReason).toBeTruthy();

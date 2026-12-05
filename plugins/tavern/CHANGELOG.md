@@ -19,7 +19,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Pause all work from the Tavern header, or hold one quest from its page or Quest tab. See which threads BB is still stopping. The command palette can pause, resume, or open the oldest ask.
 - Open the Quest tab from any Tavern member’s thread to see the quest’s asks, plan, work items and searchable decision history. Workers see their brief and Keeper first, and the home Keeper sees quest standings.
 - Start a Tavern quest or send a goal to the home Keeper from bb's new-thread Send menu. Home sees quests started elsewhere on its next turn without a separate wake.
-- Failed deploys show which work items shipped and wake their owners with two recovery paths. Revert drafts link back to the original change. For a prepared production rollback, the exact-act card shows the undo and the deploy link and sends a notification; the command still waits for approval.
+- Failed deploys show which work items shipped and wake the Keeper with two recovery paths. Revert drafts link back to the original change. For a prepared production rollback, the exact-act card shows the undo and the deploy link and sends a notification; the command still waits for approval.
 - Tavern watches registered pull requests and deployments without an agent turn. The owner gets one wake for a burst of new feedback, and the Keeper hears when a pull request is approved and mergeable. Pause holds the wakes, and review text never grants approval.
 - Track pull requests and deploys by dependency, and see the journals and verified evidence behind quest progress. Tavern records review replies, resolves and re-review requests on drafts the quest opened, but holds merges. Registering a PR watches it without giving it that exception. The guard also holds forge API writes it cannot classify as reads, including GraphQL queries from files or shell variables. The Keeper asks before closing or dropping a quest unless you set a matching auto-close condition.
 - Tavern opens to the Common room, with one decision queue, quest trails and links to the current Keepers. The Home Keeper space shows intake and routes new goals to its chat. Catch up in Since you looked, or open a quest’s Details to search its ledger and see workers, rules, notes and former Keepers. Not now folds an ask without answering it.
@@ -42,6 +42,10 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Only you can change the quest cost source. An unreported thread counts as zero, and a single failed reading no longer withdraws an existing spend ask.
+- When a revert PR merges, the original item stays reverted and cannot unblock work that needed it deployed. Production cards distinguish the Keeper's unchecked rollback note and undo from the exact command that needs your approval.
+- Background GitHub deploy checks skip old and settled deployments when fetching statuses. GitLab reads its newest deployments first. Review receipts show a bounded reviewer name.
+- Command-Enter no longer submits a decision that applies a change, such as closing a quest or raising its spend cap.
 - Make the ask note boundary visible in both light and dark themes. In the sidebar, show the status with its glyph and keep the full quest name on hover. Use that same name in the thread and label former Keepers in quest details. The two Tavern header buttons have full-size touch targets.
 - Move between asks and answer plain decisions from the keyboard. Keep ask drafts editable while disconnected, disable answers until Tavern is back, and announce accepted replies.
 - Thread metadata stays on one line. Keeper rows show only the quest state, and worker rows show a compact name and state.

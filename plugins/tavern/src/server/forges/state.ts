@@ -9,11 +9,12 @@ import { foundChange } from "../../core/forge-observations.ts";
 import type { SettingChange, Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { readAsk } from "../../store/asks.ts";
+import { knownGitHubDeployments } from "../../store/deploys.ts";
 import { readHeld } from "../../store/held-acts.ts";
 import { inspectProgram, inspectReviewedProgram, programRoots, runProgram, type ReviewedPins } from "../ravens/program.ts";
 import { SettingsRefusal } from "../settings/store.ts";
 
-export type ForgePollControl = { beforeCall(): void; rateLimited(until: number): void };
+export type ForgePollControl = { beforeCall(): void; rateLimited(until: number): void; oldestMerge?: number };
 
 export function forgeResponse(output: string, stderr: string, now: number, fallback: number) {
   const split = /\r?\n\r?\n/.exec(output);
@@ -245,7 +246,12 @@ export function createForgeService(bb: BbPluginApi, db: Database) {
         } catch { return; }
       });
     }
-    if (adapter.deploys) return adapter.deploys(runner(current, signal, poll), { cwd, commits: watched, cursor, textBytes, byRepository: !!poll });
+    if (adapter.deploys) return adapter.deploys(runner(current, signal, poll), {
+      cwd, commits: watched, cursor, textBytes, byRepository: !!poll,
+      ...(adapter.kind === "github" && poll?.oldestMerge !== undefined && { githubWindow: {
+        since: poll.oldestMerge, known: (repository, ids) => knownGitHubDeployments(db, id, repository, ids),
+      } }),
+    });
     throw new Error("This forge does not advertise deploys.");
   }
 

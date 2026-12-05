@@ -38,7 +38,7 @@ const exact: AskView = { ...plain, recommendation: null, exact: {
 } };
 
 type Element = ReactElement<{ children?: ReactNode; checked?: boolean; onClick?: () => void; href?: string; role?: string;
-  className?: string; disabled?: boolean; title?: string; open?: boolean; "aria-expanded"?: boolean;
+  className?: string; disabled?: boolean; title?: string; open?: boolean; "aria-expanded"?: boolean; "aria-keyshortcuts"?: string;
   onKeyDown?: (event: unknown) => void; "aria-live"?: string; value?: string; onChange?: (event: unknown) => void } >;
 function elements(node: ReactNode): Element[] {
   if (Array.isArray(node)) return node.flatMap(elements);
@@ -88,7 +88,8 @@ it("shows the failed deploy, its link and undo on the same exact-act card", () =
   const url = "https://deploy.example/runs/8";
   const ask: AskView = { ...exact, exact: { ...exact.exact!, rollback: { item: "W1", environment: "preview", undo: "fixture undo", url } } };
   const nodes = elements(AskCard({ ask }));
-  expect(nodes.some(el => el.type === "p" && wording(el).includes("Prepared for the failed deploy of W1 to preview"))).toBe(true);
+  expect(nodes.some(el => el.type === "p" && wording(el).includes("Keeper's rollback note (not checked by Tavern): for the failed deploy of W1 to preview (as the forge reported it)"))).toBe(true);
+  expect(nodes.some(el => el.type === "p" && wording(el) === "Keeper's undo (not checked, not run)")).toBe(true);
   expect(nodes.filter(el => el.type === "pre").map(wording)).toEqual(["fixture command", "fixture undo"]);
   expect(nodes.find(el => el.type === "a" && wording(el) === "View deploy")?.props.href).toBe(url);
   expect(nodes.some(el => el.type === "button" && wording(el) === "Run it once")).toBe(true);
@@ -229,7 +230,14 @@ it("only submits a plain decision with Command-Enter while available, not with C
   keydown(exact, "Enter", { metaKey: true, shiftKey: true });
   keydown(exact, "Enter", { metaKey: true });
   expect(keydown(exact, "1").preventDefault).not.toHaveBeenCalled();
+  const effect = { ...plain, hasEffect: true };
+  keydown(effect, "Enter", { metaKey: true });
+  expect(keydown(effect, "1").preventDefault).toHaveBeenCalledOnce();
   expect(mutate).toHaveBeenCalledOnce();
+  const effectNodes = elements(AskCard({ ask: effect }));
+  expect(effectNodes.find(el => el.props["aria-expanded"])?.props["aria-keyshortcuts"]).not.toContain("Meta+Enter");
+  effectNodes.find(el => el.type === "button" && wording(el) === "Answer: Beta")!.props.onClick!();
+  expect(mutate).toHaveBeenCalledTimes(2);
 });
 
 it("uses J and K only within the focused list, opening and focusing the adjacent ask", () => {

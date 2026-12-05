@@ -157,8 +157,10 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       if (importedByUser && completeSetup(db, "import", now())) changed();
       return { changed: changes, confirmation: null };
     }
-    if (threadId && changes.some(({ key }) => key === "spendCapPerQuestUsd")) {
-      throw new SettingsRefusal("Only you can change the spend cap. Run this outside an agent thread.");
+    const spendSetting = changes.find(({ key }) => key === "spendCapPerQuestUsd" || key === "costSourcePlugin");
+    if (threadId && spendSetting) {
+      const label = spendSetting.key === "spendCapPerQuestUsd" ? "spend cap" : "cost source plugin";
+      throw new SettingsRefusal(`Only you can change the ${label}. Run this outside an agent thread.`);
     }
     if (threadId && changes.some(({ key }) => SETTINGS_TRUST_KEYS.includes(key))) {
       const id = randomUUID();

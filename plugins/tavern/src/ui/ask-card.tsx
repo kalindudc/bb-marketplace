@@ -42,7 +42,7 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
   id: string; title: string; summary: string; byline: ReactNode; defaultExpanded: boolean;
   children: ReactNode | ((collapse: () => void) => ReactNode); row?: ReactNode; details?: ReactNode;
   anchorThread?: string; panel?: boolean; focusOnOpen?: boolean;
-  shortcuts?: { choices: number; pick: (index: number) => void; submit: () => void };
+  shortcuts?: { choices: number; pick: (index: number) => void; submit?: () => void };
 }) {
   const [choice, setChoice] = useState<boolean>();
   const expanded = choice ?? defaultExpanded;
@@ -58,7 +58,7 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
       if (event.key === "Enter" && modified) {
         event.preventDefault();
         event.stopPropagation();
-        if (expanded && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.repeat) shortcuts?.submit();
+        if (expanded && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.repeat) shortcuts?.submit?.();
         return;
       }
       if (modified || (event.target as HTMLElement).closest("textarea, input:not([type=radio]), [contenteditable]")) return;
@@ -76,7 +76,7 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
       }
     }}>
     <h3 id={heading}><button ref={toggle} type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
-      aria-keyshortcuts={expanded && shortcuts ? `J K ${Array.from({ length: shortcuts.choices }, (_, i) => i + 1).join(" ")} Meta+Enter` : "J K"} onClick={() => setChoice(!expanded)}>
+      aria-keyshortcuts={expanded && shortcuts ? `J K ${Array.from({ length: shortcuts.choices }, (_, i) => i + 1).join(" ")}${shortcuts.submit ? " Meta+Enter" : ""}` : "J K"} onClick={() => setChoice(!expanded)}>
       {!row && <span className="tv-ask-dot" aria-hidden="true" />}
       {row ?? <span>{expanded ? title : `Tavern needs you: ${summary}`}</span>}
       <Icon name="ChevronDown" className="tv-ask-chevron" aria-hidden="true" />
@@ -203,7 +203,8 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     byline={row ? revision : <>{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel} focusOnOpen={focusOnOpen}
     shortcuts={ask.exact || blocked ? undefined : {
-      choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index), submit: submitPlain,
+      choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index),
+      submit: ask.hasEffect ? undefined : submitPlain,
     }}
     details={<><p>{ask.why}</p>{ask.exact?.kind === "merge" && <MergeHead ask={ask} />}</>}>
     {collapse => <>
@@ -216,10 +217,10 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
       </dl>
       <pre className="tv-ask-command">{ask.exact.command}</pre>
       {ask.exact.rollback && <>
-        <p>Prepared for the failed deploy of {ask.exact.rollback.item} to {ask.exact.rollback.environment}.
+        <p>Keeper's rollback note (not checked by Tavern): for the failed deploy of {ask.exact.rollback.item} to {ask.exact.rollback.environment} (as the forge reported it).
           {ask.exact.rollback.url && <> <a href={ask.exact.rollback.url} target="_blank" rel="noreferrer">View deploy</a></>}
         </p>
-        <p>Undo</p>
+        <p>Keeper's undo (not checked, not run)</p>
         <pre className="tv-ask-command">{ask.exact.rollback.undo}</pre>
       </>}
       {ask.exact.check && <p>Keeper’s check: {ask.exact.check}</p>}

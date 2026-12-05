@@ -286,7 +286,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     return db.transaction(() => {
       const details = prepareRollback(db, questId, item, command, undo, environment);
       audit(questId, "work-rollback-prepared", { item, environment: details.environment });
-      return { ...details, command, notice: "Recorded only. Run the exact command through the production approval card." };
+      return { ...details, notice: "Recorded only. Run the exact command through the production approval card." };
     }).immediate();
   }
 

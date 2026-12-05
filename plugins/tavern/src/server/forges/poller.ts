@@ -94,7 +94,8 @@ export function createForgePoller(db: Database, forges: Forger, settings: () => 
           intake(db, item, perItem, adapter.kind !== "command", at, config, active => next(active, at));
         }
       } else {
-        const page = await forges.deploys(id, homedir(), [...commits.values()], cursor, settings, signal, gate);
+        const oldestMerge = watched.reduce((oldest, item) => Math.min(oldest, item.terminalAt ?? item.updatedAt), Infinity);
+        const page = await forges.deploys(id, homedir(), [...commits.values()], cursor, settings, signal, { ...gate, oldestMerge });
         if (!current()) return;
         const at = now();
         const quests = [...new Set(watched.filter(item => open(item) && (adapter.kind === "command" || item.deployCursor !== page.cursor))

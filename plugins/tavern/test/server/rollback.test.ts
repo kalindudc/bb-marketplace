@@ -5,6 +5,7 @@ import { registerTavern } from "../../server.ts";
 import { matchToolCall } from "../../src/core/matcher.ts";
 import { claimGrant, grantDirectory, recordGuardCall } from "../../src/guard/grants-file.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
+import { recordedRollback } from "../../src/store/deploys.ts";
 import { createQuest } from "../../src/store/quests.ts";
 
 it("leaves approval on the exact production card and notifies once for the matching rollback", async () => {
@@ -27,7 +28,9 @@ it("leaves approval on the exact production card and notifies once for the match
       VALUES ('github','https://github.com/example/app','failed','preview','failure',?,1,?)`).run("a".repeat(40), url).lastInsertRowid;
     db.prepare("INSERT INTO work_deployments (quest_id,item,deployment) VALUES (?,'W1',?)").run(questId, row);
     await expect(call({ ...input, command: "echo unrelated" })).rejects.toThrow(/production approval/);
-    await call(input);
+    const commandNote = command + "\u202e\u0001";
+    await call({ ...input, command: commandNote, undo: undo + "\u2066\u0000" });
+    expect(db.prepare("SELECT command, undo FROM rollback_notes").get()).toEqual({ command, undo });
     expect(notify).not.toHaveBeenCalled();
     const attempt = async (command: string) => {
       const match = matchToolCall("bash", { command }, { cwd: root });
@@ -49,6 +52,27 @@ it("leaves approval on the exact production card and notifies once for the match
     const note = notify.mock.calls as unknown as [{ input: { body: string } }][];
     expect(note.filter(([{ input }]) => input.body.includes("rollback"))).toHaveLength(1);
     expect(claimGrant(dir, actor, digest)).toBeUndefined();
+
+    const deploy = (id: string, environment: string, state: string, at: number) => {
+      const next = db.prepare(`INSERT INTO deployments (forge,repository,event_id,environment,state,sha,at)
+        VALUES ('github','https://github.com/example/app',?,?,?,?,?)`).run(id, environment, state, "a".repeat(40), at).lastInsertRowid;
+      db.prepare("INSERT INTO work_deployments VALUES (?,'W1',?)").run(questId, next);
+    };
+    deploy("other-success", "staging", "success", 2);
+    expect(recordedRollback(db, questId, command)).toMatchObject({ item: "W1", environment: "preview" });
+    deploy("retry", "preview", "pending", 3);
+    expect(recordedRollback(db, questId, command)).toBeUndefined();
+    deploy("new-failure", "preview", "failure", 4);
+    expect(recordedRollback(db, questId, command)).toBeUndefined();
+    await call(input);
+    expect(recordedRollback(db, questId, command)).toMatchObject({ item: "W1", environment: "preview" });
+    deploy("recovered", "preview", "success", 5);
+    expect(recordedRollback(db, questId, command)).toBeUndefined();
+    deploy("failed-again", "preview", "failure", 6);
+    await call(input);
+    db.prepare("UPDATE work_items SET state = 'reverted'").run();
+    expect(recordedRollback(db, questId, command)).toBeUndefined();
+    await expect(call(input)).rejects.toThrow(/failed deploy/);
   } finally {
     await harness.lifecycle.dispose();
   }

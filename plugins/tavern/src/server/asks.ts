@@ -46,11 +46,11 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
     return requireOpenAsk(db, id, version);
   }
 
-  function view({ heldActId, effect: _effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
+  function view({ heldActId, effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
     const summary = held && productionSummary(held.match);
     const exact = held ? { ...actCardDetails(held), ...(held.cardThread !== ask.threadId && { canReply: false }),
       ...(summary && { summary }) } : null;
-    return { ...ask, exact, status: ask.withdrawnReason ? "withdrawn"
+    return { ...ask, exact, ...(effect && { hasEffect: true }), status: ask.withdrawnReason ? "withdrawn"
       : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
   }
 

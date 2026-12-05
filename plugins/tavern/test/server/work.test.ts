@@ -86,16 +86,20 @@ it("shows each evidence kind, keeps one open card and closes only for Close", ()
 
 it.each([
   { name: "all backed with terminal work", hasCriterion: true, unfinished: false, drop: false, recommendation: 1 },
+  { name: "all backed and reverted work is finished", hasCriterion: true, unfinished: false, drop: false, recommendation: 1, reverted: true },
+  { name: "reverted work is not evidence", hasCriterion: true, unfinished: false, drop: false, recommendation: 2, reverted: true, evidence: "W3" },
   { name: "unfinished work", hasCriterion: true, unfinished: true, drop: false, recommendation: 2 },
   { name: "no criteria", hasCriterion: false, unfinished: false, drop: false, recommendation: 2 },
   { name: "drop", hasCriterion: true, unfinished: false, drop: true, recommendation: 2 },
-])("recommends $recommendation for $name", ({ hasCriterion, unfinished, drop, recommendation }) => fixture(async ({ db, questId, call, rpc }) => {
+])("recommends $recommendation for $name", ({ hasCriterion, unfinished, drop, recommendation, reverted, evidence }) => fixture(async ({ db, questId, call, rpc }) => {
   if (hasCriterion) await call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text: "Ship it" });
   await call("work", { action: "plan", items: [
     { id: "W1", title: "Ship", track: "A" }, ...(unfinished ? [{ id: "W2", title: "Pending", track: "B" }] : []),
+    ...(reverted ? [{ id: "W3", title: "Reverted change", track: "C" }] : []),
   ] });
   applyWorkFact(db, questId, "W1", "merged", Date.now(), false);
-  await call("close", { drop, summary: "Fixture", notDone: "None", doneWhen: hasCriterion ? [{ id: "ship", evidence: "W1" }] : [] });
+  if (reverted) applyWorkFact(db, questId, "W3", "reverted", Date.now(), false);
+  await call("close", { drop, summary: "Fixture", notDone: "None", doneWhen: hasCriterion ? [{ id: "ship", evidence: evidence ?? "W1" }] : [] });
   expect(await rpc("ask.list", { questId })).toMatchObject([{ recommendation }]);
 }));
 

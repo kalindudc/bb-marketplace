@@ -19,7 +19,8 @@ Register a pull request as a work item to have Tavern watch it. Tavern also foll
 | A new review, changes requested, approval, new comment, or a review thread opened or reopened | The owning worker, or the current Keeper if the worker is gone |
 | First check failure, all checks green, a merge conflict, queued, dequeued or failed in queue | The owning worker, or the current Keeper |
 | Approved and mergeable | The current Keeper, even if the item has an owner |
-| Merged, closed, deploy succeeded or deploy failed | The owning worker, or the current Keeper |
+| Failed deployment | The current Keeper, even if the item has an owner |
+| Merged, closed or deploy succeeded | The owning worker, or the current Keeper |
 
 Tavern records pending checks, resolved threads and replies from the authenticated forge account without automatically waking anyone. The work ledger updates from structured forge facts. A merge can unblock a later track even if its deploy subsequently fails; a dependency that needs deployment still waits for success. A member can explicitly schedule a condition with `when: { kind: "forge", item: "W1", is: "checks-passed" }`. Other notification kinds include `review`, `changes-requested`, `approved`, `comment`, `thread-opened`, `thread-reopened`, `checks-failed`, `merge-conflict`, `merge-ready`, `queued`, `dequeued`, `queue-failed`, `merged`, `closed`, `deploy-succeeded` and `deploy-failed`.
 
@@ -27,7 +28,7 @@ Events for the same work item and recipient fold into one wake over two minutes 
 
 In Settings, open **Events** to tune the active (120 seconds) and idle (600 seconds) intervals, jitter (20 seconds), retry delays (30 seconds, doubling up to 900 seconds) and request budget (600 per adapter in a rolling hour). Each background API request or pinned command invocation counts. Built-in reads also honor the forge's reported rate limit. Use `bb tavern forges status` to see watched counts, the last successful read, the last error, and requests in the last hour.
 
-Pause all stops background reads and wakes. A quest pause skips only that quest's items and holds its queued deliveries. Resume reads from the stored cursor; a built-in snapshot cannot recover provider history that has already aged out. Closed quests are not watched. Closed pull requests age out after 24 hours by default, and a merged change is followed for deployments during the same window, including retries after a failure. Built-in background deploy reads are repository-wide so they can find later commits.
+Pause all stops background reads and wakes. A quest pause skips only that quest's items and holds its queued deliveries. Resume reads from the stored cursor; a built-in snapshot cannot recover provider history that has already aged out. Closed quests are not watched. Closed pull requests age out after 24 hours by default, and a merged change is followed for deployments during the same window, including retries after a failure. Built-in background deploy reads are repository-wide so they can find later commits. GitHub fetches statuses for deployments created at or after the oldest merge in the watched batch, and reuses statuses once a deployment has reached a terminal state. GitLab reads from the newest deployment page.
 
 ## Configuring pinned commands
 
