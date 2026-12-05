@@ -1,0 +1,34 @@
+import { defineRpcContract } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+import { askView } from "./ask.ts";
+import { WORKER_JOBS } from "./jobs.ts";
+import { journalStatuses } from "./journal.ts";
+import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
+import { ASKS_TAG, SURFACES_TAG } from "./surfaces-rpc.ts";
+import { STANDINGS } from "./standing.ts";
+
+const threadId = z.string().min(1);
+const input = z.strictObject({ threadId });
+const keeper = z.object({ threadId, name: z.string() });
+const context = z.object({
+  questId: z.string(), shortName: z.string(), keeper,
+  job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]),
+  former: z.boolean(), failure: z.object({ replacing: z.boolean(), home: keeper.nullable() }).nullable(),
+  state: z.enum(STANDINGS), paused: z.boolean(),
+  steps: z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) })),
+  homeCount: z.number().int().nonnegative(), workerStep: z.number().int().positive().nullable(),
+});
+const decision = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("ask"), item: askView, messageId: z.string().nullable(), via: z.string().optional() }),
+  z.object({ kind: z.literal("settings"), item: pendingSettingsCard, messageId: z.string().nullable() }),
+]);
+const receipt = z.object({ messageId: z.string(), label: z.string(), at: z.number() });
+export type ThreadContext = z.output<typeof context>;
+export type ThreadDecision = z.output<typeof decision>;
+export type TranscriptReceipt = z.output<typeof receipt>;
+export const transcriptTag = (threadId: string) => `transcript:${threadId}`;
+export const threadRpc = defineRpcContract({
+  "thread.quest": { input, output: context.nullable(), tags: () => [SURFACES_TAG, ASKS_TAG, settingsTag] },
+  "thread.decisions": { input, output: z.array(decision), tags: ({ threadId }) => [SURFACES_TAG, ASKS_TAG, pendingSettingsTag(), transcriptTag(threadId)] },
+  "thread.receipts": { input, output: z.array(receipt), tags: ({ threadId }) => [transcriptTag(threadId)] },
+});

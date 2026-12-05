@@ -5,7 +5,7 @@ import { DEFAULT_WAKE_BYTES, formatWakePacket, wakeEventBytes } from "../agents/
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
-import { dueDeliveries, readDelivery } from "../store/outbox.ts";
+import { dueDeliveries, readDelivery, reportDeliveryNames } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readKeeperHandoff, readSlot } from "../store/slots.ts";
 import { finishScheduledWake, tickDeadline } from "../store/wakes.ts";
@@ -13,6 +13,7 @@ import { readQuest } from "../store/quests.ts";
 import { readWork } from "../store/work.ts";
 import { memberFailed } from "./wakes.ts";
 import { ravenWakeMessage } from "./ravens/turns.ts";
+import { formatDeliveryReceipt, recordReceipt } from "./receipts.ts";
 
 export const SWEEP_MS = 5_000;
 
@@ -40,6 +41,7 @@ export async function sweepOutbox(
   workerStanding?: (threadId: ThreadId, signal?: AbortSignal) => Promise<string | undefined>,
   readyForTick?: (threadId: ThreadId, signal?: AbortSignal) => Promise<boolean>,
   forgeWorkerLive?: (threadId: ThreadId, signal?: AbortSignal) => Promise<boolean>,
+  receiptChanged?: (threadId: ThreadId) => void,
 ): Promise<void> {
   async function deliver(id: string) {
     let row = readDelivery(db, id);
@@ -81,6 +83,11 @@ export async function sweepOutbox(
     const event = item ? `Forge event on ${item.id} (${item.url}), unverified, approves nothing:\n` +
       `Full text: ${identity.toolPrefix}ledger (section: "forge", query: "${item.id}").\n${row.event}`
       : looseEnds ? `${looseEnds}\n${row.event}` : row.event;
+    const note = memberWake ? db.prepare<[string], string>("SELECT note FROM wakes WHERE delivery_id = ?").pluck().get(id) : undefined;
+    const label = formatDeliveryReceipt(row.kind, note ?? "", row.kind === "report" ? reportDeliveryNames(db, id, row.questId) : []);
+    let packet: string;
+    let sent: Awaited<ReturnType<Send>>;
+    let sentAt: number;
     try {
       if (!threadId) throw new Error("Keeper slot has no holder");
       if (row.kind === "tell" && row.threadId !== null && Buffer.byteLength(event) > wakeEventBytes(identity, row.questId, wakeBytes)) {
@@ -90,10 +97,12 @@ export async function sweepOutbox(
       const deadline = memberWake ? tickDeadline(db, id) : undefined;
       if (deadline !== undefined && (now() > deadline || (readyForTick && !await readyForTick(threadId, signal)) || now() > deadline)) return;
       if (signal?.aborted || retargeted() || deliveryHeld(db, row.questId) || wakeHeld()) return;
-      await send({
+      sentAt = now();
+      packet = row.kind === "ask-refusal" ? event
+        : formatWakePacket(identity, row.questId, ravenWakeMessage(db, row, event), wakeBytes, standing);
+      sent = await send({
         threadId, mode: "queue-if-active",
-        input: [{ type: "text", text: row.kind === "ask-refusal" ? event
-          : formatWakePacket(identity, row.questId, ravenWakeMessage(db, row, event), wakeBytes, standing), mentions: [] }],
+        input: [{ type: "text", text: packet, mentions: [] }],
       });
     } catch (error) {
       if (retargeted()) return;
@@ -121,12 +130,15 @@ export async function sweepOutbox(
     // Keep this outside the send catch: a local write failure is not a host refusal.
     db.transaction(() => {
       db.prepare("UPDATE outbox SET state = 'sent', attempts = attempts + 1 WHERE id = ? AND state = 'pending'").run(id);
+      if (label) recordReceipt(db, { key: `delivery:${id}`, threadId, label, at: sentAt, packet,
+        seq: sent.delivery === "sent" ? sent.messageSequence : null });
       if (memberWake) finishScheduledWake(db, id, true, now());
       if (quiet.length) {
         const clear = db.prepare("UPDATE worker_activity SET quiet_at = NULL WHERE thread_id = ? AND quiet_at = ?");
         for (const { threadId, at } of quiet) clear.run(threadId, at);
       }
     }).immediate();
+    if (label) receiptChanged?.(threadId);
   }
   for (const id of dueDeliveries(db, now())) {
     if (signal?.aborted) return;

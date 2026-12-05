@@ -130,16 +130,6 @@ it("starts collapsed when several decisions are waiting and falls back to the re
   expect(cards.find(el => el.type === "a" && wording(el) === "thr_settings")?.props.href).toBe("/threads/thr_settings");
 });
 
-it("starts both header decisions collapsed when a held act and settings change are waiting together", () => {
-  sidebar.mockReturnValue({ threads: [] });
-  query.mockImplementation(({ method }) => ({ data: method === "ask.get" ? exact : [confirmation] }));
-  const nodes = elements(ui.ThreadAskCards({ threadId: confirmation.threadId, projectId: "fixture", environment: null }));
-  expect(nodes.filter(el => el.type === "button" && wording(el).startsWith("Tavern needs you:"))
-    .map(el => [wording(el), el.props["aria-expanded"]])).toEqual([
-    ["Tavern needs you: review a held act", false], ["Tavern needs you: apply 2 settings", false],
-  ]);
-});
-
 it("lists different new values individually and disables settings actions while pending", () => {
   sidebar.mockReturnValue({ threads: [] });
   query.mockReturnValue({ data: [{ ...confirmation, changes: [

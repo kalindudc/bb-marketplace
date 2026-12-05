@@ -112,7 +112,7 @@ it("counts and lists a held act waiting behind an open card without opening it e
   expect(a.exact?.command).toBe(prodA);
   expect(b.exact?.command).toBe(prodB);
   expect(asks.heldCard(keeper)?.id).toBe(a.id);
-  expect(() => authority.answerAsk(b.id, b.version, "approve")).toThrow(/no longer open/);
+  expect(b.exact?.canReply).toBe(false);
   expect(asks.list().map((ask) => ask.id)).toEqual([a.id, b.id]);
   expect(authority.card(keeper)?.id).toBe(first.id);
   authority.answerAsk(a.id, a.version, "decline");

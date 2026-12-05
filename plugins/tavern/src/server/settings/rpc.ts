@@ -3,11 +3,12 @@ import { sep } from "node:path";
 import { experimental_PluginRpcRefusal, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { listSettings, sameSetting, SETTINGS_TRUST_KEYS } from "../../core/settings.ts";
 import { pendingSettingsTag, settingsRpc, settingsTag } from "../../core/settings-rpc.ts";
+import { transcriptTag } from "../../core/thread-rpc.ts";
 import { SettingsRefusal, type SettingsStore } from "./store.ts";
 import { exportToml, previewToml } from "./toml.ts";
 
 export const settingsChanged = (bb: BbPluginApi, threadId?: string) =>
-  bb.rpc.experimental_invalidate(threadId ? [settingsTag, pendingSettingsTag(), pendingSettingsTag(threadId)] : [settingsTag]);
+  bb.rpc.experimental_invalidate(threadId ? [settingsTag, pendingSettingsTag(), pendingSettingsTag(threadId), transcriptTag(threadId)] : [settingsTag]);
 
 export function pendingSettings(store: SettingsStore, threadId?: string) {
   const home = homedir();

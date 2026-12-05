@@ -134,7 +134,7 @@ describe("the notebook marks", () => {
 
 function registrations() {
   const slots = {
-    messageDirective: vi.fn(), experimental_threadHeaderRow: vi.fn(), experimental_tab: vi.fn(),
+    messageDirective: vi.fn(), experimental_threadHeaderRow: vi.fn(), experimental_messageMetadata: vi.fn(), experimental_tab: vi.fn(),
     experimental_threadContextCardSection: vi.fn(), experimental_threadContextSegment: vi.fn(),
     messageAction: vi.fn(), experimental_appOverlay: vi.fn(), settingsSection: vi.fn(),
   };
@@ -146,7 +146,7 @@ function registrations() {
 
 it("registers the tab, shortcut, card, and segment beside Shuttle and before git", () => {
   const { slots, commands } = registrations();
-  const [segment] = slots.experimental_threadContextSegment.mock.calls[0]!;
+  const segment = slots.experimental_threadContextSegment.mock.calls.find(([row]) => row.id === "journal")![0];
   expect(segment).toMatchObject({ title: "Journal (checklist)", group: "2_tavern-journal" });
   expect(segment.group > "2_pullRequest" && segment.group < "3_git").toBe(true);
   expect(segment.details).toBeUndefined();
@@ -155,10 +155,10 @@ it("registers the tab, shortcut, card, and segment beside Shuttle and before git
   expect(commands.register).toHaveBeenCalledWith(expect.objectContaining({ id: "open-journal", defaultShortcut: { key: "l", mod: true, shift: true } }));
 });
 
-it("registers one grouped settings surface and one decision row", () => {
+it("registers one grouped settings surface and no floating decision row", () => {
   const { slots } = registrations();
   expect(slots.settingsSection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tavern-settings", title: "Tavern settings" }));
-  expect(slots.experimental_threadHeaderRow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "decisions" }));
+  expect(slots.experimental_threadHeaderRow).not.toHaveBeenCalled();
 });
 
 it("omits absent scope keys from the settings card's RPC input", () => {
@@ -194,7 +194,7 @@ it("adds a composer draft without submitting it or discarding changed text", asy
   const [{ component }] = slots.experimental_appOverlay.mock.calls[0]!;
   mocks.useEffect.mockImplementationOnce(effect => effect());
   component();
-  const [{ sendMenu }] = composer.customize.mock.calls[0]!;
+  const { sendMenu } = composer.customize.mock.calls.find(([item]) => item.id === "tavern-journal")![0];
   const draft = { text: "draft", mentions: [], attachments: ["attachment"] };
   const changed = { ...draft, text: "draft with a new line" };
   const replace = vi.fn();

@@ -427,4 +427,19 @@ export const MIGRATIONS = [
     count INTEGER NOT NULL,
     PRIMARY KEY (forge, at)
   );`,
+  `ALTER TABLE held_acts ADD COLUMN call_at INTEGER;
+  ALTER TABLE held_acts ADD COLUMN call_message_id TEXT;
+  ALTER TABLE settings_pending ADD COLUMN message_id TEXT;
+  ALTER TABLE outbox ADD COLUMN fold_parent_id TEXT;
+  CREATE INDEX outbox_fold_parent ON outbox(fold_parent_id) WHERE fold_parent_id IS NOT NULL;
+  CREATE TABLE transcript_receipts (
+    id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT NOT NULL,
+    message_id TEXT,
+    message_seq INTEGER,
+    packet_hash TEXT,
+    label TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX transcript_receipts_thread ON transcript_receipts(thread_id, message_id);`,
 ] as const;

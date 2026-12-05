@@ -4,11 +4,6 @@
   min-inline-size: 0;
   white-space: normal;
 }
-.tv-ask-header {
-  padding: 0 12px 8px;
-  max-block-size: 70dvh;
-  overflow-y: auto;
-}
 .tavern.tv-ask-card, .tavern.tv-ask-result {
   min-inline-size: 0;
   max-inline-size: 100%;

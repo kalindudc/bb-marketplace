@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,9 @@ import { matchCommand } from "../../src/core/matcher.ts";
 import { grantDirectory, recordGuardCall } from "../../src/guard/grants-file.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { createQuest } from "../../src/store/quests.ts";
+import { createAuthority } from "../../src/server/guard/route.ts";
+import { createAsks } from "../../src/server/asks.ts";
+import { openDatabase } from "../../src/store/db.ts";
 
 it("notifies the Keeper thread once for an exact card opened by a descendant hold", async () => {
   const root = mkdtempSync(join(tmpdir(), "tavern-card-"));
@@ -37,6 +41,37 @@ it("notifies the Keeper thread once for an exact card opened by a descendant hol
   } finally {
     service.controller.abort();
     await service.done;
+    await harness.lifecycle.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("answers an explicitly selected second held card without changing which act a typed yes can approve", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tavern-card-"));
+  const { bb, harness } = createFakePluginHost({ dataDir: root });
+  try {
+    const db = openDatabase(bb.storage);
+    const actor = "thr_keeper";
+    createQuest(db, { kind: "quest", shortName: "sample", title: "Sample", mandate: "Fixture", keeper: { name: "Alder", threadId: actor } }, 0);
+    const authority = createAuthority({ db, dataDir: root, identity: TAVERN, alwaysAsk: () => "production",
+      changed: vi.fn(), opened: vi.fn(), warn: vi.fn() });
+    const asks = createAsks(db, vi.fn());
+    for (const namespace of ["first", "second"]) {
+      const match = matchCommand(`kubectl --context=prod-fixture -n ${namespace} apply -f sample.yml`, { cwd: root });
+      if (match.kind !== "production") throw new Error("Expected a held fixture");
+      recordGuardCall(grantDirectory(root, actor), {
+        decision: "held", match, threadId: actor, at: Date.now(), recordId: randomUUID(),
+      });
+      authority.sweep();
+    }
+    const [first, second] = asks.list();
+    expect(first.exact?.canReply).toBe(true);
+    expect(second.exact?.canReply).toBe(false);
+    expect(() => authority.answerAsk(second.id, second.version + 1, "approve")).toThrow();
+    authority.answerAsk(second.id, second.version, "approve");
+    expect(asks.get(second.id)?.exact?.state).toBe("approved");
+    expect(asks.list()).toMatchObject([{ id: first.id, exact: { state: "waiting", canReply: true } }]);
+  } finally {
     await harness.lifecycle.dispose();
     rmSync(root, { recursive: true, force: true });
   }

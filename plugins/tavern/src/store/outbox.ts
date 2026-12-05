@@ -41,9 +41,9 @@ export function enqueueWake(db: Database, wake: Wake, now: number): boolean {
       ORDER BY rowid LIMIT 1
     `).get(questId, threadId, kind, foldKey, now);
     const inserted = db.prepare(`
-      INSERT INTO outbox (id, quest_id, target_thread_id, kind, payload, not_before, fold_key, state, fold_until)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
-    `).run(id, questId, threadId, kind, batch ? "" : event, notBefore, foldKey, batch ? "folded" : "pending", foldUntil);
+      INSERT INTO outbox (id, quest_id, target_thread_id, kind, payload, not_before, fold_key, state, fold_until, fold_parent_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING
+    `).run(id, questId, threadId, kind, batch ? "" : event, notBefore, foldKey, batch ? "folded" : "pending", foldUntil, batch?.id ?? null);
     if (!inserted.changes) return false;
     if (batch) {
       db.prepare("UPDATE outbox SET payload = payload || char(10) || ?, not_before = MAX(not_before, ?) WHERE id = ?")
@@ -59,6 +59,15 @@ export function readDelivery(db: Database, id: string): Delivery | undefined {
       not_before AS notBefore, state, attempts
     FROM outbox WHERE id = ?
   `).get(id);
+}
+
+export function reportDeliveryNames(db: Database, id: string, questId: QuestId): string[] {
+  return db.prepare<[QuestId, string, string], string>(`
+    SELECT COALESCE(w.name, '') FROM outbox o
+    LEFT JOIN history h ON h.quest_id = ? AND h.kind = 'worker-report' AND json_extract(h.detail, '$.id') = o.id
+    LEFT JOIN workers w ON w.thread_id = json_extract(h.detail, '$.threadId')
+    WHERE o.id = ? OR o.fold_parent_id = ? ORDER BY o.rowid
+  `).pluck().all(questId, id, id);
 }
 
 export function dueDeliveries(db: Database, now: number, kind?: "ask-default" | "ask-effect"): string[] {

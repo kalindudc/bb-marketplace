@@ -1,6 +1,5 @@
 import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experimental_useRpcMutation,
-  experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate, type PluginMessageDirectiveProps,
-  type ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
+  experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEventHandler, type ReactNode } from "react";
 import type { z } from "zod";
 import { askId, type AnswerInput, type AskView } from "../core/ask.ts";
@@ -29,9 +28,12 @@ export function RelativeTime({ at }: { at: number }) {
   return <time dateTime={date.toISOString()} title={stamp(at)}>{text}</time>;
 }
 
-function DecisionCard({ id, title, summary, byline, defaultExpanded, children, onKeyDown, row, details }: {
+const drafts = new Map<string, string>();
+
+function DecisionCard({ id, title, summary, byline, defaultExpanded, children, onKeyDown, row, details, anchorThread, panel }: {
   id: string; title: string; summary: string; byline: ReactNode; defaultExpanded: boolean;
   children: ReactNode | ((collapse: () => void) => ReactNode); onKeyDown?: KeyboardEventHandler<HTMLDivElement>; row?: ReactNode; details?: ReactNode;
+  anchorThread?: string; panel?: boolean;
 }) {
   const [choice, setChoice] = useState<boolean>();
   const expanded = choice ?? defaultExpanded;
@@ -39,7 +41,8 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, o
   const body = useId();
   const toggle = useRef<HTMLButtonElement>(null);
   const collapse = () => { setChoice(false); toggle.current?.focus(); };
-  return <section id={anchor(id)} className="tavern tv-ask-card" aria-labelledby={heading}>
+  return <section id={panel ? undefined : anchor(id)} className="tavern tv-ask-card" aria-labelledby={heading}
+    data-tavern-thread={anchorThread} data-tavern-ask={anchorThread ? id : undefined}>
     <h3 id={heading}><button ref={toggle} type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
       onClick={() => setChoice(!expanded)}>
       {!row && <span className="tv-ask-dot" aria-hidden="true" />}
@@ -83,26 +86,32 @@ function MergeWhy({ ask }: { ask: AskView }) {
   return <p>{data?.why ?? ask.why}{error && " Could not read the current forge check."}</p>;
 }
 
-export function AskCard({ ask, unavailable = false, defaultExpanded = true, row, onResolved, heldStep }: {
+export function AskCard({ ask, unavailable = false, defaultExpanded = true, row, onResolved, heldStep, anchorThread, panel, via }: {
   ask: AskView; unavailable?: boolean; defaultExpanded?: boolean; row?: ReactNode;
-  onResolved?: (receipt: AskView) => void; heldStep?: number;
+  onResolved?: (receipt: AskView) => void; heldStep?: number; anchorThread?: string; panel?: boolean; via?: string;
 }) {
   const mutation = experimental_useRpcMutation({ contract: askRpc, method: "ask.answer" });
   const [selected, setSelected] = useState(ask.recommendation);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(drafts.get(ask.id) ?? "");
+  const changeDraft = (value: string) => {
+    setDraft(value);
+    if (value) drafts.set(ask.id, value);
+    else drafts.delete(ask.id);
+  };
   const [sent, setSent] = useState(false);
   const [answered, setAnswered] = useState<AskView>();
   const group = useId();
 
   const closed = ask.status !== "open" ? ask : answered;
-  if (closed) return <DecisionResult id={ask.id} focus={!!answered} context={row ?? <strong>{ask.question}</strong>}>
+  if (closed) return <DecisionResult id={panel ? undefined : ask.id} focus={!!answered} context={row ?? <strong>{ask.question}</strong>}>
     {receipt(closed)}
   </DecisionResult>;
   const blocked = unavailable || mutation.isPending || mutation.error?.code === "conflict";
   const submit = (answer: AnswerInput) => {
     void mutation.mutate({ id: ask.id, version: ask.version, answer }).then((result) => {
-      if (result.exact && answer.action === "words") { setDraft(""); setSent(true); }
+      if (result.exact && answer.action === "words") { changeDraft(""); setSent(true); }
       else if (result.status !== "open") {
+        drafts.delete(ask.id);
         if (onResolved) onResolved(result);
         else setAnswered(result);
       }
@@ -117,9 +126,10 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
   const named = (label: string) => note ? `${label}, with your note` : label;
 
   const revision = ask.version > 1 ? `v${ask.version}` : null;
-  return <DecisionCard id={ask.id} title={ask.exact?.summary ?? ask.question} summary={ask.exact ? "review a held act" : "answer an ask"}
-    byline={row ? revision : <>{ask.asker} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
-    defaultExpanded={defaultExpanded} row={row}
+  const title = ask.exact?.summary ?? ask.question;
+  return <DecisionCard id={ask.id} title={title} summary={panel ? title : ask.exact ? "review a held act" : "answer an ask"}
+    byline={row ? revision : <>{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
+    defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel}
     details={row && ask.exact?.kind === "merge" ? <MergeWhy ask={ask} /> : <p>{ask.why}</p>}
     onKeyDown={(event) => {
       if (ask.exact || blocked || !(event.metaKey || event.ctrlKey) || event.key !== "Enter") return;
@@ -131,12 +141,12 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     {ask.exact ? <>
       <dl className="tv-ask-details">
         <DetailRow label="Target" align="start">{ask.exact.target}</DetailRow>
-        <DetailRow label="Runs in" align="start">{row ? <Requester threadId={ask.exact.actor} label="the acting thread" /> : ask.exact.actor}</DetailRow>
+        <DetailRow label="Runs in" align="start"><Requester threadId={ask.exact.actor} label="Open acting thread" /></DetailRow>
         <DetailRow label="Working directory" align="start"><code>{ask.exact.cwd}</code></DetailRow>
       </dl>
       <pre className="tv-ask-command">{ask.exact.command}</pre>
       {ask.exact.check && <p>Keeper’s check: {ask.exact.check}</p>}
-      {ask.exact.canReply && <p>Or reply “yes” or “no” {row ? <>in <Requester threadId={ask.threadId} label="the Keeper’s thread" /></> : "in this thread"}. Notes and relays never approve.</p>}
+      {ask.exact.canReply && <p>Or reply “yes” or “no” {row || (!anchorThread && panel) || (anchorThread && anchorThread !== ask.threadId) ? <>in <Requester threadId={ask.threadId} label="the Keeper’s thread" /></> : "in this thread"}. Notes and relays never approve.</p>}
     </> : <fieldset className="tv-ask-options">
       <legend>Choose your answer</legend>
       {ask.options.map(({ label, detail }, index) => <label key={index}>
@@ -159,7 +169,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     {ask.defaultAt !== null && <p>{ask.asker} goes with {ask.options[ask.recommendation! - 1].label} at {decisionTime(ask.defaultAt)} unless you answer.</p>}
     <label className="tv-ask-note">
       {ask.exact ? `${ask.custom} (approves nothing on its own)` : option ? `Note for ${ask.asker} (optional)` : ask.custom}
-      <textarea rows={1} value={draft} onChange={(event) => { setDraft(event.target.value); setSent(false); }} />
+      <textarea rows={1} value={draft} onChange={(event) => { changeDraft(event.target.value); setSent(false); }} />
     </label>
     <div className="tv-ask-actions">
       {ask.exact ? <>
@@ -243,9 +253,9 @@ export function SettingsDraftReview({ changes, busy, onApply, onBack }: {
   </DecisionCard>;
 }
 
-export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded, row }: {
+export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded, row, anchorThread, panel }: {
   ask: SettingsDecision; unavailable: boolean; settled: (message: string, error?: boolean) => void;
-  thread?: ComponentProps<typeof Requester>["thread"]; defaultExpanded: boolean; row?: ReactNode;
+  thread?: ComponentProps<typeof Requester>["thread"]; defaultExpanded: boolean; row?: ReactNode; anchorThread?: string; panel?: boolean;
 }) {
   const mutation = experimental_useRpcMutation({ contract: settingsRpc, method: "settings.answer" });
   const confirm = (action: "approve" | "decline") =>
@@ -257,7 +267,7 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   const blocked = mutation.isPending || unavailable;
   return <DecisionCard id={ask.id} title={`Apply ${subject}?`} summary={`apply ${count} ${count === 1 ? "setting" : "settings"}`}
     byline={row ? null : <>Requested by <Requester threadId={ask.threadId} thread={thread} /> · <RelativeTime at={ask.createdAt} /></>}
-    defaultExpanded={defaultExpanded} row={row}>
+    defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel}>
     {row && <p><Requester threadId={ask.threadId} thread={thread} label="Open requesting thread" /></p>}
     <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} />
     <div className="tv-ask-actions">
@@ -268,17 +278,14 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   </DecisionCard>;
 }
 
-export function SettingsAsks({ threadId, held, heldUnavailable }: {
-  threadId?: string; held?: AskView | null; heldUnavailable?: boolean;
-}) {
+export function SettingsAsks({ threadId }: { threadId?: string }) {
   const query = experimental_useRpcQuery({ contract: settingsRpc, method: "settings.pending", input: threadId ? { threadId } : {} });
   const [notice, setNotice] = useState<{ id: string; message: string; error: boolean }>();
   const { threads } = experimental_useSidebarThreads();
   const decisions = query.data?.filter(ask => notice?.error || notice?.id !== ask.id) ?? [];
-  if (!held && !decisions.length && !notice && (!query.error || threadId)) return null;
-  const defaultExpanded = decisions.length + Number(held?.status === "open") === 1;
-  return <div className={threadId ? "tv-ask-list tv-ask-header" : "tv-ask-list"}>
-    {held && <AskCard key={held.id} ask={held} unavailable={heldUnavailable} defaultExpanded={defaultExpanded} />}
+  if (!decisions.length && !notice && (!query.error || threadId)) return null;
+  const defaultExpanded = decisions.length === 1;
+  return <div className="tv-ask-list">
     {decisions.map(ask => <SettingsAsk key={ask.id} ask={ask} unavailable={!!query.error}
       thread={threads.find(thread => thread.id === ask.threadId)} defaultExpanded={defaultExpanded}
       settled={(message, error = false) => setNotice({ id: ask.id, message, error })} />)}
@@ -292,14 +299,9 @@ export function AskDirectiveCard({ attributes, message }: PluginMessageDirective
   return parsed.success ? <AskById id={parsed.data} threadId={message.threadId} /> : null;
 }
 
-function AskById({ id, threadId }: { id: string; threadId: string }) {
-  const { data, error, isLoading } = experimental_useRpcQuery({ contract: askRpc, method: "ask.get", input: { id, threadId } });
-  if (data) return <AskCard key={data.id} ask={data} unavailable={Boolean(error)} />;
+export function AskById({ id, threadId, panel }: { id: string; threadId?: string; panel?: boolean }) {
+  const { data, error, isLoading } = experimental_useRpcQuery({ contract: askRpc, method: "ask.get", input: { id, ...(threadId && { threadId }) } });
+  if (data) return <AskCard key={data.id} ask={data} unavailable={Boolean(error)} anchorThread={threadId} panel={panel} />;
   if (error || isLoading) return <p role="status">{error ? "Tavern could not load this ask." : "Loading ask…"}</p>;
-  return null;
-}
-
-export function ThreadAskCards({ threadId }: ExperimentalThreadHeaderRowProps) {
-  const held = experimental_useRpcQuery({ contract: askRpc, method: "ask.get", input: { heldThreadId: threadId } });
-  return <SettingsAsks threadId={threadId} held={held.data} heldUnavailable={!!held.error} />;
+  return panel ? <p>This ask is no longer available.</p> : null;
 }

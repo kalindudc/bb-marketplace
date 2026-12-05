@@ -297,7 +297,7 @@ it("opens one exact production card and accepts only a fresh typed yes or its na
   expect(authority.card(worker)).toBeNull();
   expect(() => authority.decide(keeper, held.id, "approve", "safe")).toThrow();
   const next = asks.list().find(({ exact }) => exact?.command === "terraform apply")!;
-  expect(() => authority.answerAsk(next.id, next.version, "approve")).toThrow(/no longer open/);
+  expect(next.exact?.canReply).toBe(false);
   vi.mocked(Date.now).mockReturnValue(now + 10);
   tell(keeper, "relayed", "yes", home);
   tell(keeper, "custom", "looks fine");

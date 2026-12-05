@@ -31,11 +31,11 @@ export function Trail({ steps, hasAsk, compact = false }: { steps: readonly Step
   const marks = Object.keys(labels) as Mark[];
   const words = marks.map(mark => `${counts[mark]} ${labels[mark]}`).join(", ");
   return <>
-    <div className={grouped ? "tv-trail tv-trail-grouped" : "tv-trail"} role="img"
+    <span className={grouped ? "tv-trail tv-trail-grouped" : "tv-trail"} role="img"
       aria-label={`${words}${notch >= 0 ? ", waiting on an ask" : ""}`}>
       {parts.map(({ mark, count }, i) => <span key={i} className={`tv-trail-bit tv-trail-${mark}${i === notch ? " tv-trail-notch" : ""}`}
         style={grouped ? { flexGrow: count } : undefined} />)}
-    </div>
+    </span>
     {!compact && <ul className="tv-trail-key" aria-hidden="true">
       {marks.map(mark => <li key={mark}><span className={`tv-trail-bit tv-trail-${mark}`} />{counts[mark]} {labels[mark]}</li>)}
       {notch >= 0 && <li><span className="tv-trail-notch" />Waiting on an ask</li>}

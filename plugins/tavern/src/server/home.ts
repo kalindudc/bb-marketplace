@@ -144,7 +144,7 @@ export function createHome(
       enqueueWake(db, { id, questId: to, kind: "tell", event }, at);
       return from;
     }).immediate();
-    if (destination === "home" && !replaceMe) await ravens.result(from, message);
+    if (destination === "home" && !replaceMe) await ravens.result(from, message, threadId);
     return "Message queued.";
   }
 

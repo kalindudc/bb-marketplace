@@ -3,7 +3,12 @@ import { useEffect, useState } from "react";
 import { ravenRpc } from "./src/core/raven-rpc.ts";
 import { ASK_DIRECTIVE } from "./src/core/ask.ts";
 import { journalRpc } from "./src/server/journal-rpc.ts";
-import { AskDirectiveCard, ThreadAskCards } from "./src/ui/ask-card.tsx";
+import { AskDirectiveCard } from "./src/ui/ask-card.tsx";
+import { KeeperBanner, ThreadDecisionBanner } from "./src/ui/thread/ask-pointer.tsx";
+import { askTab } from "./src/ui/thread/ask-tab.tsx";
+import { ThreadProvenance } from "./src/ui/thread/provenance.tsx";
+import { QuestSegment, QuestSegmentDetails, useQuestSegmentVisible } from "./src/ui/thread/quest-segment.tsx";
+import { questTab } from "./src/ui/thread/quest-tab.tsx";
 import { TavernSettings } from "./src/ui/settings.tsx";
 import { JournalTab } from "./src/ui/thread/journal.tsx";
 import { JournalCardSection, JournalSegmentSummary, useJournalSegmentVisible } from "./src/ui/thread/journal-segment.tsx";
@@ -36,7 +41,17 @@ export default definePluginApp((app) => {
   registerRows(app);
   registerPages(app);
   app.slots.messageDirective({ id: ASK_DIRECTIVE, component: AskDirectiveCard });
-  app.slots.experimental_threadHeaderRow({ id: "decisions", component: ThreadAskCards });
+  app.slots.experimental_messageMetadata({ id: "tavern-provenance", component: ThreadProvenance });
+  app.slots.experimental_tab(askTab);
+  app.slots.experimental_tab(questTab);
+  app.slots.experimental_threadContextSegment({
+    id: "quest", title: "Tavern quest", group: "2_tavern-journal", order: 0,
+    summary: QuestSegment, details: QuestSegmentDetails, useVisible: useQuestSegmentVisible,
+  });
+  app.composer.customize({ id: "tavern-decisions", scopes: ["thread"], banners: [
+    { id: "keeper-state", chrome: "bare", component: KeeperBanner },
+    { id: "ask-pointer", chrome: "bare", component: ThreadDecisionBanner },
+  ] });
   app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: TavernSettings });
   app.slots.experimental_appOverlay({ id: "journal-client", component: JournalClient });
   app.commands.register({

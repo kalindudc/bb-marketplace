@@ -45,6 +45,9 @@ import { openDatabase } from "./src/store/db.ts";
 import { observeHistory } from "./src/store/history.ts";
 import { SURFACES_TAG } from "./src/core/surfaces-rpc.ts";
 import { registerSurfacesRpc } from "./src/server/surfaces-rpc.ts";
+import { registerThreadRpc } from "./src/server/thread-surfaces.ts";
+import { observeReceiptTurns } from "./src/server/receipts.ts";
+import { transcriptTag } from "./src/core/thread-rpc.ts";
 
 const rpc = defineRpcContract({
   status: { input: z.null(), output: z.object({ pluginId: z.string(), ready: z.literal(true) }) },
@@ -150,10 +153,13 @@ export function registerTavern(
   const authority = createAuthority({
     db, dataDir, identity, warn, askChanged, policy: () => guardPolicy(settings.read()),
     alwaysAsk: () => settings.read().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),
+    receiptChanged: threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]),
     opened: (threadId) => notify(threadId, "Open this thread to check the held act."),
   });
   registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
   registerSurfacesRpc(bb, db, quests, asks, settings, journal, home);
+  registerThreadRpc(bb, db, quests, asks, settings, journal);
+  observeReceiptTurns(bb, db);
   const registry = registerTavernTools(identity, bb.agents, authority, {
     store: journal,
     questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,
@@ -251,7 +257,8 @@ export function registerTavern(
             async (threadId, signal) => {
               const thread = await bb.sdk.threads.get({ threadId, signal });
               return thread.archivedAt === null && thread.deletedAt === null;
-            })],
+            },
+            threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]))],
         ] as const;
         for (const [name, work] of steps) {
           if (signal.aborted) return;

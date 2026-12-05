@@ -17,7 +17,7 @@ import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { questSlug } from "../core/quest-name.ts";
 import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
-import { readOpenAsks, withdrawAsk } from "../store/asks.ts";
+import { readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
 import { oldestOpenAsk, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
@@ -126,7 +126,7 @@ export function createQuestService(
         ...(keeperReasoning.trim() ? { reasoningLevel: keeperReasoning.trim() } : {}),
       });
       if (pending.bound?.keeper.threadId !== thread.id) throw new Error("BB did not bind the Keeper before its first turn.");
-      if (ravenId) await ravens.routed(ravenId);
+      if (ravenId) await ravens.routed(ravenId, "", pending.openingAskId ? undefined : pending.startedBy);
       return pending.bound;
     } finally {
       starting.delete(token);
@@ -369,7 +369,10 @@ export function createQuestService(
     if (!closing) return;
     const { result, openAsks, workers, closed, summary } = closing;
     for (const ask of openAsks) askChanged?.(ask.id);
-    if (closed) await ravens.result(questId, summary);
+    if (closed) {
+      const origin = approval.source === "ask" && approval.askId ? readAsk(db, approval.askId) : undefined;
+      await ravens.result(questId, summary, origin?.threadId, origin?.createdAt);
+    }
     for (const threadId of workers) {
       if (placed.has(threadId)) continue;
       try { await bb.sdk.threads.stop({ threadId }); }

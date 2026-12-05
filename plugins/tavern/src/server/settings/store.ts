@@ -13,7 +13,9 @@ import { z } from "zod";
 export class SettingsRefusal extends Error {}
 type StoredHistory = Omit<z.output<typeof historyRow>, "before" | "after" | "confirmed" | "migrated" | "additionalChanges"> &
   { before: string; after: string; confirmed: number; migrated: number; additionalChanges: string | null };
-type PendingRow = { id: string; threadId: string; at: number; changes: string };
+import { recordReceipt } from "../receipts.ts";
+
+type PendingRow = { id: string; threadId: string; at: number; changes: string; messageId: string | null };
 const parseChanges = (value: string) => z.array(settingChange).parse(JSON.parse(value));
 const settingVersion = 1;
 
@@ -55,7 +57,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   const remove = db.prepare("DELETE FROM settings_values WHERE key = ?");
   const audit = db.prepare(`INSERT INTO settings_history (key, before_value, after_value, at, thread_id, confirmed, migrated, additional_changes)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-  const pendingFields = "id, thread_id AS threadId, at, changes";
+  const pendingFields = "id, thread_id AS threadId, at, changes, message_id AS messageId";
   const readPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE id = ?`);
   const threadPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending WHERE thread_id = ? ORDER BY at, rowid`);
   const allPending = db.prepare(`SELECT ${pendingFields} FROM settings_pending ORDER BY at, rowid`);
@@ -149,6 +151,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
           applied?.(changes, nextValues(changes));
         }
         removePending.run(id);
+        if (pending.messageId) recordReceipt(db, { key: `settings:${id}`, threadId: pending.threadId, messageId: pending.messageId, at: now(),
+          label: stale ? "Settings changed before this confirmation · nothing applied" : approve ? "Settings changes applied" : "Settings changes declined" });
         return stale;
       }).immediate();
       if (approve && !stale) updateValues(changes);
@@ -172,7 +176,7 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
   return {
     read: (): Readonly<Settings> => values,
     write, answer, history,
-    pending: (threadId?: string) => ((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[]).map(row => ({
+    pending: (threadId?: string) => ((threadId ? threadPending.all(threadId) : allPending.all()) as PendingRow[]).map(({ messageId: _messageId, ...row }) => ({
       ...row, changes: parseChanges(row.changes), version: settingVersion,
     })),
   };

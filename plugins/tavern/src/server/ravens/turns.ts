@@ -9,6 +9,7 @@ import { ravenOfferForAsk } from "../../store/raven-asks.ts";
 import { readRaven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
 import { resolveThreadIdentity } from "../identity.ts";
+import { recordRelay } from "../receipts.ts";
 import type { RavenReplies } from "./reply.ts";
 import { RAVEN_HOUR_MS } from "./settings.ts";
 
@@ -66,14 +67,17 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       }
       if (!byRaven.size) return;
 
-      let body = "", threadUrl: string | null = null;
+      let body = "", threadUrl: string | null = null, messageSeq: number | undefined;
       if (!mixed && byRaven.size === 1 && lastAssistantText) {
         const items = await list({ ...scope, types: ["item/completed"], afterSeq: String(accepted.seq), beforeSeq: String(completed.seq) });
         const turnId = completed.scope.turnId;
         const final = items.find(row => row.type === "item/completed" && row.scope.kind === "turn" &&
           row.scope.turnId === turnId && row.data.item.type === "agentMessage" && !row.data.item.parentToolCallId && row.data.item.text.trim());
         if (final?.type === "item/completed" && final.data.item.type === "agentMessage" &&
-            final.data.item.text === lastAssistantText) body = safeRavenText(lastAssistantText);
+            final.data.item.text === lastAssistantText) {
+          body = safeRavenText(lastAssistantText);
+          messageSeq = final.seq;
+        }
       }
       if (!body) {
         body = "Your Keeper finished this turn in bb. Open the thread for details.";
@@ -83,8 +87,12 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       if (slot?.threadId !== thread.id || deliveryHeld(db, owner.questId) || !settings().ravenReply) return;
       for (const { raven, id } of byRaven.values()) {
         if (raven.source !== source() || !replies.claimKeeperReply(raven, { id, startedAt: request.createdAt })) continue;
-        try { await replies.reply(raven.id, raven, body, { bounded: true, keeper: { name: slot.name, threadUrl } }); }
-        catch (error) { warn(error instanceof Error ? error.message : "Could not relay a raven reply."); }
+        try {
+          const { sent } = await replies.reply(raven.id, raven, body, { bounded: true, keeper: { name: slot.name, threadUrl } });
+          if (sent && messageSeq !== undefined && lastAssistantText) {
+            await recordRelay(bb, db, thread.id, messageSeq, completed.scope.turnId, lastAssistantText, now());
+          }
+        } catch (error) { warn(error instanceof Error ? error.message : "Could not relay a raven reply."); }
       }
     } catch (error) {
       warn(error instanceof Error ? error.message : "Could not verify a raven reply.");

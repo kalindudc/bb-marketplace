@@ -47,7 +47,8 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
 
   function view({ heldActId, effect: _effect, ...ask }: StoredAsk, held?: HeldAct): AskView {
     const summary = held && productionSummary(held.match);
-    const exact = held ? { ...actCardDetails(held), ...(summary && { summary }) } : null;
+    const exact = held ? { ...actCardDetails(held), ...(held.cardThread !== ask.threadId && { canReply: false }),
+      ...(summary && { summary }) } : null;
     return { ...ask, exact, status: ask.withdrawnReason ? "withdrawn"
       : held?.state === "expired" ? "expired" : ask.answer ? "answered" : "open" };
   }
@@ -111,8 +112,9 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
       }
       if (surface === "slack") throw new AskRefusal("This exact act needs you in bb.");
       const held = readHeld(db, ask.heldActId);
-      if (!held || !["waiting", "escalated"].includes(held.state) || held.cardThread !== ask.threadId
-          || readSlot(db, ask.questId)?.threadId !== ask.threadId) {
+      if (!held || !["waiting", "escalated"].includes(held.state) || held.approver !== "user" ||
+          (held.cardThread && held.cardThread !== ask.threadId) || latestHeldAsk(db, held.id)?.id !== ask.id ||
+          readSlot(db, ask.questId)?.threadId !== ask.threadId) {
         throw new AskRefusal("This exact-act card is no longer open in this thread.");
       }
       if (input.action !== "words") throw new AskRefusal("Use the exact-act card's named button or decline.");
