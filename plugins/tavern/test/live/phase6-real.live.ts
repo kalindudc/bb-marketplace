@@ -93,8 +93,8 @@ assert(settings.defaultJob !== "keeper", "The runner adopts its own scoped threa
 const root = dry ? "RUN-DIR" : realpathSync(mkdtempSync(join(tmpdir(), "tavern-phase6-")));
 const checkout = join(root, "repo");
 let keeper = "", questId = "", deployment: number | undefined, environmentCreated = false, sourceAttempted = false;
-const scratchSource: Source = { id: "RUN-SOURCE", path: checkout, isDefault: true };
-const withSource = [scratchSource, ...saved.sources.map(row => ({ ...row, isDefault: false }))];
+// bb allows one local source per host, so the run points the existing default source at its checkout and restores the path after.
+const withSource = saved.sources.map(row => row.id === sourceBefore.id ? { ...row, path: checkout } : row);
 const originOf = (cwd: string) => cmd("git", ["-C", cwd, "remote", "get-url", "origin"], remote);
 const verifyOrigin = async (cwd: string) => assert([`https://github.com/${repo}`, `git@github.com:${repo}`].includes((await originOf(cwd)).replace(/\.git$/, "")),
   `Refusing a checkout outside ${repo}`);
@@ -149,7 +149,7 @@ try {
   await gh(["repo", "clone", repo, checkout, "--", "--branch", "main", "--single-branch"]);
   await verifyOrigin(checkout);
   sourceAttempted = true;
-  await bb(["project", "source", "add", project, "--path", checkout, "--default", "--json"]);
+  await bb(["project", "source", "update", project, sourceBefore.id, "--path", checkout, "--default", "--json"]);
   assert((await projectInfo(withSource)).sources.some(row => row.isDefault && row.path === checkout), "Scratch checkout was not selected for worker worktrees");
   const seed = json<{ id: string }>(await bb(["thread", "spawn", "--project", project, "--environment", checkout, "--provider", "pi",
     ...(settings.keeperModel ? ["--model", settings.keeperModel] : []), ...(settings.keeperReasoning ? ["--reasoning-level", settings.keeperReasoning] : []),
@@ -315,13 +315,10 @@ try {
   }
   if (sourceAttempted) await clean(async () => {
     const now = await projectInfo(withSource);
-    const added = now.sources.find(row => row.path === checkout);
-    if (!added) return;
-    assert(!saved.sources.some(row => row.id === added.id), "Refusing to delete a pre-existing project source");
-    if (added.isDefault) await bb(["project", "source", "update", project, sourceBefore.id, "--default", "--json"]);
-    await bb(["project", "source", "delete", project, added.id, "--yes", "--json"]);
+    if (now.sources.find(row => row.id === sourceBefore.id)?.path === sourceBefore.path) return;
+    await bb(["project", "source", "update", project, sourceBefore.id, "--path", sourceBefore.path, "--default", "--json"]);
     const restored = await projectInfo(saved.sources);
-    assert(!restored.sources.some(row => row.id === added.id) && restored.sources.some(row => row.id === sourceBefore.id && row.isDefault),
+    assert(restored.sources.some(row => row.id === sourceBefore.id && row.isDefault && row.path === sourceBefore.path),
       "Scratch project source was not restored");
   });
   console.log(`Remove only the run's ${root} checkout and Burn input (preserved if cleanup is incomplete).`);
