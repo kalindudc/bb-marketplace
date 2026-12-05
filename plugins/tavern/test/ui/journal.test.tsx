@@ -5,7 +5,7 @@ import type { definePluginApp } from "@get-bb/plugin-sdk/app";
 import definition from "../../app.tsx";
 import type { JournalNotebook, JournalNotebookEntry } from "../../src/server/journal-rpc.ts";
 import { currency, trackerGroups } from "../../src/shared/journal-tracker.ts";
-import { diffJournal, journalSnapshot } from "../../src/ui/kit/journal-cues.ts";
+import { journalChanges } from "../../src/ui/kit/journal-cues.ts";
 import { tallyMarks } from "../../src/ui/kit/journal-marks.tsx";
 import { JournalSegmentSummary } from "../../src/ui/thread/journal-segment.tsx";
 import { JournalTab } from "../../src/ui/thread/journal.tsx";
@@ -121,15 +121,18 @@ describe("the notebook marks", () => {
     expect(marks.width).toBeLessThanOrEqual(90);
   });
 
-  it("cues completion of a previously open entry and verification, not restored done rows", () => {
-    const before = journalSnapshot(fixture);
-    const after = journalSnapshot({ ...fixture, done: 4, next: null, entries: [
-      entry("000001", { status: "verified" }), entry("000003", { status: "done" }), entry("000009", { status: "done" }),
-    ] });
-    expect(diffJournal(before, after, [
+  it("highlights new journal rows and Warden verdicts, not ticks or restored rows", () => {
+    const after = { entries: [entry("000001", { status: "verified" }), entry("000003", { status: "done" }),
+      entry("000009", { status: "done" }), entry("000010")], history: [
       { id: 1, at: 10, actor: "user", action: "done", entryIds: ["000003"], title: null },
       { id: 2, at: 11, actor: "warden", action: "verdict", entryIds: ["000001"], title: null },
-    ])).toMatchObject({ done: [{ id: "000003", byUser: true }], verified: [{ id: "000001", byUser: false }], doneRose: true });
+      { id: 3, at: 12, actor: "user", action: "undo", entryIds: ["000009"], title: null },
+      { id: 4, at: 13, actor: "agent", action: "add", entryIds: ["000010"], title: null },
+      { id: 5, at: 14, actor: "agent", action: "update", entryIds: ["000010"], title: null },
+    ] } satisfies Pick<JournalNotebook, "entries" | "history">;
+    const { added, verified } = journalChanges(fixture, after);
+    expect(added.map(row => row.id)).toEqual(["000010"]);
+    expect(verified.map(row => row.id)).toEqual(["000001"]);
   });
 });
 

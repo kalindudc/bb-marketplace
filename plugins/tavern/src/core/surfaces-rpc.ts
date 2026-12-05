@@ -67,7 +67,7 @@ const questView = z.object({
     notes: z.array(item), rules: z.array(item), changeCount: z.number(),
   }),
   steps: z.array(item.extend({
-    parent: z.string().nullable(), status: z.enum(journalStatuses),
+    parent: z.string().nullable(), status: z.enum(journalStatuses), owner: threadId.nullable().optional(),
     evidence: z.array(z.object({ kind: z.enum(evidenceKinds), ref: z.string(), detail: z.string().optional(), exitCode: z.number().optional() })),
   })),
   asks: z.array(askView),
@@ -111,7 +111,7 @@ const sinceRow = z.object({
   threadId: threadId.nullable(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
 });
 export type SinceRow = z.output<typeof sinceRow>;
-const steps = z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) }));
+const steps = z.array(z.object({ id: z.string(), status: z.enum(journalStatuses), owner: threadId.nullable().optional() }));
 const roomRows = z.array(z.object({ questId, steps, closedAt: z.number().nullable(), dropped: z.boolean() }));
 export type RoomRow = z.output<typeof roomRows>[number];
 const intakeRow = z.object({

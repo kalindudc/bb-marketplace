@@ -19,6 +19,7 @@ import { JOURNAL_TAB } from "./src/ui/thread/tabs.ts";
 import { registerRows } from "./src/ui/rows.tsx";
 import { registerPages } from "./src/ui/page/page.tsx";
 import { PANEL_PATH } from "./src/ui/page/sidebar.tsx";
+import { motion } from "./src/ui/kit/motion.ts";
 import "./src/ui/kit/tavern.css";
 import "./src/ui/kit/components.css";
 
@@ -68,6 +69,7 @@ export default definePluginApp((app) => {
     </div>;
   }
 
+  app.contentScripts?.register({ id: "tavern-motion", mount: () => motion.activate(document) });
   registerRows(app);
   registerPages(app);
   app.slots.messageDirective({ id: ASK_DIRECTIVE, component: AskDirectiveCard });

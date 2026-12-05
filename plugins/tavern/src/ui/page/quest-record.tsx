@@ -1,3 +1,6 @@
+import { useRef } from "react";
+import { useLiveMotion } from "../kit/live-motion.ts";
+import { motion } from "../kit/motion.ts";
 import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
@@ -29,9 +32,14 @@ function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress">) {
 type OutcomeProps = Pick<QuestView, "outcome" | "plan" | "progress"> & {
   standing: { quest: Pick<QuestView["standing"]["quest"], "kind" | "questId"> };
 };
-export function QuestOutcome({ view }: { view: OutcomeProps }) {
+export function QuestOutcome({ view, live = false, surface = "page" }: { view: OutcomeProps; live?: boolean; surface?: string }) {
   const { outcome, standing: { quest } } = view;
-  if (outcome && outcome.kind !== "latest") return <section className="tv-surface-section tv-quest-record" aria-label="Quest outcome">
+  const root = useRef<HTMLElement>(null);
+  const state = outcome?.kind ?? "open";
+  useLiveMotion(`${surface}:${quest.questId}`, state, live, before => {
+    if ((before === "open" || before === "latest") && state === "closed") motion.cue(surface, root.current, "close", quest.questId);
+  });
+  if (outcome && outcome.kind !== "latest") return <section ref={root} className="tv-surface-section tv-quest-record" aria-label="Quest outcome" data-motion-close-fold>
     <header className="tv-record-meta"><h2>{outcome.kind === "dropped" ? "Dropped" : "Closed"}</h2>
       <span className="m">{outcome.at !== null && <Time at={outcome.at} />}
         {outcome.at !== null && outcome.decidedBy && " · "}{outcome.decidedBy}</span>

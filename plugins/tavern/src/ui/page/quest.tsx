@@ -55,8 +55,8 @@ export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps"
   </>;
 }
 
-export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action }: {
-  view: QuestView; ask?: string; unavailable: boolean; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop";
+export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action, motionReady = false }: {
+  view: QuestView; ask?: string; unavailable: boolean; motionReady?: boolean; ledger?: boolean; ledgerQuery?: string; action?: "Replace Keeper" | "Drop";
 }) {
   const now = useMinute();
   const { quest, oldestAt } = view.standing;
@@ -72,7 +72,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
     <h2 className="tv-col-head">Asks</h2>
     {!view.asks.length && <p className="m">No open asks.</p>}
     <AskRows items={view.asks.map(item => ({ kind: "ask", item }))} unavailable={unavailable}
-      expanded={opened} focusAsk={byRoute} standings={[view.standing]}
+      expanded={opened} focusAsk={byRoute} standings={[view.standing]} motionReady={motionReady}
       stepByQuest={new Map([[quest.questId, heldStepNumber(view.steps)]])} />
     {quest.kind !== "home" && <QuestDecisions questId={quest.questId} />}
   </section>;
@@ -102,10 +102,11 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
       <h1 title={quest.title}>{quest.name}</h1>
       {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <ReadMore text={quest.mandate} viewKey="goal" />}
     </header>
-    <QuestOutcome view={view} />
+    <QuestOutcome view={view} live={motionReady} />
     {keeper}
     {view.steps.length > 0 && <section className="tv-surface-section">
-      <h2>Trail</h2><Trail steps={view.steps} hasAsk={openAsks > 0} />
+      <h2>Trail</h2><Trail steps={view.steps} hasAsk={openAsks > 0} live={motionReady}
+        motionKey={quest.questId} keeperThreadId={view.standing.keeper.threadId} paused={facts.paused || facts.closed} />
     </section>}
     <a className="btn ghost tv-jump-details" href="#tv-quest-details">Quest details</a>
     <div className="tv-quest-grid">

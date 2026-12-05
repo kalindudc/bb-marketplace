@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Subtle motion marks live arrivals, new composer cards, active steps, Warden checks and quest closes. Controls respond without waiting, and motion yields while you type or read an open decision. System reduced motion keeps it still.
 - The Common room shows setup progress, pending decisions and the read-back results. Discovery checks tools and providers without agent shell probes. Review all setup changes on one settings card, and see the exact call when you approve or decline a hold.
 - Keepers, workers and setup can put several questions on one card. Step through, skip or write an answer, then review and submit once. Raven chats offer the questions in order, and you can finish the card in Tavern.
 - The Home Keeper page folds completed and dropped work under Done. Intake shows five recent items by default, with two-line previews and an Earlier fold for the rest. Adjust the count with Intake items shown in Settings.

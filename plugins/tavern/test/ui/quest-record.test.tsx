@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { DecisionRows, QuestOutcome } from "../../src/ui/page/quest-record.tsx";
 import { Liveness } from "../../src/ui/page/keeper-bar.tsx";
 import type { QuestView } from "../../src/core/surfaces-rpc.ts";
+
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(), useRef: (current: unknown) => ({ current }), useLayoutEffect() {},
+}));
 
 function visibleText(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);

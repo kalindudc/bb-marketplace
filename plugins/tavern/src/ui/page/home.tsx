@@ -1,6 +1,7 @@
 import { experimental_useRpcQuery, experimental_useSidebarThreads, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useRpcMutation } from "../rpc-input.ts";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useArrivalRows, useCloseRows } from "../kit/live-motion.ts";
 import { homeRpc } from "../../server/rpc.ts";
 import { compareStanding } from "../../core/needs.ts";
 import { projectStanding } from "../../core/standing.ts";
@@ -62,18 +63,19 @@ export function ReplaceHomeKeeper({ standing, unavailable }: { standing: NonNull
 
 export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => row.quest.kind !== "home") ?? [];
 
-function StandingTable({ rows, progress, unavailable, showPlan }: {
-  rows: SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; showPlan: boolean;
+function StandingTable({ rows, progress, unavailable, showPlan, live = false }: {
+  rows: SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; showPlan: boolean; live?: boolean;
 }) {
   const navigate = useBbNavigate();
   return <table className="tv-home-table">
     <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th></tr></thead>
-    <tbody>{rows.map(({ quest, keeper, liveness, state, paused, openAsks }) => <tr key={quest.questId}>
+    <tbody>{rows.map(({ quest, keeper, liveness, state, paused, openAsks, closed }) => <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
       <td className="tv-home-standing"><StateMark state={state} /> <StateWord state={state} />
         {progress.get(quest.questId)?.dropped && " · Dropped"}{openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></td>
       <th scope="row"><PageLink path={questPath(quest.questId)}>{quest.name}</PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
-      {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact /></td>}
+      {showPlan && <td className="tv-home-plan"><Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
+        paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} /></td>}
       <td><button type="button" className="btn tv-home-keeper" disabled={unavailable} onClick={() => navigate.toThread(keeper.threadId)}
         aria-label={`Open ${keeper.name}’s thread for ${quest.name}`}>{keeper.name} · {liveness}</button></td>
     </tr>)}</tbody>
@@ -103,8 +105,8 @@ function HomePageControls({ label, offset, next, change }: {
   </nav>;
 }
 
-export function HomeStandings({ quests, progress, unavailable, keeperName, showPlan = !!progress }: {
-  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean; keeperName?: string; showPlan?: boolean;
+export function HomeStandings({ quests, progress, unavailable, keeperName, showPlan = !!progress, motionReady = false }: {
+  quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean; keeperName?: string; showPlan?: boolean; motionReady?: boolean;
 }) {
   const now = useMinute();
   const led = quests.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
@@ -121,13 +123,17 @@ export function HomeStandings({ quests, progress, unavailable, keeperName, showP
   const livePage = useHomePage("home-live-page", live.length);
   const donePage = useHomePage("home-done-page", done.length);
   const table = { progress: byQuest, unavailable, showPlan };
+  const onPage = live.slice(livePage.offset, livePage.end);
+  const doneFold = useRef<HTMLDetailsElement>(null);
+  useCloseRows(doneFold, [...onPage.map(({ quest }) => ({ id: quest.questId, closed: false })),
+    ...done.filter(row => closedAt(row) !== null && !byQuest.get(row.quest.questId)?.dropped).map(({ quest }) => ({ id: quest.questId, closed: true }))], motionReady);
   return <>
     {keeperName && <h2>Led by {keeperName} <span className="m">{live.length}</span></h2>}
-    {live.length ? <StandingTable {...table} rows={live.slice(livePage.offset, livePage.end)} />
+    {live.length ? <StandingTable {...table} rows={onPage} live={motionReady} />
       : <p className="m">{done.length ? "No open work." : "No led work yet."}</p>}
     <HomePageControls label="Open work" {...livePage} />
-    {done.length > 0 && <details className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>Done <strong>{done.length}</strong><span className="m">· {doneToday} today</span></summary>
+    {done.length > 0 && <details ref={doneFold} className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary data-motion-close-fold>Done <strong>{done.length}</strong><span className="m">· {doneToday} today</span></summary>
       {open && <div className="tv-fold-body">
         <StandingTable {...table} rows={done.slice(donePage.offset, donePage.end)} />
         <HomePageControls label="Done quests" {...donePage} />
@@ -136,8 +142,8 @@ export function HomeStandings({ quests, progress, unavailable, keeperName, showP
   </>;
 }
 
-function HomeAsks({ view, standing, unavailable, ask }: {
-  view: HomeView; standing: NonNullable<HomeView["standing"]>; unavailable: boolean; ask?: string;
+function HomeAsks({ view, standing, unavailable, ask, motionReady }: {
+  view: HomeView; standing: NonNullable<HomeView["standing"]>; unavailable: boolean; ask?: string; motionReady: boolean;
 }) {
   const focusIndex = ask ? view.asks.findIndex(item => item.id === ask) : -1;
   const [offset, change] = useViewValue<number>("home-asks-page",
@@ -148,17 +154,20 @@ function HomeAsks({ view, standing, unavailable, ask }: {
     <h2>Needs you from {standing.keeper.name} <span className="m">{view.asks.length}</span></h2>
     {offset >= view.asks.length && <p className="m">{view.asks.length ? "No open asks on this page." : "No open asks."}</p>}
     <AskRows key={page.offset} items={view.asks.slice(page.offset, page.end).map(item => ({ kind: "ask", item }))} unavailable={unavailable}
-      expanded={ask} focusAsk={ask} standings={[standing]} />
+      expanded={ask} focusAsk={ask} standings={[standing]} motionReady={motionReady} />
     <HomePageControls label="Home Keeper asks" {...page} />
   </section>;
 }
 
-export function IntakeRows({ rows, intakeId, previous }: {
-  rows: HomeView["intake"]; intakeId?: string; previous?: number;
+export function IntakeRows({ rows, intakeId, previous, live = false }: {
+  rows: HomeView["intake"]; intakeId?: string; previous?: number; live?: boolean;
 }) {
-  return <ul className="tv-records">{rows.map(({ id, at, text, outcome, questId, reason, link }, index) => {
+  const root = useRef<HTMLUListElement>(null);
+  useArrivalRows("intake", root, rows, live && !intakeId);
+  if (!rows.length) return null;
+  return <ul ref={root} className="tv-records">{rows.map(({ id, at, text, outcome, questId, reason, link }, index) => {
     const day = historyDayBreak(index > 0 ? rows[index - 1].at : previous, at);
-    return <li key={id} className={id === intakeId ? "tv-highlight" : undefined}>
+    return <li key={id} data-motion-row={id} className={id === intakeId ? "tv-highlight" : undefined}>
       {day && <span className="tv-record-day">{day}</span>}
       <span className="tv-record-meta"><strong>{outcome}</strong><time dateTime={new Date(at).toISOString()}>{decisionTime(at)}</time></span>
       <div className="tv-intake-text"><ReadMore viewKey={`intake-text:${id}`} label="the intake message" text={text} /></div>
@@ -183,13 +192,13 @@ function EarlierIntake({ count, previous }: { count: number; previous?: number }
   </div>;
 }
 
-export function HomeIntake({ view, intakeId }: { view: HomeView; intakeId?: string }) {
+export function HomeIntake({ view, intakeId, live = false }: { view: HomeView; intakeId?: string; live?: boolean }) {
   const [open, setOpen] = useViewValue<boolean>("intake-earlier", false);
   const earlier = view.intakeCount - view.intake.length;
   return <section className="tv-surface-section tv-top tv-intake" aria-label="Intake">
     <h2 id="tv-home-intake" tabIndex={-1} ref={intakeId ? node => node?.focus() : undefined}>Intake</h2>
     {!view.intake.length && <p className="m">{intakeId ? "This intake item is no longer available." : "No goals or ravens yet."}</p>}
-    {!!view.intake.length && <IntakeRows rows={view.intake} intakeId={intakeId} />}
+    <IntakeRows rows={view.intake} intakeId={intakeId} live={live} />
     {intakeId ? <PageLink path="home">Show all intake</PageLink>
       : earlier > 0 && <details className="tv-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
         <summary>{earlier} earlier</summary>
@@ -198,8 +207,9 @@ export function HomeIntake({ view, intakeId }: { view: HomeView; intakeId?: stri
   </section>;
 }
 
-export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intakeId, start }: {
+export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intakeId, start, motionReady = false, standingsReady = false }: {
   view: HomeView; needs?: NeedsView; progress?: readonly RoomRow[]; unavailable: boolean; ask?: string; goal?: boolean; intakeId?: string; start?: boolean;
+  motionReady?: boolean; standingsReady?: boolean;
 }) {
   const now = useMinute();
   const { standing } = view;
@@ -221,11 +231,11 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
     <div className="tv-room-grid">
       <div className="tv-page-stack">
         <section className="tv-surface-section" aria-label="Work led by the home Keeper">
-          <HomeStandings quests={quests} progress={progress} keeperName={keeper.name} unavailable={unavailable} />
+          <HomeStandings quests={quests} progress={progress} keeperName={keeper.name} unavailable={unavailable} motionReady={standingsReady && !!needs} />
         </section>
-        <HomeAsks view={view} standing={standing} unavailable={unavailable} ask={ask} />
+        <HomeAsks view={view} standing={standing} unavailable={unavailable} ask={ask} motionReady={motionReady} />
       </div>
-      <HomeIntake view={view} intakeId={intakeId} />
+      <HomeIntake view={view} intakeId={intakeId} live={motionReady} />
     </div>
   </>;
 }

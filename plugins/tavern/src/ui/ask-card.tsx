@@ -71,7 +71,8 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
   useEffect(() => { if (focusOnOpen && toggle.current) focusAskToggle(toggle.current); }, [focusOnOpen]);
   const collapse = () => { setChoice(false); toggle.current?.focus(); };
   return <section id={panel ? undefined : anchor(id)} className="tavern tv-ask-card" aria-labelledby={heading}
-    data-tavern-thread={anchorThread} data-tavern-ask={anchorThread ? id : undefined} onKeyDown={event => {
+    data-tavern-thread={anchorThread} data-tavern-ask={anchorThread ? id : undefined}
+    data-motion-row={id} data-motion-hold={expanded || undefined} onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing) return;
       const modified = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
       if (event.key === "Enter" && modified) {

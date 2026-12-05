@@ -15,8 +15,8 @@ import { useViewValue } from "../view-state.ts";
 import { Since } from "./since.tsx";
 import { heldStepNumber, Trail, TrailCaption, trailParts } from "./trail.tsx";
 
-export function QuestRows({ rows, progress, unavailable }: {
-  rows: readonly SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean;
+export function QuestRows({ rows, progress, unavailable, motionReady = false }: {
+  rows: readonly SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; motionReady?: boolean;
 }) {
   const navigate = useBbNavigate();
   return <ul className="tv-room-rows">{rows.map(row => {
@@ -33,7 +33,8 @@ export function QuestRows({ rows, progress, unavailable }: {
         </span>
       </div>
       <div className="tv-room-progress">
-        <Trail steps={steps} hasAsk={openAsks > 0} compact />
+        <Trail steps={steps} hasAsk={openAsks > 0} compact live={motionReady}
+          motionKey={quest.questId} keeperThreadId={keeper.threadId} paused={row.paused || row.closed} />
         {steps.length > 0 ? <TrailCaption verified={verified} claimed={claimed} total={steps.length} compact /> : <span>No steps yet</span>}
       </div>
       {state === "Keeper archived" && quest.kind === "quest" ? <div className="tv-room-keeper tv-inline-actions tv-archived-actions">
@@ -47,8 +48,8 @@ export function QuestRows({ rows, progress, unavailable }: {
   })}</ul>;
 }
 
-export function Room({ view, progress, unavailable, ask, archive }: {
-  view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean; ask?: string; archive?: boolean;
+export function Room({ view, progress, unavailable, ask, archive, motionReady = false, progressReady = false }: {
+  view: NeedsView; progress: readonly RoomRow[]; unavailable: boolean; ask?: string; archive?: boolean; motionReady?: boolean; progressReady?: boolean;
 }) {
   const now = useMinute();
   const standings = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
@@ -85,11 +86,11 @@ export function Room({ view, progress, unavailable, ask, archive }: {
     <div className="tv-room-grid">
       <div className="tv-page-stack">
         <section className="tv-surface-section" aria-label="Needs you">
-          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} focusAsk={ask} />
+          <NeedsPage view={view} unavailable={unavailable} inRoom stepByQuest={steps} focusAsk={ask} motionReady={motionReady} />
         </section>
         <section className="tv-surface-section" aria-label="Quests">
           <h2 className="tv-col-head"><span>Quests <span className="tv-col-note">{open.length}</span></span></h2>
-          {open.length ? <QuestRows rows={open} progress={byQuest} unavailable={unavailable} />
+          {open.length ? <QuestRows rows={open} progress={byQuest} unavailable={unavailable} motionReady={progressReady} />
             : <p className="m">No open quests. Bring a goal to the home Keeper.</p>}
           {done.length > 0 && <details className="tv-fold" open={doneOpen} onToggle={event => setDoneOpen(event.currentTarget.open)}>
             <summary>Done today <strong>{doneToday.length}</strong><span className="m">· {done.length} in all</span></summary>
@@ -102,7 +103,7 @@ export function Room({ view, progress, unavailable, ask, archive }: {
         </section>
         {outposts.length > 0 && <section className="tv-surface-section" aria-label="Outposts">
           <h2 className="tv-col-head"><span className="tv-identity"><Glyph name="standing" size={16} /> Outposts <span className="tv-col-note">{outposts.length}</span></span></h2>
-          <QuestRows rows={outposts} progress={byQuest} unavailable={unavailable} />
+          <QuestRows rows={outposts} progress={byQuest} unavailable={unavailable} motionReady={progressReady} />
         </section>}
       </div>
       <aside className="tv-page-stack" aria-label="Home Keeper and recent changes">

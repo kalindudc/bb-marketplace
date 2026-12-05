@@ -1,6 +1,9 @@
+import { useContext, useLayoutEffect, useRef } from "react";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
+import { trackChanges, useLiveMotion, WorkingThreads } from "../kit/live-motion.ts";
+import { motion } from "../kit/motion.ts";
 
-type Step = Pick<QuestView["steps"][number], "id" | "status">;
+type Step = Pick<QuestView["steps"][number], "id" | "status" | "owner">;
 const labels = { verified: "seen done", claimed: "Keeper says done", doing: "in progress", blocked: "blocked", open: "to go" } as const;
 type Mark = keyof typeof labels;
 const markOf = (step: Step): Mark => step.status === "verified" ? "verified" : step.status === "done" ? "claimed"
@@ -36,16 +39,54 @@ export function TrailCaption({ verified, claimed, total, compact = false }: { ve
   </span>;
 }
 
-export function Trail({ steps, hasAsk, compact = false }: { steps: readonly Step[]; hasAsk: boolean; compact?: boolean }) {
-  if (!steps.length) return null;
+export function Trail({ steps, hasAsk, compact = false, live = false, paused = false, motionKey, keeperThreadId, surface = "page" }: {
+  steps: readonly Step[]; hasAsk: boolean; compact?: boolean; live?: boolean; paused?: boolean;
+  motionKey?: string; keeperThreadId?: string; surface?: string;
+}) {
+  const root = useRef<HTMLSpanElement>(null);
+  const sweeping = useRef(new Map<string, Element>());
+  const activeThreads = useContext(WorkingThreads);
   const { parts, counts, notch, grouped } = trailParts(steps, hasAsk);
+  const working = new Set<string>();
+  if (motionKey && activeThreads && !paused && !hasAsk)
+    for (const step of steps) {
+      const owner = step.owner ?? keeperThreadId;
+      if (step.status === "doing" && owner && activeThreads.has(owner)) working.add(step.id);
+    }
+  useLayoutEffect(() => {
+    for (const [id, el] of sweeping.current) {
+      if ((id === "doing" ? working.size > 0 : working.has(id)) && root.current?.contains(el)) continue;
+      motion.stop(el, "working");
+      sweeping.current.delete(id);
+    }
+  });
+  useLayoutEffect(() => () => {
+    for (const el of sweeping.current.values()) motion.stop(el, "working");
+    sweeping.current.clear();
+  }, [motionKey, surface]);
+  useLiveMotion(`${surface}:${motionKey}`, { steps, working }, live && !!motionKey, before => {
+    if (!root.current) return;
+    const { verified, started } = trackChanges(before.steps, steps, before.working, working);
+    if (!verified.length && !started.length) return;
+    const bits = new Map(Array.from(root.current.children, el => [el.getAttribute("data-motion-bit"), el]));
+    for (const { id } of verified) motion.cue(surface, bits.get(grouped ? "verified" : id), "verified", `${motionKey}:${id}`);
+    for (const { id } of started) {
+      const key = grouped ? "doing" : id;
+      const bit = bits.get(key);
+      if (bit && motion.cue(surface, bit, "working", `${motionKey}:${id}`)) sweeping.current.set(key, bit);
+    }
+  });
+  if (!steps.length) return null;
   const marks = (Object.keys(labels) as Mark[]).filter(mark => mark !== "blocked" || counts.blocked > 0);
   const words = marks.map(mark => `${counts[mark]} ${labels[mark]}`).join(", ");
   return <>
-    <span className={grouped ? "tv-trail tv-trail-grouped" : "tv-trail"} role="img"
+    <span ref={root} className={grouped ? "tv-trail tv-trail-grouped" : "tv-trail"} role="img"
       aria-label={`${words}${notch >= 0 ? ", waiting on an ask" : ""}`}>
-      {parts.map(({ mark, count }, i) => <span key={i} className={`tv-trail-bit tv-trail-${mark}${i === notch ? " tv-trail-notch" : ""}`}
-        style={grouped ? { flexGrow: count } : undefined} />)}
+      {parts.map(({ mark, count }, i) => {
+        const key = grouped ? mark : steps[i].id;
+        return <span key={key} data-motion-bit={key} className={`tv-trail-bit tv-trail-${mark}${i === notch ? " tv-trail-notch" : ""}`}
+          style={grouped ? { flexGrow: count } : undefined} />;
+      })}
     </span>
     {!compact && <ul className="tv-trail-key" aria-hidden="true">
       {marks.map(mark => <li key={mark}><span className={`tv-trail-bit tv-trail-${mark}`} />{counts[mark]} {labels[mark]}</li>)}

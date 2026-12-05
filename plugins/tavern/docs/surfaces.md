@@ -29,3 +29,9 @@ A worker’s segment shows its quest, assigned step and Keeper. The home Keeper�
 Open an outpost's **Charter** in Details to see what it owns, its standing instructions and its latest probe results. Standing rounds show separately from findings in the outpost’s **History**. Only you can choose **Retire outpost** from its menu.
 
 The [journal](journal.md) still opens from the thread context or with Command-Shift-L. Its thread context card shows pending personal wakes under **Scheduled**, outside the checklist. Forge updates stay unverified and recorded in the work ledger. A receipt on a reply to the quest's own PR says it was recorded without a hold, not that the reply succeeded. An open merge card shows whether the current head matches a recorded check. The [ask card](asks.md) uses the same answer and exact-act rules whether you open it from a thread or from Tavern.
+
+## Motion
+
+A new row can get a brief lantern glow in **Since you looked**, **History**, **Intake**, **Needs you** or the journal. A new docked composer card can settle in place. An active step gets a single light sweep on its trail segment, and a Warden's verification stamps its mark. A live close gets a glow and a seal on the outcome or under **Done** on Home. Hovering or pressing a control can add a short highlight.
+
+Nothing replays when you open a view. Text and numbers stay still, and you can act right away. Tavern skips decorative motion while you type or read a visible open decision, blocker or error. A sweep stops when its member goes idle, the quest pauses or the window is hidden. Your system's **Reduce motion** preference turns off the effects without hiding any information.

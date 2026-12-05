@@ -7,7 +7,7 @@ import { projectNeeds } from "../../src/core/needs.ts";
 
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
-  useRef: (current: unknown) => ({ current }), useState: (value: unknown) => [value, vi.fn()], useEffect() {},
+  useRef: (current: unknown) => ({ current }), useState: (value: unknown) => [value, vi.fn()], useEffect() {}, useLayoutEffect() {},
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({ experimental_useSidebarThreads: () => ({ threads: [] }), experimental_useRpcQuery: () => ({}) }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 1 }));

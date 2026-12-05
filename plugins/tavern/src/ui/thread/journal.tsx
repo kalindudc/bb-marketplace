@@ -108,9 +108,7 @@ function Notebook({ threadId, params }: ExperimentalThreadTabProps & { params: J
   }, [!!query.data]);
   const history = useRef<HTMLDetailsElement>(null);
   useRememberedView(root, `journal:${threadId}:view`, !!query.data);
-  // The four cues (plan idea 2): fed the whole journal result, never a filtered list. The kit records the first result and cues nothing.
-  // Everything up to the end of the mount's first fetch is the baseline: a cached result and the refetch after it never cue.
-  useJournalCues(threadId, data, root, { fetching: query.isFetching });
+  useJournalCues(threadId, data, root, !query.isFetching && !query.error);
   const skeletonRows = useSkeletonCount(journalSkeletonKey(threadId), undefined, 3);
   // The skeleton draws as many rows as the list showed here last time, counted from what was drawn (filters and folds included).
   const remembered = useRef(skeletonRows);
@@ -418,7 +416,7 @@ function EntryRow({ entry, entries, steps, change, pending, readOnly, open, togg
   if (editing) return <EditRow entry={entry} pending={pending} onCancel={() => { setEditing(false); backToRow(); }} onSave={async d => { const ok = await change({ action: "update", id: entry.id, text: d }); if (ok) { setEditing(false); backToRow(); } return ok; }} />;
 
   return (
-    <div className={`journal-entry s-${entry.status} ${expanded ? "open" : ""} ${isNow ? "now" : ""}`} data-entry={entry.id} data-entry-state={entry.status}>
+    <div className={`journal-entry s-${entry.status} ${expanded ? "open" : ""} ${isNow ? "now" : ""}`} data-entry={entry.id} data-entry-state={entry.status} data-motion-hold={isStuck(entry) || undefined}>
       <div className="journal-row">
         {isNow && <Ribbon />}
         <button type="button" className="tick" disabled={pending || entry.status === "verified"} onClick={tick}

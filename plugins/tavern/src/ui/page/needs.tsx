@@ -8,6 +8,7 @@ import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { AskWithReceipt, RelativeTime, SettingsAsk, SettingsReceipt } from "../ask-card.tsx";
 import { focusAskToggle } from "../ask-focus.ts";
 import { useRetainedAsks } from "../retained-asks.ts";
+import { useArrivalRows } from "../kit/live-motion.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
@@ -18,14 +19,15 @@ type Result = { kind: "ask"; item: AskView } | { kind: "settings"; message: stri
 const toggle = (root: HTMLElement | null, id: string) =>
   root?.querySelector<HTMLButtonElement>(`[id="ask-${id}"] .tv-ask-toggle`);
 
-export function AskRows({ items, unavailable, expanded, focusAsk, standings, stepByQuest }: {
+export function AskRows({ items, unavailable, expanded, focusAsk, standings, stepByQuest, motionReady = false }: {
   items: readonly Item[]; unavailable: boolean; expanded?: string; focusAsk?: string; standings?: readonly SurfaceStanding[];
-  stepByQuest?: ReadonlyMap<string, number | null>;
+  stepByQuest?: ReadonlyMap<string, number | null>; motionReady?: boolean;
 }) {
   const { threads } = experimental_useSidebarThreads();
   const sidebar = new Map(threads.map(thread => [thread.id, thread]));
   const quests = new Map<string, SurfaceStanding>(standings?.map(row => [row.quest.questId, row]));
   const root = useRef<HTMLDivElement>(null);
+  useArrivalRows("needs", root, items.map(({ item }) => ({ id: item.id, at: item.createdAt })), motionReady);
   const { current, shown } = useRetainedAsks(items);
   const [results, setResults] = useState<Record<string, Result>>({});
   const [error, setError] = useState<{ id: string; message: string; details?: string }>();
@@ -104,8 +106,8 @@ function AskSummary({ who, questName, job, at, title, tag, production, heldStep,
   </span>;
 }
 
-export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focusAsk }: {
-  view: NeedsView; unavailable: boolean; inRoom?: boolean; stepByQuest?: ReadonlyMap<string, number | null>; focusAsk?: string;
+export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focusAsk, motionReady = false }: {
+  view: NeedsView; unavailable: boolean; inRoom?: boolean; stepByQuest?: ReadonlyMap<string, number | null>; focusAsk?: string; motionReady?: boolean;
 }) {
   const now = useMinute();
   const blocked = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) }))
@@ -117,7 +119,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
     </header>}
     {view.count === 0 && <p className="tv-surface-empty">{blocked.length ? "No decisions waiting. Some work is blocked." : "Nothing needs you right now."}</p>}
     <AskRows items={view.queue} unavailable={unavailable} standings={view.standings} stepByQuest={stepByQuest}
-      expanded={focusAsk} focusAsk={focusAsk} />
+      expanded={focusAsk} focusAsk={focusAsk} motionReady={motionReady} />
     {view.more.length > 0 && <ul className="tv-more-asks">{view.more.map(group => <li key={group.questId}>
       <PageLink path={questPath(group.questId, group.first)} className="btn">
         +{group.count} more from {group.name} · 2 per quest

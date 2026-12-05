@@ -21,7 +21,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
-  useRef: (current: unknown) => ({ current }), useState: hooks.state, useEffect() {},
+  useRef: (current: unknown) => ({ current }), useState: hooks.state, useEffect() {}, useLayoutEffect() {},
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 180_000 }));
 

@@ -154,7 +154,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       return listQuests(db).filter(quest => quest.kind !== "home").map(quest => {
         const { questId, state } = quest;
         const ending = state === "closed" ? close.get(questId) : undefined;
-        const steps = orderedSteps(readSlot(db, questId)!.threadId).map(({ id, status }) => ({ id, status }));
+        const steps = orderedSteps(readSlot(db, questId)!.threadId).map(({ id, status, owner }) => ({ id, status, owner }));
         return { questId, closedAt: ending?.at ?? null, dropped: !!ending?.dropped, steps };
       });
     },
@@ -267,8 +267,8 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         ledgerCount: ledgerCounts(db, questId).all, workCounts: counts,
         prsNeedKeeper: counts.reduce((sum, row) => sum + row.prsNeedKeeper, 0),
         ...(quest.kind === "outpost" && { outpost: outpostView(db, questId) }),
-        steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, evidence }) =>
-          ({ id, text, parent, status, evidence: [...evidence] })),
+        steps: journalOrder(journal.read(standing.keeper.threadId)).map(({ id, text, parent, status, owner, evidence }) =>
+          ({ id, text, parent, status, owner, evidence: [...evidence] })),
         asks: asks.list(questId).sort(compareAsks),
       };
     },

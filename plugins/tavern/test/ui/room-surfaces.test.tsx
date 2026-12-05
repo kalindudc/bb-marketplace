@@ -28,11 +28,11 @@ const { toThread, query, closeTab, getTabs, fixture } = vi.hoisted(() => ({
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, vi.fn()], useContext: () => fixture.viewScope,
   useRef: (current: unknown) => ({ current }), useId: () => "fixture", useEffect: () => {},
-  useLayoutEffect: (effect: () => void) => effect(),
+  useLayoutEffect: (effect: () => void) => effect(), useMemo: (make: () => unknown) => make(),
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useAppPanel: () => ({ openTab: vi.fn(), getTabs, closeTab }), experimental_usePanelTabs: getTabs,
-  experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread }),
+  experimental_useSidebarThreads: () => ({ threads: [] }), experimental_useRpcQuery: query, useBbNavigate: () => ({ toThread }),
   experimental_usePluginId: () => "tavern",
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 10 }));

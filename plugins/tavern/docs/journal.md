@@ -1,6 +1,6 @@
 # Journal
 
-Every bb thread has its own journal, including threads outside Tavern quests. Use it to see what the agent is doing, what is blocked, and what has evidence. The context card shows the progress and up to three open entries. In a narrow pane, open the journal segment above the composer. The count includes steps; a verified entry counts as complete.
+Every bb thread has its own journal, including threads outside Tavern quests. Use it to see what the agent is doing, what is blocked, and what has evidence. The context card shows the progress and up to three open entries. In a narrow pane, open the journal segment above the composer. The count includes steps; a verified entry counts as complete. [Motion](surfaces.md#motion) marks a live addition or Warden verification without animating the tally or the current-entry ribbon.
 
 You can tick an entry or reopen it from either view. Finish the steps before ticking their parent. Reopening a step also reopens its parent. The agent can record commands and their exit codes, files, URLs, pull requests or notes as evidence. A tick leaves any existing evidence in place.
 

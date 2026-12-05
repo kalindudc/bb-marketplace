@@ -11,10 +11,12 @@ const { query, call, navigate, setState, effect, focusRoute } = vi.hoisted(() =>
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, setState],
+  useMemo: (make: () => unknown) => make(),
   useEffect: (setup: () => unknown) => { effect(setup()); }, useLayoutEffect: () => {}, useRef: () => ({ current: { focus: focusRoute } }),
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: query,
+  experimental_useSidebarThreads: () => ({ threads: [] }),
   experimental_useAppPanel: () => ({}), experimental_usePanelTabs: () => ({ tabs: [] }), experimental_usePluginId: () => "tavern",
   useRpc: () => ({ call }), useBbNavigate: () => ({ toPluginPanel: navigate }),
 }));

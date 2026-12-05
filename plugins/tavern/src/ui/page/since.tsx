@@ -1,4 +1,6 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { useRef } from "react";
+import { useArrivalRows } from "../kit/live-motion.ts";
 import { useRpcMutation } from "../rpc-input.ts";
 import { useViewValue } from "../view-state.ts";
 import type { QuestId } from "../../core/ids.ts";
@@ -26,14 +28,16 @@ function SinceSource({ row, history }: { row: SinceRow; history: boolean }) {
   </div>;
 }
 
-function Rows({ rows, previous, room, history = false }: {
-  rows: readonly (SinceRow & { unread?: boolean })[]; previous?: number; room: boolean; history?: boolean;
+function Rows({ rows, previous, room, history = false, live = false }: {
+  rows: readonly (SinceRow & { unread?: boolean })[]; previous?: number; room: boolean; history?: boolean; live?: boolean;
 }) {
-  return <ul className="tv-records">{rows.map((row, i) => {
+  const root = useRef<HTMLUListElement>(null);
+  useArrivalRows(history ? "history" : "since", root, rows, live);
+  return <ul ref={root} className="tv-records">{rows.map((row, i) => {
     const day = historyDayBreak(i > 0 ? rows[i - 1].at : previous, row.at);
     const tone = /failed|rejected/i.test(row.label) ? "destructive-text"
       : /Closed|verified|Answered|Merged/.test(row.label) ? "success" : "attention";
-    return <li key={row.id}>
+    return <li key={row.id} data-motion-row={row.id}>
       {day && <span className="tv-record-day">{day}</span>}
       <span className="tv-record-meta"><strong className={`tv-state-${tone}`}>{row.label}</strong>
         {row.unread && <span className="tv-record-new">New</span>}
@@ -73,7 +77,7 @@ function EarlierFold({ questId, through, offset, count, previous }: {
 export function QuestHistory({ questId }: { questId: QuestId }) {
   const [offset, setOffset] = useViewValue<number>("history-offset", 0);
   const [through, setThrough] = useViewValue<number>("history-through", 0);
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.history",
+  const { data, error, refetch, isFetching } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.history",
     input: { questId, offset, ...(offset > 0 && { through }) } });
   const mark = useRpcMutation({ contract: surfacesRpc, method: "since.markRead" });
   return <section className="tv-surface-section tv-since" aria-label="History">
@@ -86,7 +90,7 @@ export function QuestHistory({ questId }: { questId: QuestId }) {
     {!data && !error && <p role="status">Loading quest history…</p>}
     {data && <>
       <p className="m" role="status">Since you looked: {data.count} new</p>
-      <Rows rows={data.rows} room={false} history />
+      <Rows key={offset} rows={data.rows} room={false} history live={offset === 0 && !isFetching && !error} />
       {!data.rows.length && <p className="m">No history recorded.</p>}
       <div className="tv-inline-actions">
         {offset > 0 && <button className="btn" type="button" onClick={() => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE))}>Newer records</button>}
@@ -100,7 +104,7 @@ export function QuestHistory({ questId }: { questId: QuestId }) {
 }
 
 export function Since({ questId }: { questId?: QuestId }) {
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "since.list", input: questId ? { questId } : {} });
+  const { data, error, refetch, isFetching } = experimental_useRpcQuery({ contract: surfacesRpc, method: "since.list", input: questId ? { questId } : {} });
   const mark = useRpcMutation({ contract: surfacesRpc, method: "since.markRead" });
   return <section className="tv-surface-section tv-since" aria-label="Since you looked"
     id={questId ? undefined : "tv-room-since"} tabIndex={questId ? undefined : -1}>
@@ -112,7 +116,7 @@ export function Since({ questId }: { questId?: QuestId }) {
     {mark.error && <p role="alert">{mark.error.message}</p>}
     {!data && !error && <p role="status">Loading recent changes…</p>}
     {data && <p className="m" role="status">{data.at !== null ? `${boundary(data.at)} · ` : ""}{data.count} new</p>}
-    {data && <Rows rows={data.rows} room={!questId} />}
+    {data && <Rows rows={data.rows} room={!questId} live={!isFetching && !error} />}
     {data && data.next !== null && <EarlierFold key={data.through} questId={questId} through={data.through} offset={data.next}
       count={data.count} previous={data.rows.at(-1)?.at} />}
   </section>;

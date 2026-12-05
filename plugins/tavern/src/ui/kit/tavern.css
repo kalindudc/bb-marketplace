@@ -11,10 +11,6 @@
   --tavern-raised: var(--card);
   --tavern-recessed: color-mix(in oklab, var(--background) 60%, var(--surface-recessed-solid, var(--muted)));
   --tavern-ease: cubic-bezier(.2, .8, .2, 1);
-  /* Motion (motion.ts holds the budgets): moves between places, and the three durations; 1200 ms is the cap for the two moments. */
-  --tavern-ease-move: cubic-bezier(.65, 0, .35, 1);
-  --tavern-dur-cue: 300ms;
-  --tavern-dur-move: 450ms;
   /* The hearth's fire is the theme's primary ("busy" everywhere); banked mixes in the muted ink. Both hold 3:1 on every board and notice surface. */
   --tavern-wax: color-mix(in oklab, var(--primary) 86%, var(--pr-merged));
   --tavern-you: var(--attention);

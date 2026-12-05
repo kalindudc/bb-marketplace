@@ -1,5 +1,6 @@
 import { useBbNavigate, useComposer } from "@get-bb/plugin-sdk/app";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useArrivalRows } from "../kit/live-motion.ts";
 import { age } from "../../core/marks.ts";
 import { SetupHoldCard } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
@@ -21,15 +22,18 @@ export function DecisionBanner({ threadId }: { threadId: string }) {
   const now = useMinute();
   const open = openDecisions(decisions.data);
   const oldest = open[0];
+  const docked = decisionsAt(open, null).filter(row => row.item.threadId === threadId && (row.kind === "settings" || !!row.item.exact));
+  const root = useRef<HTMLDivElement>(null);
+  useArrivalRows(`thread:${threadId}`, root, docked.map(row => ({ id: row.item.id, at: row.item.createdAt })),
+    !!decisions.data && !decisions.isFetching && !decisions.error, "settle");
   if (!oldest) return null;
   const { item } = oldest;
-  const docked = decisionsAt(open, null).filter(row => row.item.threadId === threadId && (row.kind === "settings" || !!row.item.exact));
   const question = oldest.kind === "settings" ? "Review Tavern settings changes" : oldest.item.exact?.summary ?? oldest.item.question;
   const canReply = oldest.kind === "ask" && oldest.item.threadId === threadId && oldest.item.exact?.canReply;
   const shown = open.find(row => row.item.id === selected && !docked.includes(row));
   const expanded = shown?.item.id === item.id;
   const answer = () => setSelected(expanded ? undefined : item.id);
-  return <div className="tavern tv-composer-decisions">
+  return <div ref={root} className="tavern tv-composer-decisions">
     {!docked.includes(oldest) && <div className="tv-ask-pointer rounded-xl" aria-label="Oldest open Tavern ask">
       <span className="tv-pointer-title" title={question}><span aria-hidden="true">◆</span> {question}</span>
       <span className="tv-pointer-actions">
