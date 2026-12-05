@@ -19,6 +19,8 @@ const context = {
 describe("forge guard adapters", () => {
   it.each([
     ["glab mr note 42 -R team/app -m hello", "send"],
+    ["glab api -X POST projects/team%2Fapp/merge_requests/42/discussions/abc/notes -f body=hello", "send"],
+    ["glab api -X PUT projects/team%2Fapp/merge_requests/42/discussions/abc -f resolved=true", "send"],
     ["glab mr update 42 --ready", "send"],
     ["glab mr update 42 --reviewer person", "send"],
     ["glab mr approve 42", "send"],
@@ -55,6 +57,22 @@ describe("forge guard adapters", () => {
     ["kubectl --context minikube --server=https://example.test apply -f file", "production"],
   ])("classifies %s as %s", (source, kind) => {
     expect(matchCommand(source, context).kind).toBe(kind);
+  });
+
+  it.each([
+    ["gh api repos/team/app/pulls/42/comments/123/replies -f body=hello", "team/app#42"],
+    ["gh api -X POST /repos/team/app/pulls/42/comments/123/replies -f body=hello", "team/app#42"],
+    ["gh api graphql -f 'query=mutation { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: \"PRRT_123\", body: \"hello\"}) { clientMutationId } }'", "GitHub GraphQL"],
+    ["gh api graphql --raw-field 'query=mutation { resolveReviewThread(input: {threadId: \"PRRT_123\"}) { thread { isResolved } } }'", "GitHub GraphQL"],
+  ])("holds %s as a send", (command, target) => {
+    expect(matchToolCall("bash", { command }, context)).toMatchObject({ kind: "send", target });
+  });
+
+  it.each([
+    "gh api repos/team/app/pulls/42/comments/123/replies",
+    "gh api graphql -f 'query=query { node(id: \"PRRT_123\") { id } }'",
+  ])("does not hold the read %s", (command) => {
+    expect(matchToolCall("bash", { command }, context).kind).toBe("none");
   });
 
   it("reports known forge hosts without asking for any token", () => {

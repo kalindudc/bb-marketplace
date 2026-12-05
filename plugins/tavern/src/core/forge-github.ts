@@ -71,11 +71,13 @@ export function githubSend(args: readonly string[]): string | undefined {
     const apiArgs = args.slice(args.indexOf("api") + 1);
     if (!["POST", "PATCH", "PUT"].includes(githubApiMethod(apiArgs))) return;
     const endpoint = githubApiPath(apiArgs);
+    const reply = /^\/?repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/comments\/\d+\/replies(?:\?|$)/.exec(endpoint ?? "");
+    if (reply) return `${reply[1]}#${reply[2]}`;
     const match = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues\/([^/]+)\/comments|pulls\/([^/]+)\/(?:reviews|comments|requested_reviewers))(?:\/[^/?]+)?(?:\?|$)/.exec(endpoint ?? "");
     if (match) return `${match[1]}#${match[2] ?? match[3]}`;
     const comment = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/comments\/([^/?]+)(?:\?|$)/.exec(endpoint ?? "");
     if (comment) return `${comment[1]} comment ${comment[2]}`;
-    if (endpoint === "graphql" && args.some((arg) => /\bmutation\b[\s\S]*\b(?:addComment|updateIssueComment|addPullRequestReview|submitPullRequestReview|addPullRequestReviewComment|requestReviews|markPullRequestReadyForReview)\b/.test(arg))) return "GitHub GraphQL";
+    if (endpoint === "graphql" && args.some((arg) => /\bmutation\b[\s\S]*\b(?:addComment|updateIssueComment|addPullRequestReview|submitPullRequestReview|addPullRequestReviewComment|addPullRequestReviewThreadReply|resolveReviewThread|requestReviews|markPullRequestReadyForReview)\b/.test(arg))) return "GitHub GraphQL";
   }
 
 }

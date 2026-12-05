@@ -1,6 +1,6 @@
 # Forge adapters
 
-Tavern recognizes GitHub (`gh`) and GitLab (`glab`) on Pi threads on BB's primary host. The guard holds comments, reviews, reviewer requests, ready actions, shared-branch merges and token prints it recognizes. Draft changes are recorded, not held, unless the same invocation also sends or publishes. An unresolved merge stays held. Other machines use their own policy.
+Tavern recognizes GitHub (`gh`) and GitLab (`glab`) on Pi threads on BB's primary host. The guard holds comments, reviews, review-thread replies and resolves, reviewer requests, ready actions, shared-branch merges and token prints it recognizes. Draft changes are recorded, not held, unless the same invocation also sends or publishes. An unresolved merge stays held. Other machines use their own policy.
 
 Add a different CLI in **Settings → Tavern → Forges**, or preview and import a TOML file:
 
