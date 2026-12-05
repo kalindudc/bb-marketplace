@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { defaultSettings, listSettings } from "../../src/core/settings.ts";
 import { groupedSettings, ModelField, SettingField } from "../../src/ui/settings-fields.tsx";
+import { NameListField } from "../../src/ui/name-list-field.tsx";
 import { TavernSettings } from "../../src/ui/settings.tsx";
 import { SettingsDraftReview } from "../../src/ui/ask-card.tsx";
 
@@ -100,6 +101,30 @@ it("uses full-width, wrapping textareas for path fields and house rules, and a n
     }
     expect(field.some(el => el.type === "button" && el.props.type === "submit")).toBe(false);
   }
+});
+
+it("finds the Names section and edits removable chips without per-row saves", () => {
+  const rows = listSettings(defaultSettings());
+  expect(groupedSettings(rows, "names", false).filter(row => row.section === "names")).toHaveLength(7);
+  const row = rows.find(row => row.key === "smithNames")!;
+  const stage = vi.fn();
+  const list = (value: string[]) => {
+    cursor = 0;
+    return nodes(NameListField({ row, value, defaults: ["Acorn", "Bramble"], busy: false, stage }));
+  };
+  let tree = list(["Acorn", "Bramble"]);
+  tree.find(el => el.type === "details")!.props.onToggle({ currentTarget: { open: true } });
+  tree = list(["Acorn", "Bramble"]);
+  tree.find(el => el.props["aria-label"] === "Remove Acorn")!.props.onClick();
+  expect(stage).toHaveBeenLastCalledWith(["Bramble"]);
+  tree.find(el => el.type === "input")!.props.onChange({ target: { value: "Brook, Dune" } });
+  tree = list(["Bramble"]);
+  button(tree, "Add names").props.onClick();
+  expect(stage).toHaveBeenLastCalledWith(["Bramble", "Brook", "Dune"]);
+  expect(tree.some(el => el.type === "button" && el.props.children === "Save")).toBe(false);
+  button(tree, "Restore defaults").props.onClick();
+  expect(stage).toHaveBeenLastCalledWith(["Acorn", "Bramble"]);
+  expect(list([]).some(el => el.props.role === "alert" && /at least one name/i.test(el.props.children))).toBe(true);
 });
 
 it("stages edits, keeps one save and a dirty count, warns on unload, restores on return and discards", async () => {

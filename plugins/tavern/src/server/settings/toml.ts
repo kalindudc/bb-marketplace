@@ -1,15 +1,19 @@
 import { parse, stringify } from "smol-toml";
-import { SETTINGS_CATALOG, SETTINGS_SECTIONS, isSettingKey, listSettings, sameSetting, settingKeys,
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, isSettingKey, listSettings, memberNameKeys, memberNameLengthIssue, sameSetting, settingKeys,
   type SettingKey, type Settings, type SettingsPreview } from "../../core/settings.ts";
+
+const nameKeys = Object.entries(memberNameKeys);
+const tomlNameKeys = new Map<string, string>(nameKeys.map(([role, key]) => [key, role]));
 
 export function exportToml(settings: Settings, all = false): string {
   const rows = listSettings(settings);
   const tables = Object.keys(SETTINGS_SECTIONS).flatMap(section => {
     const entries = rows.filter(row => row.section === section && (all || !sameSetting(row.value, row.default)));
-    const keyOf = (key: string) => key === "forgeProfiles" ? "profiles" : key;
+    const keyOf = (key: string) => key === "forgeProfiles" ? "profiles" : tomlNameKeys.get(key) ?? key;
     if (!entries.length) return [];
-    const scalar = entries.filter(row => !Array.isArray(row.value) || !row.value.length);
-    const lists = entries.filter(row => Array.isArray(row.value) && row.value.length);
+    const arrayOfTables = ({ value }: typeof entries[number]) => Array.isArray(value) && value.length > 0 && typeof value[0] === "object";
+    const scalar = entries.filter(row => !arrayOfTables(row));
+    const lists = entries.filter(arrayOfTables);
     return [[`[${section}]`, ...scalar.map(row => (all ? `# ${row.label}\n` : "") +
       stringify({ [keyOf(row.key)]: row.value }).trimEnd()), ...lists.map(row =>
       (all ? `# ${row.label}\n` : "") + stringify({ [section]: { [keyOf(row.key)]: row.value } }).trimEnd())].join("\n")];
@@ -18,6 +22,7 @@ export function exportToml(settings: Settings, all = false): string {
 }
 
 const aliases: Readonly<Record<string, SettingKey>> = Object.fromEntries([
+  ...nameKeys.map(([role, key]) => [`names.${role}`, key]),
   ["forges.profiles", "forgeProfiles"], ["keepers.always_ask", "alwaysAsk"], ["keepers.alwaysAsk", "alwaysAsk"],
   ...settingKeys.flatMap((key) => {
     const match = /^(keeper|ranger|smith|warden|wanderer)(Model|Reasoning)$/.exec(key);
@@ -70,5 +75,7 @@ export function previewToml(source: string, settings: Settings): SettingsPreview
     preview.unknown.push(name);
   }
   for (const [name, value] of Object.entries(parsed)) visit(value, [name]);
+  const nameIssue = memberNameLengthIssue({ ...settings, ...Object.fromEntries(preview.changed.map(({ key, after }) => [key, after])) });
+  if (nameIssue) preview.invalid.push({ key: `names.${nameIssue.role}`, message: nameIssue.message });
   return preview;
 }

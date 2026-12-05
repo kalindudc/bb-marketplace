@@ -236,11 +236,17 @@ it("rolls back the quest binding if the raven gets another outcome during launch
 });
 
 it("starts a quest directly, and opens an outpost once only after the named option", async () => {
-  const { db, start, call, answer, sweepUntil, reload } = setup();
+  const { db, start, call, answer, sweepUntil, reload, harness } = setup();
+  expect((await harness.behavior.runCli(["settings", "set", 'homeKeeperNames=["Beacon"]', 'keeperNames=["Dew"]'])).exitCode).toBe(0);
   const { keeper } = await start();
+  expect(keeper).toMatchObject({ name: "Beacon" });
   await call(keeper.threadId, "start", { goal: "Work on the sample" });
   const [quest] = listQuests(db);
   expect(quest.kind).toBe("quest");
+  expect(readSlot(db, quest.questId)?.name).toBe("Dew");
+  for (const names of [["Dew", "Dew 2"], ["Dew"]]) {
+    expect((await harness.behavior.runCli(["settings", "set", `keeperNames=${JSON.stringify(names)}`])).exitCode).toBe(0);
+  }
   expect(readHistory(db, quest.questId, 1)[0].detail).toMatchObject({ startedBy: keeper.threadId });
   await expect(call(readSlot(db, quest.questId)!.threadId, "start", { goal: "Not the home" })).rejects.toThrow(/home Keeper/);
   await call(keeper.threadId, "start", { charter: "Watch this repository" });
@@ -254,7 +260,9 @@ it("starts a quest directly, and opens an outpost once only after the named opti
   reloaded = await reload();
   await sweepUntil(() => {
     expect(reloaded.prepare("SELECT state FROM outbox WHERE kind = 'ask-effect'").pluck().get()).toBe("sent");
-    expect(listQuests(reloaded).filter(({ kind }) => kind === "outpost")).toHaveLength(1);
+    const outposts = listQuests(reloaded).filter(({ kind }) => kind === "outpost");
+    expect(outposts).toHaveLength(1);
+    expect(readSlot(reloaded, outposts[0].questId)?.name).toBe("Dew 3");
   });
 });
 
@@ -271,11 +279,14 @@ it("does not open a declined outpost and does not expose the full cross-quest as
 });
 
 it.each(["failed", "gone", "requested", "healthy"])("handles %s Keeper replacement", async (kind) => {
-  const { db, start, call, answer, threads, sweepUntil } = setup();
+  const { db, start, call, answer, threads, sweepUntil, harness } = setup();
   const { quest: home, keeper } = await start();
+  expect((await harness.behavior.runCli(["settings", "set", 'keeperNames=["Dew"]'])).exitCode).toBe(0);
   await call(keeper.threadId, "start", { goal: "Inspect" });
   const [quest] = listQuests(db);
   const before = readSlot(db, quest.questId)!;
+  expect(before.name).toBe("Dew");
+  expect((await harness.behavior.runCli(["settings", "set", 'keeperNames=["Ember"]'])).exitCode).toBe(0);
   if (kind === "gone") threads.delete(before.threadId);
   if (kind === "failed") db.prepare("INSERT INTO thread_failures (thread_id, quest_id, observed_at, token, final) VALUES (?, ?, 0, 'test', 1)")
     .run(before.threadId, quest.questId);
@@ -291,7 +302,7 @@ it.each(["failed", "gone", "requested", "healthy"])("handles %s Keeper replaceme
   }
   const after = readSlot(db, quest.questId)!;
   expect(after.revision).toBe(2);
-  expect(after.name).not.toBe(before.name);
+  expect(after.name).toBe("Ember");
   expect(after.name).not.toBe(readSlot(db, home.questId)!.name);
 });
 
@@ -314,14 +325,22 @@ it.each(["healthy", "requested"])("refuses a home-initiated replacement during a
   expect(spawnInputs).toHaveLength(3);
 });
 
-it("gives the replacement home Keeper its own name and identifies its predecessor in the prompt", async () => {
+it("uses the current home pool for replacements without renaming an existing holder", async () => {
   const { db, start, harness, spawnInputs } = setup();
+  const set = (name: string) => harness.behavior.runCli(["settings", "set", `homeKeeperNames=${JSON.stringify([name])}`]);
+  const replace = () => harness.behavior.runCli(["home", "replace", "--reason", "Fresh start"]);
+  expect((await set("Beacon")).exitCode).toBe(0);
   const { quest } = await start();
   const old = readSlot(db, quest.questId)!;
-  expect((await harness.behavior.runCli(["home", "replace", "--reason", "Fresh start"])).exitCode).toBe(0);
+  expect(old.name).toBe("Beacon");
+  expect(await replace()).toMatchObject({ exitCode: 1, stderr: expect.stringMatching(/add another name/i) });
+  expect(spawnInputs).toHaveLength(1);
+  expect((await set("Ember")).exitCode).toBe(0);
+  expect(readSlot(db, quest.questId)).toEqual(old);
+  expect((await replace()).exitCode).toBe(0);
   const current = readSlot(db, quest.questId)!;
-  expect(current.name).not.toBe(old.name);
-  expect(spawnInputs.at(-1)?.prompt).toContain(`Your Keeper name is ${current.name}. You are taking over from ${old.name} (${old.threadId}).`);
+  expect(current.name).toBe("Ember");
+  expect(spawnInputs.at(-1)?.prompt).toContain(`Your Keeper name is Ember. You are taking over from Beacon (${old.threadId}).`);
 });
 
 it("refuses a timed default for an effect at the store boundary", async () => {

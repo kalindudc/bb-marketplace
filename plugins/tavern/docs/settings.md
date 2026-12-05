@@ -28,6 +28,26 @@ Use **Notifications** to choose what reaches your devices. Quiet hours use the b
 
 Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.
 
+## Member names
+
+Search **Names** to find separate lists for the Home Keeper, Keeper, Smith, Ranger, Warden and Wanderer. Open a class, remove names with their **×** buttons, or enter one or more names separated by commas and choose **Add names**. **Restore defaults** puts the shipped list back into the draft. Use **Save changes** to apply the draft.
+
+Each list needs at least one name. Names must be unique within the list, ignoring case, and may contain letters, numbers, spaces, hyphens or apostrophes. **Name length (characters)** defaults to 24 and applies to each entry, before any number Tavern adds. If you lower it, shorten any longer entries in the same save. Changes affect future generated names, not members already named.
+
+The name lists are ordinary settings. To set a list from a terminal or an agent thread:
+
+```sh
+bb tavern settings set 'smithNames=["Ash","Brook"]'
+```
+
+The matching TOML uses string arrays. The six keys under `[names]` are `homeKeeper`, `keeper`, `smith`, `ranger`, `warden` and `wanderer`. The length setting uses `nameLength`.
+
+```toml
+[names]
+smith = ["Ash", "Brook"]
+nameLength = 24
+```
+
 ## Adding a setting
 
 Add one field to `SETTINGS_CATALOG` in [src/core/settings.ts](../src/core/settings.ts), using an existing section and field helper. For example:
@@ -36,6 +56,6 @@ Add one field to `SETTINGS_CATALOG` in [src/core/settings.ts](../src/core/settin
 ravenSource: text("ravens", "Raven reader", "Command to read new ravens.", ""),
 ```
 
-The catalog supplies the UI, search, CLI, TOML and skill discovery. A field holds its key (the property name), section, label, help, default and validation schema. `list --json` includes a JSON Schema for each field; the help text describes extra checks, such as UTF-8 byte counts. Keep keys stable. List settings use JSON arrays in the CLI and editor, and arrays of tables in TOML. Trust settings are declared in `SETTINGS_TRUST_KEYS`. See [Ravens](ravens.md) for the executable and re-pin contract.
+The catalog supplies the UI, search, CLI, TOML and skill discovery. A field holds its key (the property name), section, label, help, default and validation schema. `list --json` includes a JSON Schema for each field; the help text describes extra checks, such as UTF-8 byte counts. Keep keys stable. List settings use JSON arrays on the CLI. In TOML, name lists use arrays of strings and structured list settings use arrays of tables. Trust settings are declared in `SETTINGS_TRUST_KEYS`. See [Ravens](ravens.md) for the executable and re-pin contract.
 
 The grouped tab is the editor; `bb plugin config tavern` does not edit Tavern settings. On first activation after upgrading from an early 0.5 build, Tavern copies existing overrides from BB's settings storage into its own database in one transaction, without touching the originals. In TOML, the supported 0.4 aliases are the class model and reasoning fields and the keepers' always-ask list. Other retired values are reported as unknown.

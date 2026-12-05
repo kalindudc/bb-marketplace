@@ -32,6 +32,7 @@ import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, listQuests, readHome, readQuest } from "../store/quests.ts";
 import { keeperNameUses, readSlot, recordKeeperDeletion } from "../store/slots.ts";
+import { configuredNamePool } from "../store/member-names.ts";
 import { cancelWakes } from "../store/wakes.ts";
 import { releaseWorker } from "../store/workers.ts";
 import { checkPlacedRelease } from "./placed-release.ts";
@@ -49,7 +50,7 @@ type CloseInput = CloseClaims | { dropped: string };
 
 export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
-  settings: () => Promise<Readonly<Settings>>, ravens: Pick<Ravens, "routed" | "result">, now = Date.now, askChanged?: (id: string) => void,
+  settings: () => Readonly<Settings>, ravens: Pick<Ravens, "routed" | "result">, now = Date.now, askChanged?: (id: string) => void,
   asks?: Asks, recipesFor?: Work["recipes"],
 ) {
   const starting = new Map<string, ManagedStart & { bound?: ReturnType<typeof bind> }>();
@@ -72,9 +73,10 @@ export function createQuestService(
       if (resolveThreadIdentity(db, threadId) || resolveSetupIdentity(db, threadId)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
       }
-      const keeperName = pickKeeperName(keeperNameUses(db), null);
-      const at = now();
       const kind = launch?.kind ?? "quest";
+      const pool = configuredNamePool(db, settings(), kind === "home" ? "homeKeeperNames" : "keeperNames");
+      const keeperName = pickKeeperName(keeperNameUses(db), null, pool);
+      const at = now();
       const title = kind === "home" ? "Tavern home" : withinBytes(goal.split("\n", 1)[0], 200);
       const quest = createQuest(db, {
         kind, title, name, mandate: goal, keeper: { name: keeperName, threadId }, projectId,

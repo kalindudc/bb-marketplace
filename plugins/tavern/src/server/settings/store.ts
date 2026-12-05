@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, sameSetting, settingChange, settingKeys,
+import { SETTINGS_CATALOG, SETTINGS_TRUST_KEYS, defaultSettings, isSettingKey, memberNameLengthIssue, sameSetting, settingChange, settingKeys,
   type SettingChange, type SettingValue, type Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { completeSetup, isSetupThread } from "../../store/setup.ts";
@@ -98,10 +98,11 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
     if (isSettingKey(key)) Object.assign(values, { [key]: SETTINGS_CATALOG[key].schema.parse(JSON.parse(value)) });
   }
 
-  const isStale = (changes: readonly SettingChange[]) => changes.some(({ key, before, after }) =>
-    !isSettingKey(key) || !sameSetting(values[key], before) || !SETTINGS_CATALOG[key].schema.safeParse(after).success);
   const nextValues = (changes: readonly SettingChange[]) =>
     ({ ...values, ...Object.fromEntries(changes.map(({ key, after }) => [key, after])) });
+  const isStale = (changes: readonly SettingChange[]) => changes.some(({ key, before, after }) =>
+    !isSettingKey(key) || !sameSetting(values[key], before) || !SETTINGS_CATALOG[key].schema.safeParse(after).success) ||
+    !!memberNameLengthIssue(nextValues(changes));
   const prepare = (changes: readonly SettingChange[], reviewed?: ReviewedPins) => programs?.prepare(changes, nextValues(changes), reviewed);
 
   async function inspect(changes: readonly SettingChange[]) {
@@ -148,6 +149,8 @@ export function createSettingsStore(bb: BbPluginApi, db: Database, changed: (thr
       return sameSetting(checked.data, values[key]) && !(checked.data && expected === undefined && programs?.keys.includes(key))
         ? [] : [{ key, before: values[key], after: checked.data }];
     });
+    const nameIssue = memberNameLengthIssue(nextValues(changes));
+    if (nameIssue) throw new SettingsRefusal(`${nameIssue.key}: ${nameIssue.message}`);
     const expectedChanges = draft ? expected?.filter(({ before, after }) => !sameSetting(before, after)) : expected;
     if ((draft && expected && isStale(expected)) || (expectedChanges && (expectedChanges.length !== changes.length || changes.some(next =>
       !expectedChanges.some(was => was.key === next.key && sameSetting(was.before, next.before) && sameSetting(was.after, next.after)))))) {

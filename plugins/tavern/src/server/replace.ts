@@ -9,6 +9,7 @@ import type { JournalStore } from "../store/journal.ts";
 import { questProject, readQuest } from "../store/quests.ts";
 import { readFirstLedgerMessage } from "../store/ledger.ts";
 import { listKeeperHandoffs, readKeeperHandoff, readSlot, replaceKeeper, reserveReplacementName } from "../store/slots.ts";
+import { configuredNamePool } from "../store/member-names.ts";
 import { readSpendHold } from "../store/spend.ts";
 import { SWEEP_MS } from "./outbox.ts";
 import type { Settings } from "../core/settings.ts";
@@ -70,7 +71,7 @@ export function createKeeperReplacement(
       if (!fromClient) requireSpendAvailable(questId);
       const openJournal = journalOrder(journal.read(slot.threadId)).filter((entry) => !closed(entry))
         .map(({ id, status, text }) => `[${id}] ${status}: ${text}`).join("\n");
-      reserved = reserveReplacementName(db, slot);
+      reserved = reserveReplacementName(db, slot, configuredNamePool(db, options, quest.kind === "home" ? "homeKeeperNames" : "keeperNames"));
       const thread = await bb.sdk.threads.spawn({
         projectId, environment: old?.environmentId ? { type: "reuse", environmentId: old.environmentId } : { type: "project-default" }, providerId: "pi",
         title: quest.title, prompt: readFirstLedgerMessage(db, questId, {

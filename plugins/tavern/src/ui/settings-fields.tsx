@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { alwaysAskKinds, HELD_KINDS } from "../core/held-acts.ts";
 import { JOBS, WORKER_JOBS } from "../core/jobs.ts";
 import { filterSettings, sameSetting, type SettingRow, type SettingValue } from "../core/settings.ts";
+import { NameListField } from "./name-list-field.tsx";
 
 const pi = "pi";
 const modelLabels = new Map([["keeper", "Keeper"], ...WORKER_JOBS.map(job => [job, JOBS[job].label] as const)]);
@@ -56,6 +57,10 @@ export function SettingField({ row, value, busy, stage }: {
   row: SettingRow; value: SettingValue; busy: boolean; stage: (value: SettingValue) => void;
 }) {
   const id = useId();
+  if (row.section === "names" && Array.isArray(row.default) && row.default.every(name => typeof name === "string") &&
+      Array.isArray(value) && value.every(name => typeof name === "string")) {
+    return <NameListField row={row} value={value} defaults={row.default} busy={busy} stage={stage} />;
+  }
   const kinds = row.key === "alwaysAsk" ? alwaysAskKinds(String(value)) : undefined;
   const long = Array.isArray(row.default) || (typeof row.default === "string" && !row.choices && !kinds);
   const multiline = row.multiline || Array.isArray(row.default);

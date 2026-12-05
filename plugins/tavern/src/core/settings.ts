@@ -7,6 +7,7 @@ import { DEFAULT_ASK_TEXT_BYTES } from "./ask.ts";
 import { DEFAULT_ALWAYS_ASK, HELD_KINDS, alwaysAskKinds } from "./held-acts.ts";
 import { JOBS, WORKER_JOBS, type WorkerJob } from "./jobs.ts";
 import { FIRST_LEDGER_LIMITS } from "./ledger.ts";
+import { KEEPER_NAMES, WORKER_NAMES } from "./names.ts";
 import { placementRulesSchema } from "./placement.ts";
 import { usd } from "./spend.ts";
 import { probePath } from "./charter.ts";
@@ -18,6 +19,7 @@ export const SETTINGS_SECTIONS = {
   approvals: "Approvals",
   quests: "Quests and Keepers",
   workers: "Workers",
+  names: "Names",
   asks: "Asks",
   pause: "Pause",
   limits: "Limits",
@@ -33,7 +35,7 @@ export const SETTINGS_SECTIONS = {
 
 export type SettingSection = keyof typeof SETTINGS_SECTIONS;
 export const settingList = z.array(z.record(z.string(), z.json()));
-export const settingValue = z.union([z.string(), z.number(), z.boolean(), settingList]);
+export const settingValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), settingList]);
 export type SettingValue = z.output<typeof settingValue>;
 
 export function sameSetting(a: SettingValue, b: SettingValue): boolean {
@@ -53,6 +55,24 @@ const number = (section: SettingSection, label: string, help: string, fallback: 
   field(section, label, help, fallback, schema);
 const bytes = (label: string, fallback: number, help: string, minimum = 1) =>
   number("limits", `${label} (bytes)`, help, fallback, z.number().int().min(minimum));
+
+export const memberNameList = z.array(z.string().trim().min(1, "Enter a name.")
+  .regex(/^[\p{L}\p{N} '’-]+$/u, "Use only letters, numbers, spaces, hyphens or apostrophes."))
+  .min(1, "Keep at least one name in the list.")
+  .refine(names => new Set(names.map(name => name.toLowerCase())).size === names.length,
+    "List each name only once, ignoring case.");
+
+export const memberNameKeys = {
+  homeKeeper: "homeKeeperNames",
+  keeper: "keeperNames",
+  smith: "smithNames",
+  ranger: "rangerNames",
+  warden: "wardenNames",
+  wanderer: "wandererNames",
+} as const;
+
+const names = (role: string, fallback: readonly string[]) => field("names", `${role} names`,
+  "Names for new members of this class. Add one or more with commas, or remove a name to stop drawing from it.", [...fallback], memberNameList);
 
 type ModelKey = `${WorkerJob}Model` | `${WorkerJob}Reasoning`;
 const workerModels = Object.fromEntries(WORKER_JOBS.flatMap((job) => {
@@ -126,6 +146,13 @@ export const SETTINGS_CATALOG = {
   ravenDedupeHours: number("ravens", "Remember source items (hours)", "How long to remember accepted reader item IDs.", 24),
   ravenReplyChars: number("ravens", "Reply characters", "Maximum plain-text size supported by the reply adapter.", 4000),
   ...workerModels,
+  nameLength: number("names", "Name length (characters)", "Maximum length of each entry in a name list, before any number Tavern adds.", 24),
+  homeKeeperNames: names("Home Keeper", KEEPER_NAMES),
+  keeperNames: names("Keeper", KEEPER_NAMES),
+  smithNames: names("Smith", WORKER_NAMES),
+  rangerNames: names("Ranger", WORKER_NAMES),
+  wardenNames: names("Warden", WORKER_NAMES),
+  wandererNames: names("Wanderer", WORKER_NAMES),
   notifyOn: text("notifications", "Notify on", "Which Tavern events can send a BB notification.", "asks-and-failures",
     z.enum(notifyChoices.map(choice => choice.value)), { choices: notifyChoices }),
   quietHours: text("notifications", "Quiet hours", "Suppress notifications during HH:MM-HH:MM on the BB server clock. Blank means off. Cards remain available.", "", quietHours),
@@ -161,6 +188,13 @@ export type SettingKey = keyof typeof SETTINGS_CATALOG;
 export type Settings = { [K in SettingKey]: (typeof SETTINGS_CATALOG)[K]["default"] };
 export const settingKeys = Object.keys(SETTINGS_CATALOG) as SettingKey[];
 export const isSettingKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS_CATALOG, key);
+
+export function memberNameLengthIssue(values: Readonly<Settings>) {
+  for (const [role, key] of Object.entries(memberNameKeys)) {
+    const name = values[key].find(name => Array.from(name).length > values.nameLength);
+    if (name !== undefined) return { role, key, message: `${JSON.stringify(name)} is too long. Use at most ${values.nameLength} characters.` };
+  }
+}
 export const defaultSettings = (): Settings =>
   Object.fromEntries(settingKeys.map(key => [key, SETTINGS_CATALOG[key].default])) as Settings;
 

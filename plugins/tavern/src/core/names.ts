@@ -26,21 +26,25 @@ export const WORKER_NAMES = [
 
 type Draw = () => number;
 export type KeeperNameUse = { name: string; questId: string; retiredAt: number | null };
+export type NamePool = { names: readonly string[]; excludedNumbers?: () => ReadonlySet<string> };
 
 function draw(names: readonly string[], random: Draw): string {
   return names[Math.floor(random() * names.length)];
 }
 
-function numberedName(pool: readonly string[], used: ReadonlySet<string>): string {
+function numberedName(pool: readonly string[], used: ReadonlySet<string>, excludedNumbers?: NamePool["excludedNumbers"]): string {
+  const excluded = excludedNumbers?.();
   for (let round = 2; ; round++) {
     for (const base of pool) {
       const name = `${base} ${round}`;
-      if (!used.has(name.toLowerCase())) return name;
+      const key = name.toLowerCase();
+      if (!used.has(key) && !excluded?.has(key)) return name;
     }
   }
 }
 
-export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | null, random: Draw = Math.random, previousName?: string): string {
+export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | null,
+  { names, excludedNumbers }: NamePool = { names: KEEPER_NAMES }, random: Draw = Math.random, previousName?: string): string {
   const used = new Set<string>();
   const reserved = new Set<string>();
   const retired = new Map<string, number>();
@@ -50,12 +54,12 @@ export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | 
     if (use.retiredAt === null || use.questId === questId) reserved.add(name);
     else retired.set(name, Math.max(use.retiredAt, retired.get(name) ?? -Infinity));
   }
-  const fresh = KEEPER_NAMES.filter(name => !used.has(name.toLowerCase()));
+  const fresh = names.filter(name => !used.has(name.toLowerCase()));
   if (fresh.length) return draw(fresh, random);
 
   let oldest = Infinity;
   const eligible: string[] = [];
-  for (const name of KEEPER_NAMES) {
+  for (const name of names) {
     const key = name.toLowerCase();
     const lastRetired = retired.get(key);
     if (reserved.has(key) || lastRetired === undefined || lastRetired > oldest) continue;
@@ -63,12 +67,16 @@ export function pickKeeperName(uses: Iterable<KeeperNameUse>, questId: string | 
     oldest = lastRetired;
     eligible.push(name);
   }
-  const previousBase = previousName?.toLowerCase().replace(/ \d+$/, "");
-  return eligible.length ? draw(eligible, random) : numberedName(KEEPER_NAMES.filter(name => name.toLowerCase() !== previousBase), used);
+  if (eligible.length) return draw(eligible, random);
+  const previous = previousName?.toLowerCase();
+  const previousBase = previous?.replace(/ \d+$/, "");
+  const bases = names.filter(name => name.toLowerCase() !== previous && name.toLowerCase() !== previousBase);
+  if (!bases.length) throw new Error("Add another name to this Keeper's list in Tavern Settings before replacing them.");
+  return numberedName(bases, used, excludedNumbers);
 }
 
-export function pickWorkerName(uses: Iterable<string>, random: Draw = Math.random): string {
+export function pickWorkerName(uses: Iterable<string>, { names, excludedNumbers }: NamePool = { names: WORKER_NAMES }, random: Draw = Math.random): string {
   const used = new Set(Array.from(uses, name => name.toLowerCase()));
-  const fresh = WORKER_NAMES.filter(name => !used.has(name.toLowerCase()));
-  return fresh.length ? draw(fresh, random) : numberedName(WORKER_NAMES, used);
+  const fresh = names.filter(name => !used.has(name.toLowerCase()));
+  return fresh.length ? draw(fresh, random) : numberedName(names, used, excludedNumbers);
 }

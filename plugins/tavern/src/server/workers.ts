@@ -6,6 +6,7 @@ import { wakeEventBytes } from "../agents/wake.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { JOBS, modelFamily, type WorkerJob } from "../core/jobs.ts";
 import { pickWorkerName } from "../core/names.ts";
+import { configuredNamePool } from "../store/member-names.ts";
 import { matchingPlacement, placementBranch, placementFor, type Placement } from "../core/placement.ts";
 import { withinBytes } from "../core/text.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
@@ -121,7 +122,8 @@ export function createWorkers(
       throw new Error(`This quest is at its worker cap (${options.workersPerQuest}). Release a worker first.`);
     }
     const placedNames = party.filter(({ placementRule }) => placementRule !== null).map(({ name }) => name);
-    const name = input.name?.trim() || pickWorkerName([...party, ...unbound].map(({ name }) => name));
+    const name = input.name?.trim() || pickWorkerName([...party, ...unbound].map(({ name }) => name),
+      configuredNamePool(db, options, `${input.job}Names`));
     const placement = rule && placementFor(rule, { questId, questShortName: quest.shortName, name, primaryHostId, makerBranch });
     if (placement && (placedNames.some(used => placementBranch(questId, quest.shortName, used) === placement.branch) ||
         unbound.some(hire => hire.placement?.branch === placement.branch))) {

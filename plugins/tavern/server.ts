@@ -148,7 +148,7 @@ export function registerTavern(
   const asks = createAsks(db, askChanged, Date.now, () => settings.read().askTextBytes);
   const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
   const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read);
-  const quests = createQuestService(bb, db, identity, journal, readSettings, ravens, Date.now, askChanged, asks, work.recipes);
+  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
       if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {

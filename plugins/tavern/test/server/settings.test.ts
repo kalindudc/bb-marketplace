@@ -110,6 +110,38 @@ it("previews an import, reports unknown and invalid keys, and never partially ap
   expect(await get("workerLongMinutes")).toBe(4);
 });
 
+it("accepts names from an agent without confirmation and round trips string lists through TOML", async () => {
+  const result = await h.behavior.runCli(["settings", "set", 'smithNames=["Ash","Brook"]'], actor);
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout!)).toMatchObject({ confirmation: null, changed: [{ key: "smithNames", after: ["Ash", "Brook"] }] });
+  const source = (await cli("export")).stdout!;
+  expect(source).toMatch(/\[names\]\nsmith = \[\s*"Ash",\s*"Brook"\s*\]/);
+  await cli("reset", "smithNames");
+  expect((await cli("import", "--toml", source, "--apply")).exitCode).toBe(0);
+  expect(await get("smithNames")).toEqual(["Ash", "Brook"]);
+});
+
+it("refuses empty lists, unsupported characters, duplicate names and names beyond the configured length", async () => {
+  for (const [input, error] of [
+    [[], /keep at least one name/i],
+    [["Ash", "ash"], /ignoring case/i],
+    [["Ash!"], /letters, numbers/i],
+    [["  "], /enter a name/i],
+    [["a".repeat(25)], /24 characters/i],
+  ] as const) {
+    const response = await cli("set", `smithNames=${JSON.stringify(input)}`);
+    expect(response.exitCode).toBe(1);
+    expect(response.stderr).toMatch(error);
+  }
+  const long = "é".repeat(25);
+  expect((await cli("set", "nameLength=25", `smithNames=${JSON.stringify([long])}`)).exitCode).toBe(0);
+  expect(await get("smithNames")).toEqual([long]);
+  const toml = "[names]\nnameLength = 24";
+  expect(await rpc("preview", { toml })).toMatchObject({ invalid: [{ key: "names.smith", message: expect.stringMatching(/24 characters/) }] });
+  expect((await cli("set", "nameLength=24")).stderr).toMatch(/smithNames.*24 characters/);
+  expect(await get("nameLength")).toBe(25);
+});
+
 it("only applies the exact UI preview and never overwrites a newer change", async () => {
   const toml = "[quests]\nkeeperModel = 'demo'\nkeeperReasoning = 'high'";
   const { changed } = await rpc("preview", { toml }) as { changed: unknown[] };

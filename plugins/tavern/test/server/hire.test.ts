@@ -13,7 +13,7 @@ import { resolveThreadIdentity } from "../../src/server/identity.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { setGlobalPause, setQuestHold } from "../../src/store/pause.ts";
 
-it("uses one name pool across worker jobs, reserving former names only in their own quest", async () => {
+it("uses the shared default pool, reserving former worker names only in their own quest", async () => {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, experimental_callHostRpc: async () => null });
   const db = registerTavern(bb, TAVERN);
   const keepers = ["thr_one", "thr_two"].map(id => makeThreadResponse({ id, providerId: "pi", projectId: "proj_test" }));
@@ -45,6 +45,25 @@ it("uses one name pool across worker jobs, reserving former names only in their 
     expect(await hire(0, "smith")).toMatchObject({ name: `${WORKER_NAMES[0]} 2` });
     expect(await hire(1, "wanderer")).toMatchObject({ name: WORKER_NAMES[0] });
     expect(await hire(1, "warden", "  Custom label  ")).toMatchObject({ name: "Custom label" });
+
+    expect((await harness.behavior.runCli(["settings", "set",
+      'smithNames=["Ember"]', 'rangerNames=["Brook"]', 'wardenNames=["Flint"]', 'wandererNames=["Breeze"]',
+    ])).exitCode).toBe(0);
+    for (const [job, name] of [["smith", "Ember"], ["ranger", "Brook"], ["warden", "Flint"], ["wanderer", "Breeze"]]) {
+      expect(await hire(0, job)).toMatchObject({ name });
+    }
+    expect(await hire(0, "smith")).toMatchObject({ name: "Ember 2" });
+    expect((await harness.behavior.runCli(["settings", "set", 'rangerNames=["Brook","Brook 2"]'])).exitCode).toBe(0);
+    await harness.behavior.callRpc("settings.writeDraft", { confirmed: false, changes: [
+      { key: "workerLongMinutes", before: 60, after: 61 },
+      { key: "rangerNames", before: ["Brook", "Brook 2"], after: ["Brook"] },
+    ] });
+    expect(await hire(0, "ranger")).toMatchObject({ name: "Brook 3" });
+    expect((await harness.behavior.runCli(["settings", "set", 'rangerNames=["Brook","Brook 2"]'])).exitCode).toBe(0);
+    expect(await hire(0, "ranger")).toMatchObject({ name: "Brook 2" });
+    expect((await harness.behavior.runCli(["settings", "set", 'smithNames=["Drift"]'])).exitCode).toBe(0);
+    expect(await hire(0, "smith")).toMatchObject({ name: "Drift" });
+    expect(db.prepare("SELECT name FROM workers WHERE name = 'Ember'").pluck().get()).toBe("Ember");
   } finally {
     await harness.lifecycle.dispose();
   }

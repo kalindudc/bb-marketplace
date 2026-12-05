@@ -1,5 +1,5 @@
 import type { QuestId, ThreadId } from "../core/ids.ts";
-import { pickKeeperName, type KeeperNameUse } from "../core/names.ts";
+import { pickKeeperName, type KeeperNameUse, type NamePool } from "../core/names.ts";
 import { advanceSlot, keeperTakeoverLine, type KeeperSlot } from "../core/slot.ts";
 import type { Database } from "./db.ts";
 import { appendHistory } from "./history.ts";
@@ -50,12 +50,12 @@ export function keeperNameUses(db: Database): KeeperNameUse[] {
   return rows.concat([...(reservedNames.get(db) ?? [])]);
 }
 
-function nextKeeperName(db: Database, previous: KeeperSlot): string {
-  return pickKeeperName(keeperNameUses(db), previous.questId, Math.random, previous.name);
+function nextKeeperName(db: Database, previous: KeeperSlot, pool?: NamePool): string {
+  return pickKeeperName(keeperNameUses(db), previous.questId, pool, Math.random, previous.name);
 }
 
-export function reserveReplacementName(db: Database, previous: KeeperSlot) {
-  const use = { name: nextKeeperName(db, previous), questId: previous.questId, retiredAt: null };
+export function reserveReplacementName(db: Database, previous: KeeperSlot, pool: NamePool) {
+  const use = { name: nextKeeperName(db, previous, pool), questId: previous.questId, retiredAt: null };
   let pending = reservedNames.get(db);
   if (!pending) reservedNames.set(db, pending = new Set());
   pending.add(use);

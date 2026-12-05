@@ -75,6 +75,15 @@
 .tavern .tv-setting-changes { display: grid; gap: 6px; }
 .tavern .tv-setting-changes li { display: grid; gap: 2px; padding: 6px 8px; background: var(--tavern-recessed); }
 .tavern .tv-setting-preview { padding-top: 6px; }
+.tavern .tv-name-list > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.tavern .tv-name-list > summary::after { content: "+" / ""; color: var(--tavern-muted); }
+.tavern .tv-name-list[open] > summary::after { content: "−" / ""; }
+.tavern .tv-name-list > .tv-setting-edit { margin-block-start: 8px; }
+.tavern .tv-name-list input[type="text"] { flex: 1 1 170px; min-width: 0; }
+.tavern .tv-name-chips { margin: 0; padding: 0; list-style: none; }
+.tavern .tv-name-chips > li,
+.tavern .tv-name-chips .tv-name-chip { max-width: 100%; }
+.tavern .tv-name-chips .tv-name-chip { white-space: normal; overflow-wrap: anywhere; }
 .tavern.tv-settings [role="alert"]:not(.tv-ask-result) { color: var(--tavern-bad); }
 
 @container (max-width: 540px) {
@@ -84,5 +93,7 @@
   .tavern .tv-setting-edit select,
   .tavern .tv-setting-picker > button,
   .tavern .tv-setting-check,
+  .tavern .tv-name-list > summary,
+  .tavern .tv-name-list input[type="text"],
   .tavern .tv-setting-fold > summary { min-height: 44px; }
 }
