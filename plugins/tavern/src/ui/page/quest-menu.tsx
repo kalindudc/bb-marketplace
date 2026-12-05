@@ -1,32 +1,42 @@
+import { experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useRpcMutation } from "../rpc-input.ts";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { questName } from "../../core/quest-name.ts";
-import { questRpc } from "../../server/rpc.ts";
+import { plainWords } from "../../core/plain-words.ts";
+import { questRpc, type CompletionProof } from "../../server/rpc.ts";
 
 const actions = ["Replace Keeper", "Rename", "Close", "Drop"] as const;
 type Action = typeof actions[number] | "Retire";
 
-export function QuestMenu({ view, unavailable, initialAction }: { view: QuestView; unavailable: boolean; initialAction?: Action }) {
+export function QuestMenu({ view, unavailable, initialAction, title, controls }: {
+  view: QuestView; unavailable: boolean; initialAction?: Action; title?: ReactNode; controls?: ReactNode;
+}) {
   const [open, setOpen] = useState(!!initialAction);
   const [action, setAction] = useState<Action | undefined>(initialAction);
   const toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
   const dismiss = () => { setOpen(false); setAction(undefined); toggle.current?.focus(); };
   const { closed, quest } = view.standing;
-  if (closed || quest.kind === "home") return null;
+  if (closed || quest.kind === "home") return title ?? null;
   const choices: readonly Action[] = quest.kind === "outpost" ? ["Replace Keeper", "Retire"] : actions;
   const archived = view.standing.state === "Keeper archived" && quest.kind === "quest";
   return <div className="tv-quest-menu" onKeyDown={event => {
     if (open && event.key === "Escape") { event.stopPropagation(); dismiss(); }
   }}>
-    {archived && !open && <div className="tv-inline-actions">
-      <button type="button" className="btn" disabled={unavailable} onClick={() => { setAction("Replace Keeper"); setOpen(true); }}>Start a new Keeper</button>
-      <button type="button" className="btn" disabled={unavailable} onClick={() => { setAction("Drop"); setOpen(true); }}>Drop quest</button>
-    </div>}
-    <button type="button" className="btn tv-quest-menu-toggle" aria-label={`More ${quest.kind} actions`}
-      ref={toggle} aria-expanded={open} aria-controls={id} disabled={unavailable}
-      onClick={() => open ? dismiss() : setOpen(true)}>⋯</button>
+    <div className="tv-title-row">
+      {title}
+      <div className="tv-title-actions">
+        {controls}
+        {archived && !open && <>
+          <button type="button" className="btn" disabled={unavailable} onClick={() => { setAction("Replace Keeper"); setOpen(true); }}>Start a new Keeper</button>
+          <button type="button" className="btn" disabled={unavailable} onClick={() => { setAction("Drop"); setOpen(true); }}>Drop quest</button>
+        </>}
+        <button type="button" className="btn tv-quest-menu-toggle" aria-label={`More ${quest.kind} actions`}
+          ref={toggle} aria-expanded={open} aria-controls={id} disabled={unavailable}
+          onClick={() => open ? dismiss() : setOpen(true)}>⋯</button>
+      </div>
+    </div>
     <div id={id} hidden={!open}>
       {open && (action ? <QuestAction key={action} action={action} view={view} dismiss={dismiss} unavailable={unavailable} />
         : <div className="tv-quest-menu-list" role="group" aria-label={quest.kind === "outpost" ? "Outpost actions" : "Quest actions"}>
@@ -34,6 +44,24 @@ export function QuestMenu({ view, unavailable, initialAction }: { view: QuestVie
         </div>)}
     </div>
   </div>;
+}
+
+function proofLabel(proof: CompletionProof) {
+  if (proof.kind === "verdict") return `${proof.checker ? `Verified by ${proof.checker}` : "Verified by a Warden"} · Check ${proof.number}`;
+  const state = proof.state === "deployed" ? "Deployed" : proof.state === "deploy-failed" ? "Merged only (deploy failed)" : "Merged";
+  return `${state}: ${plainWords(proof.title) || "Quest work"}`;
+}
+
+function ProofSource({ proof }: { proof: CompletionProof }) {
+  const navigate = useBbNavigate();
+  if (proof.kind === "work" && proof.url && /^https?:\/\//i.test(proof.url)) {
+    return <a href={proof.url} target="_blank" rel="noopener noreferrer" aria-label={`Open source for ${proofLabel(proof)}`}>Open work source</a>;
+  }
+  return <a href={`/threads/${encodeURIComponent(proof.threadId)}`} aria-label={`Open thread for ${proofLabel(proof)}`} onClick={event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate.toThread(proof.threadId);
+  }}>{proof.kind === "verdict" ? "Open Warden thread" : "Open work thread"}</a>;
 }
 
 function QuestAction({ action, view, dismiss, unavailable }: {
@@ -50,16 +78,23 @@ function QuestAction({ action, view, dismiss, unavailable }: {
   const [name, setName] = useState(quest.name);
   const [reason, setReason] = useState("");
   const [notDone, setNotDone] = useState("");
+  const savedProofs = new Map(view.progress?.doneWhen.map(row => [row.id, row.backing?.id]));
   const [evidence, setEvidence] = useState<Record<string, string>>(() =>
-    Object.fromEntries(view.plan.doneWhen.map(({ id }) => [id, view.progress?.doneWhen.find(row => row.id === id)?.backing?.id ?? "not met"])));
+    Object.fromEntries(view.plan.doneWhen.map(({ id }) => [id, savedProofs.get(id) ?? "not met"])));
   const [criteria] = useState(view.plan.doneWhen);
+  const displayCriteria = action === "Drop" ? view.plan.doneWhen : criteria;
+  const showProofs = (action === "Close" || action === "Drop") && displayCriteria.length > 0;
+  const proofs = experimental_useRpcQuery({ contract: questRpc, method: "quest.completionProofs", input: { questId: quest.questId }, enabled: showProofs });
+  const availableProofs = proofs.data;
+  const choices = new Map(availableProofs?.map(proof => [proof.id, proof]));
   const id = useId();
   const pending = rename.isPending || replace.isPending || close.isPending || drop.isPending || retire.isPending;
   const changed = action === "Replace Keeper" ? keeper.revision !== revision
     : action === "Close" && (criteria.length !== view.plan.doneWhen.length || criteria.some((item, i) =>
-      item.id !== view.plan.doneWhen[i]?.id || item.text !== view.plan.doneWhen[i]?.text));
-  const valid = action === "Retire" || (action === "Rename" ? questName.safeParse(name).success : !!reason.trim()
-    && (action !== "Close" || !!notDone.trim() && criteria.every(item => !!evidence[item.id]?.trim())));
+      item.id !== view.plan.doneWhen[i]?.id || item.text !== view.plan.doneWhen[i]?.text ||
+      (availableProofs && evidence[item.id] !== "not met" && !choices.has(evidence[item.id]))));
+  const valid = action === "Retire" || (action === "Rename" ? questName.safeParse(name).success
+    : !!reason.trim() && (!showProofs || !!availableProofs && !proofs.error) && (action !== "Close" || !!notDone.trim()));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!valid || pending || unavailable || changed) return;
@@ -84,20 +119,24 @@ function QuestAction({ action, view, dismiss, unavailable }: {
       <label>{action === "Close" ? "Summary" : "Reason"}
         <textarea rows={1} value={reason} onChange={event => setReason(event.target.value)} required autoFocus />
       </label>
-      {action === "Drop" && !!view.progress?.doneWhen.length && <ul>
-        {view.progress.doneWhen.map(({ id, text, backing }) => <li key={id}>{text}: {backing?.kind === "verdict"
-          ? `met, verified verdict ${backing.id}` : backing?.kind === "work" ? `met, work item ${backing.id} ${backing.state}` : "not met"}</li>)}
-      </ul>}
-      {action === "Close" && <>
-        {criteria.map(item => <label key={item.id}>{item.text}
-          <textarea rows={1} placeholder="Verified verdict or work item ID, or not met" value={evidence[item.id] ?? ""} required
-            onChange={event => setEvidence({ ...evidence, [item.id]: event.target.value })} />
-        </label>)}
-        <label>Not done <textarea rows={1} placeholder="List unfinished work or write Nothing"
-          value={notDone} onChange={event => setNotDone(event.target.value)} required /></label>
-      </>}
+      {showProofs && (proofs.error ? <p role="alert">Could not load the evidence. <button type="button" className="btn" onClick={() => void proofs.refetch()}>Retry</button></p>
+        : !availableProofs ? <p role="status">Loading quest evidence…</p> : displayCriteria.map(item => {
+          const selected = choices.get((action === "Close" ? evidence[item.id] : savedProofs.get(item.id)) ?? "");
+          return <div className="tv-quest-proof" key={item.id}>
+            {action === "Close" ? <label>{item.text}
+              <select value={selected?.id ?? "not met"} disabled={changed || pending || unavailable}
+                onChange={event => setEvidence({ ...evidence, [item.id]: event.target.value })}>
+                <option value="not met">Not met</option>
+                {availableProofs.map(proof => <option key={proof.id} value={proof.id}>{proofLabel(proof)}</option>)}
+              </select>
+            </label> : <p><strong>{item.text}</strong><br />{selected ? proofLabel(selected) : "Not met"}</p>}
+            {selected && <ProofSource proof={selected} />}
+          </div>;
+        }))}
+      {action === "Close" && <label>Unfinished work <textarea rows={1} placeholder="List unfinished work or write Nothing"
+        value={notDone} onChange={event => setNotDone(event.target.value)} required /></label>}
     </>}
-    {changed && <p role="alert">The quest changed. Cancel and review the latest standing.</p>}
+    {changed && <p role="alert">The quest or its evidence changed. Cancel and reopen this form.</p>}
     {problem && <p role="alert">{problem.message}</p>}
     <div className="tv-inline-actions">
       <button type="button" className="btn" disabled={pending} onClick={dismiss}>Cancel</button>

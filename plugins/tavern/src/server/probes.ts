@@ -6,7 +6,7 @@ import { wakeEventBytes } from "../agents/wake.ts";
 import type { Charter } from "../core/charter.ts";
 import type { QuestId, ThreadId } from "../core/ids.ts";
 import { cleanRavenText } from "../core/raven.ts";
-import { sameSetting, type SettingChange, type Settings } from "../core/settings.ts";
+import { sameSetting, VERIFY_COMMAND_APPROVALS, type SettingChange, type Settings } from "../core/settings.ts";
 import { TAVERN, type PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
@@ -125,7 +125,7 @@ export function createProbes(bb: BbPluginApi, db: Database, settings: () => Read
             let inspected: ReturnType<typeof inspectProgram> | undefined;
             try { inspected = inspectProgram(path, blocked); } catch { /* An unreadable or unsafe file cannot run. */ }
             if (!before || !pin || !same(before, pin) || !inspected || !same(pin, inspected)) {
-              throw new Error("Probe changed since it was pinned. Review it, then use Re-check pins in Tavern Settings or run bb tavern settings set outpostProbes='<approved JSON list>'.");
+              throw new Error(`The outpost check changed since approval. Review its command file, then choose ${VERIFY_COMMAND_APPROVALS} in Tavern Settings.`);
             }
             const output = (await runProgram(path, limits(settings()), { namespace: "PROBE_", signal: abort })).replace(/\r?\n$/, "");
             const result = /[\r\n]/.test(output) ? undefined : wire.safeParse(JSON.parse(output));

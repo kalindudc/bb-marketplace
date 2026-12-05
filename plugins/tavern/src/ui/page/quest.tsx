@@ -90,7 +90,12 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
   </>;
   return <>
     <header className="tv-surface-heading tv-quest-goal">
-      <div className="tv-quest-topline">
+      <QuestMenu key={action ?? "default"} view={view} unavailable={unavailable} initialAction={action}
+        title={<h1 className="tv-crest-label"><QuestCrest {...quest} size={40}
+          change={{ state: JSON.stringify([state, view.asks.map(ask => ask.id), verified]), ready: motionReady }} /><span>{view.standing.label ?? quest.name}</span></h1>}
+        controls={!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />} />
+      {quest.kind === "outpost" && <p className="m">Standing outpost</p>}
+      <ReadMore text={quest.mandate} viewKey="goal" source />
       <p className="tv-quest-standing">
         <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord state={state} />
           {state === "Blocked" && ` · ${blockedReason(facts)}`}
@@ -101,15 +106,6 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
         <span>{view.spend.line}</span>
       </p>
-      <div className="tv-quest-tools">
-        {!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />}
-        <QuestMenu key={action ?? "default"} view={view} unavailable={unavailable} initialAction={action} />
-      </div>
-      </div>
-      <h1 className="tv-crest-label"><QuestCrest {...quest} size={40}
-        change={{ state: JSON.stringify([state, view.asks.map(ask => ask.id), verified]), ready: motionReady }} /><span>{view.standing.label ?? quest.name}</span></h1>
-      {quest.kind === "outpost" && <p className="m">Standing outpost</p>}
-      <ReadMore text={quest.mandate} viewKey="goal" source />
       <KeeperChange change={view.takeover} now={now} />
     </header>
     <QuestOutcome view={view} live={motionReady} />

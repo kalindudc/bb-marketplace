@@ -60,7 +60,9 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 ### Fixed
 
 - History shows what the Keeper did and keeps the saved notes one click away. Open the exact decision from History, see whether a raven reply was sent, and tell completed quests from dropped ones. Home names the original starter when recorded. The terminal shows short quest titles, Keepers and next actions before internal references.
-
+- Quest Details stacks below the story when the main panel is narrow. Hover leaves rows, text and selection marks in place. Header actions sit next to their titles and wrap together only when space runs out.
+- Close a quest by choosing named evidence or **Not met** for each completion check. Drop shows the saved proof without claiming completion. The Quest tab says **No open asks** only once when nothing is waiting.
+- Settings labels explain what each control does before naming its format. **Verify saved command approvals** checks for changed files without approving them. Existing keys and saved settings still work.
 - Tavern sends its own updates silently to the agent and groups updates due together for the same thread. Your messages stay visible. When you approve closing or dropping several quests, Home gets one outcome that lists what closed and what still needs attention.
 - Tavern no longer stores a second copy of accepted report and forge wake messages in the outbox. It stores forge summaries separately only when it cannot rebuild them from the recorded text. The ledger, transcript, and delivery receipts remain available.
 - When a card action fails, Tavern shows a short explanation and tells the thread that requested it. Repeated errors are grouped. The requester also hears when a settings card was applied, declined or stale, and which keys were on it.

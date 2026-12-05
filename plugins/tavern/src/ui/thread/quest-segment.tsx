@@ -78,10 +78,11 @@ export function OpenAsks({ context }: { context: ThreadContext }) {
   return <OpenAsksContent context={context} asks={asks} />;
 }
 
-export function OpenAsksContent({ context, asks: { decisions, open }, id }: {
-  context: ThreadContext; asks: ReturnType<typeof useOpenAsks>; id?: string;
+export function OpenAsksContent({ context, asks: { decisions, open }, id, hideEmpty = false }: {
+  context: ThreadContext; asks: ReturnType<typeof useOpenAsks>; id?: string; hideEmpty?: boolean;
 }) {
   const { current, shown } = useRetainedAsks(open);
+  if (hideEmpty && decisions.data && !decisions.error && !decisions.isLoading && !shown.length) return null;
   const step = heldStepNumber(context.steps);
   const currentKeeper = !context.former && (context.job === "keeper" || context.job === "home-keeper");
   return <section id={id} className="tavern tv-thread-open" aria-label="Open asks">
@@ -91,7 +92,7 @@ export function OpenAsksContent({ context, asks: { decisions, open }, id }: {
     <div className="tv-ask-list">
       {shown.map(decision => <Decision key={decision.item.id} decision={decision} panel unavailable={!!decisions.error}
         removed={!current.has(decision.item.id)} step={step ?? undefined} expanded={currentKeeper && open.length === 1} />)}
-      {decisions.data && !open.length && <p>No open asks.</p>}
+      {!hideEmpty && decisions.data && !open.length && <p>No open asks.</p>}
     </div>
   </section>;
 }

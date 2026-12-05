@@ -65,7 +65,7 @@ const view = {
 };
 
 interface Props {
-  children?: ReactNode; id?: string; value?: string | number; max?: number; onClick?: () => void; role?: string;
+  children?: ReactNode; id?: string; className?: string; value?: string | number; max?: number; onClick?: () => void; role?: string;
   ref?: { current: unknown }; "data-motion-bit"?: string;
   "aria-label"?: string; "aria-controls"?: string; "aria-expanded"?: boolean;
 }
@@ -130,13 +130,22 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it("keeps the Quest tab actions alongside its title rather than below the identity", () => {
+  const row = all(ledger()).find(node => node.props.className === "tv-title-row");
+  expect(row?.children.some(node => node.tag === "h1" && node.text === "Field report")).toBe(true);
+  expect(button(row?.children ?? [], "Pause quest")?.text).toBe("Pause");
+  expect(all(row?.children ?? []).some(node => node.tag === "a" && node.text === "Open quest")).toBe(true);
+});
+
 it("reads the standing and linked ledger counts as text for assistive technology", () => {
   const tree = ledger();
   expect(all(tree).some(node => node.tag === "h1" && node.text === "Field report")).toBe(true);
   expect(all(tree).some(node => node.tag === "h2" && node.text === "Ledger")).toBe(true);
   const names = all(summary(tree).children).filter(node => node.tag === "button").map(node => node.props["aria-label"] ?? node.text);
   expect(names).toEqual(["Spend: $7.25 of $10 cap", "Done when: 1 of 1 met", "Steps: 1 verified, 1 claimed, 2 to do",
-    "Work: 1 open PR, 1 merged, 1 deploy", "Open asks: 0"]);
+    "Work: 1 open PR, 1 merged, 1 deploy"]);
+  expect(all(tree).filter(node => node.tag === "text" && node.text === "No open asks")).toHaveLength(1);
+  expect(all(tree).some(node => node.tag === "h2" && node.text.startsWith("Open asks"))).toBe(false);
   expect(all(tree).find(node => node.tag === "meter")?.props).toMatchObject({ value: 7.25, max: 10 });
   for (const target of all(summary(tree).children).filter(node => node.tag === "button")) {
     expect(target.props["aria-controls"]).toBeTruthy();
@@ -163,7 +172,12 @@ it("counts open, held and settings decisions together without counting answered 
     { kind: "settings", item: { id: "setting" } },
     { kind: "ask", item: { id: "old", status: "answered" } },
   ]);
-  expect(button(tree, "Open asks: 3")).toBeDefined();
+  const chip = button(tree, "Open asks: 3");
+  expect(chip?.props["aria-controls"]).toBeDefined();
+  expect(all(tree).some(node => node.props.id === chip?.props["aria-controls"])).toBe(true);
+  test.focus.mockClear();
+  chip?.props.onClick?.();
+  expect(test.focus).toHaveBeenCalledOnce();
   expect(all(tree).filter(node => node.tag === "button" && node.text === "Answer ask")).toHaveLength(3);
 });
 

@@ -33,14 +33,14 @@ export function HomeNotice({ home }: { home?: SurfaceStanding }) {
   }, [episode, plugin]);
   if (episode === null || episode === dismissed) return null;
   return <TavernNotice label="Home Keeper unavailable" warning>
-    <div>
+    <div className="tv-title-row">
       <h3>{home ? "The home Keeper is unavailable" : "No home Keeper yet"}</h3>
-      <p>Ravens and automatic Keeper replacements need a home Keeper.</p>
+      <div className="tv-title-actions">
+        <PageLink className="btn pri" path="home/start">Start Home Keeper</PageLink>
+        <button type="button" className="btn ghost" onClick={() => { saveDismissal(plugin, episode); setDismissed(episode); }}>Dismiss</button>
+      </div>
     </div>
-    <div className="tv-setting-actions">
-      <PageLink className="btn pri" path="home/start">Start Home Keeper</PageLink>
-      <button type="button" className="btn ghost" onClick={() => { saveDismissal(plugin, episode); setDismissed(episode); }}>Dismiss</button>
-    </div>
+    <p>Ravens and automatic Keeper replacements need a home Keeper.</p>
   </TavernNotice>;
 }
 
@@ -48,7 +48,12 @@ export function ResetHomeNotice() {
   const plugin = experimental_usePluginId();
   const [dismissed, setDismissed] = useState(() => readDismissal(plugin));
   if (!dismissed) return null;
-  return <button type="button" className="btn" onClick={() => { saveDismissal(plugin, null); setDismissed(null); }}>
-    Show the Home Keeper warning again
-  </button>;
+  return <section className="tv-setting-card tv-setting-group" aria-label="Home Keeper notice">
+    <div className="tv-title-row">
+      <h2>Home Keeper notice</h2>
+      <div className="tv-title-actions"><button type="button" className="btn" onClick={() => { saveDismissal(plugin, null); setDismissed(null); }}>
+        Show the Home Keeper warning again
+      </button></div>
+    </div>
+  </section>;
 }

@@ -46,6 +46,7 @@ import { createSpend } from "./src/server/spend.ts";
 import { createWork } from "./src/server/work.ts";
 import { readQuest } from "./src/store/quests.ts";
 import { readSlot } from "./src/store/slots.ts";
+import { completionProofs } from "./src/store/progress.ts";
 import { openDatabase } from "./src/store/db.ts";
 import { observeHistory } from "./src/store/history.ts";
 import { SURFACES_TAG } from "./src/core/surfaces-rpc.ts";
@@ -192,7 +193,7 @@ export function registerTavern(
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
   registerPauseRpc(bb, pause);
-  registerQuestRpc(bb, quests, replacement, spend);
+  registerQuestRpc(bb, quests, replacement, spend, questId => completionProofs(db, questId));
   const authority = createAuthority({
     db, dataDir, identity, warn, askChanged, policy: () => guardPolicy(settings.read()),
     alwaysAsk: () => settings.read().alwaysAsk, changed: (threadId) => bb.rpc.experimental_invalidate([cardTag(threadId)]),

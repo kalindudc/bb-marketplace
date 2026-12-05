@@ -13,7 +13,8 @@ export { ASKS_TAG } from "../core/surfaces-rpc.ts";
 import type { QuestService } from "./quests.ts";
 import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
-import { autoClose, closeFields } from "../core/work.ts";
+import { autoClose, closeFields, workStates } from "../core/work.ts";
+import type { completionProofs } from "../store/progress.ts";
 import type { PauseControl } from "./guard/pause.ts";
 import { ravenRpc } from "../core/raven-rpc.ts";
 import type { Ravens } from "./ravens/reader.ts";
@@ -112,7 +113,15 @@ const started = {
   keeper: z.object({ questId, threadId: z.string(), name: z.string(), revision: z.number() }),
 };
 
+const proofRef = { id: z.string(), threadId: z.string() };
+const completionProof = z.discriminatedUnion("kind", [
+  z.object({ ...proofRef, kind: z.literal("verdict"), checker: z.string().nullable(), number: z.int().positive() }),
+  z.object({ ...proofRef, kind: z.literal("work"), title: z.string(), state: z.enum(workStates), url: z.string().nullable() }),
+]);
+export type CompletionProof = z.output<typeof completionProof>;
+
 export const questRpc = defineRpcContract({
+    "quest.completionProofs": { input: z.strictObject({ questId }), output: z.array(completionProof), tags: () => [SURFACES_TAG] },
     "quest.retire": { input: z.strictObject({ questId }), output: z.object({ questId, state: questState }) },
     "quest.start": {
       input: z.strictObject({ goal: z.string().trim().min(1), name: questName.optional(), projectId: z.string().min(1).optional(), threadId: z.string().min(1).optional(), autoClose: autoClose.optional() }),
@@ -131,13 +140,18 @@ export const questRpc = defineRpcContract({
     })), tags: () => [ASKS_TAG, SURFACES_TAG] },
 });
 
-export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement, spend: Spend) {
+export function registerQuestRpc(bb: BbPluginApi, quests: QuestService, replacement: KeeperReplacement, spend: Spend,
+  readCompletionProofs: (questId: QuestId) => ReturnType<typeof completionProofs>) {
   const clientOnly = (kind: string) => {
     if (kind !== "client") {
       throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Use the Tavern client to start, close or replace a quest's Keeper." });
     }
   };
   bb.rpc.register(questRpc, {
+    "quest.completionProofs": ({ questId }, { experimental_caller }) => {
+      clientOnly(experimental_caller.kind);
+      return readCompletionProofs(questId);
+    },
     "quest.retire": ({ questId }, { experimental_caller }) => {
       clientOnly(experimental_caller.kind);
       return quests.retire(questId);

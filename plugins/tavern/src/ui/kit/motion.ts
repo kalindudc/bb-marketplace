@@ -6,7 +6,7 @@ const MOTION_PER_WINDOW_MS = 5000;
 const slots = (surface: string) => surface.startsWith("thread:") ? 1 : 3;
 const TEXT_FIELD = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable=''], [contenteditable=true]";
 const HOLD = "[data-motion-hold], .tavern [role=alert], .tavern[role=alert]";
-const FEEDBACK = ".btn, .ibtn, .tv-nav-row, .tv-room-row, .journal-row, .tv-ask-toggle, .tv-quest-segment, .tv-fold > summary, .tv-surface .tv-records > li";
+const FEEDBACK = ".btn, .ibtn, a.tv-nav-row, .tv-ask-toggle, .tv-quest-segment";
 
 type Span = { surface: string; id: string; start: number; end: number };
 type Playing = { el: Element; kind: Cue; span: Span; timer: ReturnType<typeof setTimeout> };
@@ -59,12 +59,11 @@ class Coordinator {
       if (!(target instanceof Element) || !target.closest(".tavern")) return;
       const el = target.closest(FEEDBACK);
       if (!el || !el.closest(".tavern") || el.matches(":disabled, [aria-disabled=true]")) return;
-      if (event.type === "pointerover" && (event.pointerType === "touch" || event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
-      this.cue(el.closest(".tv-surface, .tv-surface-nav") ? "page" : "thread:controls", el, "feedback", event.type);
+      if (!event.isPrimary || event.button !== 0) return;
+      this.cue(el.closest(".tv-surface, .tv-surface-nav") ? "page" : "thread:controls", el, "feedback", "press");
     };
     const text = ["input", "compositionstart", "compositionupdate", "compositionend", "focusout"];
     for (const type of text) doc.addEventListener(type, onText, true);
-    doc.addEventListener("pointerover", onPointer, { capture: true, passive: true });
     doc.addEventListener("pointerdown", onPointer, { capture: true, passive: true });
     doc.addEventListener("visibilitychange", onVisibility);
     doc.addEventListener("scroll", this.recheck, true);
@@ -75,7 +74,6 @@ class Coordinator {
     onPreference();
     this.off = () => {
       for (const type of text) doc.removeEventListener(type, onText, true);
-      doc.removeEventListener("pointerover", onPointer, true);
       doc.removeEventListener("pointerdown", onPointer, true);
       doc.removeEventListener("visibilitychange", onVisibility);
       doc.removeEventListener("scroll", this.recheck, true);

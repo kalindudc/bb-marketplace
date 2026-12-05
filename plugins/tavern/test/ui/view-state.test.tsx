@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 import { HomeNotice, ResetHomeNotice } from "../../src/ui/page/home-notice.tsx";
@@ -63,16 +63,22 @@ it("restores scroll when late content makes the saved position available", () =>
 });
 
 it("remembers a dismissal on remount, resets in Settings, and shows the next unavailable episode", () => {
-  const dismiss = () => (HomeNotice({}) as ReactElement<{ children: ReactElement[] }>).props.children[1].props as {
-    children: [ReactElement, ReactElement<{ onClick(): void }>];
+  function button(node: ReactNode, name: string): ReactElement<{ onClick(): void }> | undefined {
+    if (Array.isArray(node)) return node.map(child => button(child, name)).find(Boolean);
+    if (!isValidElement<{ children?: ReactNode; onClick(): void }>(node)) return;
+    return node.type === "button" && node.props.children === name ? node : button(node.props.children, name);
+  }
+  const click = (node: ReactNode, label: string) => {
+    const control = button(node, label);
+    expect(control).toBeDefined();
+    control!.props.onClick();
   };
   expect(HomeNotice({})).not.toBeNull();
-  dismiss().children[1].props.onClick();
+  click(HomeNotice({}), "Dismiss");
   expect(HomeNotice({})).toBeNull();
-  const reset = ResetHomeNotice() as ReactElement<{ onClick(): void }>;
-  reset.props.onClick();
+  click(ResetHomeNotice(), "Show the Home Keeper warning again");
   expect(HomeNotice({})).not.toBeNull();
-  dismiss().children[1].props.onClick();
+  click(HomeNotice({}), "Dismiss");
   const home = { keeperFailed: false, keeper: { threadId: "thr_fixture" } } as SurfaceStanding;
   expect(HomeNotice({ home })).toBeNull();
   expect(ResetHomeNotice()).toBeNull();

@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { AskView } from "../../src/core/ask.ts";
 import * as ui from "../../src/ui/ask-card.tsx";
 import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
-import { renderToStaticMarkup } from "./fixture-markup.ts";
+import { assertPlainWords, renderToStaticMarkup } from "./fixture-markup.ts";
 const { AskCard } = ui;
 
 const { mutate, report, rpcError, query, sidebar, pending, update, connection } = vi.hoisted(() => ({
@@ -82,6 +82,8 @@ it("renders the projected legacy charter instead of a JSON explanation", () => {
   expect(copy).toContain("No probes: the Keeper checks on a schedule (each check is a model turn).");
   expect(copy).not.toMatch(/"instructions"|proj_release/);
   sidebar.mockReturnValueOnce({ projects: [{ id: "proj_release", name: "Release tools" }] });
+  assertPlainWords(card);
+  sidebar.mockReturnValueOnce({ projects: [{ id: "proj_release", name: "Release tools" }] });
   expect(elements(card).find(el => el.type === "a")?.props.href).toBe("https://example.com/changes");
 });
 
@@ -127,6 +129,12 @@ it("offers a named button without preselecting an exact act", () => {
   expect(nodes.some(el => el.type === "button" && wording(el).includes("approves nothing"))).toBe(true);
 });
 
+it("allows notation only in the exact command field of a held act", () => {
+  const card = AskCard({ ask: { ...exact, exact: { ...exact.exact!, command: "fixture report=weekly" } } });
+  expect(() => assertPlainWords(card)).toThrow(/key=value telemetry/);
+  assertPlainWords(card, ({ name, tag, props }) => name === "text" && tag === "pre" && props.className === "tv-ask-command");
+});
+
 it("shows production details and a Keeper's check without making it a condition of approval", () => {
   const waiting: AskView = { ...exact, exact: { ...exact.exact!,
     production: { scope: { context: "prod-example", namespace: "reports" }, minutes: 30 } } };
@@ -170,8 +178,8 @@ it("renders a settings confirmation in the same expandable card as both kinds of
   expect(nodes.find(el => el.type === "a" && wording(el) === "Raven setup")?.props.href).toBe("/projects/fixture/threads/thr_settings");
   expect(nodes.find(el => el.type === "time")?.props.title).toBe(new Date(1).toLocaleString());
   const words = nodes.filter(el => el.type === "dt" || el.type === "dd").map(wording).join(" ");
-  expect(words).toContain("Read command (Ravens)");
-  expect(words).toContain("Reply command (Ravens)");
+  expect(words).toContain("Read incoming ravens using this command (Ravens)");
+  expect(words).toContain("Send raven replies using this command (Ravens)");
   expect(words.match(/trust setting/g)).toHaveLength(2);
   expect(words.match(/blank/g)).toHaveLength(2);
   expect(words.match(/~\/bin\/raven/g)).toHaveLength(1);

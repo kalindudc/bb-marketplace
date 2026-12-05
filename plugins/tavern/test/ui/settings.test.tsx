@@ -50,12 +50,23 @@ beforeEach(() => {
   mocks.sdk.providers.models.mockReturnValue(new Promise(() => {}));
 });
 
-it("checks saved program pins through the Settings action", async () => {
+it("verifies saved command approvals without applying a change", async () => {
   mocks.mutate.mockResolvedValueOnce(null);
-  button(render(), "Re-check pins").props.onClick();
+  const tree = render();
+  const row = tree.find(node => node.props.className === "tv-title-row" &&
+    nodes(node).some(child => child.type === "h2" && child.props.children === "Command approvals"));
+  button(nodes(row), "Verify saved command approvals").props.onClick();
   expect(mocks.mutate).toHaveBeenCalledWith({});
   await Promise.resolve();
-  expect(render().some(node => node.props.children === "All configured program files match their pins.")).toBe(true);
+  expect(render().some(node => node.props.children === "No saved command files have changed since approval.")).toBe(true);
+});
+
+it("finds the same settings by effect, help and unchanged keys", () => {
+  const rows = listSettings(defaultSettings());
+  expect(groupedSettings(rows, "combine review notices", false).map(row => row.key)).toEqual(["forgeFoldSeconds"]);
+  expect(groupedSettings(rows, "forgeFoldSeconds", false)).toMatchObject([{ label: "Combine review notices for this many seconds" }]);
+  expect(groupedSettings(rows, "command adapters JSON", false).map(row => row.key)).toContain("forgeProfiles");
+  expect(groupedSettings(rows, "notify the keeper waiting work", false).map(row => row.key)).toEqual(["trackUnblockWakes"]);
 });
 
 it("finds one model row by role, model, reasoning and both catalog keys", () => {

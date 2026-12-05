@@ -168,4 +168,5 @@ The quest page shows recorded spend. There is no cap unless you set one. At a ca
 - [Set up Tavern](docs/setup.md): the first-run interview and approval flow.
 - [Tavern settings](docs/settings.md): the settings catalog, TOML export and import, and adding a setting.
 - [Ravens](docs/ravens.md): reader, reply and acknowledgement commands, and answering from chat.
+- [Rendered UI checks](docs/ui-checks.md): measure reflow, focus and hover on an isolated fixture.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.

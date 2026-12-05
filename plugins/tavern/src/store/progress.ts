@@ -5,12 +5,14 @@ import type { Database } from "./db.ts";
 import type { JournalStore } from "./journal.ts";
 import { readPlan } from "./plans.ts";
 import { readSlot } from "./slots.ts";
-import { readWork } from "./work.ts";
+import { readWork, type WorkItem } from "./work.ts";
+
+const verifiedVerdict = "result = 'verified' AND maker_confirmed = 1";
 
 export function backing(db: Database, questId: QuestId, evidence: string) {
   if (evidence.toLowerCase() === "not met") return null;
   const verdict = db.prepare<[QuestId, string], { id: string; commit: string }>(`
-    SELECT id, commit_sha AS "commit" FROM verdicts WHERE quest_id = ? AND id = ? AND result = 'verified' AND maker_confirmed = 1
+    SELECT id, commit_sha AS "commit" FROM verdicts WHERE quest_id = ? AND id = ? AND ${verifiedVerdict}
   `).get(questId, evidence);
   if (verdict) return { kind: "verdict" as const, ...verdict };
   const work = readWork(db, questId, evidence);
@@ -65,4 +67,20 @@ export function questProgress(db: Database, journal: JournalStore, questId: Ques
   });
   return { steps: steps.map(({ id, text, status }) => ({ id, text, status, work: byStep.get(id) ?? [] })),
     workers, doneWhen: doneWhenProgress(db, questId) };
+}
+
+export function completionProofs(db: Database, questId: QuestId) {
+  const keeper = readSlot(db, questId);
+  if (!keeper) throw new Error("Quest not found.");
+  const verdicts = db.prepare<[QuestId], { id: string; threadId: ThreadId; checker: string | null }>(`
+    SELECT v.id, v.checker_thread_id AS threadId, w.name AS checker FROM verdicts v LEFT JOIN workers w
+      ON w.quest_id = v.quest_id AND w.thread_id = v.checker_thread_id
+    WHERE v.quest_id = ? AND ${verifiedVerdict} ORDER BY v.rowid
+  `).all(questId).map((proof, index) => ({ ...proof, kind: "verdict" as const, number: index + 1 }));
+  const verdictIds = new Set(verdicts.map(({ id }) => id));
+  const work = db.prepare<[QuestId], Pick<WorkItem, "id" | "kind" | "title" | "state" | "url" | "owner">>(`
+    SELECT id, kind, title, state, url, owner_thread_id AS owner FROM work_items WHERE quest_id = ? ORDER BY rowid
+  `).all(questId).filter(item => isMerged(item) && !verdictIds.has(item.id))
+    .map(({ id, title, state, url, owner }) => ({ kind: "work" as const, id, title, state, url, threadId: owner ?? keeper.threadId }));
+  return [...verdicts, ...work];
 }

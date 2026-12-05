@@ -60,7 +60,7 @@ it("pins bytes and mode, keeps ok quiet, and wakes on status transitions only", 
     writeFileSync(path, script + "# changed\n");
     await probes.run(questId);
     expect(notices()).toHaveLength(3);
-    expect(db.prepare("SELECT count(*) FROM probe_results WHERE summary LIKE '%Re-check pins%'").pluck().get()).toBeGreaterThan(0);
+    expect(db.prepare("SELECT count(*) FROM probe_results WHERE summary LIKE '%Verify saved command approvals%'").pluck().get()).toBeGreaterThan(0);
     result("ok");
     writeFileSync(path, script);
     await probes.run(questId);

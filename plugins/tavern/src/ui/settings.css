@@ -23,12 +23,14 @@
 .tavern .tv-setup-notice { display: grid; gap: 10px; padding: 12px; margin-block-end: 12px; }
 .tavern .tv-notice-warn { border-color: var(--attention); background: color-mix(in oklab, var(--attention) 10%, var(--background)); }
 .tavern.tv-settings .tv-setup-notice { margin-block-end: 0; }
-.tavern .tv-setup-notice > div > h3 { margin: 0 0 4px; font-size: 1rem; }
+.tavern .tv-setup-notice .tv-title-row > h3 { margin: 0; font-size: 1rem; }
 .tavern .tv-setup-copy { min-width: 0; overflow-wrap: anywhere; }
 .tavern .tv-setup-copy > .m { margin-block-end: 4px; }
 .tavern .tv-setup-checks { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin-block-start: 8px; }
 .tavern .tv-setup-checks > dt { font-weight: 600; }
 .tavern .tv-setup-checks > dd { margin: 0; }
+.tavern .tv-setting-group { display: grid; gap: 6px; padding: 9px 12px; }
+.tavern .tv-setting-group h2 { font-size: 13px; font-weight: 700; }
 .tavern .tv-setting-card > h3,
 .tavern .tv-setting-fold > summary { padding: 9px 12px; font-size: 13px; font-weight: 700; }
 .tavern .tv-setting-row {
@@ -94,7 +96,7 @@
 
 @container (max-width: 540px) {
   .tavern .tv-setting-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .tavern .tv-setting-actions .btn,
+  .tavern :is(.tv-setting-actions, .tv-title-actions) .btn,
   .tavern .tv-setting-tools input[type="search"],
   .tavern .tv-setting-edit select,
   .tavern .tv-setting-picker > button,

@@ -1,0 +1,18 @@
+# Check the rendered Tavern layout
+
+Use a disposable bb server. The fixture installs Tavern, creates a synthetic project and seeds an outpost with a long charter, rules, a recorded decision and 24 work items. It also creates a Home Keeper, a quest with saved proof and a thread with no open asks. It uses the existing scripted Pi fixture, not a model call. Never point it at your regular bb server or copy personal data into it.
+
+1. Start a fresh isolated server. The Tavern live-test helper expects `TAVERN_LIVE_ROOT` from your scratch launcher, `BB_SERVER_URL` on a nondefault loopback port and its matching `BB_HOST_DAEMON_PORT`. On macOS use the sandboxed launcher with blocked Keychain access. Install the Gruve palette on the scratch server if testing Gruve; the third palette is bb's built-in Gruvbox. The fixture checks the scratch server's data directory before doing anything.
+2. From `plugins/tavern`, install the test dependencies with `npm ci`. Have Chrome and Playwright Core available. Playwright Core can be installed in a separate directory; it isn't a Tavern dependency.
+3. Seed the fixture and run the guard. Supply an absolute path to Playwright Core's `index.mjs`.
+
+   ```sh
+   node test/live/ui/reflow-fixture.ts > /tmp/tavern-surface-fixture.json
+   TAVERN_PLAYWRIGHT=/path/to/playwright-core/index.mjs \
+     npm run test:ui-live -- /tmp/tavern-surface-fixture.json /tmp/tavern-surface-shots
+   ```
+
+   Omit the second path to skip screenshots. Each JSON result reports the viewport and actual host sidebar and panel states, client and scroll widths, clip intersections and control checks. The phone layout may collapse host panels on resize; the result records what was actually visible. The guard opens Charter, Rules, Ledger and Work, checks that the search and fold controls can receive focus and pointer input, and checks that pointer movement doesn't replace focus or selection paint or move the content. It runs with normal and reduced motion. In Gruve dark it also measures title and action boxes for the Quest tab, quest page, Home Keeper, Common room, outpost and Settings at 390, 1,000 and 1,400 px. The two desktop widths must keep the actions on the title's row. A failure exits nonzero. `TAVERN_OBSERVE_ONLY=1` keeps measurements and screenshots when collecting a before-fix baseline.
+4. Stop the scratch server and remove its scratch directory. Keep screenshots outside the repository unless they are intended documentation assets and contain only synthetic data.
+
+The regular UI tests also use `assertPlainWords` from `test/ui/fixture-markup.ts` for headings, labels, body copy and live messages. Pass an exception only for the exact field that intentionally shows a command or raw source. IDs in links or control values must not become visible copy.

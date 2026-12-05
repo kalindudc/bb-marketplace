@@ -158,11 +158,12 @@ it("keeps home replacement available in the Common room", () => {
   expect(nodes(Room({ view, progress: [], unavailable: false })).some(node => node.type === ReplaceHomeKeeper)).toBe(true);
 });
 
-it("puts Pause quest before Replace Home Keeper on the Message row and keeps the Standing column on one line", () => {
+it("keeps the Home heading, Message, Pause and Replace together and keeps Standing on one line", () => {
   const home = { ...standing, quest: { ...standing.quest, kind: "home" as const } };
   const page = HomeSpace({ view: { standing: home, asks: [], intake: [], intakeCount: 0 }, unavailable: false });
   const barProps = nodes(page).find(node => node.type === KeeperBar)!.props as Parameters<typeof KeeperBar>[0];
-  const row = nodes(KeeperBar(barProps)).find(node => (node.props as { className?: string }).className?.includes("tv-home-message-actions"));
+  const row = nodes(KeeperBar(barProps)).find(node => (node.props as { className?: string }).className === "tv-title-row");
+  expect(nodes(row).find(node => node.type === "h2")?.props).toMatchObject({ id: "tv-home-goal" });
   expect(nodes(row).find(node => node.type === "button")?.props).toMatchObject({ className: "btn pri", children: ["Message ", "Birch"] });
   const actions = nodes(row).filter(node => node.type === PauseControls || node.type === ReplaceHomeKeeper);
   expect(actions.map(node => node.type)).toEqual([PauseControls, ReplaceHomeKeeper]);

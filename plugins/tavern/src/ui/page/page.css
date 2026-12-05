@@ -1,5 +1,6 @@
 .tv-surface {
   height: 100%;
+  min-inline-size: 0;
   overflow: auto;
   background: var(--background);
   container-type: inline-size;
@@ -9,6 +10,7 @@
   padding: 16px 24px 36px;
   margin-inline: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   overflow-wrap: anywhere;
 }
@@ -26,9 +28,16 @@
   font-variant-numeric: tabular-nums;
 }
 .tv-quest-goal { gap: 8px; }
-.tv-quest-topline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.tv-quest-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-inline-start: auto; }
-.tv-quest-tools:has(.tv-quest-menu-toggle[aria-expanded="true"]) { flex-basis: 100%; }
+.tv-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-inline-size: 0; }
+.tv-title-row > :is(h1, h2, h3) { flex: 1 1 8ch; min-inline-size: min(8ch, 100%); }
+.tv-title-row > h1 { display: flex; align-items: center; gap: 6px; }
+.tv-title-row > h1 > svg { flex: none; }
+.tv-title-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px;
+  max-inline-size: 100%; margin-inline-start: auto;
+}
+.tv-title-actions:empty { display: none; }
+.tv-title-actions > .tv-home-replace-confirm { flex-basis: 100%; }
 .tv-goal { display: grid; justify-items: start; }
 .tv-goal-text { white-space: pre-wrap; max-width: 90ch; color: var(--tavern-muted); }
 .tv-goal-clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
@@ -90,7 +99,7 @@
   border-radius: inherit; background: currentColor;
 }
 .tv-nav-state { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11px; }
-.tv-surface-nav .tv-crest-label { gap: 4px; }
+.tv-surface-nav .tv-crest-label, .tv-surface .tv-room-name.tv-crest-label { column-gap: 14px; }
 .tv-nav-crest { display: inline-flex; position: relative; flex: none; }
 .tv-nav-crest > .tv-state { position: absolute; inset-inline-end: -2px; inset-block-end: -1px; font-size: 9px; line-height: 1; text-shadow: 0 0 2px var(--sidebar); }
 .tavern :is(.tv-nav-row, .tv-room-row) > .tv-state { font-size: 15px; line-height: 1; }
@@ -183,7 +192,9 @@
   justify-content: space-between;
   gap: 4px 10px;
 }
-.tv-room-grid, .tv-quest-grid, .tv-page-stack { display: grid; gap: 14px; min-inline-size: 0; align-content: start; }
+.tv-room-grid, .tv-quest-grid, .tv-page-stack {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-inline-size: 0; align-content: start;
+}
 .tv-top { align-content: start; }
 .tv-page-stack > *, .tv-room-grid > *, .tv-quest-grid > * { min-inline-size: 0; }
 .tv-home-card, .tv-pane-content, .tv-since {
@@ -192,12 +203,12 @@
   border-radius: var(--radius);
   padding: 10px 12px;
 }
-.tv-pane { display: grid; gap: 8px; align-self: start; min-inline-size: 0; }
+.tv-pane { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-self: start; min-inline-size: 0; }
 .tv-pane-content { padding-block: 2px 6px; }
 .tv-pane-content > details:first-of-type { border-block-start: 0; }
 .tv-home-chip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .tv-home-chip .tv-identity { gap: 4px 8px; }
-.tv-pane-content, .tv-fold-body { display: grid; gap: 6px; min-inline-size: 0; }
+.tv-pane-content, .tv-fold-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-inline-size: 0; }
 .tv-pane .tv-detail-fold, .tv-fold, .tv-room-row, .tv-home-table tr { border-block-start: 1px solid var(--border); }
 .tv-detail-fold > summary > span:last-child { margin-inline-start: auto; }
 .tv-fold-body { padding-block: 4px 8px; }
@@ -212,7 +223,10 @@
 .tv-verdict-ids, .tv-records code { overflow-wrap: anywhere; }
 .tv-track-name { margin-block-start: 8px; }
 :is(.tv-surface, .tv-thread-ledger) .tv-records { list-style: none; display: grid; gap: 0; }
-.tv-records > li { display: grid; gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
+.tv-records > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
+@media (hover: hover) {
+  .tv-records > li:hover, .tv-room-row:hover { background: var(--tavern-hover); }
+}
 .tv-record-day { font-weight: 700; }
 .tv-intake .tv-goal { min-inline-size: 0; }
 .tv-intake .tv-goal-text { overflow-wrap: anywhere; }
@@ -241,9 +255,6 @@
 .tv-record-link { padding: 0; }
 .tv-record-actions:empty, .tv-inline-actions:empty { display: none; }
 .tv-inline-actions { justify-content: flex-end; }
-.tv-home-message-actions { justify-content: space-between; }
-.tv-home-toolbar { margin-inline-start: auto; min-inline-size: 0; }
-.tv-home-toolbar > .tv-home-replace-confirm { flex-basis: 100%; }
 .tv-highlight, .tv-ledger-filters button[aria-pressed="true"] { background: var(--tavern-you-fill); }
 .tavern { --tv-keeper-chip-width: 13.5rem; }
 .tv-room-row {
@@ -284,11 +295,12 @@
   margin: 16px 0 4px; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
   color: var(--tavern-muted);
 }
-.tv-inline-heading:has(.tv-quest-menu) { align-items: start; }
-.tv-quest-menu { min-inline-size: 0; max-inline-size: 100%; margin-inline-start: auto; text-align: end; }
+.tv-quest-menu { min-inline-size: 0; max-inline-size: 100%; }
 .tv-quest-menu-list { justify-content: flex-end; margin-block-start: 4px; }
-.tv-quest-action { display: grid; gap: 6px; margin-block-start: 4px; text-align: start; }
-.tv-quest-action label { display: grid; gap: 4px; }
+.tv-quest-action { display: grid; gap: 6px; max-inline-size: 42rem; margin-block-start: 6px; margin-inline-start: auto; text-align: start; }
+.tv-quest-action label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.tv-quest-action, .tv-quest-proof { min-inline-size: 0; }
+.tv-quest-proof a { display: inline-flex; align-items: center; min-block-size: var(--tavern-control-standard); text-decoration: underline; }
 .tv-quest-action textarea {
   width: 100%;
   field-sizing: content;
@@ -300,7 +312,9 @@
 .tv-jump-details { justify-self: start; }
 @container (min-width: 795px) {
   .tv-room-grid { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
-  .tv-quest-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+@container (min-width: 900px) {
+  .tv-quest-grid { grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr); }
   .tv-surface a.tv-jump-details { display: none; }
 }
 @media (max-width: 999px) {

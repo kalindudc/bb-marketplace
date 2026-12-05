@@ -64,7 +64,7 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
     if (key !== "asks") setOpen(key, true);
     document.getElementById(controlId(key))?.focus();
   };
-  const openAsks = <OpenAsksContent key="asks" context={context} asks={asks} id={bodyId("asks")} />;
+  const openAsks = <OpenAsksContent key="asks" context={context} asks={asks} id={bodyId("asks")} hideEmpty={!!data} />;
   if (!data) return <>{openAsks}{error
     ? <ReadError message={error.message} retry={refetch} /> : <p role="status">Loading quest ledger…</p>}</>;
 
@@ -120,6 +120,9 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
   return <>
     <ul className="tv-ledger-summary" aria-label="Quest summary" role="list">
       {chips.map(({ key, glyph, title, value, tone }) => {
+        if (key === "asks" && value === 0) return <li key={key}><span className="tv-ledger-chip-title">
+          <Glyph name={glyph} />No open asks
+        </span></li>;
         const target = empty.some(section => section.key === key) ? "empty" : key;
         return <li key={key}><button className={`tv-ledger-chip${tone ? ` tv-ledger-${tone}` : ""}`} type="button"
           aria-controls={bodyId(target)} aria-expanded={target === "asks" ? undefined : opened.has(target)}
@@ -183,9 +186,17 @@ function ThreadLedger({ threadId }: { threadId: string }) {
     {data === null && <p>This thread is not part of a Tavern quest.</p>}
     {data && <>
       <header className="tv-ledger-heading">
-        <h1 className="tv-crest-label"><QuestCrest {...data} size={28} change={{ surface: `thread:${threadId}`,
-          state: JSON.stringify([data.state, data.openAsks, data.keeperActive, data.steps.filter(step => step.status === "verified").length]),
-          ready: visible && !isFetching && !error }} /><span>{data.name}</span></h1>
+        <div className="tv-title-row">
+          <h1 className="tv-crest-label"><QuestCrest {...data} size={28} change={{ surface: `thread:${threadId}`,
+            state: JSON.stringify([data.state, data.openAsks, data.keeperActive, data.steps.filter(step => step.status === "verified").length]),
+            ready: visible && !isFetching && !error }} /><span>{data.name}</span></h1>
+          <div className="tv-title-actions">
+            {data.state !== "Done" && data.state !== "Dropped" && <PauseControls questId={data.questId} unavailable={!!error} compact />}
+            <PageLink className="btn ghost" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>
+              <Glyph name="external" size={12} />{data.job === "home-keeper" ? "Open home" : "Open quest"}
+            </PageLink>
+          </div>
+        </div>
         <p className="tv-ledger-identity">
           <span className={`tv-ledger-standing tv-ledger-${STATE_MARK[data.state].color}`}><StateMark state={data.state} /> <StateWord state={data.state} /></span>
           <HeldTag {...data} />
@@ -193,10 +204,6 @@ function ThreadLedger({ threadId }: { threadId: string }) {
         </p>
         {data.former && <p className="m">{data.holderName} no longer leads this quest.</p>}
         <KeeperChange change={data.takeover} now={now} />
-        <div className="tv-inline-actions">
-          {data.state !== "Done" && data.state !== "Dropped" && <PauseControls questId={data.questId} unavailable={!!error} />}
-          <PageLink className="btn ghost" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>Open quest page</PageLink>
-        </div>
       </header>
       {data.job !== "keeper" && data.job !== "home-keeper" &&
         <section className="tv-pane" aria-label="Worker assignment">

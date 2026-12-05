@@ -17,14 +17,15 @@ export function GlobalPauseDetail() {
   </header> : null;
 }
 
-export function PauseControls({ questId, unavailable }: { questId?: QuestId; unavailable?: boolean }) {
+export function PauseControls({ questId, unavailable, compact = false }: { questId?: QuestId; unavailable?: boolean; compact?: boolean }) {
   const { data, error, refetch } = usePause(questId);
   const rpc = useRpc<typeof pauseRpc>();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
   const [receipt, setReceipt] = useState("");
   const hold = data && (questId ? data.quest : data.global);
-  const scope = questId ? "quest" : "all";
+  const operation = hold ? "Resume" : "Pause";
+  const actionLabel = `${operation} ${questId ? "quest" : "all"}`;
   const label = questId
     ? hold && `Paused by you${hold.since === null ? "" : ` ${new Date(hold.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`}`
     : hold && data?.label;
@@ -48,8 +49,8 @@ export function PauseControls({ questId, unavailable }: { questId?: QuestId; una
   return <div className="tv-pause-controls" aria-busy={pending || undefined}>
     {!error && label && <span className={questId ? undefined : "tv-pause-header-label"} role="status">{label}</span>}
     {!error && questId && data?.stopping.length ? <span role="status" title={data.detail}>{data.label}</span> : null}
-    {data && <button className="btn" type="button" disabled={pending || unavailable || !!error} onClick={change}>
-      <Glyph name={hold ? "play" : "pause"} size={12} /><span className="tv-btn-label">{hold ? `Resume ${scope}` : `Pause ${scope}`}</span>
+    {data && <button className="btn" type="button" aria-label={compact ? actionLabel : undefined} disabled={pending || unavailable || !!error} onClick={change}>
+      <Glyph name={hold ? "play" : "pause"} size={12} /><span className="tv-btn-label">{compact ? operation : actionLabel}</span>
     </button>}
     {error && <><span className={questId ? undefined : "sr"} role="alert">{error.message}</span>
       <button type="button" className="btn" aria-label="Retry pause status" onClick={() => void refetch()}>Retry</button></>}

@@ -19,7 +19,7 @@ For first run put all eight choices on one card; on a rerun include only named s
 2. Machines: Local or known BB providers with inputs by job or project. No credentials.
 3. Models: Keep Pi defaults or offer models and reasoning found in the catalog.
 4. Approvals: Confirm Always ask me (production and credentials by default) and any named send tools or commands.
-5. Memory: Markdown or a trusted Notes command path. Ask before changing the folder.
+5. Memory: Markdown or a trusted executable to sync notes. Ask before changing the folder.
 6. House rules: Keep or edit within the setting's text budget.
 7. Ravens: Off or trusted reader, reply and optional acknowledgement paths.
 8. Notifications: Keep current or choose what to send and quiet hours. The user sends tests.

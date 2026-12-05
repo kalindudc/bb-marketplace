@@ -44,7 +44,9 @@ function StartHome({ unavailable }: { unavailable: boolean }) {
   </section>;
 }
 
-export function ReplaceHomeKeeper({ standing, unavailable }: { standing: NonNullable<HomeView["standing"]>; unavailable: boolean }) {
+export function ReplaceHomeKeeper({ standing, unavailable, compact = false }: {
+  standing: NonNullable<HomeView["standing"]>; unavailable: boolean; compact?: boolean;
+}) {
   const mutation = useRpcMutation({ contract: homeRpc, method: "home.replace" });
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState("");
@@ -60,7 +62,8 @@ export function ReplaceHomeKeeper({ standing, unavailable }: { standing: NonNull
             setProblem(error instanceof Error ? error.message : String(error)));
         }}>{mutation.isPending ? "Replacing…" : "Replace Keeper"}</button>
     </div>
-  </div> : <button className="btn" type="button" disabled={unavailable} onClick={() => setConfirm(true)}>Replace Home Keeper</button>;
+  </div> : <button className="btn" type="button" aria-label={compact ? "Replace Home Keeper" : undefined}
+    disabled={unavailable} onClick={() => setConfirm(true)}>{compact ? "Replace" : "Replace Home Keeper"}</button>;
 }
 
 export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => row.quest.kind !== "home") ?? [];
@@ -230,12 +233,12 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
     <h1 className="sr">Home Keeper</h1>
     {start && standing.keeperFailed && <StartHome unavailable={unavailable} />}
     <section className="tv-surface-section" aria-labelledby="tv-home-goal">
-      <h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>
       <KeeperBar standing={standing} unavailable={unavailable} now={now} focusMessage={goal}
-        homeActions={<div className="tv-inline-actions tv-home-toolbar">
+        homeHeading={<h2 id="tv-home-goal">Tell {keeper.name} a goal, a priority, or a link</h2>}
+        homeActions={<>
           {!standing.closed && <PauseControls key={standing.quest.questId} questId={standing.quest.questId} unavailable={unavailable} />}
           <ReplaceHomeKeeper key={keeper.threadId} standing={standing} unavailable={unavailable} />
-        </div>} />
+        </>} />
       {(standing.paused || standing.state === "Keeper archived") && <p><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></p>}
     </section>
     <div className="tv-room-grid">

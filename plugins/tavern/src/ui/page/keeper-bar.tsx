@@ -32,8 +32,8 @@ export function KeeperIdentity({ standing: { keeper, quest, label, liveness }, u
   </span>;
 }
 
-export function KeeperBar({ standing, unavailable, now, focusMessage, homeActions }: {
-  standing: SurfaceStanding; unavailable: boolean; now: number; focusMessage?: boolean; homeActions?: ReactNode;
+export function KeeperBar({ standing, unavailable, now, focusMessage, homeActions, homeHeading }: {
+  standing: SurfaceStanding; unavailable: boolean; now: number; focusMessage?: boolean; homeActions?: ReactNode; homeHeading?: ReactNode;
 }) {
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
@@ -60,5 +60,7 @@ export function KeeperBar({ standing, unavailable, now, focusMessage, homeAction
         <button className="btn" type="button" disabled={unavailable} onClick={open}><Glyph name="external" size={12} />Open {keeper.name}’s thread</button>
       </div>
     </section>;
-  return home ? <><div className="tv-inline-actions tv-home-message-actions">{messageControl}{homeActions}</div>{bar}</> : bar;
+  return home ? <><div className="tv-title-row">
+    {homeHeading}<div className="tv-title-actions">{messageControl}{homeActions}</div>
+  </div>{bar}</> : bar;
 }

@@ -18,20 +18,20 @@ export function SetupNoticeBody({ state, settings, importHref, onImport, start, 
   const offer = setupOffered(state);
   if (!offer && !settings) return null;
   return <TavernNotice label="Tavern setup">
-    {offer && <div>
-      <h3>{state === "in-progress" ? "Setup has started" : "Tavern is using its defaults"}</h3>
-      <p className="m">Set up with an agent, about five minutes. You can keep using Tavern meanwhile.</p>
-    </div>}
-    <div className="tv-setting-actions">
-      <button type="button" className={offer ? "btn pri" : "btn"} disabled={busy} onClick={start}>
-        {state === "in-progress" ? "Open setup thread" : offer ? "Set up with an agent" : "Set up again"}
-      </button>
-      {offer && <>
-        {settings ? <button type="button" className="btn" onClick={onImport}>Import a settings file</button>
-          : <a className="btn" href={importHref}>Import a settings file</a>}
-        <button type="button" className="btn ghost" disabled={busy} onClick={dismiss}>Not now</button>
-      </>}
+    <div className="tv-title-row">
+      <h3>{state === "in-progress" ? "Setup has started" : offer ? "Tavern is using its defaults" : "Tavern setup"}</h3>
+      <div className="tv-title-actions">
+        <button type="button" className={offer ? "btn pri" : "btn"} disabled={busy} onClick={start}>
+          {state === "in-progress" ? "Open setup thread" : offer ? "Set up with an agent" : "Set up again"}
+        </button>
+        {offer && <>
+          {settings ? <button type="button" className="btn" onClick={onImport}>Import a settings file</button>
+            : <a className="btn" href={importHref}>Import a settings file</a>}
+          <button type="button" className="btn ghost" disabled={busy} onClick={dismiss}>Not now</button>
+        </>}
+      </div>
     </div>
+    {offer && <p className="m">Set up with an agent, about five minutes. You can keep using Tavern meanwhile.</p>}
     {error && <p role="alert">{error}</p>}
   </TavernNotice>;
 }
@@ -53,7 +53,13 @@ export function SetupProgressBody({ progress, open, dismiss, children }: {
   return <TavernNotice label="Tavern setup">
     <div aria-live="polite" className="tv-setup-copy">
       <p className="m">Tavern setup</p>
-      <h3>{title}</h3>
+      <div className="tv-title-row">
+        <h3>{title}</h3>
+        <div className="tv-title-actions">
+          <button type="button" className="btn" onClick={open}>Open setup thread</button>
+          {stage === "done" && <button type="button" className="btn ghost" onClick={dismiss}>Dismiss</button>}
+        </div>
+      </div>
       {help && <p>{help}</p>}
       {stage === "reading" && outcome && <p>{outcome === "declined"
         ? "You declined the preview. Nothing from that card was applied."
@@ -66,10 +72,6 @@ export function SetupProgressBody({ progress, open, dismiss, children }: {
       </dl>}
     </div>
     {children}
-    <div className="tv-setting-actions">
-      <button type="button" className="btn" onClick={open}>Open setup thread</button>
-      {stage === "done" && <button type="button" className="btn ghost" onClick={dismiss}>Dismiss</button>}
-    </div>
   </TavernNotice>;
 }
 

@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { QuestView } from "../../../src/core/surfaces-rpc.ts";
+import { scratchRepo } from "../../fixtures/scratch.ts";
+import { liveDir, requireScratch } from "../support.ts";
+import { calls, until } from "./world.ts";
+
+const scratch = await requireScratch({ sandboxed: process.platform === "darwin" });
+const { root, url, bb } = scratch;
+assert(!(await scratch.list()).some(row => row.id === "tavern"), "Use a fresh scratch server for the reflow fixture.");
+const plugin = join(liveDir, "../..");
+const stage = join(root, "tavern");
+mkdirSync(stage);
+for (const part of ["app.tsx", "host.ts", "server.ts", "package.json", "icons", "src", "adapters", "skills", "node_modules"]) {
+  cpSync(join(plugin, part), join(stage, part), { recursive: true });
+}
+await bb("plugin", "build", stage);
+await bb("plugin", "install", stage, "--yes");
+
+const extensions = join(root, "home/.pi/agent/extensions");
+mkdirSync(extensions, { recursive: true });
+const provider = readFileSync(join(liveDir, "lab/scripted-provider.ts"), "utf8");
+writeFileSync(join(extensions, "scripted-provider.ts"), provider.replaceAll("lab_journal", "journal").replaceAll("lab_", "tavern_"), { flag: "wx" });
+const pi = execFileSync("/usr/bin/which", ["pi"], { encoding: "utf8" }).trim();
+writeFileSync(join(root, "bin/pi"), `#!/bin/sh\nexec ${JSON.stringify(pi)} "$@"\n`, { mode: 0o700, flag: "wx" });
+const { cwd } = scratchRepo(root);
+const { id: project } = JSON.parse(await bb("project", "create", "--name", "Field station", "--root", cwd, "--json"));
+await bb("tavern", "settings", "set", "keeperModel=tavern-fixture/scripted", "watchForges=false");
+const start = async (name: string, goal: string): Promise<Pick<QuestView["standing"], "quest" | "keeper">> =>
+  JSON.parse(await bb("tavern", "start", goal, "--name", name, "--project", project, "--json"));
+await bb("tavern", "home", "start", "--project", project, "--json");
+await bb("tavern", "home", "replace", "--reason", "Handed off the morning watch.");
+const home: QuestView["standing"]["keeper"] = JSON.parse(await bb("tavern", "home", "--json"));
+const empty = await start("Trail survey", "Walk the south trail and record where it needs repair.");
+const report = await start("Field report", "Compare the north trail readings with the station log and publish a one-page report.");
+const watch = await start("North station watch", "Check the station reports for changes, record what needs attention, and prepare the morning handoff.");
+const { rpc, ask, work } = calls(scratch);
+const view = (questId: string) => rpc<QuestView>("quest.view", { questId });
+const plan = async ({ keeper, quest }: typeof report, items: [string, string, string][]) => {
+  for (const [basedOn, [section, id, text]] of items.entries()) {
+    await work(keeper.threadId, "plan", { basedOn, section, id, text });
+    await until("plan edit", () => view(quest.questId), row => row.plan.changeCount === basedOn + 1);
+  }
+};
+const publish = "The field report is ready to share.";
+await plan(report, [["doneWhen", "publish", publish], ["doneWhen", "check", "A second reader independently confirms the readings."]]);
+await plan(watch, [
+  ["rules", "archive", "Keep the raw readings with the field log. Do not overwrite the originals."],
+  ["rules", "change", "Report issues that need a decision before making a correction."],
+  ["notes", "watch", "Compare the readings from the last round with the open review list."],
+]);
+await ask(watch.keeper.threadId, "Which station needs the next check?");
+const decision = await until("outpost ask", async () => (await view(watch.quest.questId)).asks[0]);
+await rpc("ask.answer", { id: decision.id, version: decision.version, answer: { action: "option", option: 1 } });
+await work(watch.keeper.threadId, "report", { status: "done",
+  summary: "Checked all station reviews. No action is needed before the next round.", evidence: "The reports still match the field log." });
+await until("watch report", () => view(watch.quest.questId), row => row.outcome?.kind === "latest");
+
+using db = new DatabaseSync(join(root, "data/plugins/tavern/data.db"));
+const chair = "Morning watch: compare current reviews with the station log before posting the handoff. Keep this watch read-only.";
+const paths = ["station/reports/**", "station/readings/**"];
+const links = ["https://example.com/station/reviews/annual-northern-field-calibrations/recheck-morning-and-evening-readings"];
+const checklist = Array.from({ length: 24 }, (_, i) => `Station ${i + 1}: compare field readings with the daily log.`).join("\n");
+db.prepare("UPDATE quests SET kind = 'outpost', outpost_charter = ? WHERE quest_id = ?").run(JSON.stringify({
+  instructions: `${chair}\n${checklist}`, paths, links, projects: [project],
+}), watch.quest.questId);
+const item = db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, url, updated_at) VALUES (?, ?, 'pr', ?, 'Report', ?, ?, ?)`);
+const now = Date.now();
+for (let i = 1; i <= 24; i++) item.run(watch.quest.questId, `review-${i}`, `Check report ${i}: Compare the northern station field readings with the daily calibration log`,
+  i % 4 === 0 ? "merged" : "in-review", `https://example.com/pull/${i}`, now);
+item.run(report.quest.questId, "preview", "Publish the report preview", "deployed", "https://example.com/pull/25", now);
+db.prepare("INSERT INTO done_when_evidence (quest_id, criterion, text, evidence) VALUES (?, 'publish', ?, 'preview')").run(report.quest.questId, publish);
+const app = `${url}/plugins/tavern/tavern`;
+console.log(JSON.stringify({ outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
+  settings: `${app}/settings`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
+  home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}` }));

@@ -119,7 +119,7 @@ it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appr
   hooks.query.mockImplementation(({ method }) => ({ data: method === "thread.quest" ? context : undefined }));
   const body = questTab.component({ threadId: "thr_fixture", environment: null }) as ReactElement;
   const tree = renderThreadBody(body);
-  expect(markup(tree)).toContain("Open quest page");
+  expect(markup(tree)).toContain(kind === "home-keeper" ? "Open home" : "Open quest");
   expect(markup(tree)).toContain("Envoy");
   expect(markup(tree)).toContain("Wren took over from Birch. Reason: Fresh context.");
   expect(findComponent(tree, "StateWord")?.props.state).toBe("Needs you");

@@ -85,7 +85,18 @@
   transform-box: view-box;
   animation: tavern-verified 260ms var(--tavern-ease) both;
 }
-:is(.tavern, .tavern *).tv-motion-feedback { animation: tavern-feedback 120ms ease-out both; }
+:where(.tavern, .tavern *):where(.btn, .ibtn, a.tv-nav-row, .tv-ask-toggle, .tv-quest-segment) { position: relative; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.tavern, .tavern *).tv-motion-feedback::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 20%, transparent);
+    animation: tavern-feedback 120ms ease-out both;
+  }
+}
 @keyframes tavern-glow { from { opacity: 1; } to { opacity: 0; } }
 @keyframes tavern-settle {
   from { opacity: 0; transform: translateY(6px); }
@@ -99,10 +110,7 @@
   18% { opacity: 1; transform: none; }
   to { opacity: 0; }
 }
-@keyframes tavern-feedback {
-  from { box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 20%, transparent); }
-  to { box-shadow: inset 0 0 0 1px transparent; }
-}
+@keyframes tavern-feedback { from { opacity: 1; } to { opacity: 0; } }
 .tavern .tally-fold { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
 .tavern .tally-fold .gate { width: 9px; height: 12px; }
 .tavern .tally-fold .gate line { stroke: var(--foreground); stroke-width: 1.6; }

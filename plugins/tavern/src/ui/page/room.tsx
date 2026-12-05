@@ -25,8 +25,8 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
     return <li key={quest.questId} className="tv-room-row">
       <StateMark state={state} />
       <div className="tv-room-item">
-        <PageLink path={questPath(quest.questId)} className="tv-room-name"><QuestCrest {...quest} size={16}
-          change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /> <strong>{row.label ?? quest.name}</strong></PageLink>
+        <PageLink path={questPath(quest.questId)} className="tv-room-name tv-crest-label"><QuestCrest {...quest} size={16}
+          change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /><strong>{row.label ?? quest.name}</strong></PageLink>
         <span><StateWord state={state} /> <HeldTag {...row} />
           {openAsks > 0 && ` · ${openAsks} ${openAsks === 1 ? "ask" : "asks"}`}
           {state === "Blocked" && ` · ${blockedReason(row)}`}
@@ -107,14 +107,18 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
       </div>
       <aside className="tv-page-stack" aria-label="Home Keeper and recent changes">
         <section className="tv-surface-section">
-          <h2 className="tv-col-head">Home Keeper</h2>
-          <div className="tv-home-card tv-home-chip">
-            {home && <p className="tv-identity"><ClassIcon job="home-keeper" />
-              <strong>{home.keeper.name}</strong><Liveness liveness={home.liveness} />
-              {(home.paused || home.state === "Keeper archived") && <span><StateWord {...home} /> <HeldTag {...home} /></span>}</p>}
-            <PageLink className="btn" path="home">{home ? "Open Home Keeper space" : "Start the home Keeper"}</PageLink>
-            {home && <ReplaceHomeKeeper key={home.keeper.threadId} standing={home} unavailable={unavailable} />}
+          <div className="tv-title-row">
+            <h2 className="tv-col-head">Home Keeper</h2>
+            <div className="tv-title-actions">
+              <PageLink className="btn" path="home">{home ? "Open home" : "Start the home Keeper"}</PageLink>
+              {home && <ReplaceHomeKeeper key={home.keeper.threadId} standing={home} unavailable={unavailable} compact />}
+            </div>
           </div>
+          {home && <div className="tv-home-card tv-home-chip">
+            <p className="tv-identity"><ClassIcon job="home-keeper" />
+              <strong>{home.keeper.name}</strong><Liveness liveness={home.liveness} />
+              {(home.paused || home.state === "Keeper archived") && <span><StateWord {...home} /> <HeldTag {...home} /></span>}</p>
+          </div>}
         </section>
         <Since />
       </aside>

@@ -2,7 +2,7 @@ import { experimental_DetailRow as DetailRow, experimental_Icon as Icon, experim
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { z } from "zod";
 import { askId, RUN_ONCE, type AnswerInput, type AskView, type CharterPreview } from "../core/ask.ts";
-import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, isSettingKey, sameSetting, type SettingChange, type SettingValue } from "../core/settings.ts";
+import { SETTINGS_CATALOG, SETTINGS_SECTIONS, SETTINGS_TRUST_KEYS, VERIFY_COMMAND_APPROVALS, isSettingKey, sameSetting, type SettingChange, type SettingValue } from "../core/settings.ts";
 import { settingsRpc, type pendingSettingsCard } from "../core/settings-rpc.ts";
 import { askRpc } from "../server/rpc.ts";
 import { setupRpc } from "../core/setup-rpc.ts";
@@ -457,7 +457,7 @@ export function SettingsAsk({ ask, unavailable, settled, thread, defaultExpanded
   const subject = count === 1 ? "1 Tavern setting" : `${count} Tavern settings`;
   return <DecisionCard id={ask.id} title={`Apply ${subject}?`} summary={`apply ${count} ${count === 1 ? "setting" : "settings"}`}
     byline={row ? null : <>{ask.threadId
-      ? <>Requested by <Requester threadId={ask.threadId} thread={thread} /></> : ask.files?.length && ask.changes.every(({ before, after }) => sameSetting(before, after)) ? "Re-check pins" : "Tavern settings draft"} · <RelativeTime at={ask.createdAt} /></>}
+      ? <>Requested by <Requester threadId={ask.threadId} thread={thread} /></> : ask.files?.length && ask.changes.every(({ before, after }) => sameSetting(before, after)) ? VERIFY_COMMAND_APPROVALS : "Tavern settings draft"} · <RelativeTime at={ask.createdAt} /></>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel} focusOnOpen={focusOnOpen}>
     {row && ask.threadId && <p><Requester threadId={ask.threadId} thread={thread} label="Open requesting thread" /></p>}
     <SettingsChangeDetails changes={ask.changes} homeDir={ask.homeDir} files={ask.files} />

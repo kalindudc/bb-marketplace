@@ -1,6 +1,6 @@
 # Worker placement
 
-Keepers normally hire workers on BB's main host. To use another checkout provider or a new machine, add a rule under **Settings → Tavern → Forges → Placement rules**. The first enabled rule that matches both the worker's job and the project ID wins. The default list is empty. An agent's edit to this setting needs your confirmation. Use a JSON array in the editor or CLI, and `[[forges.placementRules]]` tables in TOML.
+Keepers normally hire workers on BB's main host. To use another checkout provider or a new machine, add a rule under **Settings → Tavern → Forges → Where workers run**. The first enabled rule that matches both the worker's job and the project ID wins. The default list is empty. An agent's edit to this setting needs your confirmation. Use a JSON array in the editor or CLI, and `[[forges.placementRules]]` tables in TOML.
 
 ```json
 [

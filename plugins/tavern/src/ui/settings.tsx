@@ -2,7 +2,7 @@ import { experimental_copyToClipboard, experimental_useRpcQuery } from "@get-bb/
 import { useRpcMutation } from "./rpc-input.ts";
 import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { z } from "zod";
-import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, type SettingChange,
+import { isSettingKey, sameSetting, settingChange, settingList, SETTINGS_CATALOG, SETTINGS_SECTIONS, VERIFY_COMMAND_APPROVALS, type SettingChange,
   type SettingsPreview, type SettingRow, type SettingSection, type SettingValue } from "../core/settings.ts";
 import { settingsRpc } from "../core/settings-rpc.ts";
 import { SettingsAsks, SettingsChangeDetails } from "./ask-card.tsx";
@@ -86,13 +86,15 @@ function TomlControls({ controls }: { controls: Ref<HTMLDetailsElement> }) {
   return <details className="tv-setting-card tv-setting-fold" ref={controls} open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>TOML export and import</summary>
     <div className="tv-setting-fold-body">
-      <h3>Export settings</h3>
+      <div className="tv-title-row">
+        <h3>Export settings</h3>
+        <div className="tv-title-actions">
+          <button type="button" className="btn" onClick={() => run(() => exportFile(false))} disabled={busy}>Download TOML</button>
+          <button type="button" className="btn" onClick={() => run(() => exportFile(true))} disabled={busy}>Copy TOML</button>
+        </div>
+      </div>
       <p className="m">Download or copy your changes for your dotfiles.</p>
       <label className="tv-setting-check"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Include defaults and labels</label>
-      <div className="tv-setting-actions">
-        <button type="button" className="btn" onClick={() => run(() => exportFile(false))} disabled={busy}>Download TOML</button>
-        <button type="button" className="btn" onClick={() => run(() => exportFile(true))} disabled={busy}>Copy TOML</button>
-      </div>
       <h3 id="tavern-import" tabIndex={-1}>Import settings</h3>
       <p className="m">Review the changes before applying them. Settings not in the file stay as they are.</p>
       <label>Upload TOML <input type="file" accept=".toml,application/toml,text/plain" disabled={busy}
@@ -271,17 +273,23 @@ export function TavernSettings({ section }: { section?: SettingSection } = {}) {
   }
   return <div className="tavern tv-settings">
     <SetupNotice onImport={() => openImport(importControls.current)} />
-    <div className="tv-setting-actions">
-      <button className="btn" type="button" disabled={checkPins.isPending} onClick={() => {
-        setPinStatus(undefined);
-        void checkPins.mutate({}).then(card => {
-          if (card) setFocusAsk(card.id);
-        else setPinStatus({ text: "All configured program files match their pins." });
-        }, error => setPinStatus({ text: error instanceof Error ? error.message : String(error), error: true }));
-      }}>Re-check pins</button>
-      <ResetHomeNotice />
+    <section className="tv-setting-card tv-setting-group" aria-labelledby={`${id}-command-approvals`}>
+      <div className="tv-title-row">
+        <h2 id={`${id}-command-approvals`}>Command approvals</h2>
+        <div className="tv-title-actions">
+          <button className="btn" type="button" disabled={checkPins.isPending} aria-describedby={`${id}-check-commands`} onClick={() => {
+            setPinStatus(undefined);
+            void checkPins.mutate({}).then(card => {
+              if (card) setFocusAsk(card.id);
+              else setPinStatus({ text: "No saved command files have changed since approval." });
+            }, error => setPinStatus({ text: error instanceof Error ? error.message : String(error), error: true }));
+          }}>{VERIFY_COMMAND_APPROVALS}</button>
+        </div>
+      </div>
+      <p id={`${id}-check-commands`} className="m">If a saved command file has changed, Tavern asks you to review it. This check does not approve any change.</p>
       {pinStatus && <p role={pinStatus.error ? "alert" : "status"}>{pinStatus.text}</p>}
-    </div>
+    </section>
+    <ResetHomeNotice />
     <SettingsAsks focusAsk={focusAsk} />
     <p className="m">Find a setting, make a change, or take your settings with you.</p>
     <div className="tv-setting-tools" role="search" aria-label="Tavern settings">
