@@ -94,6 +94,18 @@ describe("forge guard adapters", () => {
     ["glab api -X DELETE projects/1/repository/branches/main", "merge"],
     ["glab api projects/1/repository/commits", "none"],
     ["forgecli --verbose land https://forge.example/team/app/changes/1", "merge"],
+    ["forgecli --profile=prod land https://forge.example/team/app/changes/1", "merge"],
+    ["forgecli --config /tmp/c land https://forge.example/team/app/changes/1", "merge"],
+    ["forgecli -C /tmp land https://forge.example/team/app/changes/1", "merge"],
+    ["forgecli --host forge.example land https://forge.example/team/app/changes/1", "merge"],
+    ["forgecli -o json change merge 1", "merge"],
+    ["forgecli -o json auth token", "credential"],
+    ["forgecli -o json change comment 1 --body hello", "send"],
+    ["forgecli -o json change comment 1 --body /merge", "merge"],
+    ["forgecli -o json submit --publish", "send"],
+    ["forgecli -o json change create", "recorded"],
+    ["forgecli -o json change view 1", "none"],
+    ['forgecli --project "$PROJECT" change view 1', "none"],
     ["forgecli -v change merge 1", "merge"],
     ["forgecli change --repo team/app merge 1", "merge"],
     ["forgecli --trace=quiet --project team/app change merge 1", "merge"],
@@ -144,10 +156,23 @@ describe("forge guard adapters", () => {
     expect(calls).toEqual(["gh --version", "gh auth status", "forgecli --version"]);
   });
 
-  it("does not let an invalid profile let its program through, even for help", () => {
-    const policy = { ...context.policy, profiles: [{ ...profile, sends: 42 }] };
-    expect(matchCommand("forgecli --help", { ...context, policy }).kind).toBe("send");
-    expect(matchCommand("forgecli change view 42", { ...context, policy }).kind).toBe("send");
+  it("keeps the strictest effect across possible starts of the command", () => {
+    const policy = { ...context.policy, profiles: [{ ...profile, merges: ["--report"] }] };
+    expect(matchCommand("forgecli --report -o json auth token", { ...context, policy }).kind).toBe("credential");
+  });
+
+  it("holds invalid profile calls even for reads, without downgrading built-in effects", () => {
+    const invalid = (program: string) => ({ kind: "command", id: "custom", program, sends: ["pr comment"] });
+    const policy = { ...context.policy, profiles: [{ ...profile, sends: 42 }, invalid("gh"), invalid("glab")] };
+    const match = (command: string) => matchCommand(command, { ...context, policy }).kind;
+    expect(match("forgecli --help")).toBe("merge");
+    expect(match("forgecli change view 42")).toBe("merge");
+    expect(match("gh pr merge 5")).toBe("merge");
+    expect(match("gh pr view 5")).toBe("merge");
+    expect(match("gh pr comment 5 -b hello")).toBe("send");
+    expect(match("gh auth token")).toBe("credential");
+    expect(match("glab auth status -t")).toBe("credential");
+    expect(match("cat ~/.config/gh/hosts.yml")).toBe("credential");
   });
 
   it.each([

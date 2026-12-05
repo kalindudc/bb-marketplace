@@ -57,7 +57,7 @@ it("guards every advertised write recipe with its corresponding kind", () => {
 it.each(["events", "deploys"])("fails closed on an invalid %s path", key => {
   const adapter = forgeAdapters([{ ...profile, [key]: "some-command" }]).find(a => a.program === "forgecli");
   expect(adapter?.invalid).toBe(true);
-  expect(adapter?.classify(["version"])?.kind).toBe("send");
+  expect(adapter?.classify(["version"])).toMatchObject({ kind: "merge", forceHold: true });
 });
 it("refuses a leading dash in a command recipe body unless argv has ended option parsing", () => {
   const input = { change: "https://forge.example/team/app/changes/42", thread: "abc", body: "--flag" };

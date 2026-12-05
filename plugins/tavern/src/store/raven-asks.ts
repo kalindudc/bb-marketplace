@@ -7,7 +7,7 @@ export const ravenAsk = (db: Database, id: string, handle: number) =>
 export const ravenOfferForAsk = (db: Database, askId: string) =>
   db.prepare<[string], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE ask_id = ? AND sent_at IS NOT NULL`).get(askId);
 export const threadRavenAsks = (db: Database, id: string, thread: string) =>
-  db.prepare<[string, string], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE raven_id = ? AND thread = ? AND sent_at IS NOT NULL`).all(id, thread);
+  db.prepare<[string, string], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE raven_id = ? AND thread = ?`).all(id, thread);
 export const offeredRavenAsks = (db: Database) =>
   db.prepare<[], RavenAsk>(`SELECT ${fields} FROM raven_asks WHERE sent_at IS NOT NULL AND closed = 0 ORDER BY rowid`).all();
 export function reserveRavenAsk(db: Database, id: string, askId: string, version: number, thread: string, numbered: boolean) {

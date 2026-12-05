@@ -44,19 +44,26 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
     if (!thread || thread !== raven.thread || !raven.questId) return;
     const offers = threadRavenAsks(db, raven.id, thread);
     if (!offers.length) return;
-    const open = new Map(readOpenAsks(db, raven.questId).map(ask => [ask.id, ask.version]));
-    const candidates = offers.filter(row => !row.closed && open.get(row.askId) === row.version);
-    if (candidates.length > 1) return;
-    // Keep a sole settled offer or held-card link identifiable for the existing refusal.
-    const row = candidates[0] ?? (offers.length === 1 ? offers[0] : undefined);
-    if (!row) return;
-    const ask = readAsk(db, row.askId);
+    const open = new Map(readOpenAsks(db, raven.questId).map(ask => [ask.id, ask]));
+    const candidates = offers.flatMap(row => {
+      const ask = open.get(row.askId);
+      return ask?.version === row.version ? [{ row, ask }] : [];
+    });
+    if (candidates.length > 1) {
+      if (settings().ravenPushAsks === "off" || !candidates.some(({ ask }) => ravenBareChoice(text, ask.options, !!ask.effect))) return;
+      return { kind: "clarification" as const, text: `More than one question is open. Reply with raven@tavern ${raven.id}.<ask number> <option>.` };
+    }
+    const sent = candidates.length ? [] : offers.filter(row => row.sentAt !== null);
+    // Keep a sole settled offer identifiable for the existing refusal.
+    const row = candidates[0]?.row ?? (sent.length === 1 ? sent[0] : undefined);
+    if (!row || row.sentAt === null) return;
+    const ask = candidates[0]?.ask ?? readAsk(db, row.askId);
     if (!ask) return;
     const choice = ravenBareChoice(text, ask.options, !!ask.effect);
     if (!choice) return;
     // Pass held cards through the refusal path, never through option application.
     if (ask.heldActId || choice.action === "option") return { kind: "selection" as const, handle: row.handle, choice: choice.action === "option" ? choice : undefined };
-    if (row.closed || ask.answer || ask.withdrawnReason || row.sentAt === null || at <= row.sentAt ||
+    if (row.closed || ask.answer || ask.withdrawnReason || at <= row.sentAt ||
       settings().ravenPushAsks === "off" || readQuest(db, ask.questId)?.state !== "open") return;
     const options = ask.options.map(({ label }, i) => `${i + 1} ${safeRavenText(label).replace(/\n/g, " ")}`);
     return { kind: "clarification" as const, text: `Which one: ${options.slice(0, -1).join(", ")}, or ${options.at(-1)}? Reply with the number.` };

@@ -2,7 +2,7 @@
 
 Tavern recognizes GitHub (`gh`) and GitLab (`glab`) on Pi threads on BB's primary host. The guard holds comments, reviews, review-thread replies and resolves, reviewer requests, ready actions, shared-branch merges and token prints it recognizes. Draft changes are recorded, not held, unless the same invocation also sends or publishes. An unresolved merge stays held. Other machines use their own policy.
 
-Add a different CLI in **Settings → Tavern → Forges**, or preview and import a TOML file:
+Other forge CLIs and raw API calls are not held unless a forge profile or send rule names them. Set up the profile or rule before starting work on that forge. Add a different CLI in **Settings → Tavern → Forges**, or preview and import a TOML file:
 
 ```toml
 [[forges.profiles]]
@@ -22,7 +22,7 @@ refPath = "/changes/"
 changeNouns = ["change"]
 ```
 
-A command adapter matches argv prefixes after the CLI name. Unknown verbs pass. An invalid profile holds calls to the CLI it names, including read-only calls. If the guard's settings file is missing or unreadable, Pi stops calls rather than running with fewer rules. Set `like = "github"` for a compatible CLI to reuse GitHub's pull-request flags and reference grammar. Choose `enabled = false` on an adapter profile (or as a built-in override with `id = "github"` or `"gitlab"`) to turn off read-only lookups and draft opening without suppressing guard rules.
+A command adapter matches argv prefixes after the CLI name, including verbs preceded by flags and their values. Unknown verbs pass. An invalid profile holds calls to the CLI it names, including read-only calls. If the guard's settings file is missing or unreadable, Pi stops calls rather than running with fewer rules. Set `like = "github"` for a compatible CLI to reuse GitHub's pull-request flags and reference grammar. Choose `enabled = false` on an adapter profile (or as a built-in override with `id = "github"` or `"gitlab"`) to turn off read-only lookups and draft opening without suppressing guard rules.
 
 Typed consent understands English instructions that name the exact change and body. If a reply uses a short number, the preceding message must identify the matching repository when the act specifies one. GitLab also recognizes `group/project!42` and `MR 42`. For other phrasing, use the normal approval path.
 

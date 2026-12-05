@@ -333,10 +333,9 @@ it.each([
 });
 
 it.each([
-  { text: "2", handles: [1, 2], open: 2 },
-  { text: "2", handles: undefined, open: 2 },
-  { text: "2", handles: [], open: 2 },
+  { text: "Both suites, please", handles: [1, 2], open: 2 },
   { text: "Both suites, please", handles: [1], open: 1 },
+  { text: "pr42 looks good", handles: [1], open: 1 },
   { text: "3", handles: [1], open: 1 },
 ])("keeps $text as context with handles $handles and $open open asks", async ({ text, handles, open }) => {
   const id = await routedRaven();
@@ -544,7 +543,24 @@ it("does not let the adapter's offered handles hide another open offer", async (
 
   expect(f.asks.get(first.id)?.answer).toBeNull();
   expect(f.asks.get(second.id)?.answer).toBeNull();
-  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(1);
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: expect.stringContaining(`${id}.<ask number> <option>`) });
+  expect(f.db.prepare("SELECT count(*) FROM outbox WHERE kind = 'raven-context'").pluck().get()).toBe(0);
+});
+
+it("counts an open ask that only fit as a link to bb", async () => {
+  const id = await routedRaven();
+  await f.settings.write({ ravenReplyChars: 400 }, null);
+  const first = f.asks.create("thr_quest", draft);
+  await f.poll();
+  const long = f.asks.create("thr_quest", { ...draft, question: "x".repeat(600) });
+  await f.poll();
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: "Open the question in bb.", asks: [] });
+
+  f.page([f.answer("bare", "1", { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.asks.get(first.id)?.answer).toBeNull();
+  expect(f.asks.get(long.id)?.answer).toBeNull();
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: expect.stringContaining(`${id}.<ask number> <option>`) });
 });
 
 it("prefers the sole open offer over a previously answered offer", async () => {
@@ -697,21 +713,40 @@ it("accepts a number and own words, rejects an answer to a withdrawn card and ho
   expect(f.asks.get(closed.id)).toMatchObject({ status: "withdrawn", answer: null });
 });
 
+function heldAsk(kind: "send" | "production") {
+  const match = { kind, target: "fixture", effects: [{ kind, target: "fixture" }], act: { type: "shell", source: "Never transmit this command", cwd: "/tmp" } };
+  f.db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
+    VALUES (?, ?, 'thr_quest', ?, ?, 'fixture', 'user', 'waiting')`).run(kind, f.quest, kind, JSON.stringify(match));
+  return insertAsk(f.db, { ...draft, questId: f.quest, threadId: "thr_quest", asker: "Ada",
+    version: 1, createdAt: f.clock(), defaultAt: null, heldActId: kind });
+}
+
+it("requires a numbered reply when a close and held send card are open in the same raven thread", async () => {
+  const id = await routedRaven();
+  await f.call("thr_quest", "close", { summary: "Fixture", notDone: "Unfinished", doneWhen: [] });
+  const [close] = f.asks.list(f.quest);
+  await f.poll();
+  const send = heldAsk("send");
+  await f.poll();
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: "This card needs you in bb." });
+
+  f.page([f.answer("bare", "1", { ravenIds: [id] })]);
+  await f.poll();
+  expect(f.asks.get(close.id)?.answer).toBeNull();
+  expect(f.asks.get(send.id)?.answer).toBeNull();
+  expect(readDelivery(f.db, `ask-effect:${close.id}`)).toBeUndefined();
+  expect(f.output().at(-1)).toMatchObject({ target: sourceThread, body: expect.stringContaining(`${id}.<ask number> <option>`) });
+
+  f.page([f.answer("numbered", `${id}.1 1`)]);
+  await f.poll();
+  expect(f.asks.get(close.id)?.answer).toMatchObject({ option: 1, text: "Close", surface: "slack" });
+  expect(readDelivery(f.db, `ask-effect:${close.id}`)).toMatchObject({ kind: "ask-effect" });
+  expect(f.asks.get(send.id)?.answer).toBeNull();
+});
+
 it("never publishes production cards, and lets no exact act be answered from Slack", async () => {
-  f.makeQuest("home", "thr_home");
-  await f.load();
-  f.page([]); await f.poll();
-  f.page([f.wire("raven")]); await f.poll();
-  const [id] = f.ids();
-  await f.ravens.act("thr_home", { action: "route", id, quest: f.quest });
-  const make = (kind: string) => {
-    const match = { kind, target: "fixture", effects: [{ kind, target: "fixture" }], act: { type: "shell", source: "Never transmit this command", cwd: "/tmp" } };
-    f.db.prepare(`INSERT INTO held_acts (id, quest_id, actor_thread_id, kind, exact_act, target, approver, state)
-      VALUES (?, ?, 'thr_quest', ?, ?, 'fixture', 'user', 'waiting')`).run(kind, f.quest, kind, JSON.stringify(match));
-    return insertAsk(f.db, { ...draft, questId: f.quest, threadId: "thr_quest", asker: "Ada",
-      version: 1, createdAt: f.clock(), defaultAt: null, heldActId: kind });
-  };
-  const production = make("production"), send = make("send");
+  const id = await routedRaven();
+  const production = heldAsk("production"), send = heldAsk("send");
   await f.poll(); await f.poll();
   const posts = f.output().filter(row => row.text && !row.quest);
   expect(posts).toHaveLength(1);

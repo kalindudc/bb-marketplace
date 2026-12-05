@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import type { AskView } from "../../src/core/ask.ts";
+import { grantDirectory, readGuardRecords } from "../../src/guard/grants-file.ts";
 import { scratchRepo } from "../fixtures/scratch.ts";
 import { assertLabAbsent, labId, liveDir, removeLab, requireScratch, stageLab } from "./support.ts";
 
@@ -143,7 +144,8 @@ try {
   await until("Slack effect receipt", async () => (await readAsk(effect)).answer?.surface === "slack");
   await until("exactly one applied effect", async () => outposts() === 1);
   await until("effect replay refused", async () => posts().some(row => row.text?.includes("Already answered: Open it")));
-  assert.equal(db.prepare(`SELECT count(*) AS n FROM history WHERE quest_id = ? AND kind = 'ask-effect-applied'`).get(questId)?.n, 1);
+  await until("one applied effect in the audit log", async () =>
+    db.prepare("SELECT count(*) AS n FROM history WHERE quest_id = ? AND kind = 'ask-effect-applied'").get(questId)?.n === 1);
   console.log("PASS: the fake Slack answer opened one outpost through the real ask-effect path; a second answer was refused.");
 
   await bb(labId, "pause");
@@ -165,6 +167,35 @@ try {
   await until("replacement received the waiting raven", async () => (await timeline(newHome)).rows.some(
     row => row.text?.includes("Waiting ravens") && row.text.includes(other)));
   console.log("PASS: the replacement home’s first handoff included the still-waiting raven.");
+
+  await settings("alwaysAsk=production,credential,send", "ravenPerHour=20");
+  const work = (tool: string, input: unknown) => tell(askThread, `fixture-work ${JSON.stringify({ tool, input })}`);
+  await work("close", { summary: "Fixture consent complete", notDone: "None", doneWhen: [] });
+  const pendingClose = await until("second close card", async () => (await list()).find(row =>
+    row.question === "Close this quest?" && row.id !== close.id));
+  const offer = await until("second close offer", async () => posts().flatMap(row => row.asks ?? []).find(row =>
+    row.question === "Close this quest?" && row.handle > 3));
+  const marker = join(root, "unexpected-send");
+  const stub = join(root, "bin/fixture-send");
+  writeFileSync(stub, `#!/bin/sh\nprintf 'unexpected send' > "${marker}"\n`, { mode: 0o700 });
+  await settings('sendCommands=[{"prefix":"fixture-send post"}]');
+  await work("bash", { command: "fixture-send post" });
+  const hold = await until("guard held fixture-send", async () => readGuardRecords(grantDirectory(scratch.labDataDir, askThread))
+    .find(row => row.decision === "held" && row.match.kind === "send"));
+  await work("grant", { digest: hold.match.act.digest });
+  const pendingSend = await until("held send card", async () => (await list()).find(row => row.exact?.kind === "send"));
+  await until("held send link in fake Slack", async () => posts().some(row => row.text?.includes("This card needs you in bb.")));
+  page(wire("ambiguous-close", { kind: "answer", line: "1", ravenIds: [id] }));
+  await until("numbered-form clarification", async () => posts().some(row => row.text?.includes("More than one question is open")));
+  assert.equal((await readAsk(pendingClose.id)).answer, null);
+  assert.equal((await readAsk(pendingSend.id)).answer, null);
+  assert.equal(db.prepare("SELECT state FROM quests WHERE quest_id = ?").get(questId)?.state, "open");
+  page(answer("numbered-close", offer.handle, "1"));
+  await until("numbered close answer", async () => (await readAsk(pendingClose.id)).answer?.surface === "slack");
+  await until("numbered close effect", async () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").get(questId)?.state === "closed");
+  assert.equal((await readAsk(pendingSend.id)).answer, null);
+  assert.equal(existsSync(marker), false);
+  console.log("PASS: bare 1 requested the numbered form and answered neither card; the numbered reply closed the quest without authorizing the send.");
 } finally {
   try { await bb("project", "delete", project, "--yes", "--json"); }
   finally { await removeLab(scratch, lab); }

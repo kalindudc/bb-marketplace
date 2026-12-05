@@ -116,6 +116,23 @@ function positionalsBeforeVerb(args: readonly string[], valueFlags: readonly str
   return args.slice(index);
 }
 
+function* leadingVerbStarts(args: readonly string[]) {
+  for (let index = 0; index < args.length;) {
+    yield index;
+    const word = args[index++];
+    if (word === "--") {
+      yield index;
+      return;
+    }
+    if (!word.startsWith("-")) {
+      const previous = args[index - 2];
+      if (!previous?.startsWith("-") || previous.includes("=")) return;
+    }
+  }
+}
+
+const effectRank: Record<ForgeEffect["kind"], number> = { draft: 0, send: 1, merge: 2, credential: 3 };
+
 function prefixLength(args: readonly string[], prefixes?: readonly string[]): number {
   return Math.max(0, ...(prefixes ?? []).map(prefix => {
     const words = prefix.split(" ");
@@ -148,37 +165,57 @@ function commandAdapter(profile: CommandForge): ForgeAdapter {
   const merges = [...(profile.merges ?? []), ...recipePrefixes(profile, "merge", "queue")];
   const recipes = writeCapabilities.flatMap(capability => profile.recipes?.[capability]
     ? [{ capability, argv: [profile.program, ...profile.recipes[capability].split(" ")] }] : []);
+  const prefixes = [...merges, ...sends, ...(profile.drafts ?? []), ...(profile.tokens ?? []), ...(profile.comments ?? [])];
+  const firstWords = new Set([...prefixes.map(prefix => prefix.split(" ")[0]), ...(like ? ["pr"] : [])]);
+
+  function classifyAt(original: readonly string[], args: readonly string[]): ForgeEffect | undefined {
+    const mergeArgs = stripGlobals(args);
+    const directMerge = prefixLength(args, merges);
+    const merge = directMerge || prefixLength(mergeArgs, merges), send = prefixLength(args, sends);
+    const draft = prefixLength(args, profile.drafts), token = prefixLength(args, profile.tokens);
+    if (token) return { kind: "credential", target: `${profile.id} authentication token` };
+    const dynamic = args[0]?.includes("\0") || prefixes.some(prefix => {
+      const words = prefix.split(" ");
+      return words.some((_, i) => args[i]?.includes("\0") && words.slice(0, i).every((word, j) => args[j] === word));
+    });
+    if (dynamic) return { kind: "merge", target: `${profile.id} (unresolved verb)` };
+    const commenting = comment(args);
+    const body = commenting ? option(args, ...bodyFlags)?.trim() : undefined;
+    const opaqueBody = commenting && like && option(args, "-F", "--body-file") !== undefined;
+    if (merge || (body && profile.mergeComments?.includes(body)) || opaqueBody && profile.mergeComments?.length) {
+      return { kind: "merge", ...details(original, merge && !directMerge ? mergeArgs : args, merge || commenting), forceHold: true };
+    }
+    const publish = draft && args.slice(draft, args.includes("--") ? args.indexOf("--") : undefined)
+      .some(arg => profile.draftToSend?.includes(arg.split("=")[0]));
+    if (send || publish) return { kind: "send", ...details(original, args, send || draft) };
+    if (draft) return { kind: "draft", target: `${profile.id} draft change` };
+  }
+
+  function classify(original: readonly string[]) {
+    const args = split(original), direct = original.length - args.length;
+    let effect = classifyAt(original, args), start = direct;
+    for (const index of leadingVerbStarts(original)) {
+      if (effect?.kind === "credential") break;
+      const word = original[index];
+      const unresolvedVerb = word?.includes("\0") && !globals.includes(original[index - 1]);
+      if (index === direct || (!unresolvedVerb && !firstWords.has(word))) continue;
+      const candidate = classifyAt(original, original.slice(index));
+      if (candidate && (!effect || effectRank[candidate.kind] > effectRank[effect.kind])) {
+        effect = candidate;
+        start = index;
+      }
+    }
+    return { effect, args, direct: start === direct };
+  }
+
   return {
     id: profile.id, program: profile.program, kind: "command", refs, enabled: profile.enabled !== false, profile, recipes,
     capabilities: [...(profile.events ? ["watch" as const] : []), ...(profile.deploys ? ["deploys" as const] : []), ...recipes.map(r => r.capability)],
-    classify(original) {
-      const args = split(original);
-      const mergeArgs = stripGlobals(args);
-      const directMerge = prefixLength(args, merges);
-      const merge = directMerge || prefixLength(mergeArgs, merges), send = prefixLength(args, sends);
-      const draft = prefixLength(args, profile.drafts), token = prefixLength(args, profile.tokens);
-      const prefixes = [...merges, ...sends, ...(profile.drafts ?? []), ...(profile.tokens ?? []), ...(profile.comments ?? [])];
-      const dynamic = args[0]?.includes("\0") || prefixes.some(prefix => {
-        const words = prefix.split(" ");
-        return words.some((_, i) => args[i]?.includes("\0") && words.slice(0, i).every((word, j) => args[j] === word));
-      });
-      if (dynamic) return { kind: "merge", target: `${profile.id} (unresolved verb)` };
-      if (token) return { kind: "credential", target: `${profile.id} authentication token` };
-      const commenting = comment(args);
-      const body = commenting ? option(args, ...bodyFlags)?.trim() : undefined;
-      const opaqueBody = commenting && like && option(args, "-F", "--body-file") !== undefined;
-      if (merge || (body && profile.mergeComments?.includes(body)) || opaqueBody && profile.mergeComments?.length) {
-        return { kind: "merge", ...details(original, merge && !directMerge ? mergeArgs : args, merge || commenting), forceHold: true };
-      }
-      const publish = draft && args.slice(draft, args.includes("--") ? args.indexOf("--") : undefined)
-        .some(arg => profile.draftToSend?.includes(arg.split("=")[0]));
-      if (send || publish) return { kind: "send", ...details(original, args, send || draft) };
-      if (draft) return { kind: "draft", target: `${profile.id} draft change` };
-    },
+    classify: args => classify(args).effect,
     consentShape(original) {
-      const effect = this.classify(original);
-      if (!effect || !["merge", "send"].includes(effect.kind)) return;
-      const args = split(original);
+      const { effect, args, direct } = classify(original);
+      // A guessed flag value can justify holding a call, not binding typed consent.
+      if (!direct || !effect || !["merge", "send"].includes(effect.kind)) return;
       if (!effect.repository && !effect.selector?.startsWith("https://")) return;
       if (like) {
         const shape = githubShape(args);
@@ -209,11 +246,18 @@ export function forgeAdapters(profiles: readonly unknown[] = []): ForgeAdapter[]
   for (const adapter of commands) {
     if (commands.some(other => other !== adapter && (other.id === adapter.id || other.program === adapter.program))) invalidIds.add(adapter.program);
   }
-  const invalid = [...invalidIds].map((program): ForgeAdapter => ({
-    id: program, program, kind: "command", enabled: true, invalid: true, refs: githubRefs, capabilities: [], recipes: [],
-    classify: () => ({ kind: "send", target: `${program}: invalid forge profile` }), consentShape: () => undefined,
-    probe: () => ({ installed: false, hosts: [] }),
-  }));
+  const invalid = [...invalidIds].map((program): ForgeAdapter => {
+    const original = builtin.find(adapter => adapter.program === program);
+    return {
+      id: program, program, kind: "command", enabled: true, invalid: true, refs: original?.refs ?? githubRefs, capabilities: [], recipes: [],
+      credentialFiles: original?.credentialFiles,
+      classify(args) {
+        const kind = original?.classify(args)?.kind;
+        return { kind: kind && kind !== "draft" ? kind : "merge", target: `${program}: invalid forge profile`, forceHold: true };
+      },
+      consentShape: () => undefined, probe: () => ({ installed: false, hosts: [] }),
+    };
+  });
   return [...invalid, ...builtin, ...commands].filter((adapter, i, all) =>
     all.findIndex(item => item.program === adapter.program) === i);
 }

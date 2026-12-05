@@ -37,8 +37,10 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Needs you keeps the short quest name, question and answer together, and shows the target of a held production command before you expand it. Quest pages lead with the goal, show the Keeper’s last activity, and use the journal trail to distinguish work in progress from work still to go. The Home Keeper has its own sidebar entry.
 - Keepers keep their class shield when a quest needs you, is blocked or is paused. A replacement thread uses the quest title, and the former Keeper has an outlined shield.
 - The GitHub guard holds review-thread replies and resolves made through `gh api`.
+- Command forge rules hold merges, sends and token reads even after CLI flags with values. Invalid profiles can't turn built-in token reads into sends.
 - Tavern posts the reason when a raven is set aside and relays Keeper responses to follow-ups and answers in the raven's own Slack thread.
 - Raven threads get routing updates and results from quests they started. When you ask for options, the Keeper opens a choice card. A bare number can answer the sole offered question even when the Slack adapter did not list its handle.
+- A bare raven reply can't answer a card when another card is open in the same thread, even if the other card only links to bb. Follow-ups like `pr42 looks good` stay with their own raven thread.
 - Raven follow-ups are acknowledged on the reply that queued a Keeper wake. If the original quest has closed, the home Keeper gets the follow-up and the closed quest's title.
 - New Keepers and workers draw from larger, separate name pools. Tavern avoids reusing a live Keeper's name or a former worker's name within its quest, and adds a number only when the available pool is exhausted.
 - Tavern uses the same collapsible decision card for asks, held acts and settings confirmations. Settings confirmations link to the requesting thread and show readable setting labels and values.

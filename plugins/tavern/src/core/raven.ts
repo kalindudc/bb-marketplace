@@ -61,9 +61,10 @@ export function ravenLine(line: string) {
 }
 type Answer = { id: string; handle?: number; text: string };
 export function parseRavenAnswer(line: string, ids: readonly string[]): Answer | undefined {
-  const text = cleanRavenText(line).trim().replace(prefix, "");
+  const cleaned = cleanRavenText(line).trim();
+  const text = cleaned.replace(prefix, "");
   const found = idInAnswer.exec(text);
-  if (found) return { id: found[1].toLowerCase(), ...(found[2] && { handle: Number(found[2]) }), text: text.slice(found[0].length).trim() };
+  if (found && (found[2] || prefix.test(cleaned))) return { id: found[1].toLowerCase(), ...(found[2] && { handle: Number(found[2]) }), text: text.slice(found[0].length).trim() };
   const suffix = handleAfterChoice.exec(text);
   if (suffix) return { id: suffix[1].toLowerCase(), handle: Number(suffix[2]), text: text.slice(0, suffix.index).trim() };
   if (ids.length === 1) return { id: ids[0], text };

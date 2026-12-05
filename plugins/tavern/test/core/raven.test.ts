@@ -27,6 +27,13 @@ it("requires an explicit handle and treats extra text as words", () => {
   expect(parseRavenAnswer("raven@tavern k7m2.12  Use tea", [])).toEqual({ id: "k7m2", handle: 12, text: "Use tea" });
   expect(parseRavenAnswer("approve", ["k7m2"])).toEqual({ id: "k7m2", text: "approve" });
   expect(parseRavenAnswer("approve k7m2.12", ["k7m2"])).toEqual({ id: "k7m2", handle: 12, text: "approve" });
+  expect(parseRavenAnswer("k7m2.12 approve", [])).toEqual({ id: "k7m2", handle: 12, text: "approve" });
+  expect(parseRavenAnswer("raven@tavern pr42 looks good", [])).toEqual({ id: "pr42", text: "looks good" });
+});
+
+it("keeps an id-shaped first word in a follow-up unless it is explicitly addressed", () => {
+  expect(parseRavenAnswer("pr42 looks good", ["k7m2"])).toEqual({ id: "k7m2", text: "pr42 looks good" });
+  expect(parseRavenAnswer("pr42 looks good", [])).toBeUndefined();
 });
 
 it.each([
