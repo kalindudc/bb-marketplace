@@ -2,12 +2,13 @@ import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } fro
 import { useRpcMutation } from "../rpc-input.ts";
 import { useViewValue } from "../view-state.ts";
 import type { QuestId } from "../../core/ids.ts";
+import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { historyDayBreak } from "../../core/since.ts";
 import { surfacesRpc, type SinceRow } from "../../core/surfaces-rpc.ts";
 import { PageLink, questPath } from "./sidebar.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
 
-function SinceSource({ row }: { row: SinceRow }) {
+function SinceSource({ row, history }: { row: SinceRow; history: boolean }) {
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
   const open = () => {
@@ -20,13 +21,13 @@ function SinceSource({ row }: { row: SinceRow }) {
   return <div className="tv-record-actions">
     {row.link ? <a href={row.link} target="_blank" rel="noopener noreferrer">Open source</a>
       : row.threadId ? <button className="tv-record-link" type="button" onClick={() => navigate.toThread(row.threadId!)}>Open thread</button>
-      : <PageLink path={path}>{row.askId ? "Open in Ledger" : row.intakeId ? "Open intake" : "Open quest"}</PageLink>}
-    {row.decision && <button className="btn" type="button" onClick={open}>Revisit</button>}
+      : (!history || row.askId || row.intakeId) && <PageLink path={path}>{row.askId ? "Open in Ledger" : row.intakeId ? "Open intake" : "Open quest"}</PageLink>}
+    {row.decision && row.text && <button className="btn" type="button" onClick={open}>Revisit</button>}
   </div>;
 }
 
-function Rows({ rows, previous, room }: {
-  rows: readonly SinceRow[]; previous?: number; room: boolean;
+function Rows({ rows, previous, room, history = false }: {
+  rows: readonly (SinceRow & { unread?: boolean })[]; previous?: number; room: boolean; history?: boolean;
 }) {
   return <ul className="tv-records">{rows.map((row, i) => {
     const day = historyDayBreak(i > 0 ? rows[i - 1].at : previous, row.at);
@@ -35,9 +36,11 @@ function Rows({ rows, previous, room }: {
     return <li key={row.id}>
       {day && <span className="tv-record-day">{day}</span>}
       <span className="tv-record-meta"><strong className={`tv-state-${tone}`}>{row.label}</strong>
+        {row.unread && <span className="tv-record-new">New</span>}
         <time dateTime={new Date(row.at).toISOString()}>{clock(row.at)}</time></span>
-      <span data-content>{row.text}{room && <span className="m"> · {row.title}</span>}</span>
-      <SinceSource row={row} />
+      {(row.text || room) && <span className={history ? "tv-record-text" : undefined} data-content>
+        {row.text}{room && <span className="m"> · {row.title}</span>}</span>}
+      <SinceSource row={row} history={history} />
     </li>;
   })}</ul>;
 }
@@ -65,6 +68,35 @@ function EarlierFold({ questId, through, offset, count, previous }: {
     <summary>{count - offset} earlier</summary>
     {open && <Earlier questId={questId} through={through} offset={offset} previous={previous} />}
   </details>;
+}
+
+export function QuestHistory({ questId }: { questId: QuestId }) {
+  const [offset, setOffset] = useViewValue<number>("history-offset", 0);
+  const [through, setThrough] = useViewValue<number>("history-through", 0);
+  const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.history",
+    input: { questId, offset, ...(offset > 0 && { through }) } });
+  const mark = useRpcMutation({ contract: surfacesRpc, method: "since.markRead" });
+  return <section className="tv-surface-section tv-since" aria-label="History">
+    <header className="tv-col-head"><h2>History</h2>
+      {data && <button className="btn" type="button" disabled={!data.count || !!error || mark.isPending}
+        onClick={() => void mark.mutate({ questId, through: data.through }).catch(() => {})}>Mark read</button>}
+    </header>
+    {error && <p role="alert">{error.message} <button className="btn" type="button" onClick={refetch}>Retry</button></p>}
+    {mark.error && <p role="alert">{mark.error.message}</p>}
+    {!data && !error && <p role="status">Loading quest history…</p>}
+    {data && <>
+      <p className="m" role="status">Since you looked: {data.count} new</p>
+      <Rows rows={data.rows} room={false} history />
+      {!data.rows.length && <p className="m">No history recorded.</p>}
+      <div className="tv-inline-actions">
+        {offset > 0 && <button className="btn" type="button" onClick={() => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE))}>Newer records</button>}
+        {data.next !== null && <button className="btn" type="button" onClick={() => {
+          setThrough(data.through);
+          setOffset(data.next!);
+        }}>Older records</button>}
+      </div>
+    </>}
+  </section>;
 }
 
 export function Since({ questId }: { questId?: QuestId }) {

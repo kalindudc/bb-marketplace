@@ -9,7 +9,8 @@ import { AskRows } from "./needs.tsx";
 import { PauseControls } from "./pause.tsx";
 import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
-import { Since } from "./since.tsx";
+import { QuestDecisions, QuestOutcome } from "./quest-record.tsx";
+import { QuestHistory } from "./since.tsx";
 import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail, TrailCaption } from "./trail.tsx";
 
@@ -53,20 +54,6 @@ export function QuestProgress({ steps, plan, progress }: Pick<QuestView, "steps"
   </>;
 }
 
-export function DoneWhen({ plan, progress }: Pick<QuestView, "plan" | "progress">) {
-  if (!plan.doneWhen.length) return <span className="m">No completion criteria yet.</span>;
-  const evidence = new Map(progress?.doneWhen.map(({ id, backing }) => [id, backing]));
-  return <ul data-content>{plan.doneWhen.map(({ id, text }) => {
-    const backing = evidence.get(id);
-    const url = backing?.kind === "work" && backing.url && /^https?:\/\//i.test(backing.url) ? backing.url : null;
-    return <li key={id}>{text} <span className="m">· {backing?.kind === "verdict"
-      ? <>Verified verdict at <code title={backing.commit}>{backing.commit.slice(0, 7)}</code></>
-      : backing?.kind === "work" ? url
-        ? <a href={url} target="_blank" rel="noreferrer">{backing.id} {backing.state}</a>
-        : `${backing.id} ${backing.state}` : "Not met"}</span></li>;
-  })}</ul>;
-}
-
 /** The goal under the quest's name: two lines, with "more" when it runs longer. */
 export function QuestGoal({ text }: { text: string }) {
   const [open, setOpen] = useViewValue<boolean>("goal", false);
@@ -107,6 +94,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
     <AskRows items={view.asks.map(item => ({ kind: "ask", item }))} unavailable={unavailable}
       expanded={opened} focusAsk={byRoute} standings={[view.standing]}
       stepByQuest={new Map([[quest.questId, heldStepNumber(view.steps)]])} />
+    {quest.kind !== "home" && <QuestDecisions questId={quest.questId} />}
   </section>;
   if (quest.kind === "home") return <>
     <h1 className="sr">Home Keeper</h1>
@@ -122,7 +110,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
         </span>
         {facts.paused && state !== "Paused" && state !== "Done" && <span><HeldTag {...facts} /></span>}
         <span>{openAsks} {openAsks === 1 ? "ask" : "asks"}{oldestAt !== null && ` · oldest ${age(oldestAt, now, true)}`}</span>
-        {view.steps.length ? <TrailCaption verified={verified} claimed={claimed} total={view.steps.length} /> : <span>No steps yet</span>}
+        {view.steps.length ? <TrailCaption verified={verified} claimed={claimed} total={view.steps.length} /> : !facts.closed && <span>No steps yet</span>}
         {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
         <span>{view.spend.line}</span>
       </p>
@@ -133,11 +121,8 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
       </div>
       <h1 title={quest.title}>{quest.name}</h1>
       {quest.kind === "outpost" ? <p className="tv-goal-text">Standing outpost</p> : <QuestGoal text={quest.mandate} />}
-      {quest.kind === "quest" && <div className="tv-done-when">
-        <strong>Done when</strong>
-        <DoneWhen {...view} />
-      </div>}
     </header>
+    <QuestOutcome view={view} />
     {keeper}
     {view.steps.length > 0 && <section className="tv-surface-section">
       <h2>Trail</h2><Trail steps={view.steps} hasAsk={openAsks > 0} />
@@ -148,7 +133,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerQuery, action
         {asks}
         {(view.steps.length > 0 || view.plan.deliverables.length > 0 || !!view.progress?.workers.length) &&
           <section className="tv-surface-section"><h2>Progress</h2><QuestProgress {...view} /></section>}
-        <Since questId={quest.questId} />
+        <QuestHistory questId={quest.questId} />
       </div>
       <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerQuery ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerQuery={ledgerQuery}
         workCounts={view.workCounts} keeperThreadId={view.standing.keeper.threadId} outpost={view.outpost} />

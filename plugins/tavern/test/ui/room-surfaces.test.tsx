@@ -6,6 +6,7 @@ import { Room, QuestRows } from "../../src/ui/page/room.tsx";
 import { HomeSpace, HomeStandings, ReplaceHomeKeeper } from "../../src/ui/page/home.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
+import { QuestSpace } from "../../src/ui/page/quest.tsx";
 import { StateWord, PageLink, PageSidebar, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
 import { KeeperBar } from "../../src/ui/page/keeper-bar.tsx";
 import { PauseControls } from "../../src/ui/page/pause.tsx";
@@ -49,6 +50,15 @@ const standing: SurfaceStanding = {
   openSteps: false, blockedSteps: 0, blockedMinutes: 1, lastActivityAt: 0,
 };
 const plan = { doneWhen: [], deliverables: [], rules: [{ id: "rule", text: "Use a fixture" }], notes: [], changeCount: 0 };
+
+it("omits 'No steps yet' once the quest is done", () => {
+  const view = { standing, plan, steps: [], asks: [], spend: { usd: null, cap: null, held: false, line: "" },
+    ledgerCount: 0, workCounts: [], prsNeedKeeper: 0 };
+  expect(nodes(QuestSpace({ view, unavailable: false })).some(node => node.props.children === "No steps yet")).toBe(true);
+  const closed = { ...view, standing: { ...standing, closed: true, state: "Done" as const, liveness: "Closed" as const,
+    quest: { ...standing.quest, state: "closed" as const } } };
+  expect(nodes(QuestSpace({ view: closed, unavailable: false })).some(node => node.props.children === "No steps yet")).toBe(false);
+});
 
 it("keeps the full display name, visible state, pause and ask count in the desktop nav row", () => {
   const quest = { ...standing.quest, name: "An Unusually Long Quest Title" };

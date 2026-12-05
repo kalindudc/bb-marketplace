@@ -1,5 +1,6 @@
 import type { QuestId } from "../core/ids.ts";
 import type { Database } from "./db.ts";
+import { appendHistory } from "./history.ts";
 
 export function setGlobalPause(db: Database, paused: boolean, since = Date.now()): void {
   if (paused) db.prepare("INSERT INTO settings VALUES ('outbox.paused', ?) ON CONFLICT (key) DO NOTHING").run(String(since));
@@ -7,8 +8,12 @@ export function setGlobalPause(db: Database, paused: boolean, since = Date.now()
 }
 
 export function setQuestHold(db: Database, questId: QuestId, held: boolean, since = Date.now()): void {
-  if (held) db.prepare("INSERT INTO quest_holds (quest_id, since) VALUES (?, ?) ON CONFLICT (quest_id) DO NOTHING").run(questId, since);
-  else db.prepare("DELETE FROM quest_holds WHERE quest_id = ?").run(questId);
+  db.transaction(() => {
+    const result = held
+      ? db.prepare("INSERT INTO quest_holds (quest_id, since) VALUES (?, ?) ON CONFLICT (quest_id) DO NOTHING").run(questId, since)
+      : db.prepare("DELETE FROM quest_holds WHERE quest_id = ?").run(questId);
+    if (result.changes) appendHistory(db, { questId, at: since, kind: held ? "quest-paused" : "quest-resumed", detail: {} });
+  }).immediate();
 }
 
 export type Hold = { since: number | null };

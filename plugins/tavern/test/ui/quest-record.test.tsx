@@ -1,0 +1,40 @@
+import type { ReactNode } from "react";
+import { expect, it } from "vitest";
+import { DecisionRows, QuestOutcome } from "../../src/ui/page/quest-record.tsx";
+import { Liveness } from "../../src/ui/page/keeper-bar.tsx";
+import type { QuestView } from "../../src/core/surfaces-rpc.ts";
+
+function visibleText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(visibleText).join("");
+  if (!node || typeof node !== "object" || !("props" in node)) return "";
+  const props = node.props as { children?: ReactNode };
+  return visibleText(typeof node.type === "function" ? (node.type as (props: object) => ReactNode)(props) : props.children);
+}
+
+const plan: QuestView["plan"] = { doneWhen: [], changeCount: 0, deliverables: [], notes: [], rules: [] };
+const view = (outcome: QuestView["outcome"]): Parameters<typeof QuestOutcome>[0]["view"] => ({
+  outcome, plan, standing: { quest: { questId: "qst_example", kind: "quest" } },
+});
+
+it("puts close facts and done-when results first, with honest empty wording", () => {
+  const text = visibleText(<QuestOutcome view={view({ kind: "closed", summary: "The draft is ready.", at: 10,
+    decidedBy: "You in Tavern", notDone: "Appendix outstanding.", note: false, criteria: [{ id: "review", text: "Draft reviewed", met: true }] })} />);
+  expect(text).toMatch(/Closed.*You in Tavern.*The draft is ready.*Not done.*Appendix outstanding.*Draft reviewed.*Met/);
+  const empty = visibleText(<QuestOutcome view={view({ kind: "dropped", summary: "Superseded.", at: null,
+    decidedBy: null, notDone: null, note: false, criteria: [] })} />);
+  expect(empty).toMatch(/Dropped.*Superseded.*No done-when criteria/);
+  expect(empty).not.toContain("Not done");
+  expect(visibleText(<Liveness liveness="Closed" />)).toContain("Keeper finished");
+});
+
+it("shows the latest summary without making an open quest look closed", () => {
+  const text = visibleText(<QuestOutcome view={view({ kind: "latest", keeper: "Wren", summary: "Checking the draft.", at: 10 })} />);
+  expect(text).toMatch(/Latest from Wren.*Checking the draft.*No completion criteria yet/);
+});
+
+it("shows a decision's question, answer, author and surface", () => {
+  const text = visibleText(<DecisionRows rows={[{ id: "test", status: "answered", question: "Which draft?",
+    result: "Keep", note: "The short one.", by: "You", surface: "Slack", at: 10, threadId: null }]} />);
+  expect(text).toMatch(/Answered.*Which draft\?.*Keep.*The short one.*You.*Slack/);
+});

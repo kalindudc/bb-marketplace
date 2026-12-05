@@ -178,8 +178,9 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     expect(closed()).toBe("closed");
     await dispatch({ initiator: "user", senderThreadId: null, origin: "app", originPluginId: null });
     expect(closed()).toBe("open");
-    expect(readHistory(db, quest.questId, 2)).toMatchObject([
-      { kind: "quest-reopened" }, { kind: "quest-closed", detail: { claims: { ...closure,
+    expect(readHistory(db, quest.questId, 4)).toMatchObject([
+      { kind: "quest-reopened" }, { kind: "quest-resumed" }, { kind: "quest-paused" },
+      { kind: "quest-closed", detail: { claims: { ...closure,
         doneWhen: [{ id: "check", evidence: "not met" }] }, observed: {
         verdicts: [], usedGrants: [{ id: "grant-sample", kind: "merge", target: "example" }],
       } } },

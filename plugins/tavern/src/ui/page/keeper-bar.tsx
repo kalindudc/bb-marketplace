@@ -9,7 +9,7 @@ import { TALK_TAB } from "./talk-tab.tsx";
 /** A Keeper's liveness: a small square (filled while it runs or after it failed, hollow at rest) and the word. */
 export function Liveness({ liveness, detail }: { liveness: string; detail?: string | null }) {
   return <span className={`tv-live tv-live-${liveness.toLowerCase()}`}>
-    <span className="tv-live-mark" aria-hidden="true" />{liveness.toLowerCase()}{detail && ` · ${detail}`}
+    <span className="tv-live-mark" aria-hidden="true" />{liveness === "Closed" ? "Keeper finished" : liveness.toLowerCase()}{detail && ` · ${detail}`}
   </span>;
 }
 

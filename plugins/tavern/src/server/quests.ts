@@ -229,6 +229,7 @@ export function createQuestService(
     }
     appendHistory(db, { questId, at: now(), kind: "plan-changed", detail: {
       threadId, section: change.section, id: change.id, changeCount: next.changeCount, removed: change.remove === true,
+      ...(change.text !== undefined && !change.remove && { text: change.text }),
     } });
   }
 

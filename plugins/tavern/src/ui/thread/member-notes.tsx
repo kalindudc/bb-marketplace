@@ -3,19 +3,22 @@ import { useRpcMutation } from "../rpc-input.ts";
 import { useState } from "react";
 import type { QuestId } from "../../core/ids.ts";
 import { notesRpc } from "../../core/notes-rpc.ts";
+import { plainWords } from "../../core/plain-words.ts";
 import { Fold } from "../page/quest-pane.tsx";
 import type { NoteMetadata } from "../../core/notes.ts";
 
 const labels = { finding: "Finding", decision: "Decision", howto: "How-to", status: "Status", scratch: "Scratch" };
 
-function NoteBody({ note: { questId, owner, key } }: { note: NoteMetadata }) {
+export function NoteBody({ note: { questId, owner, key }, plain = false }: {
+  note: Pick<NoteMetadata, "questId" | "owner" | "key">; plain?: boolean;
+}) {
   const { data, error, refetch } = experimental_useRpcQuery({ contract: notesRpc, method: "notes.read", input: { questId, owner, key } });
   if (error) return <p role="alert">{error.message} <button type="button" className="btn" onClick={refetch}>Retry</button></p>;
   if (!data) return <p role="status">Opening note…</p>;
   return <>
     <p className="m">{data.source === "command" ? "From the notes store" : "Local Markdown copy"}</p>
     {data.warning && <p role="alert">{data.warning}</p>}
-    <p className="tv-thread-brief" data-content>{data.text}</p>
+    <p className="tv-thread-brief" data-content>{plain ? plainWords(data.text) : data.text}</p>
   </>;
 }
 

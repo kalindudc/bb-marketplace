@@ -21,8 +21,12 @@ type Event = { id: number; at: number; questId: QuestId; kind: string; detail: s
   question: string | null; act: string | null; link: string | null; ravenText: string | null;
   childName: string | null; workUrl: string | null; deployUrl: string | null };
 
+export function readBoundary(db: Database, questId?: QuestId) {
+  return db.prepare<[string], Boundary>("SELECT through, at FROM looked WHERE scope = ?").get(scope(questId)) ?? absent;
+}
+
 export function sinceHistory(db: Database, questId?: QuestId, snapshot?: number, offset = 0) {
-  const boundary = db.prepare<[string], Boundary>("SELECT through, at FROM looked WHERE scope = ?").get(scope(questId)) ?? absent;
+  const boundary = readBoundary(db, questId);
   const latest = db.prepare<[], number>("SELECT COALESCE(MAX(id), 0) FROM history").pluck().get()!;
   const through = Math.min(snapshot ?? latest, latest);
   const bounds = { questId: questId ?? null, through, since: boundary.through };

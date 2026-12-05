@@ -196,5 +196,6 @@ it("refuses non-client access to the new page reads and writes", async () => {
     ["home.view", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
     ["ledger.search", { questId }], ["work.list", { questId, offset: 0 }], ["wakes.list", { threadId: "thr_worker" }], ["quest.retire", { questId }], ["thread.workerBrief", { threadId: "thr_worker" }],
     ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
+    ["quest.history", { questId }], ["quest.decisions", { questId }],
   ] as const) await expect(call(method, input, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/Tavern client/);
 });

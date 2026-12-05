@@ -21,6 +21,7 @@ import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
+import { createQuestRecord } from "./quest-record.ts";
 import type { SettingsStore } from "./settings/store.ts";
 import { listWakes } from "../store/wakes.ts";
 import { outpostView, sourceLink, surfaceWorkPage, workCounts, workerPlacement } from "./surface-data.ts";
@@ -120,6 +121,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     WHERE rowid IN (SELECT MAX(rowid) FROM verdicts WHERE quest_id = ? GROUP BY checker_thread_id)
   `);
   const orderedSteps = (threadId: string) => journalOrder(journal.read(threadId));
+  const record = createQuestRecord(db);
 
   bb.rpc.register(surfacesRpc, {
     async "rows.identity"({ threadIds }, { experimental_caller }) {
@@ -204,7 +206,19 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     "ledger.search"({ questId, filter, query, offset }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       requireQuest(questId);
-      return searchLedger(db, questId, filter, query, offset);
+      const { rows, ...page } = searchLedger(db, questId, filter, query, offset);
+      const format = record.formatter();
+      return { ...page, rows: rows.map(row => ({ ...row, question: format(row.question), result: format(row.result) || null })) };
+    },
+    "quest.decisions"({ questId, offset }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      requireQuest(questId);
+      return record.decisions(questId, offset);
+    },
+    "quest.history"({ questId, through, offset }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      requireQuest(questId);
+      return record.history(questId, through, offset);
     },
     "since.list"({ questId, through, offset }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
@@ -237,8 +251,13 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       const quest = requireQuest(questId);
       const [standing] = await quests.standing(questId);
       const counts = workCounts(db, questId);
+      const outcome = record.outcome(questId, quest.state === "closed", standing.keeper.name);
+      const format = record.formatter();
+      const plan = readPlan(db, questId);
+      const progress = questProgress(db, journal, questId);
       return {
-        standing, spend: await spend.view(questId), plan: readPlan(db, questId), progress: questProgress(db, journal, questId),
+        standing, spend: await spend.view(questId), ...(outcome && { outcome }),
+        plan: { ...plan, doneWhen: plan.doneWhen.map(row => ({ ...row, text: format(row.text) })) }, progress,
         ledgerCount: ledgerCounts(db, questId).all, workCounts: counts,
         prsNeedKeeper: counts.reduce((sum, row) => sum + row.prsNeedKeeper, 0),
         ...(quest.kind === "outpost" && { outpost: outpostView(db, questId) }),

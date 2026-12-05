@@ -3,6 +3,7 @@ import { z } from "zod";
 import { askId, askView } from "./ask.ts";
 import type { QuestId } from "./ids.ts";
 import { WORKER_JOBS } from "./jobs.ts";
+import { notesTag } from "./notes.ts";
 import { journalStatuses, evidenceKinds } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
 import { spendView } from "./spend.ts";
@@ -50,8 +51,17 @@ const outpostView = z.object({
   rounds: z.array(z.object({ threadId, name: z.string(), at: z.number().nullable() })),
 });
 export type OutpostView = z.output<typeof outpostView>;
+const ending = z.object({
+  kind: z.enum(["closed", "dropped"]), summary: z.string().nullable(), at: z.number().nullable(),
+  decidedBy: z.string().nullable(), notDone: z.string().nullable(), note: z.boolean(),
+  criteria: z.array(item.extend({ met: z.boolean() })),
+});
+const outcome = z.union([ending, z.object({
+  kind: z.literal("latest"), summary: z.string(), keeper: z.string(), at: z.number(),
+})]);
+export type QuestOutcomeView = z.output<typeof outcome>;
 const questView = z.object({
-  standing, spend: spendView,
+  standing, spend: spendView, outcome: outcome.optional(),
   plan: z.object({
     doneWhen: z.array(item), deliverables: z.array(item.extend({ state: z.enum(["seen", "claimed"]) })),
     notes: z.array(item), rules: z.array(item), changeCount: z.number(),
@@ -88,6 +98,11 @@ const ledgerRow = z.object({
   result: z.string().nullable(), at: z.number(), status: z.enum(["open", "answered", "alone", "withdrawn"]),
 });
 export type LedgerRow = z.output<typeof ledgerRow>;
+const decisionRow = ledgerRow.omit({ askId: true }).extend({
+  status: z.enum(["answered", "withdrawn", "alone"]),
+  by: z.string().nullable(), surface: z.string().nullable(), note: z.string().nullable(),
+});
+export type DecisionRow = z.output<typeof decisionRow>;
 const pageIndex = z.number().int().nonnegative().safe();
 const scope = { questId: questId.optional() };
 export const LOOKED_TAG = "looked";
@@ -164,6 +179,16 @@ export const surfacesRpc = defineRpcContract({
     })), nextOffset: pageIndex.nullable() }), tags,
   },
   "quest.view": {
-    input: z.strictObject({ questId }), output: questView, tags,
+    input: z.strictObject({ questId }), output: questView, tags: ({ questId }) => [...tags(), notesTag(questId)],
+  },
+  "quest.decisions": {
+    input: z.strictObject({ questId, offset: pageIndex.default(0) }),
+    output: z.object({ rows: z.array(decisionRow), next: pageIndex.nullable(), count: pageIndex }), tags,
+  },
+  "quest.history": {
+    input: z.strictObject({ questId, through: pageIndex.optional(), offset: pageIndex.default(0) }),
+    output: z.object({ through: pageIndex, count: pageIndex, next: pageIndex.nullable(),
+      rows: z.array(sinceRow.extend({ unread: z.boolean() })) }),
+    tags: () => [...tags(), LOOKED_TAG],
   },
 });

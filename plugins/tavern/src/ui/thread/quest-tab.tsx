@@ -6,7 +6,8 @@ import { threadRpc } from "../../core/thread-rpc.ts";
 import { HomeStandings, homeQuests } from "../page/home.tsx";
 import { PauseControls } from "../page/pause.tsx";
 import { Fold, LedgerFold, RulesAndNotes } from "../page/quest-pane.tsx";
-import { DoneWhen, QuestProgress } from "../page/quest.tsx";
+import { QuestDecisions, QuestOutcome } from "../page/quest-record.tsx";
+import { QuestProgress } from "../page/quest.tsx";
 import { WorkFold } from "../page/work.tsx";
 import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/sidebar.tsx";
 import { OpenAsks, useThreadQuest } from "./quest-segment.tsx";
@@ -27,7 +28,9 @@ function WorkerBrief({ threadId }: { threadId: string }) {
 
 function QuestLedger({ questId }: { questId: QuestId }) {
   const { data, error, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.view", input: { questId } });
-  return <section className="tv-pane tv-pane-content" aria-label="Quest ledger">
+  return <>
+    {data && <><QuestOutcome view={data} /><QuestDecisions questId={questId} /></>}
+    <section className="tv-pane tv-pane-content" aria-label="Quest ledger">
     <h2>Ledger</h2>
     {error && <ReadError message={error.message} retry={refetch} />}
     {!data && !error && <p role="status">Loading quest ledger…</p>}
@@ -37,13 +40,13 @@ function QuestLedger({ questId }: { questId: QuestId }) {
         <p className="tv-thread-brief" data-content>{data.standing.quest.mandate}</p>
         <QuestProgress {...data} />
       </Fold>
-      <Fold title="Done when" count={data.plan.doneWhen.length}><div className="tv-done-when"><DoneWhen {...data} /></div></Fold>
       <RulesAndNotes plan={data.plan} />
       <MemberNotes questId={questId} />
       <WorkFold questId={questId} counts={data.workCounts} keeperThreadId={data.standing.keeper.threadId} />
-      <LedgerFold title="Decision history" questId={questId} count={data.ledgerCount} />
+      <LedgerFold title="Search decisions" questId={questId} count={data.ledgerCount} />
     </>}
-  </section>;
+    </section>
+  </>;
 }
 
 function HomeLedger({ questId }: { questId: QuestId }) {
