@@ -36,6 +36,7 @@ it("staggers the icons, stops existing glints when off and never starts new ones
   vi.advanceTimersByTime(4000);
   expect(first.animate).toHaveBeenCalledOnce();
   expect(second.animate).toHaveBeenCalledOnce();
+  expect(first.animate.mock.calls[0]).toEqual([expect.anything(), expect.objectContaining({ duration: 1800 })]);
   sheen.setSeconds(0);
   expect(second.animation.cancel).toHaveBeenCalled();
   vi.advanceTimersByTime(18000);

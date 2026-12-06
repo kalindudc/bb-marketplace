@@ -16,7 +16,8 @@ export class IconEvent {
 
 type Band = { phase: number; next: number; playing?: Animation };
 const DRIFT = (Math.sqrt(5) - 1) / 2;
-const SWEEP = 480;
+// Slow enough to read as light passing over enamel, not a flash.
+const SWEEP = 1800;
 
 export class IconSheen {
   private readonly bands = new Map<SVGRectElement, Band>();
@@ -104,7 +105,7 @@ export class IconSheen {
         icon?.closest("[data-motion-hold]")) continue;
       band.playing = element.animate(
         [{ transform: "translateX(-12px) skewX(-18deg)", opacity: 0 },
-          { opacity: 0.65, offset: 0.48 }, { transform: "translateX(32px) skewX(-18deg)", opacity: 0 }],
+          { opacity: 0.5, offset: 0.5 }, { transform: "translateX(32px) skewX(-18deg)", opacity: 0 }],
         { duration: Math.min(SWEEP, this.interval / 3), easing: "ease-in-out" },
       );
     }
