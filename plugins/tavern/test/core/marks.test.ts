@@ -13,10 +13,10 @@ it("has one matching SVG per class and concept, with identity and state colors k
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
   const manifest = JSON.parse(read("package.json")).bb.branding.experimental_icons;
   for (const icon of [...entries.map(entry => entry.icon), ...CONCEPT_ICONS]) {
-    const { shape, cutout, detail, fitting, accent } = ENAMEL[icon];
+    const { shape, cutout, light, detail, fitting, accent } = ENAMEL[icon];
     expect(manifest[icon]).toBe(`./icons/${icon}.svg`);
     const paths = [...read(manifest[icon]).matchAll(/<path[^>]*\sd="([^"]+)"/g)].map(match => match[1]);
-    expect(paths).toEqual([shape + (cutout ?? ""), ...(detail ? [detail] : []), ...(fitting ? [fitting] : []),
+    expect(paths).toEqual([shape + (cutout ?? ""), ...(light ? [light] : []), ...(detail ? [detail] : []), ...(fitting ? [fitting] : []),
       ...(accent ? [accent.d] : []), shape]);
   }
 });

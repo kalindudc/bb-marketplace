@@ -14,7 +14,7 @@ const badges = {
 type Style = { size?: number; className?: string; mark?: Mark; flat?: boolean; change?: IconChange };
 
 export function EnamelIcon({ icon, size = 20, className, mark, flat, change }: { icon: EnamelName } & Style) {
-  const { shape, cutout, color, detail, fitting, accent } = ENAMEL[icon];
+  const { shape, cutout, light, color, detail, fitting, accent } = ENAMEL[icon];
   const silhouette = shape + (cutout ?? "");
   const state = mark === "needs-held" ? "needs" : mark === "blocked-held" ? "blocked" : mark;
   const badge = state && state !== "former" ? badges[state] : undefined;
@@ -26,6 +26,7 @@ export function EnamelIcon({ icon, size = 20, className, mark, flat, change }: {
       {!former && <path className="tv-enamel-fill" d={silhouette} fillRule="evenodd" />}
       {glazed && <path d={silhouette} fillRule="evenodd" fill="url(#tv-enamel-glaze)" />}
       {glazed && <SheenBand clip={icon} />}
+      {light && !former && <path className="tv-enamel-light" d={light} />}
       {!flat && !former && <>
         {detail && <path className="tv-enamel-detail" d={detail} />}
         {fitting && <path className="tv-enamel-line" d={fitting} />}

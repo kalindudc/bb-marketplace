@@ -21,6 +21,7 @@ type Enamel = {
   shape: string;
   color: Tone;
   cutout?: string;
+  light?: string;
   detail?: string;
   fitting?: string;
   accent?: { d: string; line?: true };
@@ -28,10 +29,12 @@ type Enamel = {
 
 const shield = "M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5Z";
 const lozenge = "M12 2.5 21.5 12 12 21.5 2.5 12Z";
+const key = "M10.99 9L16.33 14.35L13.36 17.32L12.52 16.47L14 14.99L13.22 14.21L11.74 15.69L10.89 14.84L12.37 13.36L9.5 10.49A2.75 2.75 0 1 1 10.99 9ZM8.45 6.85a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2Z";
+const lantern = "M12 5.1a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2ZM10.6 7.6H13.4L15.3 9.1H14.6V15.1H15.3V16.6H8.7V15.1H9.4V9.1H8.7Z";
 
 export const ENAMEL: Record<EnamelName, Enamel> = {
-  "home-keeper": { shape: shield, color: CLASS_ICON["home-keeper"].color, cutout: "M8 11.42 8 14.08 12 10.58 16 14.08 16 11.42 12 7.92Z" },
-  keeper: { shape: shield, color: CLASS_ICON.keeper.color },
+  "home-keeper": { shape: shield, color: CLASS_ICON["home-keeper"].color, cutout: lantern, light: "M10.65 10.25H13.35V13.95H10.65Z" },
+  keeper: { shape: shield, color: CLASS_ICON.keeper.color, cutout: key },
   smith: { shape: "M5 3.5h2V7h4V3.5h2V7h4V3.5h2v5l-2.5 2.5V18h2.5v3H5v-3h2.5v-7L5 8.5Z", color: CLASS_ICON.smith.color,
     accent: { d: "M7.5 12h9v1.8h-9Z" } },
   ranger: { shape: "M4 2.5h2v1h13l-3.5 5 3.5 5H6v8H4Z", color: CLASS_ICON.ranger.color,

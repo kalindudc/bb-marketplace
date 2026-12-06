@@ -29,8 +29,13 @@ html.dark :is(.tv-class-icon, .tv-quest-crest) {
   --tv-icon-brass: color-mix(in oklab, var(--attention) 72%, var(--foreground));
 }
 @supports (color: oklch(from red l c h)) {
+  .tv-class-icon {
+    --tv-enamel-blue: oklch(from var(--tv-icon-brass) .42 .08 calc(h + 180));
+    --tv-enamel-light: oklch(from var(--attention) .6 max(c, .13) calc(h - 8));
+  }
   html.dark .tv-class-icon {
-    --tv-enamel-blue: oklch(from var(--tv-blue-source) .68 max(c, .10) calc(h + 30));
+    --tv-enamel-blue: oklch(from var(--tv-icon-brass) .68 .08 calc(h + 180));
+    --tv-enamel-light: var(--tv-icon-brass);
     --tv-enamel-iron: oklch(from var(--foreground) .68 .025 h);
     --tv-enamel-teal: oklch(from var(--tv-icon-teal) .68 max(c, .10) h);
     --tv-enamel-plum: oklch(from var(--tv-icon-plum) .68 max(c, .12) h);
@@ -50,6 +55,7 @@ html.dark :is(.tv-class-icon, .tv-quest-crest) {
 .tv-enamel-bad { --tv-enamel-fill: var(--tv-enamel-bad); }
 .tv-class-icon .tv-enamel-fill { fill: var(--tv-enamel-fill, currentColor); }
 .tv-class-icon .tv-enamel-accent { fill: var(--tv-icon-brass); }
+.tv-class-icon .tv-enamel-light { fill: var(--tv-enamel-light, var(--tv-icon-brass)); }
 .tv-class-icon :is(.tv-enamel-line, .tv-enamel-detail) {
   fill: none; stroke-width: 1.8; stroke-linecap: square; stroke-linejoin: miter;
 }
