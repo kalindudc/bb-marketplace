@@ -26,6 +26,20 @@ it("lists named quests, the home Keeper, setup and settings without machine nota
     createQuest(db, { kind: "outpost", title: `[fixture: repeat] ${title}`, mandate: title, keeper: { name: "Reed", threadId: "thr_tagged" } }, 1);
     await harness.behavior.callRpc("quest.drop", { questId: createQuest(db, { kind: "quest", title: "Dry run", mandate: "Try a draft.",
       keeper: { name: "Bramble", threadId: "thr_dropped" } }, 1).questId, reason: "The draft was already ready." });
+    const finished = createQuest(db, { kind: "quest", title: "Field report", mandate: "Publish the report.",
+      keeper: { name: "Beech", threadId: "thr_finished" } }, 1);
+    await harness.behavior.callRpc("quest.close", { questId: finished.questId, summary: "The report is ready.", notDone: "None", doneWhen: [] });
+    const long = createQuest(db, { kind: "quest", title: "Old watch", mandate: "Check the station.",
+      keeper: { name: "Oak", threadId: "thr_long" } }, 1);
+    const reason = "The station was already checked and the new keeper did not need any of the older calibration instructions for this watch.";
+    await harness.behavior.callRpc("quest.drop", { questId: long.questId, reason: `${reason}\nDo not publish the old notes.` });
+    expect((await run("status", "--quest", finished.questId)).split("\n")[0]).toMatchInlineSnapshot(`
+      "Completed · Field report · Keeper Beech · spend unknown; cap not enforced"
+    `);
+    expect((await run("quests", "--quest", long.questId)).split("\n")[0]).toMatchInlineSnapshot(`
+      "Dropped · Old watch · Keeper Oak · The station was already checked and the new keeper did not need any of the older calibration… · spend unknown; cap not enforced"
+    `);
+    expect(await run("status", "--quest", long.questId, "--detail")).toContain(`${reason}\nDo not publish the old notes.`);
     const status = await run("status");
     expect(status).toMatch(/Dropped · Dry run · Keeper Bramble · The draft was already ready/);
     expect(status.match(/Watch Rowan's open changes · Quest \d+/g)).toHaveLength(3);

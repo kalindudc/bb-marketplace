@@ -264,6 +264,7 @@
 .tavern .tv-intake .tv-goal-more { min-block-size: var(--tavern-control-standard); }
 .tv-quest-record { display: grid; gap: 6px; min-inline-size: 0; }
 .tv-record-text, .tv-quest-record [data-content], .tv-records > li > [data-content] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tv-since .tv-record-text[data-content] { white-space: pre-line; }
 .tv-record-new { color: var(--attention); font-weight: 600; }
 .tv-record-meta time, .tv-room-progress, .tv-room-item > span {
   font-size: 12px;

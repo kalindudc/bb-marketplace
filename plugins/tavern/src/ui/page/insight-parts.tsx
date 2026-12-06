@@ -11,8 +11,16 @@ const percent = (share: number) => new Intl.NumberFormat(undefined, { style: "pe
 
 export const duration = compactDuration;
 
-export function Panel({ title, caption, children }: { title: string; caption: string; children: ReactNode }) {
-  return <section className="tv-insight-panel tv-surface-section" aria-label={title}>
+export function Panel({ title, caption, children, fold }: {
+  title: string; caption: string; children: ReactNode;
+  fold?: { open: boolean; setOpen(open: boolean): void; note?: string };
+}) {
+  const className = "tv-insight-panel tv-surface-section";
+  if (fold) return <details className={className} open={fold.open} onToggle={event => fold.setOpen(event.currentTarget.open)}>
+    <summary><h2>{title}</h2>{fold.note && <span className="m">{fold.note}</span>}</summary>
+    <div className="tv-insight-fold-body"><p className="m">{caption}</p>{children}</div>
+  </details>;
+  return <section className={className} aria-label={title}>
     <header><h2>{title}</h2><p className="m">{caption}</p></header>{children}
   </section>;
 }

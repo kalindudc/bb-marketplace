@@ -65,6 +65,9 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- The default quest list gives dropped quests a short reason and leaves completed or retired rows free of reminders. The detailed and JSON views are unchanged.
+- Ended quest Details hides empty folds. History text wraps inside its row, and Settings checkboxes have larger targets.
+- Insights folds long activity text and ended quest lists, says when costs or timings are unavailable, and no longer suggests a Keeper model change based on handoffs alone.
 - Insights chart labels stay readable as you resize the window. Spend by day uses bars, and spend or attention recorded in only one or two periods also appears as plain text.
 - History shows what the Keeper did and keeps the saved notes one click away. Open the exact decision from History, see whether a raven reply was sent, and tell completed quests from dropped ones. Home names the original starter when recorded. The terminal shows short quest titles, Keepers and next actions before internal references.
 - Quest Details stacks below the story when the main panel is narrow. Hover leaves rows, text and selection marks in place. Header actions sit next to their titles and wrap together only when space runs out.

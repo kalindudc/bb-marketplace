@@ -5,6 +5,7 @@ import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
 import { WORKER_JOBS } from "../../src/core/jobs.ts";
 import { ClassIcon, EnamelIcon } from "../../src/ui/kit/class-icon.tsx";
 import { expectPlainWords } from "../fixtures/plain-words.ts";
+import { renderToStaticMarkup } from "./fixture-markup.ts";
 import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
 import type { AskView } from "../../src/core/ask.ts";
 import { AskRows } from "../../src/ui/page/needs.tsx";
@@ -294,6 +295,25 @@ it("mounts an exact selection on a ledger deep link without filling the search",
   expect(view.find(node => typeof node.type === "function" && node.type.name === "LedgerSelection")?.props).toMatchObject({ anchor: "Report" });
   expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ method: "ledger.search",
     input: { questId: "qst_report", filter: "all", offset: 0, query: "" } }));
+});
+
+it("hides empty Details folds after an ending without hiding recorded work or ledger links", () => {
+  query.mockImplementation((input?: { method: string }) => input?.method === "quest.details"
+    ? { data: { workers: [], former: [], ledgerCount: 0 } } : { data: undefined });
+  const pane = (props: Partial<Parameters<typeof QuestPane>[0]> = {}) =>
+    renderToStaticMarkup(<QuestPane questId="qst_report" plan={{ ...plan, rules: [], notes: [] }}
+      keeperThreadId="thr_keeper" workCounts={[]} closed {...props} />);
+  const empty = pane();
+  expect(empty).not.toContain("<summary");
+  expect(empty).toContain("No additional details recorded.");
+  expect(pane({ closed: false })).toMatch(/<summary[^>]*>.*Workers/s);
+  expect(pane({ ledger: true, ledgerAnchor: "Report" })).toContain("Find an ask or decision");
+
+  query.mockReturnValue({ data: { workers: [], former: [], ledgerCount: 2 } });
+  const recorded = pane({ workCounts: [{ state: "merged", count: 1 }] });
+  expect(recorded).toContain("<strong>Work</strong>");
+  expect(recorded).toContain("<strong>Ledger</strong>");
+  expect(recorded).not.toContain("No additional details recorded.");
 });
 
 it("keeps all 20 workers, the 177-record ledger count and an explicit former Keeper", () => {

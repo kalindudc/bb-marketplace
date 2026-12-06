@@ -101,10 +101,10 @@ export function PlanNotes({ items }: { items: QuestView["plan"]["notes"] }) {
   </li>)}</ul> : <p className="m">No plan notes yet.</p>;
 }
 
-export function RulesAndNotes({ plan }: { plan: QuestView["plan"] }) {
+function RulesAndNotes({ plan, closed }: { plan: QuestView["plan"]; closed: boolean }) {
   return <>
-    <Fold title="Rules" count={plan.rules.length}><Items items={plan.rules} empty="No quest rules yet." /></Fold>
-    <Fold title="Plan notes" count={plan.notes.length}><PlanNotes items={plan.notes} /></Fold>
+    {(!closed || plan.rules.length > 0) && <Fold title="Rules" count={plan.rules.length}><Items items={plan.rules} empty="No quest rules yet." /></Fold>}
+    {(!closed || plan.notes.length > 0) && <Fold title="Plan notes" count={plan.notes.length}><PlanNotes items={plan.notes} /></Fold>}
   </>;
 }
 
@@ -117,14 +117,18 @@ export function WorkerPlacement({ placement, verdict }: Pick<WorkerDetails, "pla
   </>;
 }
 
-export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, keeperThreadId, outpost }: {
-  questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerAnchor?: string;
+export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, keeperThreadId, outpost, closed = false }: {
+  questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerAnchor?: string; closed?: boolean;
   workCounts?: QuestView["workCounts"]; keeperThreadId?: string; outpost?: QuestView["outpost"];
 }) {
   const [visible, setVisible] = useViewValue<boolean>("quest-details", true, !!ledger);
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
   const { data, error, refetch, isFetching } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId }, enabled: visible });
+  const showWork = workCounts && keeperThreadId && (!closed || workCounts.some(row => row.count > 0));
+  const showLedger = !closed || ledger || !!data?.ledgerCount;
+  const empty = closed && data && !outpost && !showWork && !showLedger && !data.workers.length && !data.former.length &&
+    !plan.rules.length && !plan.notes.length;
   return <aside className="tv-pane" aria-label="Quest details" id="tv-quest-details">
     <header className="tv-col-head">
       <h2>Details</h2>
@@ -132,10 +136,11 @@ export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, kee
     </header>
     {visible && <div className="tv-pane-content">
       {outpost && <OutpostCharter outpost={outpost} />}
-      {workCounts && keeperThreadId && <WorkFold questId={questId} counts={workCounts} keeperThreadId={keeperThreadId} />}
+      {showWork && <WorkFold questId={questId} counts={workCounts} keeperThreadId={keeperThreadId} />}
       {error && <p role="alert">{error.message} <button type="button" className="btn" onClick={refetch}>Retry</button></p>}
       {!data && !error && <p role="status">Loading quest details…</p>}
-      {data && <Fold title="Workers" count={data.workers.length}>
+      {empty && <p className="m">No additional details recorded.</p>}
+      {data && (!closed || data.workers.length > 0) && <Fold title="Workers" count={data.workers.length}>
         {data.workers.length === 0 && <p className="m">No workers yet.</p>}
         <ul className="tv-records">{data.workers.map(worker => <li key={worker.threadId}>
           <button type="button" className="btn ghost tv-identity" onClick={() => navigate.toThread(worker.threadId)}>
@@ -146,9 +151,9 @@ export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, kee
           <WorkerPlacement {...worker} />
         </li>)}</ul>
       </Fold>}
-      <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerAnchor={ledgerAnchor} />
-      <RulesAndNotes plan={plan} />
-      {data && <Fold title="Keepers" count={data.former.length}>
+      {showLedger && <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerAnchor={ledgerAnchor} />}
+      <RulesAndNotes plan={plan} closed={closed} />
+      {data && (!closed || data.former.length > 0) && <Fold title="Keepers" count={data.former.length}>
         {!data.former.length && <p className="m">No former Keepers.</p>}
         <ul className="tv-records">{data.former.map(holder => <li key={holder.threadId}>
           <span className="tv-record-meta"><strong>{holder.successorName ? keeperTakeoverLine(holder.successorName, holder.name) : holder.name} · Former</strong>

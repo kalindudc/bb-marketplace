@@ -7,6 +7,7 @@ import { QuestCrest } from "../kit/crest.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { useViewValue } from "../view-state.ts";
 import { AttentionChart, Facts, InsightTable, Kpi, OpenTimeChart, Panel, SpendChart, duration, money } from "./insight-parts.tsx";
+import { ReadMore } from "./read-more.tsx";
 import { PageLink, questPath } from "./sidebar.tsx";
 import "./insights.css";
 
@@ -33,15 +34,20 @@ type Paging = Pick<Parameters<typeof Pages>[0], "offset" | "change">;
 
 function Overview({ data, range, paging }: { data: InsightOverview; range: string; paging: Paging }) {
   const { keepers, guard, settingsCards, ravens, outposts, ended } = data;
-  const ends = `${data.started} started · ${data.dropped} dropped${data.retired ? ` · ${data.retired} ${data.retired === 1 ? "outpost" : "outposts"} retired` : ""}`;
+  const [open, setOpen] = useViewValue("ended-work", false);
+  const ends = [data.started && `${data.started} started`, data.dropped && `${data.dropped} dropped`,
+    data.retired && `${data.retired} ${data.retired === 1 ? "outpost" : "outposts"} retired`].filter(Boolean).join(" · ");
+  const unavailable = [data.closeMs === null && "time to close", data.answerMs === null && "time to answer",
+    data.costPerQuest === null && "spend per completed quest"].filter((label): label is string => !!label);
   const measured = Object.values(data.time).some(Boolean) || data.opened > 0 || data.answered > 0;
   return <>
     <dl className="tv-insight-kpis" aria-label={`Highlights in the last ${range}`}>
       <Kpi label="Quests completed" value={number.format(data.completed)} sub={ends} />
-      <Kpi label="Median time to close" value={duration(data.closeMs)} sub="From the start of a completed quest" />
-      <Kpi label="Median time to answer" value={duration(data.answerMs)} sub="From opening an ask to your answer" />
-      <Kpi label="Spend per completed quest" value={money(data.costPerQuest)} sub="Lifetime spend for quests completed in this range" />
+      {data.closeMs !== null && <Kpi label="Median time to close" value={duration(data.closeMs)} sub="From the start of a completed quest" />}
+      {data.answerMs !== null && <Kpi label="Median time to answer" value={duration(data.answerMs)} sub="From opening an ask to your answer" />}
+      {data.costPerQuest !== null && <Kpi label="Spend per completed quest" value={money(data.costPerQuest)} sub="Lifetime spend for quests completed in this range" />}
     </dl>
+    {!!unavailable.length && <p className="m">Not available: {unavailable.join(", ")}.</p>}
     {data.ideas.length > 0 && <Panel title="Ideas" caption={`Suggestions from the last ${range}. Nothing changes until you act.`}>
       <ul className="tv-insight-ideas">{data.ideas.map(idea => <li key={idea.id}>
         <Glyph name="seal" /><div><strong>{idea.title}</strong><p className="m">{idea.detail}</p></div>
@@ -81,11 +87,12 @@ function Overview({ data, range, paging }: { data: InsightOverview; range: strin
           ["Scheduled checks started", outposts.wakes], ["Reports with findings", outposts.findings]]} />
       </Panel>}
     </div>
-    {(ended.rows.length > 0 || paging.offset > 0) && <Panel title="Cost and time per quest" caption={`Work that ended in the last ${range}, newest first. Spend covers the whole quest.`}>
+    {(ended.rows.length > 0 || paging.offset > 0) && <Panel title="Cost and time per quest"
+      caption={`Work that ended in the last ${range}, newest first. Spend covers the whole quest.`} fold={{ open, setOpen }}>
       {ended.rows.length ? <InsightTable label="Ended work" columns={["Quest or outpost", "Ending", "Ended", "Elapsed", "Spend"]}
         rows={ended.rows.map(row => ({ key: row.questId, cells: [
           <PageLink path={questPath(row.questId)} className="tv-crest-label"><QuestCrest questId={row.questId} kind={row.kind} size={16} />{row.name}</PageLink>,
-          row.ending, date.format(row.at), duration(row.durationMs), money(row.usd),
+          row.ending === "Done" ? "Completed" : row.ending, date.format(row.at), duration(row.durationMs), money(row.usd),
         ] }))} /> : <p className="m">No more ended work on this page.</p>}
       <Pages label="Ended work pages" {...paging} next={ended.next} />
     </Panel>}
@@ -94,12 +101,15 @@ function Overview({ data, range, paging }: { data: InsightOverview; range: strin
 
 function Spend({ data, range, paging }: { data: NonNullable<InsightView["spend"]>; range: string; paging: Paging }) {
   const { quests, days, jobs, models, partial } = data;
+  const [open, setOpen] = useViewValue("unmeasured-spend", false);
+  const nothingMeasured = paging.offset === 0 && quests.next === null && quests.rows.length > 0 && quests.rows.every(row => row.usd === null && !row.cap);
   return <>
     <Panel title="Spend by day" caption={`Recorded model turns in the last ${range}, by UTC day and in US dollars.`}>
-      {partial && <p className="m">The cost source did not return every turn. The daily, job and model figures may be incomplete.</p>}
+      {partial && <p className="m">Some recorded costs are missing. The daily, job and model totals may be incomplete.</p>}
       <SpendChart days={days} />
     </Panel>
-    <Panel title="Spend by quest" caption={`Lifetime spend and current caps for quests and outposts in the last ${range}.`}>
+    <Panel title="Spend by quest" caption={`Lifetime spend and current caps for quests and outposts in the last ${range}.`}
+      fold={nothingMeasured ? { open, setOpen, note: "No spend or caps recorded for these quests." } : undefined}>
       {quests.rows.length ? <InsightTable label="Quest spend and caps" columns={["Quest or outpost", "Spend", "Cap"]}
         rows={quests.rows.map(row => ({ key: row.questId, cells: [<PageLink path={questPath(row.questId)}>{row.name}</PageLink>,
           money(row.usd), row.cap ? money(row.cap) : "No cap"] }))} /> : <p className="m">No quest spend to show on this page.</p>}
@@ -117,17 +127,13 @@ function Activity({ data, range, paging }: { data: NonNullable<InsightView["acti
     {data.rows.length ? <ol className="tv-insight-activity">{data.rows.map(row => <li key={row.key}>
       <div className="tv-insight-event-title"><strong>{row.label}</strong><time className="m" dateTime={new Date(row.at).toISOString()}>{moment.format(row.at)}</time></div>
       {row.questId && <PageLink path={questPath(row.questId)}>{row.title}</PageLink>}
-      {row.text && <p className="m">{row.text}</p>}
+      {row.text && <ReadMore text={row.text} label={row.title ? `${row.label} for ${row.title}` : row.label} viewKey={`activity:${row.key}`} />}
     </li>)}</ol> : <p className="m">No automatic actions were recorded in this range.</p>}
     <Pages label="Activity pages" {...paging} next={data.next} />
   </Panel>;
 }
 
 const ranges = { "7d": "7d", "30d": "30d", "90d": "90d" } as const;
-const descriptions = { overview: "See how work moves, what waits for you, and changes that might help.",
-  spend: "See what your party spent and how that compares with quest caps.",
-  activity: "Read Tavern’s deliveries, retries, checks and other automatic actions." };
-
 export function InsightsPage() {
   const [savedRange, setRange] = useViewValue("range", "30d" as keyof typeof INSIGHT_RANGES);
   const [savedTab, setTab] = useViewValue("tab", "overview" as keyof typeof INSIGHT_TABS);
@@ -143,9 +149,8 @@ export function InsightsPage() {
         <Segment label="Insights tabs" values={INSIGHT_TABS} value={tab} change={value => { setTab(value); change(0); }} />
         <Segment label="Range" values={ranges} value={range} change={value => { setRange(value); change(0); }} />
       </div></div>
-      <p className="m">{descriptions[tab]}</p>
-      {data?.collectingSince != null && <p className="m">Tavern started keeping these on <time dateTime={new Date(data.collectingSince).toISOString()}>{date.format(data.collectingSince)}</time>.
-        {data.collectingSince > data.from && " This range begins before the records do."}</p>}
+      {data?.collectingSince != null && data.collectingSince > data.from &&
+        <p className="m">Records start on <time dateTime={new Date(data.collectingSince).toISOString()}>{date.format(data.collectingSince)}</time>.</p>}
     </header>
     {error && <div className="tv-inline-actions" role="alert">Tavern could not load Insights. <button type="button" className="btn" onClick={() => refetch()}>Retry</button></div>}
     {!error && !data && <p className="m" role="status">Loading Insights…</p>}

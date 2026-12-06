@@ -3,13 +3,13 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requireScratch } from '../support.ts';
-import { checkHeaders, checkInsights, checkSidebar, settleHost } from './composition.mjs';
+import { checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
 
 const { url, bb } = await requireScratch({ sandboxed: process.platform === 'darwin' });
 const [manifest, screenshotDir] = process.argv.slice(2);
 assert(manifest && process.env.TAVERN_PLAYWRIGHT, 'Pass a fixture manifest and set TAVERN_PLAYWRIGHT to the installed Playwright module entry.');
 const fixture = JSON.parse(await readFile(manifest, 'utf8'));
-for (const key of ['outpost', 'quest', 'empty', 'settings', 'home', 'homeThread', 'room', 'insights']) assert.equal(new URL(fixture[key]).origin, url);
+for (const key of ['outpost', 'quest', 'retired', 'empty', 'settings', 'home', 'homeThread', 'room', 'insights']) assert.equal(new URL(fixture[key]).origin, url);
 const { chromium } = await import(pathToFileURL(resolve(process.env.TAVERN_PLAYWRIGHT)).href);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-mock-keychain'] });
 const widths = [390, 999, 1000, 1001, 1200, 1400];
@@ -216,6 +216,8 @@ const stats = await (async () => {
         }
         if (reducedMotion === 'no-preference') {
           await checkInsights(page, fixture.insights, palette, save, note, true);
+          await checkEndedDetails(page, fixture.retired, palette, save, note);
+          await checkSettingsTargets(page, fixture.settings, palette, save, note);
         }
         if (palette === 'gruve-dark') await checkSidebar(page, fixture, save, note, reducedMotion);
         if (screenshotDir && palette.startsWith('gruve-') && reducedMotion === 'no-preference') {

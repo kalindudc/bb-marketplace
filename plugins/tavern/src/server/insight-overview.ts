@@ -12,7 +12,7 @@ const SLOW_ANSWER_MS = hour; // A median this long makes Slack worth considering
 const REPEAT_APPROVALS = 3; // A repeat pattern should justify reviewing a rule, not a one-off decision.
 const MIN_CHECKS = 3; // One rejected check is not enough to judge a job's setup.
 const REJECTION_SHARE = 0.5; // Review a job's setup when at least half of its recorded checks were rejected.
-const KEEPER_INTERRUPTS = 2; // A single handoff can be routine.
+const KEEPER_ERRORS = 2;
 const SPEND_SHARE = 0.5; // One quest must account for a majority of measured spend to stand out.
 const WITHDRAWALS = 3; // Do not recommend changing ask defaults over one abandoned decision.
 
@@ -139,9 +139,9 @@ export function ideas({ view, ravenEnabled, repeated, probe, largest }: {
       detail: "Review the model for this job and give workers clearer evidence to check before handing over.",
       label: "Open worker models", path: "settings/workers" });
   }
-  if (view.keepers.failed + view.keepers.replaced >= KEEPER_INTERRUPTS) ideas.push({ id: "keeper-reliability",
-    title: `Tavern recorded ${view.keepers.failed} Keeper ${view.keepers.failed === 1 ? "error" : "errors"} and ${view.keepers.replaced} ${view.keepers.replaced === 1 ? "handoff" : "handoffs"}.`,
-    detail: "Review which model runs Keepers if the interruptions were not planned.", label: "Open Keeper settings", path: "settings/quests" });
+  if (view.keepers.failed >= KEEPER_ERRORS) ideas.push({ id: "keeper-reliability",
+    title: `Tavern recorded ${view.keepers.failed} Keeper errors.`,
+    detail: "If the errors point to the model, review which model runs Keepers.", label: "Open Keeper settings", path: "settings/quests" });
   if (largest && largest.share > SPEND_SHARE) ideas.push({ id: "spend-share",
     title: `${largest.name} accounted for ${Math.round(largest.share * 100)}% of measured quest spend.`,
     detail: "Open the quest to review what it spent and its cap.", label: "Open this quest", path: `quest/${largest.questId}` });

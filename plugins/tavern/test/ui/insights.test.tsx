@@ -9,7 +9,7 @@ const rpc = vi.hoisted(() => vi.fn());
 vi.mock("@get-bb/plugin-sdk/app", () => ({ experimental_useRpcQuery: rpc, experimental_usePluginId: () => "tavern", useBbNavigate: () => ({}) }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useContext: () => "tavern:view:insights",
   useState: (initial: unknown) => [typeof initial === "function" ? initial() : initial, vi.fn()],
-  useRef: () => ({ current: null }), useLayoutEffect: vi.fn() }));
+  useRef: () => ({ current: null }), useLayoutEffect: vi.fn(), useEffect: vi.fn(), useId: () => "fixture" }));
 afterEach(() => { vi.unstubAllGlobals(); rpc.mockReset(); });
 
 const empty: InsightView = { from: 1, to: 99, collectingSince: null };
@@ -35,6 +35,34 @@ it("remembers the selected range and tab on remount and renders honest empty sta
   expect(rpc).toHaveBeenLastCalledWith(expect.objectContaining({ input: { range: "90d", tab: "activity", offset: 0 } }));
   expect(renderToStaticMarkup(activity)).toContain("No automatic actions were recorded in this range.");
   assertPlainWords(activity);
+});
+
+it("folds unmeasured spend rows behind one clear explanation without removing quest links", () => {
+  vi.stubGlobal("sessionStorage", { getItem: () => "spend", setItem: vi.fn() });
+  const rows: NonNullable<InsightView["spend"]>["quests"]["rows"] =
+    [{ questId: "qst_north", name: "North watch", usd: null, cap: null }];
+  rpc.mockReturnValue({ data: { ...empty, collectingSince: 20, spend: { days: [], jobs: [], models: [], partial: false,
+    quests: { next: null, rows } } } });
+  const html = renderToStaticMarkup(<InsightsPage />);
+  expect(html).toMatch(/<details.*<summary[^>]*>.*Spend by quest.*<\/summary>/s);
+  expect(html).not.toMatch(/<details[^>]* open/);
+  expect(html).toContain("No spend or caps recorded for these quests.");
+  expect(html).toContain("North watch");
+  rows[0] = { ...rows[0], usd: 7.19 };
+  expect(renderToStaticMarkup(<InsightsPage />)).not.toMatch(/<details/);
+});
+
+it("puts long Activity text behind the existing readable preview without losing its contents", () => {
+  vi.stubGlobal("sessionStorage", { getItem: () => "activity", setItem: vi.fn() });
+  rpc.mockReturnValue({ data: { ...empty, collectingSince: 20, activity: { next: null, rows: [
+    { key: "history:1", at: 20, label: "Update delivered", title: "North watch", questId: "qst_north",
+      text: "The station's nightly readings are ready. Everything is in the handoff." },
+  ] } } });
+  const view = <InsightsPage />;
+  const html = renderToStaticMarkup(view);
+  expect(html).toContain("tv-goal-clamped");
+  expect(html).toContain("Everything is in the handoff.");
+  assertPlainWords(view);
 });
 
 it("gives every figure a plain-words accessible chart name and keeps the exact values in titles", () => {

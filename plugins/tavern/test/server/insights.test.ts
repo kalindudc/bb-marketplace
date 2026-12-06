@@ -7,6 +7,7 @@ import { createInsights } from "../../src/server/insights.ts";
 import { createSpend, type InsightCostReader } from "../../src/server/spend.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { appendHistory } from "../../src/store/history.ts";
+import { createSlot } from "../../src/store/slots.ts";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 
@@ -118,6 +119,11 @@ it("reports supported evidence across panels and suggests actions only from reco
   event(id, from + hour, "held-act-waiting", { id: "act-4", kind: "credential" });
   event(id, from + hour, "keeper-replaced", { line: "Alder took over from Birch" });
   event(id, from + hour, "keeper-replaced", { line: "Cove took over from Alder" });
+  expect((await read()).overview?.ideas.map(({ id }) => id)).not.toContain("keeper-reliability");
+  const keeperId = "thr_insightkeeper";
+  createSlot(db, { questId: id, threadId: keeperId, name: "Cove" }, from);
+  event(id, from + hour, "thread-failed", { threadId: keeperId });
+  event(id, from + hour, "thread-failed", { threadId: keeperId });
   db.prepare(`INSERT INTO transcript_receipts (id, thread_id, at, label) VALUES ('settings:one', 'thr_smith', ?, 'Settings changes declined')`).run(from + hour);
   db.prepare(`INSERT INTO ravens (source, item_id, raven_id, line, facts, outcome, arrived_at, quest_id)
     VALUES ('fixture', 'item', 'abcd', 'Help with the watch', '{}', 'routed', ?, ?)`).run(from, watch);
@@ -133,7 +139,7 @@ it("reports supported evidence across panels and suggests actions only from reco
   });
   expect(view.ideas.map(({ id }) => id)).toEqual(expect.arrayContaining(["guard-repeat", "outpost-probe", "warden-rejections:Smith", "keeper-reliability", "spend-share", "withdrawn-asks"]));
   db.prepare("UPDATE quests SET outpost_charter = ? WHERE quest_id = ?").run('{"probes":["check"]}', watch);
-  db.prepare("DELETE FROM history WHERE kind = 'keeper-replaced' AND id = (SELECT max(id) FROM history WHERE kind = 'keeper-replaced')").run();
+  db.prepare("DELETE FROM history WHERE kind = 'thread-failed' AND id = (SELECT max(id) FROM history WHERE kind = 'thread-failed')").run();
   spend.mockResolvedValue({ costs: new Map([[id, 5], [watch, 5]]), turns: [], partial: false });
   expect((await read()).overview?.ideas.map(idea => idea.id)).toEqual(["guard-repeat", "warden-rejections:Smith", "withdrawn-asks"]);
   const removeOne = db.prepare("DELETE FROM history WHERE id = (SELECT MAX(id) FROM history WHERE kind = ?)");

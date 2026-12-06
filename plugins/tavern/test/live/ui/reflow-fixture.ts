@@ -81,6 +81,9 @@ db.prepare("UPDATE quests SET kind = 'outpost', outpost_charter = ? WHERE quest_
 const item = db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, url, updated_at) VALUES (?, ?, 'pr', ?, 'Report', ?, ?, ?)`);
 const now = Date.now();
 const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)");
+const longReport = Array.from({ length: 25 }, () => "The station readings match the calibration log.").join("     ");
+history.run(old.quest.questId, now - 1, "keeper-check", JSON.stringify({ summary: longReport }));
+history.run(old.quest.questId, now - 1, "raven-reply", JSON.stringify({ body: longReport, delivery: "sent" }));
 for (let i = 1; i <= 5; i++) {
   const at = now - i * 7 * DAY_MS - 60_000;
   const id = `prior-ask-${i}`;
@@ -121,6 +124,6 @@ export default function (bb) {
 await bb("plugin", "install", costDir, "--yes");
 await bb("tavern", "settings", "set", `costSourcePlugin=${source}`);
 const app = `${url}/plugins/tavern/tavern`;
-console.log(JSON.stringify({ outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
+console.log(JSON.stringify({ retired: `${app}/quest/${old.quest.questId}`, outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
   home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}` }));

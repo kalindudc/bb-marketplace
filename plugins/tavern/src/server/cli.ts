@@ -31,6 +31,14 @@ import { createQuestRecord } from "./quest-record.ts";
 import { nextWake } from "../store/wakes.ts";
 
 const detailOption = { type: "boolean", description: "Include internal references and full details" } as const;
+const sentences = new Intl.Segmenter(undefined, { granularity: "sentence" });
+
+function dropReason(summary: string) {
+  const line = summary.split("\n", 1)[0].replace(/\s+/gu, " ").trim();
+  const sentence = sentences.segment(line).containing(0)?.segment.trim() ?? "";
+  const clip = sentence.match(/^.{1,96}(?= |$)/u)?.[0];
+  return clip === sentence ? sentence : clip ? `${clip}…` : "Reason recorded in Tavern.";
+}
 
 export function registerTavernCli(bb: BbPluginApi, db: Database, identity: PluginIdentity, pause: PauseControl, journal: JournalStore,
   quests: QuestService, asks: Asks, replacement: KeeperReplacement, settings: SettingsStore, home: Home,
@@ -75,7 +83,8 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
       const lines = rows.map(({ state, quest, keeper, label, paused, closed, openAsks, keeperFailed, spend }) => {
         const end = state === "Dropped" ? record.outcome(quest.questId, true, keeper.name) : undefined;
         const wake = quest.kind === "outpost" && !closed ? nextWake(db, { questId: quest.questId, ownerThreadId: null }) : undefined;
-        const next = end?.summary || (closed ? "Read the quest’s outcome in Tavern."
+        const next = end?.summary ? (detail ? end.summary : dropReason(end.summary))
+          : (closed ? detail && "Read the quest’s outcome in Tavern."
           : openAsks ? "Open Tavern to answer."
           : state === "Keeper archived" || keeperFailed ? "Open Tavern to review the Keeper."
           : paused ? "Resume when you’re ready."
@@ -83,7 +92,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
           : quest.kind === "home" ? "Send a goal or open the Home Keeper space."
           : "Open the quest in Tavern for progress.");
         const standing = state === "Done" ? "Completed" : state;
-        const line = `${standing}${paused && state !== "Paused" && !closed ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${format(label)} · Keeper ${format(keeper.name)} · ${next}`;
+        const line = `${standing}${paused && state !== "Paused" && !closed ? " (paused)" : ""} · ${quest.kind === "outpost" ? "Outpost: " : ""}${format(label)} · Keeper ${format(keeper.name)}${next ? ` · ${next}` : ""}`;
         return detail ? `${line}\n  ${quest.questId} · ${keeper.threadId} · ${spend.line}\n  Goal: ${quest.mandate}` : `${line} · ${spend.line}`;
       });
       const hold = await pause.status(scope, "observe", true);

@@ -55,6 +55,16 @@ export async function checkInsights(page, path, palette, save, note, expectChart
       note(measured.overflow <= 1 && measured.bodyOverflow <= 1 && !measured.clipped, 'Insights overflows or clips its controls', base);
       note(width === 390 || measured.sameRow, 'Insights actions do not align with the title', base);
       const charts = await measureInsightCharts(root, note, base);
+      if (expectCharts && name === 'Activity') {
+        const more = root.getByRole('button', { name: /^Show more of Raven reply sent/ }).first();
+        await more.waitFor({ state: 'visible' });
+        await more.focus();
+        await page.keyboard.press('Enter');
+        const less = root.getByRole('button', { name: /^Show less of Raven reply sent/ }).first();
+        note(await less.getAttribute('aria-expanded') === 'true', 'Long activity cannot be opened with the keyboard', base);
+        await page.keyboard.press('Enter');
+        note(await more.getAttribute('aria-expanded') === 'false', 'Long activity cannot be folded again', base);
+      }
       if (expectCharts && name !== 'Activity') {
         const panel = name === 'Overview' ? 'Your attention' : 'Spend by day';
         note(charts.some(chart => chart.panel === panel && chart.labels.length > 0), 'No chart labels measured in the seeded chart', { ...base, panel });
@@ -68,6 +78,58 @@ export async function checkInsights(page, path, palette, save, note, expectChart
     await range.getByRole('button', { name: '90d', exact: true, pressed: true }).waitFor({ state: 'visible' });
     await tabs.getByRole('button', { name: 'Activity', exact: true, pressed: true }).waitFor({ state: 'visible' });
     await range.getByRole('button', { name: '30d', exact: true }).click();
+  }
+}
+
+export async function checkEndedDetails(page, path, palette, save, note) {
+  for (const width of [390, 1000, 1400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(path);
+    const details = page.getByRole('complementary', { name: 'Quest details' });
+    await details.getByText('Charter', { exact: true }).waitFor({ state: 'visible' });
+    await details.getByText('Loading quest details…').waitFor({ state: 'hidden' });
+    const history = page.getByRole('region', { name: 'History' });
+    const row = history.locator('li').filter({ hasText: 'Keeper check' }).locator('.tv-record-text[data-content]');
+    await row.waitFor({ state: 'visible' });
+    await settleHost(details);
+    const base = { kind: 'ended-details-and-history', width, palette };
+    const folds = await details.locator('.tv-pane-content > details > summary strong').allTextContents();
+    note(folds.join(', ') === 'Charter', 'Empty ended folds are visible or the charter is missing', { ...base, folds });
+    const overflow = await row.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = node.getBoundingClientRect();
+      return Math.max(0, ...[...range.getClientRects()].map(line => Math.max(box.left - line.left, line.right - box.right)));
+    });
+    note(overflow <= 1, 'History text spills outside its row', { ...base, overflow });
+    if (palette.startsWith('gruve-')) {
+      await row.scrollIntoViewIfNeeded();
+      await save(page, `history-wrapping-${palette}-${width}`);
+      await details.scrollIntoViewIfNeeded();
+      await save(page, `ended-details-${palette}-${width}`);
+    }
+  }
+}
+
+export async function checkSettingsTargets(page, path, palette, save, note) {
+  for (const width of [390, 1000, 1400]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(path);
+    const approvals = page.getByRole('group', { name: 'Always ask me' });
+    const boxes = approvals.getByRole('checkbox');
+    await boxes.first().waitFor({ state: 'visible' });
+    await settleHost(approvals);
+    const targets = boxes.or(page.getByRole('checkbox', { name: 'Changed from default' }));
+    const sizes = await targets.evaluateAll(inputs => inputs.map(input => {
+      const { width, height } = input.getBoundingClientRect();
+      return { width, height };
+    }));
+    note(sizes.length === 5 && sizes.every(size => size.width >= 24 && size.height >= 24),
+      'A settings checkbox target is smaller than 24 px', { kind: 'settings-targets', width, palette, sizes });
+    if (palette.startsWith('gruve-')) {
+      await approvals.scrollIntoViewIfNeeded();
+      await save(page, `settings-targets-${palette}-${width}`);
+    }
   }
 }
 

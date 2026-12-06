@@ -126,7 +126,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         <QuestHistory questId={quest.questId} />
       </div>
       <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerAnchor ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerAnchor={ledgerAnchor}
-        workCounts={view.workCounts} keeperThreadId={view.standing.keeper.threadId} outpost={view.outpost} />
+        closed={facts.closed} workCounts={view.workCounts} keeperThreadId={view.standing.keeper.threadId} outpost={view.outpost} />
     </div>
   </>;
 }
