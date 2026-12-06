@@ -11,7 +11,7 @@ permissions:
 jobs:
   marketplace:
     name: Marketplace
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # Full history and tags: the changelog checks date each entry from its release tag, and refuse a tag with no entry.
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
@@ -24,3 +24,11 @@ jobs:
         run: npm test
       - name: Check the entries and that marketplace.json is committed and current
         run: npm run check
+      # bb builds a git install with production dependencies only, so a frontend import of a dev
+      # dependency passes every npm ci build and fails only there. This builds every plugin that way.
+      - name: Install the bb CLI
+        run: npm ci --prefix tools/bb-cli --ignore-scripts --no-audit --no-fund
+      - name: Build every plugin the way a git install does
+        run: npm run check:install
+        env:
+          BB_PLUGIN_BUILD_CLI: ${{ github.workspace }}/tools/bb-cli/node_modules/.bin/bb

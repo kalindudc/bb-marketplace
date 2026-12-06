@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
+    "check:install": "node scripts/git-install-build.mjs",
     "test": "node --test 'scripts/*.test.mjs'"
   }
 }

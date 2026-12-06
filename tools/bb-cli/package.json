@@ -1,0 +1,8 @@
+{
+  "name": "bb-cli-for-ci",
+  "private": true,
+  "description": "The bb CLI that CI uses to build each plugin the way a git install does.",
+  "dependencies": {
+    "bb-app": "0.51.0"
+  }
+}

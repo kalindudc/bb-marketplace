@@ -63,6 +63,8 @@ scripts/build.mjs         checks the entries and writes marketplace.json
 scripts/rules.mjs         the listing rules: bb's schema and stricter marketplaces
 scripts/changelog.mjs     the changelog format, checked by npm test and npm run check
 scripts/tag-releases.mjs  tags each new plugin version; run by the Tag releases workflow
+scripts/git-install-build.mjs  builds each plugin the way a git install does; npm run check:install
+tools/bb-cli/             the pinned bb CLI that CI builds with
 marketplace.json          generated; bb reads this file, so commit it
 ```
 
@@ -78,8 +80,9 @@ marketplace.json          generated; bb reads this file, so commit it
    `"subdir": "plugins/<id>"` and `"tagPrefix": "<id>/"`.
 3. Add a row to the table above, in alphabetical order by plugin name.
 4. Run `npm run build` and commit `marketplace.json` with the change. The
-   build stops and lists every problem it finds. CI runs `npm test` and
-   `npm run check` on every push to `main` and every pull request.
+   build stops and lists every problem it finds. CI runs `npm test`,
+   `npm run check` and `npm run check:install` on every push to `main` and
+   every pull request.
 5. Push to `main`. The first release is tagged automatically (see below).
    Until a tag exists, the listing shows in the store but cannot be
    installed.
@@ -138,6 +141,8 @@ Notable changes to Lineup, newest first. Releases are tagged `lineup/vX.Y.Z` in 
 ## Develop
 
 On pushes to `main` and pull requests, [Plugin tests](.github/workflows/plugin-tests.yml) runs the full test script for each changed plugin; manual runs accept a comma-separated list of plugin IDs or `all`. Its `Plugin tests passed` check sums up those jobs, and is the one to require in a ruleset.
+
+`bb plugin install git:...` installs production dependencies only, and bb provides the SDK's root entry to server and host bundles but not to the frontend bundle. A frontend import of a dev dependency, such as a runtime value from `@get-bb/plugin-sdk` while the SDK is a dev dependency, therefore passes every local build and fails only for people installing from git. The Marketplace check builds every plugin that way, from the files Git holds. Run it locally with `npm run check:install` (all plugins) or `npm run check:install -- <id>`; set `BB_PLUGIN_BUILD_CLI` to use a bb other than the one on your PATH. To fix a failure, make the import type-only, or move the package to `dependencies`. Bump `bb-app` in `tools/bb-cli` to build with a newer bb.
 
 Each plugin is its own npm package:
 
