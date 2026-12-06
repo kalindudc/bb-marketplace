@@ -57,7 +57,7 @@
     "@types/react": "19.3.0",
     "better-sqlite3": "12.11.1",
     "cron-parser": "5.5.0",
-    "hono": "4.13.18",
+    "hono": "4.13.23",
     "typescript": "5.9.3",
     "vitest": "4.1.12"
   }

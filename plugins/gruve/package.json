@@ -41,7 +41,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "better-sqlite3": "12.10.0",
-    "hono": "^4.13.13",
+    "hono": "^4.13.23",
     "jsdom": "^27.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
