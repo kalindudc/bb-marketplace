@@ -7,8 +7,30 @@ export async function settleHost(locator) {
   });
 }
 
-export async function checkInsights(page, path, palette, save, note) {
-  for (const width of [390, 1000, 1400]) {
+export async function measureInsightCharts(root, note, base) {
+  const charts = await root.evaluate(async el => {
+    await document.fonts.ready;
+    return [...el.querySelectorAll('.tv-insight-panel svg[role="img"]')].map(svg => {
+      const panel = svg.closest('.tv-insight-panel');
+      const bounds = [svg, panel].map(node => node.getBoundingClientRect());
+      const labels = [...svg.querySelectorAll('text')].map(node => {
+        const box = node.getBoundingClientRect();
+        const clipped = bounds.some(b => box.left < b.left - 0.5 || box.right > b.right + 0.5 ||
+          box.top < b.top - 0.5 || box.bottom > b.bottom + 0.5);
+        return { text: node.textContent, height: box.height, clipped };
+      });
+      return { panel: panel.getAttribute('aria-label'), chartWidth: bounds[0].width,
+        chartHeight: bounds[0].height, labels };
+    });
+  });
+  for (const { labels, ...chart } of charts) for (const label of labels) {
+    note(label.height >= 9 && label.height <= 16 && !label.clipped, 'Chart text is clipped or is not 9–16 px tall', { ...base, ...chart, ...label });
+  }
+  return charts;
+}
+
+export async function checkInsights(page, path, palette, save, note, expectCharts = false) {
+  for (const width of [390, 1000, 1400, 1900]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     await page.goto(path);
     const root = page.locator('.tv-insights');
@@ -32,8 +54,13 @@ export async function checkInsights(page, path, palette, save, note) {
       const base = { kind: 'insights', width, palette, tab: name, ...measured };
       note(measured.overflow <= 1 && measured.bodyOverflow <= 1 && !measured.clipped, 'Insights overflows or clips its controls', base);
       note(width === 390 || measured.sameRow, 'Insights actions do not align with the title', base);
-      console.log(JSON.stringify(base));
-      if (width !== 1000 && palette.startsWith('gruve-')) await save(page, `insights-${name.toLowerCase()}-${palette}-${width}`);
+      const charts = await measureInsightCharts(root, note, base);
+      if (expectCharts && name !== 'Activity') {
+        const panel = name === 'Overview' ? 'Your attention' : 'Spend by day';
+        note(charts.some(chart => chart.panel === panel && chart.labels.length > 0), 'No chart labels measured in the seeded chart', { ...base, panel });
+      }
+      console.log(JSON.stringify({ ...base, charts }));
+      if (palette.startsWith('gruve-')) await save(page, `insights-${name.toLowerCase()}-${palette}-${width}`);
     }
     const range = root.getByRole('group', { name: 'Range' });
     await range.getByRole('button', { name: '90d', exact: true }).click();

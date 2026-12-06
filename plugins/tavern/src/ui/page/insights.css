@@ -17,9 +17,9 @@
 .tv-insight-ideas li + li, .tv-insight-activity li + li { border-block-start: 1px solid var(--border); margin-block-start: 8px; padding-block-start: 8px; }
 .tv-insight-activity li { display: grid; gap: 2px; }
 .tv-insight-event-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
-.tv-insight-chart { display: block; inline-size: 100%; block-size: auto; color: var(--foreground); }
+.tv-insight-chart { display: block; inline-size: 100%; color: var(--foreground); font-size: 12px; }
 .tv-insight-chart line { stroke: currentColor; opacity: .22; }
-.tv-insight-chart text { fill: currentColor; font-size: 12px; }
+.tv-insight-chart text { fill: currentColor; }
 .tv-insight-share { display: block; inline-size: 100%; block-size: 14px; border-radius: var(--radius); }
 .tv-insight-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .tv-insight-legend li { display: inline-flex; gap: 5px; align-items: center; }

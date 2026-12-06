@@ -215,7 +215,7 @@ const stats = await (async () => {
           await checkHeaders(page, fixture, save, note, !!process.env.TAVERN_OBSERVE_ONLY);
         }
         if (reducedMotion === 'no-preference') {
-          await checkInsights(page, fixture.insights, palette, save, note);
+          await checkInsights(page, fixture.insights, palette, save, note, true);
         }
         if (screenshotDir && palette.startsWith('gruve-') && reducedMotion === 'no-preference') {
           for (const width of [1000, 1400]) {

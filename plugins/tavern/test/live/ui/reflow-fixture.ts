@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { DAY_MS } from "../../../src/core/insights.ts";
 import type { QuestView } from "../../../src/core/surfaces-rpc.ts";
 import { scratchRepo } from "../../fixtures/scratch.ts";
 import { liveDir, requireScratch } from "../support.ts";
@@ -69,10 +70,46 @@ db.prepare("UPDATE quests SET kind = 'outpost', outpost_charter = ? WHERE quest_
 }), watch.quest.questId);
 const item = db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, url, updated_at) VALUES (?, ?, 'pr', ?, 'Report', ?, ?, ?)`);
 const now = Date.now();
+const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)");
+for (let i = 1; i <= 5; i++) {
+  const at = now - i * 7 * DAY_MS - 60_000;
+  const id = `prior-ask-${i}`;
+  history.run(watch.quest.questId, at, "ask-opened", JSON.stringify({ id }));
+  history.run(watch.quest.questId, at + 60_000, "ask-answered", JSON.stringify({ id, answer: { by: "user", surface: i % 2 ? "thread" : "slack" } }));
+}
 for (let i = 1; i <= 24; i++) item.run(watch.quest.questId, `review-${i}`, `Check report ${i}: Compare the northern station field readings with the daily calibration log`,
   i % 4 === 0 ? "merged" : "in-review", `https://example.com/pull/${i}`, now);
 item.run(report.quest.questId, "preview", "Publish the report preview", "deployed", "https://example.com/pull/25", now);
 db.prepare("INSERT INTO done_when_evidence (quest_id, criterion, text, evidence) VALUES (?, 'publish', ?, 'preview')").run(report.quest.questId, publish);
+const source = "chart-costs";
+const costDir = join(root, source);
+mkdirSync(costDir);
+for (const pkg of ["@get-bb/plugin-sdk", "zod"]) {
+  const path = join("node_modules", pkg);
+  cpSync(join(plugin, path), join(costDir, path), { recursive: true });
+}
+writeFileSync(join(costDir, "package.json"), JSON.stringify({ name: `bb-plugin-${source}`, version: "0.1.0", type: "module",
+  bb: { name: "Chart costs", description: "Synthetic dated turn costs", branding: { icon: "FlaskConical" }, server: "./server.ts" } }));
+const turns = [0, 8, 12, ...Array.from({ length: 27 }, (_, i) => 31 + 2 * i)].map((age, i) => ({
+  at: now - age * DAY_MS - 1, cost: i === 0 ? 7.19 : (i * 37 % 230) / 10 + 0.1, models: ["Field model"],
+}));
+writeFileSync(join(costDir, "server.ts"), `
+import { defineRpcContract } from "@get-bb/plugin-sdk";
+import { z } from "zod";
+const turns = ${JSON.stringify(turns)};
+export default function (bb) {
+  bb.rpc.register(defineRpcContract({
+    costs: { input: z.object({ threadIds: z.array(z.string()) }), output: z.object({ threads: z.array(z.object({ threadId: z.string(), cost: z.number().nullable() })) }) },
+    usage: { input: z.object({ threadId: z.string() }), output: z.object({ report: z.object({ turns: z.array(z.object({ at: z.number(), cost: z.number(), models: z.array(z.string()) })) }) }) },
+  }), {
+    costs: ({ threadIds }) => ({ threads: threadIds.map(threadId => ({ threadId,
+      cost: threadId === ${JSON.stringify(watch.keeper.threadId)} ? turns.reduce((sum, turn) => sum + turn.cost, 0) : null })) }),
+    usage: () => ({ report: { turns } }),
+  });
+}
+`);
+await bb("plugin", "install", costDir, "--yes");
+await bb("tavern", "settings", "set", `costSourcePlugin=${source}`);
 const app = `${url}/plugins/tavern/tavern`;
 console.log(JSON.stringify({ outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,

@@ -60,6 +60,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Insights chart labels stay readable as you resize the window. Spend by day uses bars, and spend or attention recorded in only one or two periods also appears as plain text.
 - History shows what the Keeper did and keeps the saved notes one click away. Open the exact decision from History, see whether a raven reply was sent, and tell completed quests from dropped ones. Home names the original starter when recorded. The terminal shows short quest titles, Keepers and next actions before internal references.
 - Quest Details stacks below the story when the main panel is narrow. Hover leaves rows, text and selection marks in place. Header actions sit next to their titles and wrap together only when space runs out.
 - Close a quest by choosing named evidence or **Not met** for each completion check. Drop shows the saved proof without claiming completion. The Quest tab says **No open asks** only once when nothing is waiting.

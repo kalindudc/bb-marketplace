@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DAY_MS, type InsightOverview, type InsightView } from "../../core/insights.ts";
 
 const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
+const chartDollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" });
 export const money = (value: number | null) => value === null ? "Unknown" : dollars.format(value);
 const utc = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 const chartDate = (value: string) => utc.format(new Date(value));
@@ -43,8 +44,8 @@ export function OpenTimeChart({ time }: { time: InsightOverview["time"] }) {
   if (!total) return <p className="m">No recorded open quest time in this range.</p>;
   let x = 0;
   return <>
-    <svg className="tv-insight-share" viewBox="0 0 1000 14" preserveAspectRatio="none" role="img" aria-label="Recorded quest open time">
-      <title>{parts.map(({ label, amount }) => `${label}: ${percent(amount / total)}`).join(", ")}</title>
+    <svg className="tv-insight-share" viewBox="0 0 1000 14" preserveAspectRatio="none" role="img"
+      aria-label={`Recorded quest open time: ${parts.map(({ label, amount }) => `${label}: ${percent(amount / total)}`).join(", ")}`}>
       {parts.map(({ label, amount, color }) => {
         const width = amount * 1000 / total;
         const start = x;
@@ -56,40 +57,104 @@ export function OpenTimeChart({ time }: { time: InsightOverview["time"] }) {
   </>;
 }
 
-const W = 460, H = 150, INSET = 44, BODY = H - 34;
-const dateTicks = (i: number, size: number) => i === 0 || i === size - 1 || (i > 1 && i < size - 2 && i % Math.ceil(size / 5) === 0);
+const HEIGHT = 150, TOP = 12, BASELINE = 124, BODY = BASELINE - TOP;
+
+export function chartInset(labels: string[], measure: (label: string) => number) {
+  return Math.ceil(Math.max(...labels.map(measure))) + 12;
+}
+
+function TimeChart({ top, zero, dates, offsets, label, children }: {
+  top: string; zero: string; dates: string[]; offsets?: number[]; label: string;
+  children: (positions: number[], step: number) => ReactNode;
+}) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [frame, setFrame] = useState({ width: 460, inset: 48, dateWidth: 44 });
+  useLayoutEffect(() => {
+    const svg = ref.current;
+    if (!svg) return;
+    const canvas = document.createElement("canvas").getContext("2d");
+    const measure = () => {
+      const { fontWeight, fontSize, fontFamily } = getComputedStyle(svg);
+      if (canvas) canvas.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+      const textWidth = (text: string) => canvas ? canvas.measureText(text).width : text.length * 12;
+      const width = svg.clientWidth, inset = chartInset([top, zero], textWidth);
+      const dateWidth = Math.ceil(Math.max(...dates.map(textWidth)));
+      setFrame(previous => previous.width === width && previous.inset === inset && previous.dateWidth === dateWidth
+        ? previous : { width, inset, dateWidth });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(svg);
+    document.fonts.addEventListener("loadingdone", measure);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
+  }, [top, zero, dates]);
+
+  const { width, inset, dateWidth } = frame;
+  const count = dates.length;
+  const sparse = count < 3;
+  const right = Math.max(inset, Math.min(width - 2, sparse ? inset + count * (dateWidth + 20) : width));
+  const step = (right - inset) / (sparse ? count : (offsets?.[count - 1] ?? count - 1) + 1);
+  const positions = dates.map((_, i) => inset + step * ((sparse ? i : offsets?.[i] ?? i) + 0.5));
+  const pad = dateWidth / 2 + 2;
+  const labelX = (x: number) => Math.min(width - pad, Math.max(pad, x));
+  const gap = dateWidth + 8;
+  const last = count - 1, end = labelX(positions[last]);
+  let previous = -Infinity;
+
+  // Without a viewBox, chart coordinates stay in CSS pixels even while the container resizes.
+  return <svg ref={ref} className="tv-insight-chart" height={HEIGHT} role="img" aria-label={label}>
+    {([[top, TOP], [zero, BASELINE]] as const).map(([text, y]) => <g key={y}>
+      <line x1={inset} x2={right} y1={y} y2={y} />
+      <text x={inset - 8} y={y + 4} textAnchor="end">{text}</text>
+    </g>)}
+    {children(positions, step)}
+    {dates.map((date, i) => {
+      const x = labelX(positions[i]);
+      if (x - previous < gap) return null;
+      if (i > 0 && i < last && (i % Math.ceil(count / 5) !== 0 || end - x < gap)) return null;
+      previous = x;
+      return <text key={i} x={x} y={HEIGHT - 5} textAnchor="middle">{date}</text>;
+    })}
+  </svg>;
+}
+
+const askCounts = (opened: number, answered: number) => `${opened} opened, ${answered} answered`;
 
 export function AttentionChart({ weeks }: { weeks: InsightOverview["attention"] }) {
   const modes = [{ key: "card", label: "Tavern card" }, { key: "slack", label: "Slack raven" },
     { key: "thread", label: "Thread reply" }, { key: "other", label: "Place not recorded" }] as const;
-  const shown = modes.filter(({ key }) => key !== "other" || weeks.some(week => week.other));
-  const total = (row: typeof weeks[number]) => shown.reduce((sum, { key }) => sum + row[key], 0);
-  if (!weeks.some(row => row.opened || total(row))) return <p className="m">No asks opened or answered in this range.</p>;
-  const top = Math.max(1, ...weeks.map(row => Math.max(row.opened, total(row))));
-  const group = (W - INSET) / weeks.length;
-  const bar = Math.min(group * 0.33, 23);
-  const answers = shown.map((item, i) => ({ ...item, color: color(i) }));
+  const rows = weeks.map(row => ({ ...row, answered: row.card + row.slack + row.thread + row.other, date: chartDate(row.week) }));
+  const active = rows.filter(row => row.opened || row.answered);
+  if (!active.length) return <p className="m">No asks opened or answered in this range.</p>;
+  const top = Math.max(...active.map(row => Math.max(row.opened, row.answered)));
+  const totals = askCounts(active.reduce((sum, row) => sum + row.opened, 0), active.reduce((sum, row) => sum + row.answered, 0));
+  const answers = modes.filter(({ key }) => key !== "other" || weeks.some(week => week.other)).map((item, i) => ({ ...item, color: color(i) }));
   return <>
-    <svg className="tv-insight-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Asks and answers by week">
-      <title>Each week shows asks opened and answers by place.</title>
-      <line x1={INSET} x2={W} y1={BODY + 8} y2={BODY + 8} />
-      {weeks.map((row, i) => {
-        const x = INSET + group * (i + 0.5);
-        let y = BODY + 8;
-        return <g key={row.week}>
-          <rect x={x - bar - 1} y={y - row.opened / top * BODY} width={bar} height={row.opened / top * BODY} fill="none" stroke="currentColor">
-            <title>Week of {chartDate(row.week)}: {row.opened} opened</title></rect>
-          {answers.map(({ key, label, color }) => {
-            const height = row[key] / top * BODY;
-            y -= height;
-            return row[key] ? <rect key={key} x={x + 1} y={y} width={bar} height={height} fill={color}>
-              <title>Week of {chartDate(row.week)}: {row[key]} from {label}</title></rect> : null;
-          })}
-          {dateTicks(i, weeks.length) && <text x={x} y={H - 4} textAnchor="middle">{chartDate(row.week)}</text>}
-        </g>;
-      })}
-      <text x={34} y={16} textAnchor="end">{top}</text><text x={34} y={BODY + 8} textAnchor="end">0</text>
-    </svg>
+    {active.length < 3 && <p>{active.map(row => `Week of ${row.date}: ${askCounts(row.opened, row.answered)}`).join(" · ")}</p>}
+    <TimeChart top={String(top)} zero="0" dates={rows.map(row => row.date)} label={`Asks and answers by week: ${totals}`}>
+      {(positions, step) => {
+        const bar = Math.min(step * 0.33, 23);
+        const gap = Math.min(1, step * 0.1);
+        return rows.map((row, i) => {
+          const x = positions[i];
+          const opened = row.opened / top * BODY;
+          let y = BASELINE;
+          return <g key={row.week}>
+            {opened > 0 && <rect x={x - bar - gap} y={BASELINE - opened} width={bar} height={opened} fill="none" stroke="currentColor">
+              <title>Week of {row.date}: {row.opened} opened</title></rect>}
+            {answers.map(({ key, label, color }) => {
+              const height = row[key] / top * BODY;
+              y -= height;
+              return row[key] ? <rect key={key} x={x + gap} y={y} width={bar} height={height} fill={color}>
+                <title>Week of {row.date}: {row[key]} from {label}</title></rect> : null;
+            })}
+          </g>;
+        });
+      }}
+    </TimeChart>
     <Legend parts={[{ label: "Opened", color: "transparent" }, ...answers]} />
   </>;
 }
@@ -97,21 +162,24 @@ export function AttentionChart({ weeks }: { weeks: InsightOverview["attention"] 
 export function SpendChart({ days }: { days: NonNullable<InsightView["spend"]>["days"] }) {
   if (!days.length) return <p className="m">No dated spend is available from the cost source in this range.</p>;
   const top = Math.max(0.01, ...days.map(row => row.usd));
-  const at = (day: string) => new Date(day).valueOf();
-  const start = at(days[0].day);
-  const span = Math.max(DAY_MS, at(days.at(-1)!.day) - start);
-  const x = (day: string) => INSET + (W - INSET - 28) * (at(day) - start) / span;
-  const y = (cost: number) => 8 + BODY - cost / top * BODY;
-  return <svg className="tv-insight-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Recorded spend by day">
-    <title>Recorded turn costs by UTC day in US dollars.</title>
-    {[0, top].map(value => <g key={value}><line x1={INSET} x2={W} y1={y(value)} y2={y(value)} />
-      <text x={INSET - 4} y={y(value) + 4} textAnchor="end">{dollars.format(value)}</text></g>)}
-    <polyline points={days.map(({ day, usd }) => `${x(day)},${y(usd)}`).join(" ")} fill="none" stroke={color(0)} strokeWidth={2} />
-    {days.map(({ day, usd }, i) => <g key={day}>
-      <circle cx={x(day)} cy={y(usd)} r={3} fill={color(0)}><title>{chartDate(day)}: {money(usd)}</title></circle>
-      {dateTicks(i, days.length) && <text x={x(day)} y={H - 4} textAnchor="middle">{chartDate(day)}</text>}
-    </g>)}
-  </svg>;
+  const total = days.reduce((sum, row) => sum + row.usd, 0);
+  const start = Date.parse(days[0].day);
+  const dates = days.map(row => chartDate(row.day));
+  const offsets = days.map(row => (Date.parse(row.day) - start) / DAY_MS);
+  return <>
+    {days.length < 3 && <p>{days.map(({ usd }, i) => `${money(usd)} on ${dates[i]}`).join(" · ")}</p>}
+    <TimeChart top={chartDollars.format(top)} zero={chartDollars.format(0)} dates={dates} offsets={offsets}
+      label={`Recorded spend by day: ${money(total)} across ${days.length} ${days.length === 1 ? "day" : "days"}`}>
+      {(positions, step) => {
+        const bar = Math.min(step * 0.68, 24);
+        return days.map(({ day, usd }, i) => {
+          const height = usd / top * BODY;
+          return <rect key={day} x={positions[i] - bar / 2} y={BASELINE - height} width={bar} height={height} fill={color(0)}>
+            <title>{dates[i]}: {money(usd)}</title></rect>;
+        });
+      }}
+    </TimeChart>
+  </>;
 }
 
 export function InsightTable({ label, columns, rows }: { label: string; columns: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
