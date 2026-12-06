@@ -229,6 +229,84 @@ export async function checkHeaders(page, fixture, save, note, baseline = false) 
   }
 }
 
+export async function checkEmphasis(page, fixture, palette, note) {
+  const limit = 0.20;
+  const cases = [
+    ['common-room', fixture.room, '.tv-surface .tv-room-grid'],
+    ['home', fixture.home, '#tv-home-goal'],
+    ['quest', fixture.quest, '.tv-quest-goal h1'],
+    ['sidebar', fixture.quest, '.tv-surface-nav .tv-nav-ended'],
+  ];
+  for (const width of [390, 1400]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [name, path, ready] of cases) {
+      await page.goto(path);
+      const sidebar = name === 'sidebar';
+      if (sidebar) {
+        const toggle = page.getByRole('button', { name: /^Toggle sidebar/i }).first();
+        if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+        const fold = page.locator('.tv-surface-nav .tv-nav-done');
+        await fold.locator('summary').waitFor({ state: 'visible' });
+        if (await fold.getAttribute('open') === null) await fold.locator('summary').click();
+      }
+      await page.locator(ready).first().waitFor({ state: 'visible' });
+      const root = page.locator(sidebar ? '.tv-surface-nav' : '.tv-surface');
+      await settleHost(root);
+      const facts = await root.evaluate((element, sidebar) => {
+        const intersects = (a, b, horizontal = true, vertical = true) => ({
+          left: horizontal ? Math.max(a.left, b.left) : a.left,
+          right: horizontal ? Math.min(a.right, b.right) : a.right,
+          top: vertical ? Math.max(a.top, b.top) : a.top,
+          bottom: vertical ? Math.min(a.bottom, b.bottom) : a.bottom,
+        });
+        const positive = box => box.right > box.left && box.bottom > box.top;
+        const viewport = { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
+        const range = document.createRange();
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        let visible = 0, strong = 0;
+        while (walker.nextNode()) {
+          const text = walker.currentNode;
+          const parent = text.parentElement;
+          if (!text.data.trim() || parent.closest('.sr, option, script, style') ||
+              !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          let clip = viewport;
+          for (let node = parent; node; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+            clip = intersects(clip, node.getBoundingClientRect(), style.overflowX !== 'visible', style.overflowY !== 'visible');
+          }
+          range.selectNodeContents(text);
+          if (![...range.getClientRects()].some(rect => positive(intersects(clip, rect)))) continue;
+          visible++;
+          if (Number(getComputedStyle(parent).fontWeight) >= 600) strong++;
+        }
+        const names = sidebar ? [...element.querySelectorAll('.tv-nav-row .tv-nav-name')].map(name => {
+          const row = name.closest('.tv-nav-row');
+          const current = row.getAttribute('aria-current') === 'page';
+          const count = row.matches('.tv-nav-top, .tv-nav-quest') ? row.querySelector(':scope > .tv-nav-count') : null;
+          const needs = Number(count?.querySelector('[aria-hidden=true]')?.textContent) > 0;
+          const label = name.querySelector('.tv-quest-name-text') ?? name;
+          return { label: label.textContent.trim(), current, needs, countWeight: count && Number(getComputedStyle(count).fontWeight),
+            weight: Number(getComputedStyle(label).fontWeight) };
+        }) : [];
+        return { visible, strong, names };
+      }, sidebar);
+      const { visible, strong, names } = facts;
+      const base = { kind: 'emphasis', name, width, palette, visible, strong, ratio: visible ? strong / visible : null };
+      note(visible > 0 && strong <= limit * visible, 'Too much strong text for the visible surface', base);
+      if (sidebar) {
+        note(names.some(row => row.current) && names.some(row => row.needs) && names.some(row => !row.current && !row.needs),
+          'Sidebar fixture did not cover current, needs-you and quiet rows', base);
+        for (const row of names) {
+          note(row.weight === (row.current || row.needs ? 600 : 400), 'Sidebar name has the wrong weight', { ...base, ...row });
+          if (row.countWeight !== null) note(row.countWeight === (row.needs ? 600 : 400), 'Sidebar attention count has the wrong weight', { ...base, ...row });
+        }
+      }
+      console.log(JSON.stringify({ ...base, ...(sidebar ? { names } : {}) }));
+    }
+  }
+}
+
 /** The sidebar on real data shapes: one-line rows, a fixed Ended header, quiet ended rows, numbers that never clip and the hearth's name. */
 export async function checkSidebar(page, fixture, save, note, reducedMotion) {
   for (const width of [1000, 1400]) {

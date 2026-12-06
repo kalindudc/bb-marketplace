@@ -32,7 +32,7 @@
   padding: 8px 12px;
   border-radius: var(--radius);
   text-align: start;
-  font-weight: 600;
+  font-weight: var(--tavern-weight-strong);
   cursor: pointer;
 }
 .tv-ask-toggle:hover { background: var(--tavern-hover); }
@@ -69,12 +69,12 @@
   border-radius: 1em;
   background: var(--tavern-you-fill);
   color: var(--card-foreground, var(--foreground));
-  font-weight: 500;
+  font-weight: var(--tavern-weight-medium);
   line-height: 1.4;
 }
 .tv-ask-command { padding: 8px; border-radius: var(--radius); background: var(--tavern-recessed); }
 .tv-ask-options { min-inline-size: 0; }
-.tv-ask-options legend { padding: 0; font-weight: 600; }
+.tv-ask-options legend { padding: 0; font-weight: var(--tavern-weight-medium); }
 .tv-ask-options label {
   display: flex;
   position: relative;
@@ -132,7 +132,6 @@
 .tv-ask-actions { --tv-ask-primary: color-mix(in oklab, var(--primary) 55%, var(--foreground)); }
 .tv-batch-steps, .tv-batch-answers { display: grid; min-inline-size: 0; gap: 8px; }
 .tv-batch-steps .btn[aria-current="step"] { background: var(--tavern-you-fill); border-color: var(--tavern-you); }
-.tv-batch-steps > h4 { font-weight: 600; }
 .tv-batch-answers li { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); white-space: pre-wrap; }
 .tv-batch-steps .tv-ask-note textarea { white-space: pre-wrap; }
 

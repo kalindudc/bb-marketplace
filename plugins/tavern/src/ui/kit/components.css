@@ -13,7 +13,7 @@
 .tavern .seg + .seg { box-shadow: inset 1px 0 0 var(--tavern-line); }
 .tavern .seg .num { font-size: 11px; color: var(--tavern-muted); }
 .tavern .seg:hover { background: var(--tavern-hover); color: var(--foreground); }
-.tavern .seg[aria-pressed="true"] { color: var(--foreground); background: var(--surface-selected); font-weight: 700; box-shadow: inset 0 -2px 0 var(--primary); }
+.tavern .seg[aria-pressed="true"] { color: var(--foreground); background: var(--surface-selected); font-weight: var(--tavern-weight-strong); box-shadow: inset 0 -2px 0 var(--primary); }
 /* On the selected fill (a pressed segment, a selected or current row), muted text mixes further toward the foreground, as the glow lift
    does: plain --tavern-muted measures 4.32:1 there in gruvbox dark (Steve's machines audit). 47% of the muted colour is the 60% mix of
    --tavern-muted with the foreground, written from --muted-foreground because a property can't be mixed from itself. */
@@ -22,9 +22,9 @@
 .tavern .seg + .seg[aria-pressed="true"] { box-shadow: inset 1px 0 0 var(--tavern-line), inset 0 -2px 0 var(--primary); }
 .tavern .seg[aria-pressed="true"] .num { color: var(--foreground); }
 .tavern .seg-more { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 4px; font-size: 12px; color: var(--tavern-muted); cursor: pointer; white-space: nowrap; }
-.tavern .fold { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 6px; border: 0; background: none; color: var(--tavern-muted); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
+.tavern .fold { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 6px; border: 0; background: none; color: var(--tavern-muted); font-size: 11px; font-weight: var(--tavern-weight-medium); letter-spacing: .04em; text-transform: uppercase; cursor: pointer; }
 .tavern .fold:hover { color: var(--foreground); }
-.tavern .lnk-btn { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 6px; border: 0; background: transparent; color: var(--foreground); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tavern .lnk-btn { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); padding: 0 6px; border: 0; background: transparent; color: var(--foreground); font-size: 12px; font-weight: var(--tavern-weight-medium); white-space: nowrap; }
 .tavern .journal-title h2 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
 .tavern .journal-title h2 .anc { white-space: normal; }
 .tavern.journal { height: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -111,7 +111,7 @@
   to { opacity: 0; }
 }
 @keyframes tavern-feedback { from { opacity: 1; } to { opacity: 0; } }
-.tavern .tally-fold { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
+.tavern .tally-fold { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: var(--tavern-weight-medium); color: var(--foreground); font-variant-numeric: tabular-nums; }
 .tavern .tally-fold .gate { width: 9px; height: 12px; }
 .tavern .tally-fold .gate line { stroke: var(--foreground); stroke-width: 1.6; }
 .tavern .ribbon { display: block; flex: none; background: var(--primary); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4px), 0 100%); }

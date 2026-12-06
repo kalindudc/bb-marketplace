@@ -68,6 +68,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Sidebar names, history and table rows use regular text. The current row, open asks and section headings stand out, and bold is reserved for page titles and headline numbers.
 - The default quest list gives dropped quests a short reason and leaves completed or retired rows free of reminders. The detailed and JSON views are unchanged.
 - Ended quest Details hides empty folds. History text wraps inside its row, and Settings checkboxes have larger targets.
 - Insights folds long activity text and ended quest lists, says when costs or timings are unavailable, and no longer suggests a Keeper model change based on handoffs alone.

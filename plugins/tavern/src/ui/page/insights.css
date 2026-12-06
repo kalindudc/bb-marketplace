@@ -2,7 +2,7 @@
 .tv-insights .tv-title-actions { gap: 8px 12px; }
 .tv-insight-segment { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius); }
 .tavern .tv-insight-segment .btn { min-inline-size: var(--tavern-control-standard); border-color: transparent; background: transparent; }
-.tavern .tv-insight-segment .btn[aria-pressed=true] { background: var(--tavern-you-fill); color: var(--foreground); border-color: var(--border); }
+.tavern .tv-insight-segment .btn[aria-pressed=true] { background: var(--tavern-you-fill); color: var(--foreground); border-color: var(--border); font-weight: var(--tavern-weight-strong); }
 .tavern .tv-insight-segment .btn:hover { border-color: var(--muted-foreground); }
 .tv-insight-grid, .tv-insight-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .tv-insight-grid:empty { display: none; }
@@ -11,8 +11,7 @@
 .tv-insight-panel header { display: grid; gap: 3px; }
 .tv-insight-panel > summary { flex-wrap: wrap; cursor: pointer; }
 .tv-insight-fold-body { display: grid; gap: 8px; min-inline-size: 0; }
-.tv-insight-kpi dt { font-weight: 600; }
-.tv-insight-kpi dd { margin: 3px 0; font-size: clamp(1.15rem, 2.4cqi, 1.65rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tv-insight-kpi dd { margin: 3px 0; font-size: clamp(1.15rem, 2.4cqi, 1.65rem); font-weight: var(--tavern-weight-title); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .tv-insight-ideas, .tv-insight-activity, .tv-insight-legend { margin: 0; padding: 0; list-style: none; }
 .tv-insight-ideas li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 .tv-insight-ideas li > svg { color: var(--warning-text, var(--foreground)); margin-block-start: 3px; }
@@ -37,7 +36,7 @@
 .tv-insight-cell-label { display: none; }
 .tv-insight-facts { display: grid; gap: 6px; margin: 0; }
 .tv-insight-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
-.tv-insight-facts dd { margin: 0; font-weight: 650; }
+.tv-insight-facts dd { margin: 0; }
 .tv-home-insights { justify-self: start; }
 
 @container (min-width: 780px) {

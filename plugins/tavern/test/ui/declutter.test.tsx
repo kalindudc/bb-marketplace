@@ -128,6 +128,13 @@ it("keeps the quest number whole while the shared name truncates", () => {
   expect(css).toMatch(/\.tv-quest-name-text \{[^}]*min-inline-size: 0;[^}]*text-overflow: ellipsis/);
 });
 
+it("uses the shared weight scale to distinguish current rows and open asks from other sidebar names", () => {
+  const css = readFileSync(new URL("../../src/ui/page/page.css", import.meta.url), "utf8");
+  expect(css).toMatch(/\.tv-surface-nav \.tv-nav-name \{[^}]*font-weight: var\(--tavern-weight-regular\)/);
+  expect(css).toMatch(/\.tv-nav-row:is\(\[aria-current="page"\], :has\(> \.tv-nav-needs-count\)\) \.tv-nav-name \{[^}]*font-weight: var\(--tavern-weight-strong\)/);
+  expect(css).toMatch(/\.tv-surface-nav \.tv-nav-needs-count \{[^}]*font-weight: var\(--tavern-weight-strong\)/);
+});
+
 it("lights the hearth while anyone works and names it for screen readers", () => {
   const lit = nodes(HearthMark({ lit: true }));
   expect(lit[0].props["data-lit"]).toBe(true);

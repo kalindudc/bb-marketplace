@@ -6,6 +6,10 @@
   --tavern-ink: color-mix(in oklab, var(--foreground) 90%, var(--timeline-accent));
   --tavern-muted: color-mix(in oklab, var(--muted-foreground) 78%, var(--foreground));
   --tavern-line: var(--border-seam, var(--border));
+  --tavern-weight-regular: 400;
+  --tavern-weight-medium: 500;
+  --tavern-weight-strong: 600;
+  --tavern-weight-title: 700;
   --tavern-control-compact: 24px;
   --tavern-control-standard: 30px;
   --tavern-raised: var(--card);
@@ -25,6 +29,7 @@
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: 13px;
+  font-weight: var(--tavern-weight-regular);
   line-height: 1.45;
   min-width: 0;
 }
@@ -41,15 +46,19 @@ html.dark .tavern { --tavern-lantern: color-mix(in oklab, var(--attention) 13%, 
 .tavern, .tavern * { box-sizing: border-box; }
 .tavern :is(h2, h3, h4, p, ul, ol, dl, dd, figure) { margin: 0; }
 .tavern :is(ul, ol) { padding: 0; list-style: none; }
-.tavern h2 { font-size: 13px; font-weight: 700; }
-.tavern h3 { font-size: 12px; font-weight: 700; }
+.tavern h1 { font-weight: var(--tavern-weight-title); }
+.tavern :is(h2, h3, h4) { font-weight: var(--tavern-weight-strong); }
+.tavern h2 { font-size: 13px; }
+.tavern h3 { font-size: 12px; }
+.tavern :is(b, strong) { font-weight: inherit; }
+.tavern :is(th, td) { font-weight: var(--tavern-weight-regular); }
 .tavern .m { color: var(--tavern-muted); }
 .tavern .small { font-size: 12px; }
 .tavern .num { font-variant-numeric: tabular-nums; }
 .tavern .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-.tavern .anc { font-size: 11px; font-weight: 400; color: var(--tavern-muted); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.tavern .anc { font-size: 11px; font-weight: var(--tavern-weight-regular); color: var(--tavern-muted); text-transform: none; letter-spacing: 0; white-space: nowrap; }
 .tavern .anc::before { content: "("; } .tavern .anc::after { content: ")"; }
-.tavern .lbl { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); }
+.tavern .lbl { font-size: 11px; font-weight: var(--tavern-weight-medium); letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); }
 .tavern :is(code, pre) { font-family: var(--font-mono); font-size: 12px; }
 .tavern pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tavern a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); text-underline-offset: 2px; }
@@ -65,8 +74,8 @@ html.dark .tavern { --tavern-lantern: color-mix(in oklab, var(--attention) 13%, 
 .tavern details[open] > .fold-summary > .act-i { transform: rotate(-90deg); }
 
 /* Buttons: native-weight chrome; .pri is the one main action, .seal the greenlight */
-.tavern .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--tavern-control-standard); padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--foreground); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none; }
-.tavern .btn.sm { min-height: var(--tavern-control-compact); padding: 0 8px; font-weight: 500; }
+.tavern .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--tavern-control-standard); padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: transparent; color: var(--foreground); font-size: 12px; font-weight: var(--tavern-weight-medium); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.tavern .btn.sm { min-height: var(--tavern-control-compact); padding: 0 8px; }
 .tavern .btn:hover:not(:disabled) { background: var(--tavern-hover); }
 .tavern .btn.pri { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
 .tavern .btn.pri:hover:not(:disabled) { background: color-mix(in oklab, var(--primary) 88%, var(--foreground)); }

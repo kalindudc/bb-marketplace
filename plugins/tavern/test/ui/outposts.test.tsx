@@ -31,9 +31,9 @@ it("lists idle and stalled outposts in their own Common room group", () => {
     progress={[]} unavailable={false} />);
   expect(markup).toContain('aria-label="Outposts"');
   expect(markup).toContain("Harbour");
-  expect(markup).toContain(">Idle</strong>");
+  expect(markup).toMatch(/class="tv-state-word [^"]*">Idle</);
   expect(markup).toContain("Beacon");
-  expect(markup).toContain(">Blocked</strong>");
+  expect(markup).toMatch(/class="tv-state-word [^"]*">Blocked</);
   expect(markup).toContain("Quiet with steps open");
 });
 

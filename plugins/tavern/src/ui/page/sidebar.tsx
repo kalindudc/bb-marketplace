@@ -89,7 +89,7 @@ export function StateMark({ state }: Pick<SurfaceStanding, "state">) {
 }
 
 export function StateWord({ state }: Pick<SurfaceStanding, "state">) {
-  return <strong className={`tv-state-${STATE_MARK[state].color}`}>{state}</strong>;
+  return <span className={`tv-state-word tv-state-${STATE_MARK[state].color}`}>{state}</span>;
 }
 
 export function blockedReason(row: Pick<SurfaceStanding, "keeperFailed" | "blockedSteps">) {
@@ -97,7 +97,7 @@ export function blockedReason(row: Pick<SurfaceStanding, "keeperFailed" | "block
 }
 
 function NavCount({ count, unit = "ask" }: { count: number; unit?: string }) {
-  return count > 0 ? <span className="tv-nav-count"><span aria-hidden="true">{count}</span>
+  return count > 0 ? <span className="tv-nav-count tv-nav-needs-count"><span aria-hidden="true">{count}</span>
     <span className="sr">{count} {count === 1 ? unit : `${unit}s`}</span></span> : null;
 }
 
@@ -204,7 +204,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
     <PageLink path="room" current={pageRoute(route)?.kind === "room"} className="tv-nav-row tv-nav-top">
       <span className="tv-nav-icon" title={hearthWords(working)}><HearthMark lit={working > 0} /></span>
       <span className="tv-nav-name">Common room<span className="sr">, {hearthWords(working).toLowerCase()}</span></span>
-      {needs && <span className="tv-nav-count tv-nav-needs-count"><span aria-hidden="true">{needs.count}</span>
+      {needs && <span className={needs.count > 0 ? "tv-nav-count tv-nav-needs-count" : "tv-nav-count"}><span aria-hidden="true">{needs.count}</span>
         <span className="sr">, {needs.count} need you</span></span>}
     </PageLink>
     <PageLink path="home" current={pageRoute(route)?.kind === "home" || (!!home && home.quest.questId === current)} className="tv-nav-row tv-nav-top">

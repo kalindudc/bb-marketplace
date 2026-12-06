@@ -3,7 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requireScratch } from '../support.ts';
-import { checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
+import { checkEmphasis, checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
 import { checkQuestPeek, checkSinceGroups, checkTouchTap } from './peek-since.mjs';
 
 const scratch = await requireScratch({ sandboxed: process.platform === 'darwin' });
@@ -276,6 +276,7 @@ const stats = await (async () => {
             await save(page, `zero-asks-${palette}-${width}`);
           }
         }
+        if (reducedMotion === 'no-preference') await checkEmphasis(page, fixture, palette, note);
       } finally { await context.close(); }
     }
   }

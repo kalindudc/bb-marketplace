@@ -44,17 +44,18 @@
 .tavern .tv-goal-more { min-height: var(--tavern-control-compact); }
 .tavern .tv-col-head {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px;
-  min-height: var(--tavern-control-standard); margin: 0; font-size: 13px; font-weight: 700;
+  min-height: var(--tavern-control-standard); margin: 0; font-size: 13px;
 }
 .tavern .tv-col-head h2 { margin: 0; }
-.tavern .tv-col-note { color: var(--tavern-muted); font-weight: 400; }
-.tavern .tv-live { display: inline-flex; align-items: center; gap: 5px; color: var(--tavern-muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
+.tavern .tv-col-note { color: var(--tavern-muted); font-weight: var(--tavern-weight-regular); }
+.tavern .tv-live { display: inline-flex; align-items: center; gap: 5px; color: var(--tavern-muted); font-size: 12px; font-weight: var(--tavern-weight-regular); white-space: nowrap; }
 .tavern .tv-live-mark { inline-size: 1em; text-align: center; flex: none; }
 .tavern .tv-live-working { color: color-mix(in oklab, var(--success-text, var(--success)) 55%, var(--foreground)); }
 .tavern .tv-live-failed { color: var(--tavern-bad); }
 .tavern .btn .tavern-glyph { flex: none; }
 .tavern .tv-quest-menu-toggle { min-width: var(--tavern-control-standard); padding: 0; }
 .tv-done-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.tavern .tv-done-when > strong { font-weight: var(--tavern-weight-medium); }
 .tv-done-when ul { flex: 1 1 20em; }
 .tavern .tv-criteria { list-style: none; padding: 0; }
 .tv-criteria > li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 4px; }
@@ -65,13 +66,11 @@
 .tv-quiet-line > svg { flex: none; color: var(--tavern-you); }
 .tv-quest-standing, .tv-trail-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .tv-held, .tv-trail-key, .tv-quest-standing { color: var(--tavern-muted); }
-.tv-quest-standing > span + span::before { content: "·"; margin-inline-end: 8px; color: var(--tavern-muted); font-weight: 400; }
+.tv-quest-standing > span + span::before { content: "·"; margin-inline-end: 8px; color: var(--tavern-muted); font-weight: var(--tavern-weight-regular); }
 .tv-room-head .tv-quest-standing { align-items: baseline; gap: 4px 14px; }
 .tv-room-head .tv-quest-standing > span + span::before { content: none; }
-.tv-room-head .tv-quest-standing > span { font-weight: 700; }
-.tv-room-head .tv-quest-standing > span:not([class]) { font-weight: 400; }
-.tavern .tv-big-num { font-size: 2rem; line-height: 1; font-weight: 700; margin-inline-end: 6px; }
-.tv-state { font-weight: 700; }
+.tavern .tv-big-num { font-size: 2rem; line-height: 1; font-weight: var(--tavern-weight-title); margin-inline-end: 6px; }
+.tv-state-word { font-weight: var(--tavern-weight-regular); }
 .tv-state-attention { color: color-mix(in oklab, var(--attention) 45%, var(--foreground)); }
 .tv-state-destructive-text { color: color-mix(in oklab, var(--destructive-text, var(--destructive)) 44%, var(--foreground)); }
 .tv-state-success { color: color-mix(in oklab, var(--success-text, var(--success)) 44%, var(--foreground)); }
@@ -102,11 +101,12 @@
 .tv-surface-nav .tv-crest-label, .tv-surface .tv-room-name.tv-crest-label { column-gap: 14px; }
 .tv-nav-crest { display: inline-flex; position: relative; flex: none; }
 .tavern :is(.tv-nav-row, .tv-room-row) > .tv-state { font-size: 15px; line-height: 1; }
-.tv-surface-nav .tv-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
-.tv-surface-nav .tv-nav-keeper { font-weight: 400; color: var(--tavern-muted); }
+.tv-surface-nav .tv-nav-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--tavern-weight-regular); }
+.tv-surface-nav .tv-nav-row:is([aria-current="page"], :has(> .tv-nav-needs-count)) .tv-nav-name { font-weight: var(--tavern-weight-strong); }
+.tv-surface-nav .tv-nav-keeper { font-weight: var(--tavern-weight-regular); color: var(--tavern-muted); }
 .tv-surface-nav .tv-nav-icon { justify-self: center; color: var(--tavern-muted); }
 .tv-surface-nav .tv-nav-count { justify-self: end; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--tavern-muted); }
-.tv-surface-nav .tv-nav-needs-count { font-weight: 700; color: color-mix(in oklab, var(--attention) 45%, var(--foreground)); }
+.tv-surface-nav .tv-nav-needs-count { font-weight: var(--tavern-weight-strong); color: color-mix(in oklab, var(--attention) 45%, var(--foreground)); }
 .tv-surface-nav .tv-held { color: var(--tavern-muted); }
 .tv-surface-nav .tv-nav-list { display: grid; gap: 2px; }
 .tv-surface-nav :is(a, summary):hover { background: var(--tavern-hover); }
@@ -123,14 +123,13 @@
 .tv-surface-nav .tv-nav-ended { grid-template-columns: minmax(0, 1fr) auto; }
 .tv-surface-nav .tv-nav-fold .tv-nav-icon { display: inline-flex; }
 .tv-surface-nav .tv-nav-all { color: var(--tavern-muted); }
-.tv-surface-nav .tv-nav-all .tv-nav-name { font-weight: 500; }
 .tv-surface-nav .tv-nav-calm {
   display: flex; align-items: center; gap: 8px; min-block-size: var(--tavern-control-standard);
   margin-block-start: 10px; padding: 3px 8px; color: var(--tavern-muted);
 }
 .tavern .tv-quest-name { display: inline-flex; align-items: baseline; gap: 6px; min-inline-size: 0; max-inline-size: 100%; }
 .tavern .tv-quest-name-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tavern .tv-twin { flex: none; white-space: nowrap; font-weight: 400; color: var(--tavern-muted); font-variant-numeric: tabular-nums; }
+.tavern .tv-twin { flex: none; white-space: nowrap; font-weight: var(--tavern-weight-regular); color: var(--tavern-muted); font-variant-numeric: tabular-nums; }
 .tavern .tv-ended-mark { display: inline-flex; align-items: center; justify-self: end; color: var(--tavern-muted); }
 .tavern .tv-ended-completed { color: color-mix(in oklab, var(--success-text, var(--success)) 44%, var(--foreground)); }
 .tv-mobile-navigation { display: none; }
@@ -142,9 +141,9 @@
 .tv-decision-meta {
   justify-content: space-between;
   color: color-mix(in oklab, var(--tavern-muted) 55%, var(--foreground));
-  font-weight: 500;
+  font-weight: var(--tavern-weight-regular);
 }
-.tv-act-tag { border: 1px solid currentColor; border-radius: var(--radius); padding: 0 5px; font-weight: 600; }
+.tv-act-tag { border: 1px solid currentColor; border-radius: var(--radius); padding: 0 5px; font-weight: var(--tavern-weight-medium); }
 .tv-more-asks { display: flex; flex-wrap: wrap; gap: 6px; }
 .tv-surface :is(.tv-more-asks .btn, .tv-keeper-actions .btn) { white-space: normal; }
 .tv-surface .tv-blocked-link { display: block; padding: 6px 0; min-height: var(--tavern-control-standard); }
@@ -257,7 +256,7 @@
 @media (hover: hover) {
   .tv-records > li:hover, .tv-room-row:hover { background: var(--tavern-hover); }
 }
-.tv-record-day { font-weight: 700; }
+.tv-record-day { font-weight: var(--tavern-weight-medium); }
 .tv-intake .tv-goal { min-inline-size: 0; }
 .tv-intake .tv-goal-text { overflow-wrap: anywhere; }
 .tv-intake-text .tv-goal-text { color: var(--foreground); }
@@ -265,7 +264,7 @@
 .tv-quest-record { display: grid; gap: 6px; min-inline-size: 0; }
 .tv-record-text, .tv-quest-record [data-content], .tv-records > li > [data-content] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tv-since .tv-record-text[data-content] { white-space: pre-line; }
-.tv-record-new { color: var(--attention); font-weight: 600; }
+.tv-record-new { color: var(--attention); font-weight: var(--tavern-weight-medium); }
 .tv-record-meta time, .tv-room-progress, .tv-room-item > span {
   font-size: 12px;
   color: color-mix(in oklab, var(--tavern-muted) 55%, var(--foreground));
@@ -307,7 +306,7 @@
 .tv-keeper-identity {
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-inline-size: 0;
 }
-.tv-keeper-identity > a { align-content: center; min-block-size: var(--tavern-control-standard); font-weight: 700; }
+.tv-keeper-identity > a { align-content: center; min-block-size: var(--tavern-control-standard); }
 .tv-archived-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: start; }
 .tv-home-table { width: 100%; border-collapse: collapse; text-align: start; }
 .tv-home-table :is(th, td) { padding: 3px 5px; text-align: start; }
@@ -315,7 +314,7 @@
 .tv-home-table :is(a, button) { white-space: normal; }
 .tv-home-table .tv-home-standing { white-space: nowrap; }
 .tv-home-table .tv-home-origin { white-space: nowrap; }
-.tv-home-table .tv-home-origin-small { display: none; font-weight: normal; }
+.tv-home-table .tv-home-origin-small { display: none; font-weight: var(--tavern-weight-regular); }
 @container (max-width: 600px) {
   .tv-home-table .tv-home-origin { display: none; }
   .tv-home-table .tv-home-origin-small { display: block; }
@@ -323,7 +322,7 @@
 .tv-home-table .tv-keeper-identity { justify-content: flex-end; }
 .tv-home-plan { width: 20%; }
 .tavern.tv-surface-nav > h2 {
-  margin: 16px 0 4px; padding: 0 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  margin: 16px 0 4px; padding: 0 8px; font-size: 11px; font-weight: var(--tavern-weight-medium); letter-spacing: .08em; text-transform: uppercase;
   color: var(--tavern-muted);
 }
 .tv-quest-menu { min-inline-size: 0; max-inline-size: 100%; }

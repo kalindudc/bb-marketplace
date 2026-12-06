@@ -9,7 +9,7 @@
 .tavern .jseg-bar i { display: block; min-width: 0; flex-basis: 0; }
 .tavern .jseg-bar i.d { background: var(--primary); }
 .tavern .jseg-bar i.b { background: var(--tavern-blocked); }
-.tavern.jseg-sum .jseg-n { flex: none; font-weight: 600; color: var(--foreground); }
+.tavern.jseg-sum .jseg-n { flex: none; font-weight: var(--tavern-weight-medium); color: var(--foreground); }
 .tavern.jseg-sum .jseg-short { display: none; }
 .tavern.jseg-sum .jseg-blk { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--tavern-blocked); }
 .tavern.jseg-sum .jseg-chev { flex: none; }

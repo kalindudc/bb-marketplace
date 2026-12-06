@@ -9,7 +9,6 @@
 .tavern .tv-setting-edit,
 .tavern .tv-setting-fold-body,
 .tavern .tv-setting-preview { display: grid; gap: 8px; min-width: 0; }
-.tavern .tv-setting-tools > label:first-child, .tavern .tv-setting-copy :is(label, strong) { font-weight: 700; }
 .tavern .tv-setting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tavern .tv-setting-actions > [type="search"] { flex: 1 1 170px; min-width: 0; }
 .tavern .tv-setting-check { display: flex; width: fit-content; gap: 7px; align-items: center; }
@@ -30,12 +29,10 @@
 .tavern .tv-setup-copy { min-width: 0; overflow-wrap: anywhere; }
 .tavern .tv-setup-copy > .m { margin-block-end: 4px; }
 .tavern .tv-setup-checks { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin-block-start: 8px; }
-.tavern .tv-setup-checks > dt { font-weight: 600; }
 .tavern .tv-setup-checks > dd { margin: 0; }
 .tavern .tv-setting-group { display: grid; gap: 6px; padding: 9px 12px; }
-.tavern .tv-setting-group h2 { font-size: 13px; font-weight: 700; }
 .tavern .tv-setting-card > h3,
-.tavern .tv-setting-fold > summary { padding: 9px 12px; font-size: 13px; font-weight: 700; }
+.tavern .tv-setting-fold > summary { padding: 9px 12px; font-size: 13px; font-weight: var(--tavern-weight-strong); }
 .tavern .tv-setting-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 240px);

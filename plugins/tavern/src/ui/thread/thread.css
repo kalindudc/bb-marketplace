@@ -10,10 +10,12 @@
   color: var(--foreground);
   background: var(--card);
   font: inherit;
+  font-weight: var(--tavern-weight-regular);
   text-align: start;
 }
 button.tv-quest-segment { cursor: pointer; }
 button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { background: var(--accent); }
+button.tv-quest-segment[aria-expanded="true"] .tv-thread-name { font-weight: var(--tavern-weight-medium); }
 .tv-quest-segment > :not(.tv-thread-name) { flex: none; }
 .tv-thread-name, .tv-pointer-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tv-segment-state { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
@@ -73,7 +75,7 @@ button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { b
   align-items: center;
   gap: 5px;
   color: color-mix(in oklab, var(--ledger-tone, var(--tavern-muted)) 48%, var(--foreground));
-  font-weight: 600;
+  font-weight: var(--tavern-weight-medium);
 }
 .tv-ledger-chip-value { color: var(--tavern-muted); font-size: 12px; }
 .tv-ledger-chip meter { display: block; width: 100%; height: 5px; margin-block-start: 2px; appearance: none; }
@@ -107,7 +109,7 @@ button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { b
   border: 0;
   cursor: pointer;
   color: var(--tavern-muted);
-  font-weight: 600;
+  font-weight: var(--tavern-weight-medium);
   text-align: start;
 }
 .tv-ledger-fold:hover, .tv-ledger-fold[aria-expanded="true"] { color: var(--foreground); }
@@ -154,7 +156,7 @@ button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { b
 }
 .tv-ask-pointer { border: 1px solid var(--border); }
 .tv-keeper-banner { border-radius: var(--radius); }
-.tv-pointer-title { font-weight: 600; flex: 1 1 10ch; }
+.tv-pointer-title { font-weight: var(--tavern-weight-strong); flex: 1 1 10ch; }
 .tv-pointer-title > span { color: var(--attention); }
 .tv-pointer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .tv-pointer-actions > span, .tv-pointer-actions time, .tv-pointer-hint { color: var(--muted-foreground); white-space: nowrap; }

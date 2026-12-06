@@ -54,6 +54,8 @@ The [journal](journal.md) still opens from the thread context or with Command-Sh
 
 Header actions sit beside their title. When the panel is too narrow to leave eight characters of title space beside the controls, the actions wrap immediately beneath the title. The standing, goal and other context follow. A quest crest has the same space before its label as the Home Keeper’s sidebar icon. In Settings, **Verify saved command approvals** sits with **Command approvals** and the download and copy buttons sit with **Export settings**.
 
+Sidebar names, Keeper names, table rows and history use regular text. The current sidebar row, questions that need your answer and section headings use semibold. Page titles and headline numbers use bold. Standing words keep their colour and mark without extra weight.
+
 ## Motion
 
 A new row can get a brief lantern glow in **Since you looked**, **History**, **Intake**, **Needs you** or the journal. A new docked composer card can settle in place. An active step gets a single light sweep on its trail segment, and a Warden's verification stamps its mark. A live close gets a glow and a seal on the outcome or under **Done** on Home. Reading rows have a steady highlight on hover. Pressing a control can add a short highlight without changing its selection mark or keyboard focus ring.

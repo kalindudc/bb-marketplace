@@ -29,9 +29,9 @@
 /* The now line: where the pen is, always in the header, so a long journal never hides it below the fold. A mark and a tint, no glow. */
 .tavern .journal-now { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--tavern-control-compact); margin: 0 calc(-1 * var(--jn-pad)) 0 -4px; padding: 0 var(--jn-pad) 0 4px; border: 0; background: color-mix(in oklab, var(--primary) 8%, var(--background)); color: var(--foreground); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .tavern .journal-now:hover { background: color-mix(in oklab, var(--primary) 14%, var(--background)); }
-.tavern .journal-now .lbl { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.tavern .journal-now .lbl { flex: none; font-size: 11px; font-weight: var(--tavern-weight-medium); letter-spacing: .04em; text-transform: uppercase; }
 .tavern .journal-now .id { flex: none; font-family: var(--font-mono); font-size: 11px; color: var(--tavern-muted); font-variant-numeric: tabular-nums; }
-.tavern .journal-now .t { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tavern .journal-now .t { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--tavern-weight-strong); }
 .tavern .journal-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .tavern .journal-empty { padding: 16px 12px; font-size: 12px; }
@@ -54,7 +54,7 @@
 /* Rule lines: each row's own bottom edge, drawn inside its box, so the row keeps its height and the text has nothing behind it. */
 .tavern .journal-list .journal-row { box-shadow: inset 0 -1px 0 var(--tavern-paper-rule); }
 .tavern .journal-entry.now > .journal-row { background: color-mix(in oklab, var(--primary) 8%, var(--tavern-paper)); }
-.tavern .journal-entry.now > .journal-row .desc .t { font-weight: 600; }
+.tavern .journal-entry.now > .journal-row .desc .t { font-weight: var(--tavern-weight-strong); }
 .tavern .journal-row .tick { display: grid; place-items: center; flex: none; width: var(--jn-hit); height: var(--jn-hit); margin-right: 6px; padding: 0; border: 0; background: none; cursor: pointer; }
 .tavern .journal-row .tick:disabled { cursor: default; }
 /* An empty box would show the rule through it; fill it with the page so the rule passes behind. */
@@ -68,7 +68,7 @@
 .tavern .journal-row .flag { font-size: 11px; color: var(--tavern-blocked); }
 .tavern .journal-row .flag.bad { color: var(--tavern-bad); }
 /* A quiet tag, not a control: no border, no box. */
-.tavern .journal-row .flag.rep { color: var(--foreground); font-weight: 600; }
+.tavern .journal-row .flag.rep { color: var(--foreground); }
 /* The user's own hand: a still pen, never a control. */
 .tavern .journal-row .pen { display: inline-flex; align-items: center; color: var(--tavern-muted); }
 .tavern .journal-row .meta:has(.own) { flex: 0 1 auto; min-width: 0; }
@@ -81,8 +81,8 @@
   .tavern .journal-row .meta:has(.own) { max-width: 54%; }
   .tavern .journal-row .own > span { min-width: min-content; overflow-wrap: break-word; }
 }
-.tavern .journal-group > h3 { margin: 0; padding: 10px var(--jn-pad) 2px var(--jn-gutter); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); }
-.tavern .journal-group > h3 .num { font-weight: 600; letter-spacing: 0; }
+.tavern .journal-group > h3 { margin: 0; padding: 10px var(--jn-pad) 2px var(--jn-gutter); font-size: 11px; font-weight: var(--tavern-weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); }
+.tavern .journal-group > h3 .num { font-weight: var(--tavern-weight-regular); letter-spacing: 0; }
 .tavern .journal-stepfold { width: 100%; border: 0; background: transparent; font: inherit; font-size: 11px; color: var(--tavern-muted); cursor: pointer; text-align: left; }
 .tavern .journal-stepfold .tal { display: inline-flex; justify-content: center; width: var(--jn-hit); margin-right: 6px; }
 /* Quick controls take no room until the row is hovered or focused, so the text uses the width; on phones the open entry carries them instead. */
@@ -119,7 +119,7 @@
 .tavern.journal :is(.journal-owner[aria-busy], .who-n) .sk-l { display: inline-block; vertical-align: middle; }
 .tavern .journal-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--tavern-muted); }
 .tavern .journal-ehist { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--tavern-muted); border-top: 1px dashed var(--tavern-line); padding-top: 6px; }
-.tavern .journal-ehist .who-n, .tavern .journal-history .who-n { color: var(--foreground); font-weight: 600; }
+.tavern .journal-ehist .who-n, .tavern .journal-history .who-n { color: var(--foreground); }
 .tavern .journal-ask { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--tavern-line); border-left: 3px solid var(--primary); background: var(--tavern-recessed); }
 .tavern .journal-ask label { display: flex; flex-direction: column; gap: 3px; }
 .tavern .journal-ask .ev-row { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -141,7 +141,7 @@
 .tavern .journal-done { padding: 4px var(--jn-pad) 0 8px; }
 .tavern .journal-done .fold .tally-slot { margin-left: 4px; }
 .tavern .journal-history { margin-top: auto; padding: 6px 12px 12px; border-top: 1px solid var(--tavern-line); }
-.tavern .journal-history summary { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); cursor: pointer; }
+.tavern .journal-history summary { display: inline-flex; align-items: center; gap: 4px; min-height: var(--tavern-control-compact); font-size: 11px; font-weight: var(--tavern-weight-medium); letter-spacing: .04em; text-transform: uppercase; color: var(--tavern-muted); cursor: pointer; }
 .tavern .journal-history[open] summary .tavern-glyph { transform: rotate(90deg); }
 .tavern .journal-history ol { display: flex; flex-direction: column; gap: 3px; padding-top: 4px; }
 .tavern .journal-history li { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; gap: 8px; font-size: 11px; color: var(--tavern-muted); align-items: baseline; }
