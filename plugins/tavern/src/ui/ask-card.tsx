@@ -7,6 +7,9 @@ import { settingsRpc, type pendingSettingsCard } from "../core/settings-rpc.ts";
 import { askRpc } from "../server/rpc.ts";
 import { setupRpc } from "../core/setup-rpc.ts";
 import { PageLink, questPath } from "./page/sidebar.tsx";
+import { QuestPeek, type PeekTrigger } from "./page/quest-peek.tsx";
+import type { QuestId } from "../core/ids.ts";
+import { surfaceQuestId } from "../core/surfaces-rpc.ts";
 import { adjacentAskToggle, focusAskToggle } from "./ask-focus.ts";
 import { BatchAskSteps, BatchReceipt, forgetBatchDraft } from "./batch-ask.tsx";
 import { decisionsRpc, type DecisionAction, type DecisionFailure } from "../core/decisions-rpc.ts";
@@ -60,10 +63,10 @@ function useDecisionReport(kind: DecisionFailure["kind"], id: string | undefined
   };
 }
 
-function DecisionCard({ id, title, summary, byline, defaultExpanded, children, row, details, anchorThread, panel, focusOnOpen, shortcuts, mark }: {
+function DecisionCard({ id, title, summary, byline, defaultExpanded, children, row, details, anchorThread, panel, focusOnOpen, shortcuts, mark, peek }: {
   id: string; title: string; summary: string; byline: ReactNode; defaultExpanded: boolean;
   children: ReactNode | ((collapse: () => void) => ReactNode); row?: ReactNode; details?: ReactNode; mark?: ReactNode;
-  anchorThread?: string; panel?: boolean; focusOnOpen?: boolean;
+  anchorThread?: string; panel?: boolean; focusOnOpen?: boolean; peek?: QuestId;
   shortcuts?: { choices: number; pick: (index: number) => void; submit?: () => void };
 }) {
   const [choice, setChoice] = useState<boolean>();
@@ -73,6 +76,13 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (focusOnOpen && toggle.current) focusAskToggle(toggle.current); }, [focusOnOpen]);
   const collapse = () => { setChoice(false); toggle.current?.focus(); };
+  const button = (trigger?: PeekTrigger) => <button {...trigger} ref={node => { toggle.current = node; trigger?.ref(node); }}
+    type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
+    aria-keyshortcuts={expanded && shortcuts ? `J K ${Array.from({ length: shortcuts.choices }, (_, i) => i + 1).join(" ")}${shortcuts.submit ? " Meta+Enter" : ""}` : "J K"} onClick={() => setChoice(!expanded)}>
+    {!row && (mark ?? <span className="tv-ask-dot" aria-hidden="true" />)}
+    {row ?? <span>{expanded ? title : `Tavern needs you: ${summary}`}</span>}
+    <Icon name="ChevronDown" className="tv-ask-chevron" aria-hidden="true" />
+  </button>;
   return <section id={panel ? undefined : anchor(id)} className="tavern tv-ask-card" aria-labelledby={heading}
     data-tavern-thread={anchorThread} data-tavern-ask={anchorThread ? id : undefined}
     data-motion-row={id} data-motion-hold={expanded || undefined} onKeyDown={event => {
@@ -98,12 +108,8 @@ function DecisionCard({ id, title, summary, byline, defaultExpanded, children, r
         shortcuts.pick(Number(key));
       }
     }}>
-    <h3 id={heading}><button ref={toggle} type="button" className="tv-ask-toggle" aria-expanded={expanded} aria-controls={body}
-      aria-keyshortcuts={expanded && shortcuts ? `J K ${Array.from({ length: shortcuts.choices }, (_, i) => i + 1).join(" ")}${shortcuts.submit ? " Meta+Enter" : ""}` : "J K"} onClick={() => setChoice(!expanded)}>
-      {!row && (mark ?? <span className="tv-ask-dot" aria-hidden="true" />)}
-      {row ?? <span>{expanded ? title : `Tavern needs you: ${summary}`}</span>}
-      <Icon name="ChevronDown" className="tv-ask-chevron" aria-hidden="true" />
-    </button></h3>
+    {peek ? <QuestPeek questId={peek}>{trigger => <h3 id={heading} data-peek-row>{button(trigger)}</h3>}</QuestPeek>
+      : <h3 id={heading}>{button()}</h3>}
     <div id={body} className="tv-ask-body" hidden={!expanded}>
       {byline && <p className="tv-ask-byline">{byline}</p>}
       {expanded && details}
@@ -265,7 +271,7 @@ export function AskCard({ ask, unavailable = false, defaultExpanded = true, row,
     {!closed && <DecisionCard id={ask.id} title={title} summary={panel ? title : ask.exact ? "review a held act" : "answer an ask"}
     byline={row ? revision : <>{ask.identity && <><ClassIcon job={ask.identity.job} size={16} /> </>}{ask.asker}{via && ` via ${via}`} · <RelativeTime at={ask.createdAt} />{revision && ` · ${revision}`}</>}
     defaultExpanded={defaultExpanded} row={row} anchorThread={anchorThread} panel={panel} focusOnOpen={focusOnOpen}
-    mark={ask.identity && <QuestCrest questId={ask.questId} kind={ask.identity.kind} />}
+    peek={surfaceQuestId.safeParse(ask.questId).data} mark={ask.identity && <QuestCrest questId={ask.questId} kind={ask.identity.kind} />}
     shortcuts={ask.exact || ask.questions || blocked ? undefined : {
       choices: ask.options.length + 1, pick: index => setSelected(index > ask.options.length ? null : index),
       submit: ask.hasEffect ? undefined : submitPlain,

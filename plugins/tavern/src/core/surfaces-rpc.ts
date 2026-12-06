@@ -115,6 +115,11 @@ const sinceRow = z.object({
   threadId: threadId.nullable(), source: z.string().optional(), caption: z.string().optional(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
 });
 export type SinceRow = z.output<typeof sinceRow>;
+const sinceEntry = sinceRow.extend({ unread: z.boolean() });
+const sinceGroup = z.object({ questId, title: z.string(), questKind, count: pageIndex,
+  kinds: z.array(z.object({ kind: z.string(), count: pageIndex, unread: pageIndex, latest: sinceEntry })),
+});
+export type SinceGroup = z.output<typeof sinceGroup>;
 const steps = z.array(z.object({ id: z.string(), status: z.enum(journalStatuses), owner: threadId.nullable().optional() }));
 const roomRows = z.array(z.object({ questId, steps, closedAt: z.number().nullable(), dropped: z.boolean(), startedBy: z.string().optional() }));
 export type RoomRow = z.output<typeof roomRows>[number];
@@ -164,9 +169,15 @@ export const surfacesRpc = defineRpcContract({
   "quest.details": {
     input: z.strictObject({ questId }), output: detailsView, tags,
   },
-  "since.list": {
+  "since.groups": {
     input: z.strictObject({ ...scope, through: pageIndex.optional(), offset: pageIndex.optional() }),
-    output: z.object({ at: z.number().nullable(), through: pageIndex, count: pageIndex, next: pageIndex.nullable(), rows: z.array(sinceRow) }),
+    output: z.object({ at: z.number().nullable(), through: pageIndex, count: pageIndex, next: pageIndex.nullable(), groups: z.array(sinceGroup) }),
+    tags: () => [...tags(), LOOKED_TAG],
+  },
+  "since.list": {
+    input: z.strictObject({ ...scope, through: pageIndex.optional(), offset: pageIndex.optional(), kind: z.string().min(1).optional(), room: z.boolean().optional() })
+      .refine(({ kind, questId, room }) => kind ? !!questId : room === undefined),
+    output: z.object({ at: z.number().nullable(), through: pageIndex, count: pageIndex, next: pageIndex.nullable(), rows: z.array(sinceEntry) }),
     tags: () => [...tags(), LOOKED_TAG],
   },
   "since.markRead": {
@@ -193,6 +204,10 @@ export const surfacesRpc = defineRpcContract({
       nextAt: z.number(), intervalMs: z.number().nullable(), deadline: z.number().nullable(), note: z.string(),
       condition: z.object({ is: z.string(), item: z.string().optional() }).nullable(),
     })), nextOffset: pageIndex.nullable() }), tags,
+  },
+  "quest.peek": {
+    input: z.strictObject({ questId }),
+    output: z.object({ standing, verified: pageIndex, total: pageIndex, ask: askView.pick({ id: true, question: true }).nullable() }), tags,
   },
   "quest.view": {
     input: z.strictObject({ questId }), output: questView, tags: ({ questId }) => [...tags(), notesTag(questId)],

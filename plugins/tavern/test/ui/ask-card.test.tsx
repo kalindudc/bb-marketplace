@@ -15,7 +15,7 @@ const { mutate, report, rpcError, query, sidebar, pending, update, connection } 
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useState: (value: unknown) => [value, update], useId: () => "fixture",
-  useRef: (value: unknown) => ({ current: value }), useEffect: () => {},
+  useRef: (value: unknown) => ({ current: value }), useEffect: () => {}, useLayoutEffect: () => {},
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_Icon: () => null,

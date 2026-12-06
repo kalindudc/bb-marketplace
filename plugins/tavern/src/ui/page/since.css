@@ -1,0 +1,6 @@
+.tv-since-groups { display: grid; gap: 12px; }
+.tv-since-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.tv-since-heading a { min-block-size: var(--tavern-control-standard); overflow-wrap: anywhere; }
+.tv-since-heading strong { min-inline-size: 0; }
+.tv-since-fold > summary { min-block-size: var(--tavern-control-standard); align-content: center; cursor: pointer; }
+.tv-since-repeat > .tv-since-fold { border-block-start: 0; }

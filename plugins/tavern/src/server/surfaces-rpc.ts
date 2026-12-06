@@ -10,10 +10,10 @@ import type { JournalStore } from "../store/journal.ts";
 import { readGlobalPause } from "../store/pause.ts";
 import { questProgress } from "../store/progress.ts";
 import { readPlan } from "../store/plans.ts";
-import { listQuests, readQuest } from "../store/quests.ts";
+import { displayName, listQuests, readQuest } from "../store/quests.ts";
 import { readKeeperTakeover, readSlot } from "../store/slots.ts";
 import { countIntake, readIntake } from "../store/ravens.ts";
-import { markLooked, sinceHistory } from "../store/looked.ts";
+import { markLooked, sinceGroups, sinceHistory } from "../store/looked.ts";
 import { exactLedgerRecord, ledgerCounts, searchLedger } from "../store/surface-ledger.ts";
 import type { Home } from "./home.ts";
 import type { Spend } from "./spend.ts";
@@ -186,11 +186,22 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       requireQuest(questId);
       return record.history(questId, through, offset);
     },
-    "since.list"({ questId, through, offset }, { experimental_caller }) {
+    "since.groups"({ questId, through, offset }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       if (questId) requireQuest(questId);
-      const { rows, ...page } = sinceHistory(db, questId, through, offset);
-      return { ...page, rows: rows.map(row => record.presentEvent(row)) };
+      const { groups, ...page } = sinceGroups(db, questId, through, offset);
+      const format = record.formatter();
+      return { ...page, groups: groups.map(({ buckets, ...group }) => ({
+        ...group, title: format(displayName(db, group.questId) ?? null) || "Quest",
+        kinds: buckets.map(row => ({ kind: row.kind, count: row.count, unread: row.unread,
+          latest: record.presentEvent(row, row.unread > 0) })),
+      })) };
+    },
+    "since.list"({ questId, through, offset, kind, room }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      if (questId) requireQuest(questId);
+      const { rows, ...page } = sinceHistory(db, questId, through, offset, kind, room);
+      return { ...page, rows: rows.map(row => record.presentEvent(row, row.unread)) };
     },
     "since.markRead"({ questId, through }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
@@ -211,6 +222,16 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       if (!owner || owner.job === "descendant" || owner.state === "fenced" || (questId && owner.questId !== questId))
         return { items: [], nextOffset: null };
       return listWakes(db, { questId: owner.questId, ownerThreadId: owner.job === "keeper" ? null : threadId, memberOnly: true }, offset, LEDGER_PAGE_SIZE);
+    },
+    async "quest.peek"({ questId }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      requireQuest(questId);
+      const [standing] = await quests.standing(questId);
+      const steps = journal.read(standing.keeper.threadId);
+      const first = asks.list(questId).sort(compareAsks)[0];
+      const question = first && record.formatter()(first.exact ? first.exact.summary ?? null : first.question);
+      return { standing, verified: steps.filter(step => step.status === "verified").length, total: steps.length,
+        ask: first ? { id: first.id, question: question || "Review the open ask." } : null };
     },
     async "quest.view"({ questId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);

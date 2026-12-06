@@ -89,6 +89,8 @@ export async function checkEndedDetails(page, path, palette, save, note) {
     await details.getByText('Charter', { exact: true }).waitFor({ state: 'visible' });
     await details.getByText('Loading quest details…').waitFor({ state: 'hidden' });
     const history = page.getByRole('region', { name: 'History' });
+    const historyFold = history.locator('details').filter({ has: page.getByText('History', { exact: true }) }).first();
+    if (await historyFold.count() && await historyFold.getAttribute('open') === null) await historyFold.locator('summary').click();
     const row = history.locator('li').filter({ hasText: 'Keeper check' }).locator('.tv-record-text[data-content]');
     await row.waitFor({ state: 'visible' });
     await settleHost(details);

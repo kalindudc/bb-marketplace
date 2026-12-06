@@ -53,6 +53,8 @@ await plan(watch, [
   ["rules", "change", "Report issues that need a decision before making a correction."],
   ["notes", "watch", "Compare the readings from the last round with the open review list."],
 ]);
+await ask(report.keeper.threadId, "Which readings should I share?");
+await until("oldest field report ask", async () => (await view(report.quest.questId)).asks[0]);
 await ask(watch.keeper.threadId, "Which station needs the next check?");
 const decision = await until("outpost ask", async () => (await view(watch.quest.questId)).asks[0]);
 await rpc("ask.answer", { id: decision.id, version: decision.version, answer: { action: "option", option: 1 } });
@@ -84,6 +86,14 @@ const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VAL
 const longReport = Array.from({ length: 25 }, () => "The station readings match the calibration log.").join("     ");
 history.run(old.quest.questId, now - 1, "keeper-check", JSON.stringify({ summary: longReport }));
 history.run(old.quest.questId, now - 1, "raven-reply", JSON.stringify({ body: longReport, delivery: "sent" }));
+const groupQuests = ["River log", "Hill survey", "Morning dispatch"];
+const grouped = [];
+for (const name of groupQuests) grouped.push(await start(name, "Review the field station readings."));
+const planAt = Date.now();
+for (const [index, { quest }] of grouped.entries()) {
+  for (let change = 0; change < 22; change++) history.run(quest.questId, planAt + change * grouped.length + index, "plan-changed",
+    JSON.stringify({ section: "notes", noteTitles: ["Field readings"], text: "last=09:40 open=24" }));
+}
 for (let i = 1; i <= 5; i++) {
   const at = now - i * 7 * DAY_MS - 60_000;
   const id = `prior-ask-${i}`;
@@ -126,4 +136,5 @@ await bb("tavern", "settings", "set", `costSourcePlugin=${source}`);
 const app = `${url}/plugins/tavern/tavern`;
 console.log(JSON.stringify({ retired: `${app}/quest/${old.quest.questId}`, outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
-  home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}` }));
+  home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}`,
+  groupQuests, newestGroupQuest: grouped.at(-1)?.quest.questId, reportKeeper: report.keeper.name }));

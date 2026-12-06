@@ -4,8 +4,10 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requireScratch } from '../support.ts';
 import { checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
+import { checkQuestPeek, checkSinceGroups, checkTouchTap } from './peek-since.mjs';
 
-const { url, bb } = await requireScratch({ sandboxed: process.platform === 'darwin' });
+const scratch = await requireScratch({ sandboxed: process.platform === 'darwin' });
+const { url, bb } = scratch;
 const [manifest, screenshotDir] = process.argv.slice(2);
 assert(manifest && process.env.TAVERN_PLAYWRIGHT, 'Pass a fixture manifest and set TAVERN_PLAYWRIGHT to the installed Playwright module entry.');
 const fixture = JSON.parse(await readFile(manifest, 'utf8'));
@@ -39,6 +41,13 @@ const stats = await (async () => {
         return target.origin === url || target.protocol === 'data:' ? route.continue() : route.abort();
       });
       try {
+        if (palette.startsWith('gruve-')) {
+          const baseline = !!process.env.TAVERN_OBSERVE_ONLY;
+          await checkQuestPeek(page, fixture, palette, save, { baseline, reduced: reducedMotion === 'reduce' });
+        }
+        if (palette === 'gruve-dark' && reducedMotion === 'no-preference' && !process.env.TAVERN_OBSERVE_ONLY) {
+          await checkSinceGroups(page, fixture, save, scratch);
+        }
         for (const sidebar of [true, false]) for (const panel of [false, true]) {
           for (const width of widths) {
             await page.setViewportSize({ width: 1400, height: 900 });
@@ -270,6 +279,7 @@ const stats = await (async () => {
       } finally { await context.close(); }
     }
   }
+  if (!process.env.TAVERN_OBSERVE_ONLY) await checkTouchTap(browser, fixture, url);
   return rows;
 })().finally(() => browser.close());
 console.error(JSON.stringify({ cases: stats.length, issues: problems.length, problems }));

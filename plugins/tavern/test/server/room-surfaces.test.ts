@@ -58,6 +58,56 @@ it("lists history newest first across days and marks only the viewed scope and s
   expect(await call("since.list", { questId })).toMatchObject({ count: 9 });
 });
 
+it("groups 66 plan changes across quests before paging and keeps their records after marking read", async () => {
+  const { db, call, questId, addQuest } = fixture();
+  const quests = [questId, addQuest("survey").questId, addQuest("watch", "outpost").questId];
+  for (let i = 0; i < 66; i++) appendHistory(db, { questId: quests[i % 3], at: i + 2,
+    kind: "plan-changed", detail: { section: "notes", threadId: "thr_report", text: "last=09:40 open=24" } });
+  const input = { questId: quests[2], kind: "plan-changed" };
+  const before = await call("since.groups", {}) as { through: number };
+  expect(before).toMatchObject({ count: 66, next: null, groups: [...quests].reverse().map(id => ({
+    questId: id, count: 22, kinds: [{ kind: "plan-changed", count: 22, unread: 22 }],
+  })) });
+  const page = await call("since.list", { ...input, through: before.through }) as { next: number; count: number; rows: { id: number }[] };
+  expect(page).toMatchObject({ count: 22, next: LEDGER_PAGE_SIZE,
+    rows: expect.arrayContaining([expect.objectContaining({ label: "Plan changed", source: "last=09:40 open=24" })]) });
+  expect(await call("since.list", { ...input, through: before.through, offset: page.next })).toMatchObject({ next: null, rows: [{}, {}] });
+  appendHistory(db, { questId: quests[0], at: 70, kind: "plan-changed", detail: { text: "Review the south trail." } });
+  await call("since.markRead", { through: before.through });
+  expect(await call("since.groups", {})).toMatchObject({ count: 1, groups: [quests[0], quests[2], quests[1]].map((id, i) => ({
+    questId: id, count: i === 0 ? 23 : 22, kinds: [{ count: i === 0 ? 23 : 22, unread: i === 0 ? 1 : 0 }],
+  })) });
+  expect(await call("since.list", { ...input, through: before.through })).toMatchObject({ rows: page.rows });
+  expect(await call("since.groups", { questId })).toMatchObject({ count: 23, groups: [{ count: 23 }] });
+});
+
+it("pages whole quest groups at one snapshot, independent of the room read marker", async () => {
+  const { db, call, addQuest } = fixture();
+  const ids = Array.from({ length: 8 }, (_, i) => addQuest(`walk-${i}`).questId);
+  for (const [i, questId] of ids.entries()) appendHistory(db, { questId, at: i + 1,
+    kind: "plan-changed", detail: { text: "Review the trail." } });
+  const first = await call("since.groups", {}) as { through: number; next: number };
+  expect(first).toMatchObject({ count: 8, next: 6, groups: ids.slice(2).reverse().map(questId => ({ questId })) });
+  appendHistory(db, { questId: ids[0], at: 50, kind: "plan-changed", detail: { text: "Check the trail surface." } });
+  await call("since.markRead", { through: first.through });
+  const earlier = await call("since.groups", { through: first.through, offset: first.next });
+  expect(earlier).toMatchObject({ count: 0, next: null, groups: ids.slice(0, 2).reverse().map(questId => ({ questId, count: 1 })) });
+});
+
+it("peeks at the current Keeper, the verified steps and the oldest question in plain words", async () => {
+  const { db, call, questId, insert } = fixture();
+  const oldest = insert("Should I recheck the readings in thr_sample?", 2);
+  insert("Can I share the report?", 3);
+  const journal = createJournalStore(db, () => {});
+  journal.add("thr_report", { text: "Check readings" }, questId);
+  journal.add("thr_report", { text: "Share report" }, questId);
+  db.prepare("UPDATE journal SET entries = json_set(entries, '$[0].status', 'verified') WHERE thread_id = ?").run("thr_report");
+  expect(await call("quest.peek", { questId })).toMatchObject({
+    standing: { quest: { questId }, keeper: { name: "Birch" }, state: "Needs you" },
+    verified: 1, total: 2, ask: { id: oldest.id, question: "Should I recheck the readings in a thread?" },
+  });
+});
+
 it("searches actual questions and answers, pages results and keeps counts by decision status", async () => {
   const { db, call, questId, insert } = fixture();
   for (let i = 0; i < 21; i++) insert(`Go ahead ${i}?`, i + 1);
@@ -277,6 +327,6 @@ it("refuses non-client access to the new page reads and writes", async () => {
     ["home.view", {}], ["home.intake", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
     ["ledger.search", { questId }], ["work.list", { questId, offset: 0 }], ["wakes.list", { threadId: "thr_worker" }], ["quest.retire", { questId }], ["thread.workerBrief", { threadId: "thr_worker" }],
     ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
-    ["quest.history", { questId }], ["quest.decisions", { questId }],
+    ["quest.history", { questId }], ["quest.decisions", { questId }], ["since.groups", {}], ["quest.peek", { questId }],
   ] as const) await expect(call(method, input, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/Tavern client/);
 });

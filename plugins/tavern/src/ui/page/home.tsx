@@ -75,10 +75,10 @@ function StandingTable({ rows, progress, unavailable, showPlan, live = false }: 
     <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th><th scope="col" className="tv-home-origin">Started by</th></tr></thead>
     <tbody>{rows.map(row => {
       const { quest, keeper, label, state, paused, openAsks, closed } = row;
-      return <tr key={quest.questId} data-motion-close-row={closed ? quest.questId : undefined}>
+      return <tr key={quest.questId} data-peek-row data-motion-close-row={closed ? quest.questId : undefined}>
       <td className="tv-home-standing">{closed ? <EndedMark state={state} /> : <><StateMark state={state} /> <StateWord state={state} />
         {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></>}</td>
-      <th scope="row"><PageLink path={questPath(quest.questId)} className="tv-crest-label"><QuestCrest {...quest} size={18}
+      <th scope="row"><PageLink path={questPath(quest.questId)} peek={quest.questId} className="tv-crest-label"><QuestCrest {...quest} size={18}
         change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /><QuestName row={{ label, twin: row.twin, quest }} /></PageLink>
         {quest.kind === "outpost" && <span className="m"> · Outpost</span>}
         <div className="m tv-home-origin-small">Started by: {progress.get(quest.questId)?.startedBy ?? "Not recorded"}</div></th>

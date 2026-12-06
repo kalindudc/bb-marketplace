@@ -22,7 +22,11 @@ The [setup panel](setup.md) in the Common room shows what is happening and wheth
 
 **Message** tries to open bb's own composer in a side tab. If the host can't open that tab, it goes to the current Keeper's thread instead. **Open thread** goes directly to that thread. Tavern doesn't send on your behalf, and both controls follow Keeper replacements. Opening another quest closes any restored Message tab for the previous quest.
 
-In the Common room, **Since you looked** highlights recent changes across quests. On each quest, **History** shows its recorded story, newest first. It includes the start and its source, plan changes, workers, reports and Keeper checks, work and deploys, decisions, raven replies, pauses and the outcome. Use **Older records** to page back. **Since you looked** counts new entries and marks them **New** in the quest's history. **Mark read** clears those markers through the snapshot you saw, without removing any of the history or changing the room's read position. **Revisit** opens the current Keeper's chat with a draft about the decision; it does not send or approve anything.
+Hover over a quest in the sidebar, a quest list, **Since you looked** or an ask header to see its crest, standing, verified steps, Keeper and oldest open ask. The same preview opens after a short pause when you Tab to the row. Tab again to reach **Answer** or **Open quest**; Escape closes the preview. **Answer** opens the card without choosing an answer. Touch taps keep their normal action.
+
+**Since you looked** groups changes under each quest’s name and crest, with the most recently changed quest first. Open a line such as **22 plan changes** to read the individual records. Use **Earlier quests** or **Earlier changes** to read more. **Mark read** clears **New** through the snapshot you saw without hiding any records. The Common room and each quest keep their own read position.
+
+Open **History** on a quest to read the full story in time order. It includes the start and its source, plan changes, workers, reports and Keeper checks, work and deploys, decisions, raven replies, pauses and the outcome. Use **Older records** to page back. **Revisit** opens the current Keeper's chat with a draft about the decision; it does not send or approve anything.
 
 For a day after a Keeper takes over, the quest page and Quest tab show a quiet line naming both Keepers. The handoff stays in History after the line goes away.
 

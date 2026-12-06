@@ -24,16 +24,16 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
     const { keeper, quest, openAsks, state } = row;
     const { steps = [], closedAt } = progress.get(quest.questId) ?? {};
     const { verified, claimed } = trailParts(steps, false).counts;
-    const name = <PageLink path={questPath(quest.questId)} className="tv-room-name tv-crest-label"><QuestCrest {...quest} size={16}
+    const name = <PageLink path={questPath(quest.questId)} peek={quest.questId} className="tv-room-name tv-crest-label"><QuestCrest {...quest} size={16}
       change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /><QuestName row={row} className="tv-room-title" /></PageLink>;
     // An ended row is a record: its mark, its name, when it ended and who kept it. No trail, no state word, no liveness.
-    if (row.closed) return <li key={quest.questId} className="tv-room-row tv-room-ended">
+    if (row.closed) return <li key={quest.questId} data-peek-row className="tv-room-row tv-room-ended">
       <EndedMark state={state} />
       <div className="tv-room-item">{name}</div>
       <span className="tv-room-progress">{endedOn(closedAt)}</span>
       <KeeperIdentity standing={row} unavailable={unavailable} className="tv-room-keeper" liveness={false} />
     </li>;
-    return <li key={quest.questId} className="tv-room-row">
+    return <li key={quest.questId} data-peek-row className="tv-room-row">
       <StateMark state={state} />
       <div className="tv-room-item">
         {name}

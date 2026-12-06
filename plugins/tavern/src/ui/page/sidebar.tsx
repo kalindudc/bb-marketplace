@@ -14,6 +14,7 @@ import { HearthMark, hearthWords } from "../kit/hearth.tsx";
 import { readRemembered, writeRemembered } from "../kit/remember.ts";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue } from "../view-state.ts";
+import { QuestPeek, type PeekTrigger } from "./quest-peek.tsx";
 
 export const PANEL_PATH = "tavern";
 export const questPath = (id: string, ask?: string) => `quest/${id}${ask ? `/ask/${ask}` : ""}`;
@@ -62,8 +63,8 @@ export function rememberablePath(path: string) {
   return route?.kind ?? "room";
 }
 
-export function PageLink({ path, children, current, className }: {
-  path: string; children: ReactNode; current?: boolean; className?: string;
+export function PageLink({ path, children, current, className, peek }: {
+  path: string; children: ReactNode; current?: boolean; className?: string; peek?: QuestId;
 }) {
   const navigate = useBbNavigate();
   const plugin = experimental_usePluginId();
@@ -72,8 +73,10 @@ export function PageLink({ path, children, current, className }: {
     event.preventDefault();
     navigate.toPluginPanel(PANEL_PATH, { subPath: path });
   };
-  return <a className={className} href={`/plugins/${plugin}/${PANEL_PATH}${path ? `/${path}` : ""}`}
-    aria-current={current ? "page" : undefined} onClick={click}>{children}</a>;
+  const link = (props?: PeekTrigger) =>
+    <a {...props} className={className} href={`/plugins/${plugin}/${PANEL_PATH}${path ? `/${path}` : ""}`}
+      aria-current={current ? "page" : undefined} onClick={click}>{children}</a>;
+  return peek ? <QuestPeek questId={peek}>{link}</QuestPeek> : link();
 }
 
 export function HeldTag({ state, paused }: Pick<SurfaceStanding, "state" | "paused">) {
@@ -169,7 +172,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
     const steps = stepsByQuest.get(row.quest.questId) ?? [];
     const verified = steps.filter(step => step.status === "verified").length;
     return <li key={row.quest.questId}>
-    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
+    <PageLink path={questPath(row.quest.questId)} peek={row.quest.questId} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
       <span className="tv-crest-label">{crest(row)}<QuestName row={row} className="tv-nav-name" /></span>
       <span className="tv-nav-state"><StateWord state={row.state} />
         {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
@@ -182,7 +185,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
     </PageLink>
   </li>; })}</ul>;
   const endedRows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
-    <PageLink path={questPath(row.quest.questId)} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest tv-nav-ended">
+    <PageLink path={questPath(row.quest.questId)} peek={row.quest.questId} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest tv-nav-ended">
       <span className="tv-crest-label">{crest(row)}<QuestName row={row} className="tv-nav-name" /></span>
       <EndedMark state={row.state} />
     </PageLink>

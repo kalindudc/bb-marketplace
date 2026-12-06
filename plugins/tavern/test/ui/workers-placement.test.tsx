@@ -11,7 +11,7 @@ vi.mock("@get-bb/plugin-sdk/app", () => ({
   experimental_useSidebarThreads: () => ({ threads: [] }), useRealtimeConnectionState: () => "connected",
 }));
 vi.mock("react", async original => ({
-  ...await original<typeof import("react")>(), useEffect: () => {}, useId: () => "fixture",
+  ...await original<typeof import("react")>(), useEffect: () => {}, useLayoutEffect: () => {}, useId: () => "fixture",
   useRef: (initial: unknown) => ({ current: initial }), useState: (initial: unknown) => [initial, vi.fn()],
 }));
 

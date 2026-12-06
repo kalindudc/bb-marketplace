@@ -8,6 +8,8 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Hover or Tab to a quest in the sidebar, quest lists, recent changes or an ask header to see its standing, verified steps, Keeper and oldest ask. Open the quest or jump to the answer card without making a decision.
+- Since you looked groups changes by quest and folds repeats into one line. Mark read clears New without hiding the records, and the quest’s full History stays available in time order.
 - Open Insights for quest time, asks, spend and Tavern’s automatic activity. Choose 7, 30 or 90 days, and follow an idea to its quest or Settings. The Home Keeper page links to Insights from this week’s completions and answers.
 - The Common room's hearth is back, in enamel. It is lit with a gentle flicker while any Keeper or worker is at work and unlit when all is idle, stays still with reduced motion on, and tells screen readers whether it is lit and how many asks need you.
 - A retired outpost now reads Retired, with its own mark, and ended counts list completed, dropped and retired separately.

@@ -13,7 +13,7 @@ import { QuestMenu } from "./quest-menu.tsx";
 import { QuestPane } from "./quest-pane.tsx";
 import { KeeperChange, QuestDecisions, QuestOutcome } from "./quest-record.tsx";
 import { ReadMore } from "./read-more.tsx";
-import { QuestHistory } from "./since.tsx";
+import { QuestHistory, Since } from "./since.tsx";
 import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail, TrailCaption } from "./trail.tsx";
 
@@ -123,6 +123,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         {asks}
         {(view.steps.length > 0 || view.plan.deliverables.length > 0 || !!view.progress?.workers.length) &&
           <section className="tv-surface-section tv-panel"><h2>Progress</h2><QuestProgress {...view} /></section>}
+        <Since questId={quest.questId} />
         <QuestHistory questId={quest.questId} />
       </div>
       <QuestPane key={`${quest.questId}:${!!ledger}:${ledgerAnchor ?? ""}`} questId={quest.questId} plan={view.plan} ledger={ledger} ledgerAnchor={ledgerAnchor}

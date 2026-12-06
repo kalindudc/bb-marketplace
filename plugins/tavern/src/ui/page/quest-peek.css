@@ -1,0 +1,27 @@
+.tv-quest-peek {
+  position: fixed;
+  display: none;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  inline-size: min(19rem, calc(100vw - 16px));
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 16px color-mix(in oklab, var(--foreground) 16%, transparent);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+}
+.tv-quest-peek:popover-open { display: grid; gap: 8px; }
+.tv-peek-title, .tv-peek-facts, .tv-peek-keeper, .tv-peek-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.tv-peek-title, .tv-peek-keeper { overflow-wrap: anywhere; }
+.tv-peek-question { display: block; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-peek-actions { justify-content: flex-end; }
