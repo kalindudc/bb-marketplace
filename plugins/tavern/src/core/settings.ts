@@ -174,6 +174,8 @@ export const SETTINGS_CATALOG = {
   wandererNames: names("Wanderer", WORKER_NAMES),
   notifyOn: text("notifications", "Notify on", "Which Tavern events can send a BB notification.", "asks-and-failures",
     z.enum(notifyChoices.map(choice => choice.value)), { choices: notifyChoices }),
+  questWidget: field("appearance", "Quest widget", "Show the quest and its asks above the composer, or keep the quest in bb's context row.",
+    "row", z.enum(["row", "context"]), { choices: [{ value: "row", label: "Tavern row" }, { value: "context", label: "bb's context row" }] }),
   iconSheenSeconds: number("appearance", "Icon sheen interval (seconds)",
     "Time between soft glints on larger Tavern icons. Set to 0 to turn off glints. Smaller icons and reduced motion stay still.",
     9, z.number().int().nonnegative()),

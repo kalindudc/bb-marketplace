@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
-import { renderToStaticMarkup } from "./fixture-markup.ts";
+import { assertPlainWords, renderToStaticMarkup } from "./fixture-markup.ts";
 import type { ReactElement, ReactNode } from "react";
 import type { PluginAppBuilder, PluginAppSetup } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
@@ -9,23 +8,27 @@ import { questTab } from "../../src/ui/thread/quest-tab.tsx";
 import { NoteRow } from "../../src/ui/thread/member-notes.tsx";
 import { HeldTag } from "../../src/ui/page/sidebar.tsx";
 import { KeeperChange } from "../../src/ui/page/quest-record.tsx";
-import { DecisionBanner } from "../../src/ui/thread/ask-pointer.tsx";
+import { DecisionBanner, ThreadDecisionBanner, registerDecisionBanners } from "../../src/ui/thread/ask-pointer.tsx";
+import { pickFitStep } from "../../src/ui/thread/fit-step.ts";
+import { QuestRow } from "../../src/ui/thread/quest-row.tsx";
 import { decisionsAt, ThreadProvenance } from "../../src/ui/thread/provenance.tsx";
 
 const hooks = vi.hoisted(() => ({
-  query: vi.fn(), openTab: vi.fn(), navigate: vi.fn(), mutate: vi.fn(),
+  query: vi.fn(), openTab: vi.fn(), navigate: vi.fn(), mutate: vi.fn(), effect: vi.fn(),
   state: vi.fn((value: unknown) => [value, vi.fn()]),
+  composer: { key: "composer", scope: { kind: "thread", threadId: "thr_fixture" }, focus: vi.fn() },
 }));
 vi.mock("@get-bb/plugin-sdk/app", () => ({
   definePluginApp: (setup: PluginAppSetup) => ({ setup }), experimental_useRpcQuery: hooks.query,
   experimental_useRpcMutation: () => ({ isPending: false, mutate: hooks.mutate }),
   experimental_useAppPanel: () => ({ openTab: hooks.openTab }), useBbNavigate: () => ({ toPluginPanel: hooks.navigate }),
   useBbContext: () => ({ threadId: "thr_fixture" }), experimental_usePluginId: () => "tavern",
+  useComposer: () => hooks.composer, useRpc: () => ({ call: hooks.mutate }),
   experimental_usePanelTabs: () => ({ open: false, selectedKey: null, tabs: [] }),
 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
-  useRef: (current: unknown) => ({ current }), useState: hooks.state, useEffect() {}, useLayoutEffect() {},
+  useRef: (current: unknown) => ({ current }), useContext: () => null, useId: () => "fixture-id", useState: hooks.state, useEffect: hooks.effect, useLayoutEffect() {},
 }));
 vi.mock("../../src/ui/surface-clock.ts", () => ({ useMinute: () => 180_000 }));
 
@@ -40,7 +43,7 @@ const markup = (node: ReactNode): string => {
 };
 
 const base = {
-  questId: "qst_sample", kind: "quest", openAsks: 0, keeperActive: false, name: "Envoy", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
+  questWidget: "context", rowHidden: false, questId: "qst_sample", kind: "quest", openAsks: 0, keeperActive: false, name: "Envoy", title: "Envoy scaling overrides", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
   state: "Needs you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
   homeCount: 4, workerStep: null, former: false, failure: null, holderName: "Birch",
   takeover: { line: "Wren took over from Birch. Reason: Fresh context.", reason: "Fresh context", at: 120_000 },
@@ -50,7 +53,14 @@ it("registers the quest before the journal, with native expanded details and no 
   const { default: app } = await import("../../app.tsx");
   const slots = new Proxy<Record<string, ReturnType<typeof vi.fn>>>({}, { get: (target, key: string) => target[key] ??= vi.fn() });
   const register = vi.fn();
-  app.setup({ slots, commands: { register }, composer: { customize: vi.fn() } } as unknown as PluginAppBuilder);
+  const customize = vi.fn(), experimental_registerCommand = vi.fn();
+  app.setup({ slots, commands: { register }, composer: { customize, experimental_registerCommand } } as unknown as PluginAppBuilder);
+  expect(experimental_registerCommand).toHaveBeenCalledWith(expect.objectContaining({
+    defaultShortcut: { key: "t", mod: true, alt: true },
+  }));
+  expect(customize).toHaveBeenCalledWith(expect.objectContaining({
+    id: "tavern-decisions", plusMenu: [expect.objectContaining({ label: "Show Tavern row" })],
+  }));
   const command = register.mock.calls.find(([row]) => row.title === "Tavern: Show quest ledger")?.[0];
   const panel = { openTab: vi.fn() };
   expect(command.isAvailable({ threadId: null })).toBe(false);
@@ -71,11 +81,95 @@ it("registers the quest before the journal, with native expanded details and no 
   expect(slots.experimental_tab.mock.calls.map(([{ id }]) => id)).toEqual(expect.arrayContaining(["ask", "quest", "journal"]));
 });
 
-it("shows standing, counts and a mini trail only for a current quest Keeper", () => {
-  const html = markup(QuestSegmentLabel({ context: { ...base, job: "keeper" }, askCount: 3 }));
-  for (const text of ["Envoy", "Needs you", "3 asks", "paused", "1/2", "tv-quest-mini-trail"]) expect(html).toContain(text);
-  const css = readFileSync(new URL("../../src/ui/thread/thread.css", import.meta.url), "utf8");
-  expect(css).toMatch(/@media \(max-width: 480px\)[\s\S]*?\.tv-quest-mini-trail\s*\{\s*display: none/);
+it.each([[250, 1], [249, 2], [156, 2], [155, 3], [100, 3], [99, 4], [20, 4]])("fits width %i with step %i", (width, step) => {
+  expect(pickFitStep([250, 156, 100, 40], width)).toBe(step);
+});
+
+it("reaches crest only when the progress variant has no progress to show", () => {
+  expect(pickFitStep([250, 150, 40, 40], 50)).toBe(4);
+});
+
+it.each([
+  ["row", false, "QuestRow"], ["row", true, "DecisionBanner"], ["context", false, "DecisionBanner"],
+] as const)("uses only the right composer surface for asks with %s, hidden %s", (questWidget, rowHidden, expected) => {
+  hooks.query.mockReturnValue({ data: { ...base, questWidget, rowHidden, job: "keeper" } });
+  const surfaces = markupComponents(ThreadDecisionBanner());
+  expect(surfaces.filter(name => ["QuestRow", "DecisionBanner"].includes(name))).toEqual([expected]);
+  expect(surfaces).toContain("SetupHoldCard");
+});
+
+it("shows a short quest name, counts and standing without repeating the Keeper in the Keeper's own row", () => {
+  hooks.query.mockReturnValue({ data: [] });
+  const context = { ...base, steps: [...base.steps], state: "On track" as const, job: "keeper" as const };
+  const row = QuestRow({ context, threadId: base.keeper.threadId, hide: vi.fn(), busy: false });
+  const text = renderToStaticMarkup(row);
+  for (const words of ["Envoy", "On track", "Paused", "1/2", "tv-quest-mini-trail"]) expect(text).toContain(words);
+  expect(text).not.toContain("Wren");
+  assertPlainWords(row);
+  const worker = QuestRow({ context: { ...context, job: "smith" }, threadId: "thr_worker", hide: vi.fn(), busy: false });
+  expect(renderToStaticMarkup(worker)).toContain("reports to Wren");
+  assertPlainWords(worker);
+});
+
+it("dispatches dismiss, the composer shortcut and the plus menu to that composer's thread", async () => {
+  const customize = vi.fn(), experimental_registerCommand = vi.fn();
+  registerDecisionBanners({ composer: { customize, experimental_registerCommand } } as unknown as PluginAppBuilder);
+  const [{ banners, plusMenu: [show] }] = customize.mock.calls[0];
+  const [shortcut] = experimental_registerCommand.mock.calls[0];
+  const banner = banners[1].component();
+  const context = { ...base, questWidget: "row", rowHidden: false, job: "keeper" };
+  hooks.query.mockReturnValue({ data: context });
+  hooks.mutate.mockClear().mockResolvedValue({ hidden: true });
+  const effectCleanup: (() => void)[] = [];
+  hooks.effect.mockImplementation((run: () => (() => void) | undefined) => {
+    const cleanup = run();
+    if (cleanup) effectCleanup.push(cleanup);
+  });
+  try {
+    const rendered = renderThreadBody(banner);
+    expect(show.disabled(hooks.composer)).toBe(true);
+    const row = findComponent(rendered, "QuestRow") as unknown as ReactElement<Parameters<typeof QuestRow>[0]>;
+    row.props.hide();
+    expect(hooks.mutate).toHaveBeenLastCalledWith({ threadId: "thr_fixture", hidden: true });
+    await shortcut.run({ composer: hooks.composer });
+    expect(hooks.mutate.mock.calls.at(-1)?.[0]).toStrictEqual({ threadId: "thr_fixture" });
+    hooks.query.mockReturnValue({ data: { ...context, rowHidden: true } });
+    renderThreadBody(banner);
+    expect(show.disabled(hooks.composer)).toBe(false);
+    await show.run({ composer: hooks.composer });
+    expect(hooks.mutate).toHaveBeenLastCalledWith({ threadId: "thr_fixture", hidden: false });
+    expect(show.disabled({ ...hooks.composer, key: "different-draft" })).toBe(true);
+  } finally {
+    for (const cleanup of effectCleanup) cleanup();
+    hooks.effect.mockReset();
+  }
+});
+
+it("opens the oldest worker ask first with the worker's assigned step", () => {
+  const context = { ...base, steps: [...base.steps], job: "smith" as const, workerStep: 7 };
+  const items = [{ kind: "ask", item: { id: "one", status: "open" } }, { kind: "ask", item: { id: "two", status: "open" } }];
+  hooks.query.mockReturnValue({ data: items });
+  const content = OpenAsks({ context });
+  const section = OpenAsksContent({ ...content.props, composerThread: "thr_worker" });
+  const cards = section!.props.children.at(-1).props.children[0] as ReactElement[];
+  expect(cards.map(({ props }) => props)).toMatchObject([
+    { expanded: true, threadId: "thr_worker", step: 7 },
+    { expanded: false, threadId: "thr_worker", step: 7 },
+  ]);
+});
+
+it("restores the row from its hidden segment without opening the ledger", async () => {
+  hooks.query.mockImplementation(({ method }) => ({ data: method === "thread.quest" ? { ...base, questWidget: "row", rowHidden: true, job: "keeper" } : [] }));
+  hooks.openTab.mockClear();
+  hooks.mutate.mockClear().mockResolvedValue({ hidden: false });
+  const element = QuestSegment({ threadId: "thr_fixture", projectId: "proj_fixture", environment: null, segments: [],
+    isExpanded: false, onToggle: vi.fn() })!;
+  const button = renderThreadBody(element) as ReactElement<{ onClick(): void; title: string; "aria-label": string }>;
+  expect(button.props["aria-label"]).toBe(button.props.title);
+  expect(button.props.title).toContain("1 of 2 steps complete");
+  button.props.onClick();
+  expect(hooks.mutate).toHaveBeenCalledWith({ threadId: "thr_fixture", hidden: false });
+  expect(hooks.openTab).not.toHaveBeenCalled();
 });
 
 it("uses the same job silhouette in the context row, with a separate crest for the quest", () => {
@@ -91,13 +185,14 @@ it("uses the same job silhouette in the context row, with a separate crest for t
 
 it("gives workers, home and former Keepers their own short labels", () => {
   const label = (context: Parameters<typeof QuestSegmentLabel>[0]["context"]) =>
-    markup(QuestSegmentLabel({ context, askCount: 3 })).replace(/<[^>]+>/g, "");
-  expect(label({ ...base, job: "smith", workerStep: 7, paused: false })).toBe("Envoy · step 7 · reports to Wren");
-  const heldWorker = markup(QuestSegmentLabel({ context: { ...base, job: "smith", workerStep: 7 }, askCount: 0 }));
-  expect(heldWorker).toContain("reports to Wren");
-  expect(heldWorker).toContain("‖ paused");
+    renderToStaticMarkup(QuestSegmentLabel({ context, askCount: 3 }));
+  const worker = label({ ...base, job: "smith" });
+  for (const text of ["reports to Wren", "Paused", "◆ 3", "1/2"]) expect(worker).toContain(text);
   expect(label({ ...base, job: "home-keeper" })).toContain("Home · 4 quests");
-  expect(label({ ...base, job: "keeper", former: true })).toBe("Birch · no longer leads");
+  expect(label({ ...base, job: "keeper", former: true })).toContain("Birch · no longer leads");
+  const blocked = label({ ...base, job: "keeper", state: "Blocked" });
+  expect(blocked).toContain('class="tv-segment-state" title="Blocked"');
+  expect(blocked).toContain('class="tv-segment-state" title="Paused"');
 });
 
 it.each(["keeper", "smith", "home-keeper", "former"] as const)("opens the quest tab from a %s segment", kind => {

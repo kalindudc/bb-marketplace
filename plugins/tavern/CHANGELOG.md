@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- The quest gets its own row above the composer by default. Open its ask count to answer without leaving the thread. Hide the row for one thread or choose bb's context row under Appearance. The compact quest segment gives up space before its neighbours.
 - Tavern tells a Keeper when a worker is finished, then archives it after a grace period. The Workers fold shows what keeps each worker, including open work and a Keeper’s reason for reuse. Closing or dropping a quest releases all its workers. Tavern checks that the thread is idle and that placed checkouts are clean before archiving.
 - Worker icons carry their job: a hammer over an anvil for Smiths, a spyglass for Rangers, an eye for Wardens and a compass rose for Wanderers, cut through each plate like the Keeper’s key, in enamels chosen to sit with the brass rim in every theme.
 - Tavern keeps track of Slack replies it owes. If no reply goes out, it sends an update on a later raven tick. Home Keeper Intake shows pending replies and replies you should check.
@@ -24,7 +25,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Find Tavern commands in BB's command palette. Open the oldest ask, pick a quest or Keeper, or jump to the Common room or Home Keeper.
 - A quiet Common room shows today's closures and answers. Empty Home Keeper intake shows how to send a goal. The sidebar shows verified progress, and you can expand the evidence for any completion check marked met.
 - Member threads start with the Keeper or worker's name followed by the task. Tavern updates its own old titles and follows quest renames without replacing a title you edited yourself.
-- The Quest tab shows spend, completion checks, steps and work in one group, with open asks on the row below. The Ledger folds use the full card width, and Spend reads as a plain line. The thread's quest widget uses the Tavern paper surface without an inner border. Each quest remembers the folds you leave open.
+- The Quest tab shows spend, completion checks, steps and work in one group, with open asks on the row below. The Ledger folds use the full card width, and Spend reads as a plain line. Each quest remembers the folds you leave open.
 - Subtle motion marks live arrivals, new composer cards, active steps, Warden checks and quest closes. Controls respond without waiting, and motion yields while you type or read an open decision. System reduced motion keeps it still.
 - The home Keeper can propose an outpost by name. The proposal and charter changes show instructions, watches and probe approvals in plain words, including on pending proposals already stored. Replacement Keepers start with names and a pointer to the ledger, not quest or thread IDs.
 - The Common room shows setup progress, pending decisions and the read-back results. Discovery checks tools and providers without agent shell probes. Review all setup changes on one settings card, and see the exact call when you approve or decline a hold.

@@ -25,7 +25,7 @@ try {
       await page.route('**/*', route => new URL(route.request().url()).origin === url || route.request().url().startsWith('data:')
         ? route.continue() : route.abort());
       await page.goto(target);
-      const widget = page.locator('.tv-quest-segment');
+      const widget = page.locator('.tv-quest-segment, .tv-quest-row');
       await widget.waitFor({ state: 'visible', timeout: 15000 });
       await settleHost(widget);
       await widget.screenshot({ path: resolve(out, `widget-${name}-${colorScheme}-${width}.png`) });
@@ -48,7 +48,7 @@ try {
           contrast: Math.min(contrast(Y(rgba(css.color)), Y(base)), contrast(Y(rgba(css.color)), Y(peak))) };
       });
 
-      await widget.click();
+      await page.locator('.tv-row-main, .tv-quest-segment').click();
       const root = page.locator('.tv-thread-ledger');
       await root.getByRole('heading', { name: 'Ledger', exact: true }).waitFor({ state: 'visible' });
       const maximize = page.getByRole('button', { name: 'Maximize pane' });
@@ -83,7 +83,7 @@ try {
       await page.screenshot({ path: resolve(out, `ledger-folds-${name}-${colorScheme}-${width}.png`) });
       console.log(JSON.stringify({ name, colorScheme, width, ...widgetCheck, ...measure }));
       if (!before) {
-        assert.equal(widgetCheck.border, '0px');
+        assert.equal(widgetCheck.border, '1px');
         assert(widgetCheck.gradient && widgetCheck.contrast >= 4.5, 'Widget must remain readable across themes');
         assert.equal(measure.chips, 4);
         assert(measure.asksBelow && measure.asksAboveLedger);

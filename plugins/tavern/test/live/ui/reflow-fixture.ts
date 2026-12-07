@@ -82,6 +82,18 @@ db.prepare("UPDATE quests SET kind = 'outpost', outpost_charter = ? WHERE quest_
 }), watch.quest.questId);
 const item = db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, url, updated_at) VALUES (?, ?, 'pr', ?, 'Report', ?, ?, ?)`);
 const now = Date.now();
+db.prepare("UPDATE quests SET title = ? WHERE quest_id = ?").run(
+  "Field report comparing trail readings before publication", report.quest.questId);
+db.prepare("INSERT INTO journal (thread_id, quest_id, entries, undo) VALUES (?, ?, ?, '[]')")
+  .run(report.keeper.threadId, report.quest.questId, JSON.stringify([
+    { id: "1", text: "Read the station log", status: "verified" },
+    { id: "2", text: "Compare the trail readings", status: "doing" },
+    { id: "3", text: "Publish the report", status: "todo" },
+  ].map(entry => ({ ...entry, owner: null, parent: null, evidence: [], notes: "" }))));
+db.prepare(`INSERT INTO asks (id, quest_id, asker_thread_id, asker, created_at, question, why, meanwhile, options, version)
+  VALUES (?, ?, ?, ?, ?, 'Which map should go with the readings?', 'Readers need the route.', 'Check the readings.', ?, 1)`)
+  .run(crypto.randomUUID(), report.quest.questId, report.keeper.threadId, report.keeper.name, now,
+    JSON.stringify([{ label: "Survey map", detail: "Use the latest north trail survey." }, { label: "Station map", detail: "Use the public station map." }]));
 const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES (?, ?, ?, ?)");
 const longReport = Array.from({ length: 25 }, () => "The station readings match the calibration log.").join("     ");
 history.run(old.quest.questId, now - 1, "keeper-check", JSON.stringify({ summary: longReport }));
@@ -137,4 +149,5 @@ const app = `${url}/plugins/tavern/tavern`;
 console.log(JSON.stringify({ retired: `${app}/quest/${old.quest.questId}`, outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
   home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}`,
+  reportThread: `${url}/projects/${project}/threads/${report.keeper.threadId}`,
   groupQuests, newestGroupQuest: grouped.at(-1)?.quest.questId, reportKeeper: report.keeper.name }));

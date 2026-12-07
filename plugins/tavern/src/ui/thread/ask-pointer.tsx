@@ -1,18 +1,61 @@
-import { useBbNavigate, useComposer } from "@get-bb/plugin-sdk/app";
-import { useRef, useState } from "react";
+import { useBbNavigate, useComposer, type PluginAppBuilder, type PluginComposerApi } from "@get-bb/plugin-sdk/app";
+import { useEffect, useRef, useState } from "react";
 import { useArrivalRows } from "../kit/live-motion.ts";
 import { age } from "../../core/marks.ts";
 import { SetupHoldCard } from "../ask-card.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { PANEL_PATH, questPath } from "../page/sidebar.tsx";
 import { Decision, decisionsAt, openDecisions, useThreadDecisions } from "./provenance.tsx";
-import { useThreadQuest } from "./quest-segment.tsx";
+import { showsQuestRow, useQuestRowMutation, useThreadQuest } from "./quest-segment.tsx";
+import { QuestRow } from "./quest-row.tsx";
 
-export function ThreadDecisionBanner() {
-  const { scope } = useComposer();
-  return scope.kind === "thread" ? <div key={scope.threadId}>
-    <DecisionBanner threadId={scope.threadId} />
-    <SetupHoldCard threadId={scope.threadId} />
+type RowControl = { run(hidden?: boolean): Promise<void>; hidden: boolean };
+type BindRow = (key: string, control: RowControl) => () => void;
+
+export function registerDecisionBanners(app: PluginAppBuilder) {
+  const rows = new Map<string, RowControl>();
+  const bind: BindRow = (key, control) => {
+    rows.set(key, control);
+    return () => { if (rows.get(key) === control) rows.delete(key); };
+  };
+  const control = (composer: PluginComposerApi) => composer.scope.kind === "thread" ? rows.get(composer.key) : undefined;
+  app.composer.customize({ id: "tavern-decisions", scopes: ["thread"], banners: [
+    { id: "keeper-state", chrome: "bare", component: KeeperBanner },
+    { id: "quest-asks", chrome: "bare", component: () => <ThreadDecisionBanner bind={bind} /> },
+  ], plusMenu: [{
+    id: "show-tavern-row", label: "Show Tavern row", icon: "tavern/tavern",
+    disabled: composer => control(composer)?.hidden !== true,
+    run: ({ composer }) => control(composer)?.run(false),
+  }] });
+  app.composer.experimental_registerCommand({
+    id: "toggle-tavern-row", title: "Tavern: Hide or show the quest row",
+    defaultShortcut: { key: "t", mod: true, alt: true },
+    run: ({ composer }) => control(composer)?.run(),
+  });
+}
+
+export function ThreadDecisionBanner({ bind }: { bind?: BindRow } = {}) {
+  const composer = useComposer();
+  const { scope } = composer;
+  const threadId = scope.kind === "thread" ? scope.threadId : "";
+  const { data } = useThreadQuest(threadId);
+  const { mutate, isPending, error } = useQuestRowMutation();
+  const available = data?.questWidget === "row";
+  const hidden = !!data?.rowHidden;
+  useEffect(() => {
+    if (!bind || !threadId || !available) return;
+    return bind(composer.key, { hidden, run: async (hidden) => {
+      if (!isPending) await mutate(hidden === undefined ? { threadId } : { threadId, hidden }).catch(() => {});
+    } });
+  }, [bind, composer, threadId, available, hidden, isPending, mutate]);
+  return threadId ? <div key={threadId}>
+    {showsQuestRow(data) && data
+      ? <QuestRow context={data} threadId={threadId} busy={isPending} hide={() => {
+        void mutate({ threadId, hidden: true }).then(() => composer.focus(), () => {});
+      }} />
+      : <DecisionBanner threadId={threadId} />}
+    {error && <p className="tavern tv-row-error" role="alert">Could not change the Tavern row. Try again.</p>}
+    <SetupHoldCard threadId={threadId} />
   </div> : null;
 }
 

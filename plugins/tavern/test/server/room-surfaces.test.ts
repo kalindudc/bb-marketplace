@@ -209,6 +209,26 @@ it("keeps an archived quest out of blocked and drops it from the client without 
   expect(await call("room.view", {})).toEqual(expect.arrayContaining([expect.objectContaining({ questId, dropped: true })]));
 });
 
+it("defaults to the Tavern row and saves visibility per thread independently of the appearance setting", async () => {
+  const { call, addQuest } = fixture();
+  addQuest("survey");
+  const report = { threadId: "thr_report" };
+  const survey = { threadId: "thr_survey" };
+  expect(await call("thread.quest", report)).toMatchObject({ questWidget: "row", rowHidden: false });
+  await call("thread.setQuestRow", { ...report, hidden: true });
+  expect(await call("thread.quest", report)).toMatchObject({ rowHidden: true });
+  expect(await call("thread.quest", survey)).toMatchObject({ rowHidden: false });
+  await call("settings.write", { key: "questWidget", value: "context", before: "row" });
+  expect(await call("thread.quest", survey)).toMatchObject({ questWidget: "context", rowHidden: false });
+  await expect(call("thread.setQuestRow", report)).rejects.toThrow(/Tavern settings/);
+  await call("settings.write", { key: "questWidget", value: "row", before: "context" });
+  expect(await call("thread.quest", report)).toMatchObject({ questWidget: "row", rowHidden: true });
+  await expect(call("thread.setQuestRow", report, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/client/);
+  expect(await call("thread.setQuestRow", report)).toEqual({ hidden: false });
+  expect(await call("thread.quest", report)).toMatchObject({ rowHidden: false });
+  await expect(call("thread.setQuestRow", { threadId: "thr_unrelated", hidden: true })).rejects.toThrow(/quest/);
+});
+
 it("reads role-specific thread identity and the worker's own brief", async () => {
   const { db, call, questId, addQuest } = fixture();
   const home = addQuest("home", "home");

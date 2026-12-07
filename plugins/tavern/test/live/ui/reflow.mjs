@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { requireScratch } from '../support.ts';
 import { checkEmphasis, checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
 import { checkQuestPeek, checkSinceGroups, checkTouchTap } from './peek-since.mjs';
+import { checkQuestWidget } from './quest-widget.mjs';
 
 const scratch = await requireScratch({ sandboxed: process.platform === 'darwin' });
 const { url, bb } = scratch;
@@ -47,6 +48,7 @@ const stats = await (async () => {
         }
         if (palette === 'gruve-dark' && reducedMotion === 'no-preference' && !process.env.TAVERN_OBSERVE_ONLY) {
           await checkSinceGroups(page, fixture, save, scratch);
+          await checkQuestWidget(page, fixture, save, scratch);
         }
         for (const sidebar of [true, false]) for (const panel of [false, true]) {
           for (const width of widths) {
@@ -248,10 +250,9 @@ const stats = await (async () => {
             await awaitVisible(page.getByRole('heading', { name: 'Approvals', exact: true }));
             await save(page, `settings-${palette}-${width}`);
             await page.goto(fixture.empty);
-            await page.locator('.tv-quest-segment').click();
+            await page.locator('.tv-row-main, .tv-quest-segment').click();
             const ledger = page.locator('.tv-thread-ledger');
-            const summary = ledger.getByRole('list', { name: 'Quest summary' });
-            const status = summary.getByText(process.env.TAVERN_OBSERVE_ONLY ? 'Open asks' : 'No open asks', { exact: true });
+            const status = ledger.getByText(process.env.TAVERN_OBSERVE_ONLY ? 'Open asks' : 'No open asks', { exact: true });
             await awaitVisible(status);
             await settleHost(ledger);
             const geometry = await ledger.evaluate(async element => {

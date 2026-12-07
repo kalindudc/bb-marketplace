@@ -65,7 +65,7 @@ export async function checkQuestPeek(page, fixture, palette, save, { baseline = 
       plain(copy);
       assert.equal(await peek(page).locator('[data-crest]').count(), 1);
       assert.equal(await peek(page).locator('[data-icon="keeper"]').count(), 1);
-      assert.match(copy, /0 of 0 steps verified/);
+      assert.match(copy, surface === 'since' ? /0 of 0 steps verified/ : /1 of 3 steps verified/);
       if (surface !== 'since') {
         assert(copy.includes(name) && copy.includes('Needs you') && copy.includes(fixture.reportKeeper) && copy.includes(question), copy);
         assert.equal(await answer(page).count(), 1);

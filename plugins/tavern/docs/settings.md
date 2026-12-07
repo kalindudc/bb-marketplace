@@ -34,6 +34,8 @@ Under **Forges**, **Allow for a slower code server clock (seconds)** (`forgeCloc
 
 Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.
 
+Under **Appearance**, **Quest widget** defaults to **Tavern row**, with progress and asks together above the composer. Choose **bb's context row** to keep the quest beside bb’s other segments and show asks separately above the composer. Hiding a Tavern row affects only that thread, and switching modes remembers that choice. Use `questWidget=row` or `questWidget=context` in the CLI, or the `questWidget` key under `[appearance]` in TOML.
+
 Under **Appearance**, **Icon sheen interval (seconds)** sets the time between glints on larger Tavern icons. It defaults to 9 seconds. Use `0` to turn off the glint without turning off live event cues. Icons stay still under system reduced motion. The CLI and the `[appearance]` TOML table use `iconSheenSeconds`.
 
 Use **Asks** to set **Questions per ask** and the text budget for [batch cards](asks.md). Use **Ravens** to set the [raven fold and wait notice](ravens.md). Use **Workers** for the [report fold](workers.md), or **Events** for the work-unblocked fold and the [delivery retry ceiling](wakes.md).

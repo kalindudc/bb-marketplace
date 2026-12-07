@@ -103,7 +103,7 @@ it("does not make a missing or stale status look like a confirmed pause", () => 
 function install() {
   const register = vi.fn<(registration: PluginCommandRegistration) => void>();
   const slots = new Proxy<Record<string, ReturnType<typeof vi.fn>>>({}, { get: (target, key: string) => target[key] ??= vi.fn() });
-  app.setup({ slots, commands: { register }, composer: { customize: vi.fn() } } as unknown as PluginAppBuilder);
+  app.setup({ slots, commands: { register }, composer: { customize: vi.fn(), experimental_registerCommand: vi.fn() } } as unknown as PluginAppBuilder);
   slots.experimental_appOverlay.mock.calls.find(([slot]) => slot.id === "journal-client")![0].component();
   return {
     commands: new Map(register.mock.calls.map(([command]) => [command.title, command])),

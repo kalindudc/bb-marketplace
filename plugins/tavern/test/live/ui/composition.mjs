@@ -156,7 +156,7 @@ export async function checkHeaders(page, fixture, save, note, baseline = false) 
         if (await fold.getAttribute('open') === null) await fold.locator('summary').click();
       }
       const surface = page.locator(selector);
-      if (name === 'quest-tab' && !(await surface.isVisible())) await page.locator('.tv-quest-segment').click();
+      if (name === 'quest-tab' && !(await surface.isVisible())) await page.locator('.tv-row-main, .tv-quest-segment').click();
       await surface.waitFor({ state: 'visible' });
       const title = name === 'common-room' ? surface.locator(heading).filter({ hasText: /^Home Keeper$/ })
         : name === 'settings' ? baseline ? page.getByText('Tavern settings', { exact: true }).first()

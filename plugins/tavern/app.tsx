@@ -6,7 +6,7 @@ import { journalRpc } from "./src/server/journal-rpc.ts";
 import { homeRpc, pauseRpc } from "./src/server/rpc.ts";
 import { surfacesRpc, type NeedsView } from "./src/core/surfaces-rpc.ts";
 import { AskDirectiveCard } from "./src/ui/ask-card.tsx";
-import { KeeperBanner, ThreadDecisionBanner } from "./src/ui/thread/ask-pointer.tsx";
+import { registerDecisionBanners } from "./src/ui/thread/ask-pointer.tsx";
 import { askTab } from "./src/ui/thread/ask-tab.tsx";
 import { registerNewQuest } from "./src/ui/thread/new-quest.ts";
 import { ThreadProvenance } from "./src/ui/thread/provenance.tsx";
@@ -102,10 +102,7 @@ export default definePluginApp((app) => {
     id: "quest", title: "Tavern quest", group: "2_tavern-journal", order: 0,
     summary: QuestSegment, details: QuestSegmentDetails, useVisible: useQuestSegmentVisible,
   });
-  app.composer.customize({ id: "tavern-decisions", scopes: ["thread"], banners: [
-    { id: "keeper-state", chrome: "bare", component: KeeperBanner },
-    { id: "ask-pointer", chrome: "bare", component: ThreadDecisionBanner },
-  ] });
+  registerDecisionBanners(app);
   app.slots.settingsSection({ id: "tavern-settings", title: "Tavern settings", component: () => <TavernSettings /> });
   app.slots.experimental_appOverlay({ id: "journal-client", component: JournalClient });
   app.slots.experimental_appOverlay({ id: "tavern-heraldry", component: TavernHeraldry });

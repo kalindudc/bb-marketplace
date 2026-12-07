@@ -143,7 +143,7 @@ function registrations() {
     messageAction: vi.fn(), experimental_appOverlay: vi.fn(), settingsSection: vi.fn(),
   };
   const commands = { register: vi.fn() };
-  const composer = { customize: vi.fn() };
+  const composer = { customize: vi.fn(), experimental_registerCommand: vi.fn() };
   definition.setup({ slots, commands, composer } as unknown as Parameters<Parameters<typeof definePluginApp>[0]>[0]);
   return { slots, commands, composer };
 }

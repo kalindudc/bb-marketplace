@@ -10,7 +10,7 @@ Workers come in four jobs. A Ranger scouts, a Smith builds in its own worktree, 
 
 ## Asks and the journal
 
-Answer related questions on one card and submit once. The first answer wins. Tavern tells the requester what happened, including if a card action failed. It remembers your page, folds and scroll. Every thread gets a journal for steps, blockers and evidence.
+Answer in the Tavern row above the composer, or choose bb's context row in Settings. Submit related answers together. The first answer wins. Tavern tells the requester what happened. Each thread has a journal for steps, blockers and evidence.
 
 [Insights](https://github.com/kalindudc/bb-marketplace/blob/main/plugins/tavern/docs/insights.md) shows quest time, asks, spend and automatic activity.
 

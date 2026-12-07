@@ -1,28 +1,108 @@
+.tavern:is(.tv-quest-row, .tv-quest-segment) {
+  --tv-widget-good: color-mix(in oklab, var(--success-text, var(--success)) 55%, var(--foreground));
+  --tv-widget-attention: color-mix(in oklab, var(--attention) 50%, var(--foreground));
+  background: radial-gradient(ellipse 100% 160% at 50% 0%, var(--tavern-glow-chat), transparent), var(--tavern-paper);
+}
 .tavern.tv-quest-segment {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-inline-size: 0;
-  max-inline-size: 100%;
+  flex: 0 1000 var(--tv-full, auto);
+  min-inline-size: var(--tv-min, 0px);
+  max-inline-size: var(--tv-clamp, none);
+  min-block-size: var(--tavern-control-compact);
   padding: 4px 6px;
   border: 0;
   border-radius: var(--radius);
-  color: var(--foreground);
-  background: radial-gradient(ellipse 100% 160% at 50% 0%, var(--tavern-glow-chat), transparent), var(--tavern-paper);
   font: inherit;
   font-weight: var(--tavern-weight-regular);
   text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
 }
-button.tv-quest-segment { cursor: pointer; }
-button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { background-color: color-mix(in oklab, var(--foreground) 6%, var(--tavern-paper)); }
-button.tv-quest-segment[aria-expanded="true"] .tv-thread-name { font-weight: var(--tavern-weight-medium); }
+.tavern.tv-quest-segment[data-measuring] { flex: none; inline-size: max-content; min-inline-size: 0; max-inline-size: none; }
+.tv-quest-segment:hover, .tv-quest-segment[aria-expanded="true"] { background-color: color-mix(in oklab, var(--foreground) 6%, var(--tavern-paper)); }
 .tv-quest-segment > :not(.tv-thread-name) { flex: none; }
-.tv-thread-name, .tv-pointer-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tv-segment-state { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-.tv-provenance { color: var(--muted-foreground); }
-.tv-quest-mini-trail .tv-trail { inline-size: 64px; min-block-size: 10px; gap: 2px; }
-.tv-quest-mini-trail .tv-trail-bit { min-inline-size: 0; block-size: 8px; }
+.tv-thread-name, .tv-pointer-title, .tv-widget-report { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-quest-segment:not([data-step="2"]) > .tv-widget-short,
+.tv-quest-segment:is([data-step="2"], [data-step="3"], [data-step="4"]) > .tv-widget-full,
+.tv-quest-segment:is([data-step="3"], [data-step="4"]) > :is(.tv-class-icon, .tv-widget-report, .tv-widget-normal-state),
+.tv-quest-segment[data-step="4"] > :is(.tv-quest-mini-trail, .tv-widget-count) { display: none; }
+.tv-segment-state { display: inline-flex; gap: 4px; align-items: center; color: var(--tavern-muted); }
+.tv-segment-state .tv-state-success { color: var(--tv-widget-good); }
+.tv-segment-state .tv-state-attention, .tv-widget-asks { color: var(--tv-widget-attention); }
+.tv-widget-count, .tv-widget-report { color: var(--tavern-muted); }
+.tv-quest-mini-trail .tv-trail { inline-size: 56px; min-block-size: 10px; gap: 2px; }
+.tv-quest-mini-trail .tv-trail-bit { min-inline-size: 0; block-size: 6px; }
 .tv-quest-mini-trail .tv-trail-notch::before { inline-size: 4px; block-size: 4px; inset-block-start: -4px; }
+.tv-quest-mini-trail :is(.tv-trail-verified, .tv-trail-claimed) { --trail-good: var(--tv-widget-good); }
+.tv-provenance { color: var(--muted-foreground); }
+.tavern.tv-quest-row {
+  --tv-row-control: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  container: tv-quest-row / inline-size;
+  font-size: var(--text-xs, 12px);
+}
+.tv-row-line { display: flex; align-items: stretch; min-block-size: var(--tv-row-control); }
+.tavern .tv-row-line > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tavern .tv-row-line > button:hover { background-color: var(--tavern-hover); }
+.tavern .tv-row-main { flex: 1; min-inline-size: 0; overflow: hidden; padding: 4px 8px 4px 12px; text-align: start; }
+.tv-row-main > :not(.tv-thread-name, .tv-widget-report) { flex: none; }
+.tv-row-main .tv-widget-report { flex: 0 1 auto; min-inline-size: min(11ch, 30%); }
+.tavern .tv-row-line > .tv-row-asks {
+  flex: none;
+  padding-inline: 10px;
+  border-inline-start: 1px solid var(--tavern-line);
+  background-color: var(--tavern-you-fill);
+  color: var(--tv-widget-attention);
+  font-weight: var(--tavern-weight-strong);
+}
+.tv-row-asks .act-i { transform: rotate(90deg); }
+.tv-row-asks .act-i.up { transform: rotate(-90deg); }
+.tavern .tv-row-line > .tv-row-dismiss {
+  flex: none;
+  inline-size: var(--tv-row-control);
+  justify-content: center;
+  border-inline-start: 1px solid var(--tavern-line);
+  color: var(--tavern-muted);
+  font-size: 16px;
+}
+.tv-row-dismiss:disabled { opacity: .6; }
+.tv-quest-segment:focus-visible, .tavern .tv-row-line > button:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: -2px;
+}
+.tv-row-body:not([hidden]) {
+  display: grid;
+  padding: 8px;
+  gap: 6px;
+  border-block-start: 1px solid var(--tavern-line);
+  max-block-size: 50dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tv-row-body .tv-thread-open { padding: 0; }
+.tv-row-fold { justify-self: end; }
+.tavern.tv-row-error { padding: 4px 8px; color: var(--tavern-bad); }
+@container tv-quest-row (max-width: 560px) {
+  .tv-row-main .tv-row-state-word { display: none; }
+}
+@container tv-quest-row (max-width: 440px) {
+  .tv-row-main .tv-quest-mini-trail { display: none; }
+}
+@media (pointer: coarse) {
+  .tavern.tv-quest-row { --tv-row-control: 44px; }
+  .tavern.tv-quest-segment { min-block-size: 44px; min-inline-size: max(var(--tv-min, 0px), 44px); }
+}
 .tv-thread-open {
   display: grid;
   gap: 8px;
@@ -160,13 +240,10 @@ button.tv-quest-segment[aria-expanded="true"] .tv-thread-name { font-weight: var
 .tv-ask-pointer { border: 1px solid var(--border); }
 .tv-keeper-banner { border-radius: var(--radius); }
 .tv-pointer-title { font-weight: var(--tavern-weight-strong); flex: 1 1 10ch; }
-.tv-pointer-title > span { color: var(--attention); }
+.tv-pointer-title > span { color: color-mix(in oklab, var(--attention) 50%, var(--foreground)); }
 .tv-pointer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.tv-pointer-actions > span, .tv-pointer-actions time, .tv-pointer-hint { color: var(--muted-foreground); white-space: nowrap; }
+.tv-pointer-actions > span, .tv-pointer-actions time, .tv-pointer-hint { color: var(--tavern-muted); white-space: nowrap; }
 .tv-keeper-banner p { flex: 1 1 28ch; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 480px) {
-  .tv-quest-mini-trail { display: none; }
-}
 @media (max-width: 400px) {
   .tv-pointer-title { flex-basis: 100%; }
   .tv-pointer-actions { justify-content: space-between; inline-size: 100%; }
