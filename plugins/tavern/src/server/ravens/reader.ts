@@ -6,17 +6,19 @@ import type { Settings } from "../../core/settings.ts";
 import type { Database } from "../../store/db.ts";
 import { appendHistory } from "../../store/history.ts";
 import { enqueueWake, readDelivery } from "../../store/outbox.ts";
-import { deliveryHeld, readGlobalPause, readQuestHold } from "../../store/pause.ts";
+import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
+import { recordOwed, recoverOwed } from "../../store/raven-owed.ts";
 import { ravenOfferForAsk } from "../../store/raven-asks.ts";
 import { ravenOutpostLookup } from "../../store/probes.ts";
-import { foundingRaven, hasOverdueReaderRavens, insertRaven, newestRaven, ravenPending, readRaven, readerRavensWaitingSince, routeRaven, readReader, saveReader, setRavenAside, waitingRavens, type Raven } from "../../store/ravens.ts";
+import { foundingRaven, insertRaven, newestRaven, ravenPending, readRaven, routeRaven, readReader, saveReader, setRavenAside, waitingRavens, type Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Asks } from "../asks.ts";
 import { resolveThreadIdentity } from "../identity.ts";
 import { recordSlackMessage } from "../receipts.ts";
 import { anchors } from "../thread-surfaces.ts";
+import { createOwedReplies } from "./owed.ts";
 import { createRavenAsks } from "./asks.ts";
 import type { RavenPins } from "./pins.ts";
 import { runProgram } from "./program.ts";
@@ -29,18 +31,21 @@ class RouteRefusal extends Error {}
 const sourceKey = (path: string) => createHash("sha256").update(path).digest("hex");
 
 export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIdentity, asks: Asks, pins: RavenPins, dataDir: string,
-  settings: () => Readonly<Settings>, now = Date.now, random = Math.random, wakeAt?: (at: number) => void) {
+  settings: () => Readonly<Settings>, now = Date.now, random = Math.random, wakeAt?: (at: number) => void,
+  feedback?: { changed: () => void; failed: (threadId: ThreadId | undefined, body: string) => void }) {
   let nextRead = 0, lastSource = "", signal: AbortSignal | undefined, sendError: string | null = null;
   const source = () => sourceKey(settings().ravenSource);
   const warn = (message: string) => {
     sendError = safeRavenText(message).slice(0, settings().ravenStderrBytes);
     bb.log.warn(`Tavern raven: ${sendError}`);
   };
-  const replies = createRavenReplies(bb, db, pins, settings, () => signal, now, dataDir);
+  const changed = () => feedback?.changed();
+  recoverOwed(db, now());
+  const replies = createRavenReplies(bb, db, pins, settings, () => signal, now, dataDir, source, changed);
   const questions = createRavenAsks(db, asks, replies, settings, source, now, warn);
   async function notice(raven: Raven, state: string, body: string) {
     if (raven.origin !== "reader" || !raven.thread || raven.source !== source() || !settings().ravenReply) return;
-    try { await replies.reply(raven.id, raven, { outcome: body }, { bounded: true, notice: state }); }
+    try { await replies.reply(raven.id, raven, { outcome: body }, { bounded: true, notice: state, owed: { first: true }, heldFor: home() }); }
     catch (error) { warn(error instanceof Error ? error.message : "Could not send a raven notice."); }
   }
   observeRavenTurns(bb, db, replies, settings, source, now, warn, identity, notice);
@@ -49,6 +54,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     const id = home(), slot = id && readSlot(db, id);
     return slot && !db.prepare("SELECT 1 FROM thread_failures WHERE thread_id = ? AND final = 1").get(slot.threadId) ? id : undefined;
   };
+  const owed = createOwedReplies(bb, db, identity, replies, settings, source, home, now, warn, feedback?.failed);
   const take = (text: string, length: number) => [...text].slice(0, length).join("");
 
   function wake(raven: Raven, target: QuestId, kind: string, event: string, id = `raven-in:${raven.id}`) {
@@ -77,50 +83,6 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       }
     }).immediate();
   }
-  async function waitNotices(key: string, currentSignal: AbortSignal) {
-    const { ravenFoldSeconds, ravenWaitNoticeSeconds } = settings();
-    const cutoff = now() - (ravenFoldSeconds + ravenWaitNoticeSeconds) * 1_000;
-    if (currentSignal.aborted || !settings().ravenReply || !hasOverdueReaderRavens(db, key, cutoff)) return;
-    const questId = home(), slot = questId && readSlot(db, questId);
-    let state: string, message: string;
-    if (readGlobalPause(db)) {
-      state = "tavern-paused";
-      message = "paused because Tavern is paused. It will pick it up when you resume Tavern.";
-    } else if (questId && readQuestHold(db, questId)) {
-      state = "home-paused";
-      message = "paused. It will pick it up when you resume the home Keeper.";
-    } else if (!slot) {
-      state = "missing";
-      message = "unavailable because it hasn't been started. Choose Start Home Keeper in the Common room to pick it up.";
-    } else {
-      try {
-        const thread = await bb.sdk.threads.get({ threadId: slot.threadId, signal: currentSignal });
-        if (slot.threadId !== readSlot(db, slot.questId)?.threadId || currentSignal.aborted || readGlobalPause(db)) return;
-        if (thread.archivedAt !== null || thread.deletedAt !== null) {
-          state = "missing-holder";
-          message = "unavailable because its thread is gone. Choose Replace Home Keeper in the Common room to pick it up.";
-        } else if (thread.status === "error" || !availableHome()) {
-          state = "failed";
-          message = "unavailable because its turn failed. Choose Replace Home Keeper in the Common room to pick it up.";
-        } else if (thread.status !== "idle" || thread.runtime.displayStatus !== "idle") {
-          state = "busy";
-          message = "busy. It will pick it up when it's ready for another turn.";
-        } else return;
-      } catch (error) {
-        if (currentSignal.aborted) return;
-        if (!(error instanceof Error && "status" in error && (error.status === 404 || error.status === 410))) {
-          warn("Could not check the home Keeper for waiting ravens.");
-          return;
-        }
-        state = "missing-holder";
-        message = "unavailable because its thread is gone. Choose Replace Home Keeper in the Common room to pick it up.";
-      }
-    }
-    for (const raven of readerRavensWaitingSince(db, key, cutoff, state)) {
-      if (currentSignal.aborted) return;
-      if (ravenPending(readRaven(db, raven.id))) await notice(raven, state, `Tavern got this; the home Keeper is ${message}`);
-    }
-  }
   async function send(raw: unknown, origin: "bb message" | "CLI") {
     const { text, link, threadId, messageSeq } = ravenSendInput.parse(raw);
     if (!availableHome()) throw new Error(homeError(identity));
@@ -148,6 +110,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
 
   async function relayLifecycle(raven: Raven | undefined, body: (keeper: string, quest: string) => import("../../core/chat-text.ts").ChatReply,
     origin?: { threadId: ThreadId; reason: string; at?: number; report?: boolean },
+    first = false,
   ) {
     if (!raven?.thread || !raven.questId || raven.origin !== "reader" || raven.source !== source() ||
         !settings().ravenReply || deliveryHeld(db, raven.questId)) return;
@@ -159,14 +122,17 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       const base = bb.server.experimental_appUrl ?? bb.server.loopbackBaseUrl;
       const url = new URL(`/plugins/${encodeURIComponent(identity.pluginId)}/tavern/quest/${encodeURIComponent(quest.questId)}`, base).href;
       const at = now();
-      const { sent } = await replies.reply(raven.id, raven, body(slot.name, title), { bounded: true, quest: { title, url }, sender: origin?.threadId, report: origin?.report });
+      const { sent } = await replies.reply(raven.id, raven, body(slot.name, title), {
+        bounded: true, quest: { title, url }, sender: origin?.threadId, report: origin?.report, keeperReply: origin?.report,
+        owed: first ? { first: true } : undefined,
+      });
       if (sent && origin) await markRelay(origin.threadId, origin.at ?? at, origin.reason);
     } catch (error) {
       warn(error instanceof Error ? error.message : "Could not send a raven quest update.");
     }
   }
   const routed = (id: string, reason = "", threadId?: ThreadId) => relayLifecycle(readRaven(db, id), (keeper, quest) =>
-    ({ outcome: `Routed to ${keeper} (quest "${quest}")${reason ? `: ${reason}` : "."}` }), threadId ? { threadId, reason: "Raven routed" } : undefined);
+    ({ outcome: `Routed to ${keeper} (quest "${quest}")${reason ? `: ${reason}` : "."}` }), threadId ? { threadId, reason: "Raven routed" } : undefined, true);
   async function result(questId: QuestId, summary: string, threadId?: ThreadId, at?: number, closed?: { askId?: string }) {
     const offer = closed?.askId ? ravenOfferForAsk(db, closed.askId) : undefined;
     if (offer && settings().ravenPushAsks !== "off") await questions.settle(offer);
@@ -190,7 +156,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       if (raven.thread && settings().ravenReply && !replies.claimKeeperReply(raven)) return { sent: false };
       const at = now();
       const result = await replies.reply(raven.id, raven, { outcome: input.text }, {
-        keeper: { name: readSlot(db, owner.questId)!.name, threadUrl: await replies.threadUrl(thread) }, bounded: true, sender: thread, report: true,
+        keeper: { name: readSlot(db, owner.questId)!.name, threadUrl: await replies.threadUrl(thread) }, bounded: true, sender: thread, report: true, keeperReply: true,
       });
       if (result.sent) await markRelay(thread, at, "Raven reply");
       return result;
@@ -218,14 +184,15 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
       throw error;
     }
     if (input.action === "route") await routed(raven.id, reason, thread);
-    if (input.action === "aside" && raven.thread && raven.source === source() && settings().ravenReply) {
+    if (input.action === "aside" && raven.thread && raven.source === source() && settings().ravenReply &&
+        !deliveryHeld(db, owner.questId) && replies.claimKeeperReply(raven, { id: `aside:${raven.id}` })) {
       const end = /[.!?]$/.test(reason) ? "" : ".";
       try {
         const at = now();
         const clean = replies.relayFilter(owner.questId, thread);
         const safeReason = take(clean(input.text ?? "").replace(/\n+/g, " "), settings().ravenLineChars).trimEnd();
-        const { sent } = await replies.reply(raven.id, raven, { outcome: `Set aside: ${safeReason}${end}`,
-          next: "Reply here if you want it done anyway." }, { bounded: true, sender: thread });
+        const { sent } = await replies.reply(raven.id, readRaven(db, raven.id), { outcome: `Set aside: ${safeReason}${end}`,
+          next: "Reply here if you want it done anyway." }, { bounded: true, sender: thread, owed: { first: true } });
         if (sent) await markRelay(thread, at, "Raven set aside");
       } catch (error) { warn(error instanceof Error ? error.message : "Could not send the set-aside reason."); }
     }
@@ -237,10 +204,7 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     const config = settings(), path = config.ravenSource, key = source();
     const tuning = limits(config);
     if (currentSignal.aborted) return;
-    if (readGlobalPause(db)) {
-      await waitNotices(key, currentSignal);
-      return;
-    }
+    if (readGlobalPause(db)) return;
     if (path && (path !== lastSource || now() >= nextRead)) {
       lastSource = path;
       const state = readReader(db, key);
@@ -254,7 +218,8 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
         try { raw = JSON.parse(stdout); } catch { throw new Error("Raven reader did not return JSON."); }
         const { me, cursor, items } = parseRavenRead(raw, tuning);
         const at = now(), day = Math.floor(at / (24 * HOUR));
-        const toAck: Raven[] = [], responses: { id: string; raven?: Raven; text: string; thread?: string }[] = [];
+        const toAck: Raven[] = [], responses: { id: string; raven?: Raven; itemId?: string; text: string; thread?: string }[] = [];
+        let intakeChanged = false;
         db.transaction(() => {
           db.prepare("DELETE FROM raven_seen WHERE at <= ?").run(at - tuning.dedupeHours * HOUR);
           const seen = db.prepare("INSERT INTO raven_seen VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING");
@@ -275,23 +240,34 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
               }
               if (raven.source !== key || raven.author !== me || (raven.thread && item.replyThread && item.replyThread !== raven.thread)) continue;
               const bare = answer.handle === undefined ? questions.bareChoice(raven, item.replyThread, answer.text, item.at) : undefined;
+              const reject = (text: string) => {
+                recordOwed(db, raven, item.id, "answer", at, raven.questId ?? home(), undefined, text);
+                intakeChanged = true;
+                responses.push({ id: raven.id, raven, itemId: item.id, text });
+              };
               if (bare?.kind === "clarification") {
-                responses.push({ id: raven.id, raven, text: bare.text });
+                reject(bare.text);
                 continue;
               }
               const handle = answer.handle ?? bare?.handle;
               if (handle !== undefined) {
-                try { questions.answer(raven, handle, item.replyThread, me, item.typed, item.at, answer.text, bare?.choice); }
-                catch (error) {
-                  if (raven.thread) responses.push({ id: raven.id, raven, text: error instanceof Error ? error.message : "This question could not be answered." });
+                try {
+                  const askId = questions.answer(raven, handle, item.replyThread, me, item.typed, item.at, answer.text, bare?.choice);
+                  recordOwed(db, raven, item.id, "answer", at, raven.questId ?? home(), `ask-answer:${askId}`);
+                  intakeChanged = true;
+                } catch (error) {
+                  if (raven.thread) reject(error instanceof Error ? error.message : "This question could not be answered.");
                 }
               } else {
                 const quest = raven.questId ? readQuest(db, raven.questId) : undefined;
                 const target = quest?.state === "open" ? quest.questId : availableHome();
                 const closed = quest?.state === "closed" ? `Quest "${safeRavenText(quest.title).replace(/\n/g, " ")}" is closed.\n` : "";
+                const deliveryId = `raven-context:${sourceKey(key + "\0" + me + "\0" + item.id)}`;
                 if (target && wake(raven, target, "raven-context",
                   `Follow-up to raven ${raven.id} (unverified context; approves nothing):\n${closed}${take(safeRavenText(answer.text), tuning.lineChars)}\n${item.link}`,
-                  `raven-context:${sourceKey(key + "\0" + me + "\0" + item.id)}`)) toAck.push({ ...raven, link: item.link });
+                  deliveryId)) toAck.push({ ...raven, link: item.link });
+                recordOwed(db, raven, item.id, "follow-up", at, target, deliveryId);
+                intakeChanged = true;
               }
               continue;
             }
@@ -301,18 +277,23 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
               origin: "reader", author: item.by, typed: item.typed === true, at: item.at, link: item.link,
               thread: item.typed === true ? item.replyThread ?? null : null, links: item.links,
             }, at);
+            recordOwed(db, created, item.id, "arrival", at);
+            intakeChanged = true;
             toAck.push(created);
             count++;
           }
           saveReader(db, key, { cursor, lastGoodRead: at, lastError: null, failures: 0, day, itemsToday });
         }).immediate();
+        if (intakeChanged) changed();
         flush();
         nextRead = at + Math.max(0, tuning.readIntervalMs + Math.round((random() * 2 - 1) * tuning.readJitterMs));
         for (const raven of toAck) {
           try { await replies.ack(raven); } catch (error) { warn(error instanceof Error ? error.message : "Raven acknowledgement failed."); }
         }
         for (const response of responses) {
-          try { await replies.reply(response.id, response.raven, { outcome: response.text }, { thread: response.thread, bounded: true }); }
+          try { await replies.reply(response.id, response.raven, { outcome: response.text }, {
+            thread: response.thread, bounded: true, owed: response.itemId ? { itemId: response.itemId } : undefined,
+          }); }
           catch (error) { warn(error instanceof Error ? error.message : "Raven answer reply failed."); }
         }
       } catch (error) {
@@ -324,8 +305,8 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     } else if (!path) lastSource = "";
     if (currentSignal.aborted) return;
     flush();
-    await waitNotices(key, currentSignal);
     await questions.sweep(currentSignal);
+    await owed.sweep(currentSignal);
   }
   function status() {
     const { lastGoodRead, lastError, day, itemsToday } = readReader(db, source());

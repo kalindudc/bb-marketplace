@@ -32,19 +32,6 @@ export function pendingRavens(db: Database, offset: number, size: number) {
   return db.prepare<[number, number], Row>(`SELECT ${columns} FROM ravens WHERE ${pending} ORDER BY rowid LIMIT ? OFFSET ?`).all(size, offset).map(decode);
 }
 
-const overdueReader = `source = ? AND arrived_at <= ? AND (outcome IS NULL OR outcome = 'waiting')
-  AND json_extract(facts, '$.thread') IS NOT NULL`;
-
-export function hasOverdueReaderRavens(db: Database, source: string, at: number) {
-  return db.prepare(`SELECT 1 FROM ravens WHERE ${overdueReader} LIMIT 1`).get(source, at) !== undefined;
-}
-
-export function readerRavensWaitingSince(db: Database, source: string, at: number, state: string) {
-  return db.prepare<[string, number, string], Row>(`SELECT ${columns} FROM ravens WHERE ${overdueReader}
-    AND NOT EXISTS (SELECT 1 FROM raven_notices WHERE raven_id = ravens.raven_id AND state = ?)
-    ORDER BY arrived_at`).all(source, at, state).map(decode);
-}
-
 export function countPendingRavens(db: Database) {
   return db.prepare<[], number>(`SELECT count(*) FROM ravens WHERE ${pending}`).pluck().get()!;
 }
@@ -91,7 +78,7 @@ export function countIntake(db: Database) {
 export function readIntake(db: Database, offset: number, size: number, intakeId?: string) {
   return db.prepare<[string | null, string | null, number, number], {
     id: string; at: number; text: string; outcome: "Started" | "Waiting" | "Routed" | "Set aside";
-    questId: QuestId | null; reason: string | null; link: string | null;
+    questId: QuestId | null; reason: string | null; link: string | null; replyState: "owed" | "failed" | null;
   }>(`
     WITH intake AS (
     SELECT r.raven_id AS id, r.arrived_at AS at, r.line AS text,
@@ -101,10 +88,12 @@ export function readIntake(db: Database, offset: number, size: number, intakeId?
             AND json_extract(detail, '$.ravenId') = r.raven_id
         ) THEN 'Started'
         WHEN r.outcome = 'routed' THEN 'Routed' ELSE 'Waiting' END AS outcome,
-      r.quest_id AS questId, r.reason, json_extract(r.facts, '$.link') AS link
+      r.quest_id AS questId, r.reason, json_extract(r.facts, '$.link') AS link,
+      (SELECT CASE WHEN failed_at IS NULL THEN 'owed' ELSE 'failed' END FROM raven_owed
+        WHERE raven_id = r.raven_id AND settled_at IS NULL ORDER BY failed_at IS NULL LIMIT 1) AS replyState
     FROM ravens r WHERE r.raven_id IS NOT NULL
     UNION ALL
-    SELECT 'goal-' || h.id, h.at, q.mandate, 'Started', h.quest_id, NULL, NULL
+    SELECT 'goal-' || h.id, h.at, q.mandate, 'Started', h.quest_id, NULL, NULL, NULL
     ${goalIntake}
     ) SELECT * FROM intake WHERE (? IS NULL OR id = ?) ORDER BY at DESC, id DESC LIMIT ? OFFSET ?
   `).all(intakeId ?? null, intakeId ?? null, size, offset);

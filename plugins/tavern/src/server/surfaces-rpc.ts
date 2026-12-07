@@ -112,12 +112,13 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     },
     async "home.view"({ intakeId }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
+      const { ravenSource, intakeItemsShown } = settings.read();
+      const intake = readIntake(db, 0, intakeId ? 1 : intakeItemsShown, intakeId);
+      const inbox = { intake, intakeCount: countIntake(db), ravensEnabled: !!ravenSource.trim() };
       const holder = await home.status();
-      if (!holder) return { standing: null, asks: [], intake: [], intakeCount: 0 };
+      if (!holder) return { ...inbox, standing: null, asks: [] };
       const [standing] = await quests.standing(holder.questId);
-      return { standing, asks: asks.list(holder.questId).sort(compareAsks), intakeCount: countIntake(db),
-        ravensEnabled: !!settings.read().ravenSource.trim(),
-        intake: readIntake(db, 0, intakeId ? 1 : settings.read().intakeItemsShown, intakeId) };
+      return { ...inbox, standing, asks: asks.list(holder.questId).sort(compareAsks) };
     },
     "home.intake"({ offset }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);

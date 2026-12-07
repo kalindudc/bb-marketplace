@@ -133,7 +133,7 @@ Export and import keep your settings in your dotfiles. Agents can tune settings 
 
 ## Ravens
 
-A raven is a short note from outside, delivered to the home Keeper as an unverified lead. Send one with **Send to Tavern** on any message, with `bb tavern raven "..."`, or from a reader command you set up, for example one that reads a Slack DM to yourself. The home Keeper routes it to a quest, starts a new quest, replies, or sets it aside. Replies and plain asks go back through a reply command, and you can answer a plain ask in that chat thread. A raven never approves an act. See [Ravens](docs/ravens.md).
+A raven is a short note from outside, delivered to the home Keeper as an unverified lead. Send one with **Send to Tavern** on any message, with `bb tavern raven "..."`, or from a reader command you set up, for example one that reads a Slack DM to yourself. The home Keeper routes it to a quest, starts a new quest, replies, or sets it aside. Replies and plain asks go back through a reply command, and you can answer a plain ask in that chat thread. If the Keeper doesn't reply, Tavern follows up and shows any delivery problem in Home Keeper Intake. A raven never approves an act. See [Ravens](docs/ravens.md).
 
 ## Outposts
 

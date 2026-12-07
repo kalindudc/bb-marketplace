@@ -73,12 +73,14 @@ function fixture() {
   let now = 1000;
   const clock = () => now;
   const asks = createAsks(db, () => {}, clock);
-  const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), join(root, "plugins", TAVERN.pluginId), settings.read, clock, () => .5);
-  const failFlag = join(root, "fail-send");
+  const failures: string[] = [];
+  const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), join(root, "plugins", TAVERN.pluginId),
+    settings.read, clock, () => .5, undefined, { changed: () => {}, failed: (_, body) => failures.push(body) });
+  const failFlag = join(root, "fail-send"), unconfirmedFlag = join(root, "unconfirmed-send");
   // Like a real adapter, the fixture refuses a reply without the matching [raven <id>] prefix.
   const reader = join(root, "reader"), writer = join(root, "reply"), inbox = join(root, "inbox.json"), outbox = join(root, "outbox.jsonl");
   writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inbox}"\n`, { mode: 0o700 });
-  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else if [ -f "${failFlag}" ]; then cat >/dev/null; echo "Fixture rejected the reply" >&2; exit 3; fi; body=$(cat); case "$body" in *'"text":"[raven '"$TAVERN_RAVEN_ID"'] '*) ;; *) echo "Reply needs the matching raven prefix" >&2; exit 1;; esac; printf '%s\\t%s\\n' "$TAVERN_RAVEN_THREAD" "$body" >> "${outbox}"; fi\n`, { mode: 0o700 });
+  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else if [ -f "${failFlag}" ]; then cat >/dev/null; echo "Fixture rejected the reply" >&2; exit 3; fi; body=$(cat); case "$body" in *'"text":"[raven '"$TAVERN_RAVEN_ID"'] '*) ;; *) echo "Reply needs the matching raven prefix" >&2; exit 1;; esac; printf '%s\\t%s\\n' "$TAVERN_RAVEN_THREAD" "$body" >> "${outbox}"; if [ -f "${unconfirmedFlag}" ]; then kill -TERM $$; fi; fi\n`, { mode: 0o700 });
 
   writeFileSync(outbox, "");
   const output = () => readFileSync(outbox, "utf8").split("\n").filter(Boolean).map(line => {
@@ -141,7 +143,7 @@ function fixture() {
   };
   return { db, makeQuest, asks, quest, ravens, settings, harness, root, load, page, poll, wire, answer,
     ids, output, reader, clock, idle, wakes, call, startFrom, configure, writer, appUrl, threadFacts,
-    failFlag,
+    failFlag, unconfirmedFlag, failures,
     async failed(threadId: string, input: Input) {
       const { common, scope } = request(threadId, input);
       await harness.behavior.emitThreadEvent("turn.failed", {
@@ -205,17 +207,15 @@ it("delivers a reader raven at the configured fold deadline, not before", async 
   expect(await f.wakes()).toMatchObject([{ threadId: "thr_home", input: [{ text: expect.stringContaining(`Raven ${first}`) }] }]);
 });
 
-it.each(["busy", "paused", "global pause", "missing", "failed"] as const)(
+it.each(["busy", "missing", "failed"] as const)(
   "waits for the fold plus notice threshold and posts one %s notice", async state => {
-    const home = state === "missing" ? undefined : f.makeQuest("home", "thr_home");
+    if (state !== "missing") f.makeQuest("home", "thr_home");
     await f.load();
     await f.settings.write({ ravenFoldSeconds: 5, ravenWaitNoticeSeconds: 2 }, null);
     if (state === "busy") f.threadFacts.set("thr_home", { status: "active" });
-    if (state === "paused") setQuestHold(f.db, home!, true);
     if (state === "failed") f.threadFacts.set("thr_home", { status: "error" });
     f.page([]); await f.poll();
     f.page([f.wire("one")]); await f.poll();
-    if (state === "global pause") setGlobalPause(f.db, true);
     await f.poll(6_999);
     expect(f.output().filter(row => row.body)).toEqual([]);
     await f.poll(1);
@@ -223,14 +223,13 @@ it.each(["busy", "paused", "global pause", "missing", "failed"] as const)(
     const notice = f.output().filter(row => row.body);
     expect(notice).toHaveLength(1);
     expect(notice[0].target).toBe(sourceThread);
+    if (state === "missing") expect(await intake()).toMatchObject({ standing: null, intake: [{ id: notice[0].ravenId }] });
     expect(notice[0].body).toMatch(state === "busy" ? /busy/ : state === "missing" ? /unavailable.*Start Home Keeper/
-      : state === "failed" ? /unavailable.*failed.*Replace Home Keeper/ : /paused/);
+      : /unavailable.*failed.*Replace Home Keeper/);
     if (state === "busy") {
       f.threadFacts.set("thr_home", { status: "error" });
       await f.poll(); await f.poll();
-      expect(f.output().filter(row => row.body).map(row => row.body)).toEqual([
-        expect.stringMatching(/busy/), expect.stringMatching(/unavailable.*failed/),
-      ]);
+      expect(f.output().filter(row => row.body).map(row => row.body)).toEqual([expect.stringMatching(/busy/)]);
     }
   });
 
@@ -319,6 +318,87 @@ it("sends each version once, refuses stale, untyped, pre-send and duplicate answ
   expect(readDelivery(f.db, `ask-default:${current.id}`)).toBeUndefined();
   expect(f.output().some(row => row.body === "Card 2 is already answered: Beta.")).toBe(true);
   expect(f.output().some(row => row.body === "Card 2 answered: Beta.")).toBe(true);
+});
+
+const replies = () => f.output().filter(row => row.body);
+const owed = () => f.db.prepare("SELECT * FROM raven_owed ORDER BY rowid").all();
+const advance = () => f.poll(180_000);
+const intake = () => f.harness.behavior.callRpc("home.view", {});
+
+it.each(["route", "aside"] as const)("retries one definite %s reply failure and settles once", async action => {
+  const id = await waitingRaven();
+  writeFileSync(f.failFlag, "");
+  await f.ravens.act("thr_home", { id, action, quest: f.quest, text: "Already covered" });
+  expect(owed()).toEqual([expect.objectContaining({ attempts: 1, last_error: expect.stringContaining("exit 3"), settled_at: null })]);
+  rmSync(f.failFlag);
+  await f.poll(1);
+  expect(replies()).toHaveLength(0);
+  await advance();
+  await advance();
+  expect(replies()).toEqual([expect.objectContaining({ target: sourceThread, ravenId: id,
+    body: expect.stringMatching(action === "route" ? /Routed to Ada.*quest/ : /Set aside: Already covered/) })]);
+  if (action === "route") expect(replies()[0].quest.url).toContain(f.quest);
+  expect(owed()).toEqual([expect.objectContaining({ attempts: 2, settled_by: "fallback" })]);
+});
+
+it("lets a Keeper reply inside the grace period instead of sending a fallback", async () => {
+  const id = await waitingRaven();
+  await f.ravens.act("thr_home", { id, action: "reply", text: "I am handling it." });
+  await advance(); await advance();
+  expect(replies().map(row => row.body)).toEqual(["I am handling it."]);
+  expect(owed()).toEqual([expect.objectContaining({ settled_by: "keeper" })]);
+});
+
+it.each(["follow-up", "answer"] as const)("settles a %s once, even across two ticks", async kind => {
+  const id = await routedRaven();
+  await f.wakes();
+  if (kind === "answer") { f.asks.create("thr_quest", draft); await f.poll(); }
+  const before = replies().length;
+  f.page([f.answer("inbound", kind === "answer" ? "2" : "One more thought.", { ravenIds: [id] })]);
+  await f.poll(1);
+  const [wake] = await f.wakes();
+  await Promise.all([advance(), advance()]);
+  expect(replies().slice(before)).toEqual([expect.objectContaining({ ravenId: id, target: sourceThread,
+    body: expect.stringMatching(kind === "answer" ? /Card 1 answered: Beta/ : /follow-up reached Ada/) })]);
+  if (kind === "follow-up") {
+    expect(replies().at(-1).text).toContain("https://bb.example/projects/proj_fixture/threads/thr_quest");
+    await f.idle(wake.threadId, "Late automatic relay", wake.input);
+    expect(replies().slice(before)).toHaveLength(1);
+  }
+  expect(owed()).toEqual([
+    expect.objectContaining({ settled_by: "tavern" }),
+    expect.objectContaining({ item_id: "inbound", settled_by: kind === "answer" ? "tavern" : "fallback" }),
+  ]);
+});
+
+it("holds replies until both Tavern and the quest resume", async () => {
+  const id = await waitingRaven();
+  setQuestHold(f.db, f.quest, true, f.clock());
+  await f.ravens.act("thr_home", { id, action: "route", quest: f.quest });
+  setGlobalPause(f.db, true, f.clock());
+  await advance();
+  expect(replies()).toHaveLength(0);
+  setGlobalPause(f.db, false);
+  await advance();
+  expect(replies()).toHaveLength(0);
+  expect(await intake()).toMatchObject({ intake: [{ id, replyState: "owed" }] });
+  expect(owed()).toEqual([expect.objectContaining({ attempts: 0, settled_at: null })]);
+  setQuestHold(f.db, f.quest, false, f.clock());
+  await f.poll();
+  expect(replies()).toHaveLength(1);
+});
+
+it.each(["unconfirmed", "exhausted"] as const)("shows a %s reply in bb and does not try again", async mode => {
+  const id = await waitingRaven();
+  writeFileSync(mode === "unconfirmed" ? f.unconfirmedFlag : f.failFlag, "");
+  await f.ravens.act("thr_home", { id, action: "route", quest: f.quest });
+  await advance(); await advance(); await advance();
+  expect(replies()).toHaveLength(mode === "unconfirmed" ? 1 : 0);
+  expect(owed()).toEqual([expect.objectContaining({ attempts: mode === "unconfirmed" ? 1 : 3, settled_at: null })]);
+  expect(await intake()).toMatchObject({ intake: [{ id, replyState: "failed" }] });
+  expect(f.failures).toEqual([expect.stringMatching(/couldn't reply in Slack to your raven "Check the fixture"/)]);
+  expect(f.failures[0]).toContain(mode === "unconfirmed" ? "Delivery could not be confirmed" : "exit 3");
+  expectPlainWords(f.failures);
 });
 
 async function routedRaven() {
@@ -917,12 +997,13 @@ it.each([true, false])("routes a closed quest's follow-up only if home is availa
   if (available) {
     expect(wakes).toEqual([{ questId: home, payload: expect.stringContaining('Quest "Check the raft" is closed.') }]);
     expect(sent).toEqual(["thr_home"]);
-    expect(f.output()).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }]);
+    expect(f.output().filter(row => row.ack)).toEqual([{ ack: id, link: sourceThread }, { ack: id, link }]);
   } else {
     expect(wakes).toEqual([]);
     expect(sent).toEqual([]);
-    expect(f.output()).toEqual([{ ack: id, link: sourceThread }]);
+    expect(f.output().filter(row => row.ack)).toEqual([{ ack: id, link: sourceThread }]);
   }
+  expect(replies().map(row => row.body)).toEqual(['Routed to Ada (quest "quest").']);
   expect(readRaven(f.db, id)).toMatchObject({ questId: f.quest, outcome: "routed" });
 });
 

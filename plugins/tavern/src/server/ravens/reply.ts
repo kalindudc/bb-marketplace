@@ -12,7 +12,8 @@ import { readAsk } from "../../store/asks.ts";
 import { ravenOfferForAsk } from "../../store/raven-asks.ts";
 import { displayName } from "../../store/quests.ts";
 import { resolveThreadIdentity } from "../identity.ts";
-import { readGlobalPause } from "../../store/pause.ts";
+import { deliveryHeld, readGlobalPause } from "../../store/pause.ts";
+import { finishOwedAttempt, owedForRaven, retryAt, startOwedAttempt } from "../../store/raven-owed.ts";
 import type { Raven } from "../../store/ravens.ts";
 import { readSlot } from "../../store/slots.ts";
 import { appendHistory, updateHistoryDetail } from "../../store/history.ts";
@@ -20,8 +21,16 @@ import type { RavenPins } from "./pins.ts";
 import { ProgramUnconfirmed, runProgram } from "./program.ts";
 import { limits, RAVEN_HOUR_MS } from "./settings.ts";
 
+type ReplyOptions = {
+  thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
+  bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId; notice?: string; report?: boolean;
+  owed?: { itemId: string } | { deliveryId: string } | { first: true };
+  fallback?: boolean; keeperReply?: boolean; heldFor?: QuestId;
+};
+
 export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPins,
-  settings: () => Readonly<Settings>, signal: () => AbortSignal | undefined, now: () => number, dataDir: string) {
+  settings: () => Readonly<Settings>, signal: () => AbortSignal | undefined, now: () => number, dataDir: string,
+  source: () => string, changed: () => void) {
   const held = db.prepare<[QuestId], string>("SELECT exact_act FROM held_acts WHERE quest_id = ?").pluck();
 
   function relayFilter(questId?: QuestId | null, sender?: ThreadId) {
@@ -68,13 +77,39 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     const offer = ravenOfferForAsk(db, id);
     return offer && offer.handle > 0 && offer.thread === thread ? `card ${offer.handle}` : ask.question;
   }
-  async function reply(id: string, raven: Raven | undefined, reply: ChatReply, options: {
-    thread?: string; cardUrl?: string | null; asks?: RavenOffer[]; push?: "new" | "updated"; keeper?: { name: string; threadUrl: string | null };
-    bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId; notice?: string; report?: boolean;
-  } = {}) {
-    if (!options.notice) assertRunning();
-    const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
+  const sends = new Map<string, Promise<unknown>>();
+  function reply(id: string, raven: Raven | undefined, body: ChatReply, options: ReplyOptions = {}) {
+    if (!raven?.thread) return deliver(id, raven, body, options);
+    // A tick, a Keeper and an idle relay can all try to answer the same item.
+    const previous = sends.get(id) ?? Promise.resolve();
+    const send = previous.catch(() => {}).then(() => deliver(id, raven, body, options));
+    sends.set(id, send);
+    return send.finally(() => { if (sends.get(id) === send) sends.delete(id); });
+  }
+
+  async function deliver(id: string, raven: Raven | undefined, reply: ChatReply, options: ReplyOptions) {
+    const defer = { sent: false };
+    const scope = options.owed;
+    const related = raven?.thread && (!options.thread || options.thread === raven.thread)
+      ? owedForRaven(db, id).filter(row => !scope ? !row.response
+        : "itemId" in scope ? row.itemId === scope.itemId
+        : "deliveryId" in scope ? row.deliveryId === scope.deliveryId : row.kind === "arrival")
+      : [];
+    const matches = scope && "deliveryId" in scope ? related.slice(-1) : related;
+    if (scope && matches.some(row => row.failedAt !== null ||
+      (row.settledBy === "fallback" && (!("first" in scope) || row.fallbackOutcome === raven?.outcome)) ||
+      (options.keeperReply && row.kind === "follow-up" && row.settledAt !== null))) return defer;
+    const pending = matches.filter(row => row.settledAt === null && row.failedAt === null);
+    const rows = scope ? pending.filter(row => retryAt(row, limits(settings())) <= now()) : pending;
+    if (!rows.length && (options.fallback || (scope && pending.length))) return defer;
     const senderQuest = options.sender ? resolveThreadIdentity(db, options.sender)?.questId : undefined;
+    const targets = new Set([options.heldFor, senderQuest, ...rows.map(row => row.target)]);
+    if (!rows.length || rows.some(row => row.kind === "arrival")) targets.add(raven?.questId);
+    const blocked = () => signal()?.aborted || !!readGlobalPause(db) ||
+      (raven?.origin === "reader" && raven.source !== source()) ||
+      [...targets].some(target => target && deliveryHeld(db, target));
+    if (blocked()) return defer;
+    const slot = raven?.questId ? readSlot(db, raven.questId) : undefined;
     const filter = relayFilter(raven?.questId ?? senderQuest, options.sender);
     const thread = options.thread ?? raven?.thread;
     const label = (id: string) => replyLabel(id, thread);
@@ -103,28 +138,47 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     };
     let payload = bounded(settings().ravenReplyChars);
     if (!settings().ravenReply || (raven && raven.origin !== "reader")) return { sent: false };
-    if (options.notice && (!raven || !thread || !claimNotice.run(raven.id, options.notice).changes)) return { sent: false };
-    const questId = raven?.questId ?? senderQuest;
+    const questId = rows.find(row => row.target)?.target ?? raven?.questId ?? senderQuest;
+    if (options.notice && (!raven || !thread || !claimNotice.run(raven.id, options.notice).changes)) return defer;
     const history = (delivery: "attempted" | "sent" | "failed" | "unconfirmed") => ({ id, body: payload.body, push: options.push, delivery, report: options.report === true,
       ...(options.sender && { sender: options.sender }) });
-    const event = questId && !options.notice ? appendHistory(db, { questId, at: now(), kind: "raven-reply", detail: history("attempted") }) : undefined;
+    let attempted = false, event: number | undefined;
+    const begin = () => {
+      attempted = true;
+      startOwedAttempt(db, rows, now());
+      if (questId) event = appendHistory(db, { questId, at: now(), kind: "raven-reply", detail: history("attempted") });
+    };
     let delivery: "sent" | "failed" | "unconfirmed" = "failed";
     try {
       await pins.run("ravenReply", settings, (pin, current) => {
-        if (!options.notice) assertRunning();
+        if (blocked()) return Promise.resolve("");
+        if (options.fallback && raven && !claimKeeperReply(raven, { id: `owed:${rows[0].itemId}:${rows[0].attempts + 1}` })) return Promise.resolve("");
+        begin();
         if (options.bounded) payload = bounded(current.ravenReplyChars);
         if (payload.text.length > current.ravenReplyChars) throw new Error("Raven reply exceeds the adapter’s text limit.");
         return runProgram(pin.path, limits(current), {
           env: { ID: id, ...(thread && { THREAD: thread }) }, text: pin.structured ? JSON.stringify(payload) : payload.text, signal: signal(),
         });
       });
+      if (!attempted) return defer;
       delivery = "sent";
+      finishOwedAttempt(db, rows, now(), { by: options.fallback ? "fallback" : options.keeperReply ? "keeper" : "tavern",
+        outcome: options.fallback ? raven?.outcome ?? null : null });
       return { sent: true };
     } catch (error) {
-      if (error instanceof ProgramUnconfirmed) delivery = "unconfirmed";
+      if (!attempted) {
+        if (blocked()) return defer;
+        begin();
+      }
+      const uncertain = error instanceof ProgramUnconfirmed;
+      if (uncertain) delivery = "unconfirmed";
+      const reason = error instanceof Error ? filter(error.message).slice(0, settings().ravenStderrBytes) : "The reply command failed.";
+      finishOwedAttempt(db, rows, now(), { error: uncertain ? `Delivery could not be confirmed. ${reason}` : reason,
+        terminal: row => uncertain || row.attempts + 1 >= settings().ravenReplyAttempts });
       throw error;
     } finally {
       if (event !== undefined) updateHistoryDetail(db, event, history(delivery));
+      if (attempted && rows.length) changed();
     }
   }
   const hasExplicit = db.prepare(`SELECT 1 FROM raven_seen

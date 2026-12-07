@@ -637,4 +637,40 @@ export const MIGRATIONS = [
   CREATE UNIQUE INDEX quests_display_number ON quests(display_number);
   CREATE INDEX quests_by_name ON quests(name COLLATE NOCASE);`,
   `CREATE INDEX history_at ON history(at);`,
+  `CREATE TABLE raven_owed (
+    raven_id TEXT NOT NULL REFERENCES ravens(raven_id),
+    item_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('arrival', 'follow-up', 'answer')),
+    owed_since INTEGER NOT NULL,
+    target TEXT REFERENCES quests(quest_id),
+    delivery_id TEXT,
+    response TEXT,
+    backfilled INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_attempt INTEGER,
+    last_error TEXT,
+    in_flight INTEGER NOT NULL DEFAULT 0,
+    failed_at INTEGER,
+    reported_at INTEGER,
+    settled_at INTEGER,
+    settled_by TEXT CHECK (settled_by IN ('keeper', 'tavern', 'fallback')),
+    fallback_outcome TEXT,
+    PRIMARY KEY (raven_id, item_id)
+  );
+  CREATE INDEX raven_owed_pending ON raven_owed(owed_since) WHERE settled_at IS NULL;
+  INSERT INTO raven_owed (raven_id, item_id, kind, owed_since, backfilled, failed_at, last_error)
+    SELECT r.raven_id, r.item_id, 'arrival', r.arrived_at, 1,
+      h.at, CASE WHEN h.id IS NOT NULL THEN 'An earlier reply could not be confirmed.' END
+    FROM ravens r
+    LEFT JOIN history h ON h.id = (
+      SELECT id FROM history WHERE kind = 'raven-reply' AND at >= r.arrived_at
+        AND json_extract(detail, '$.id') = r.raven_id
+        AND json_extract(detail, '$.delivery') IN ('attempted', 'unconfirmed') ORDER BY at DESC LIMIT 1
+    )
+    WHERE r.arrived_at >= CAST(unixepoch('subsec') * 1000 AS INTEGER) - 86400000
+      AND json_extract(r.facts, '$.origin') = 'reader' AND json_type(r.facts, '$.thread') = 'text'
+      AND NOT EXISTS (
+        SELECT 1 FROM history WHERE kind = 'raven-reply' AND at >= r.arrived_at
+          AND json_extract(detail, '$.id') = r.raven_id AND json_extract(detail, '$.delivery') = 'sent'
+      );`,
 ] as const;

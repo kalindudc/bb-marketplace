@@ -116,17 +116,13 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
     { key: "criteria", title: "Done when", value: `${met} of ${criteria.length} met`, glyph: "verified", tone: met > 0 ? "success" : undefined },
     { key: "plan", title: "Steps", value: stepsLine, glyph: "journal", tone: undefined },
     { key: "work", title: "Work", value: workLine, glyph: "board-quest", tone: needsKeeper ? "attention" : undefined },
-    { key: "asks", title: "Open asks", value: asksLine, glyph: "ask", tone: asksCount ? "attention" : undefined },
   ] as const;
   return <>
     <ul className="tv-ledger-summary" aria-label="Quest summary" role="list">
       {chips.map(({ key, glyph, title, value, tone }) => {
-        if (key === "asks" && value === 0) return <li key={key}><span className="tv-ledger-chip-title">
-          <Glyph name={glyph} />No open asks
-        </span></li>;
         const target = empty.some(section => section.key === key) ? "empty" : key;
         return <li key={key}><button className={`tv-ledger-chip${tone ? ` tv-ledger-${tone}` : ""}`} type="button"
-          aria-controls={bodyId(target)} aria-expanded={target === "asks" ? undefined : opened.has(target)}
+          aria-controls={bodyId(target)} aria-expanded={opened.has(target)}
           aria-label={`${title}: ${value}`} onClick={() => show(target)}>
           <span className="tv-ledger-chip-title"><Glyph name={glyph} />{title}</span>
           <span className="tv-ledger-chip-value num">{value}</span>
@@ -134,6 +130,14 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
         </button></li>;
       })}
     </ul>
+    <div className="tv-ledger-asks">
+      {asksCount === 0 ? <p className="m"><Glyph name="ask" />No open asks</p>
+        : <button className={`tv-ledger-chip${asksCount ? " tv-ledger-attention" : ""}`} type="button"
+          aria-controls={bodyId("asks")} aria-label={`Open asks: ${asksLine}`} onClick={() => show("asks")}>
+          <span className="tv-ledger-chip-title"><Glyph name="ask" />Open asks</span>
+          <span className="tv-ledger-chip-value num">{asksLine}</span>
+        </button>}
+    </div>
     {openAsks}
     <QuestOutcome key={visibilityKey} view={data} showCriteria={false} live={live} surface={surface} />
     <section className="tv-pane tv-pane-content tv-ledger-card" aria-label="Quest ledger">
@@ -148,7 +152,7 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
             {!!count && <span className={`tv-ledger-count num${tone ? ` tv-ledger-${tone}` : ""}`}>{count}</span>}
             <ExpandsMark open={open} />
           </button></h3>
-          <div id={bodyId(key)} hidden={!open} className="tv-ledger-body">{open && body}</div>
+          <div id={bodyId(key)} hidden={!open} className={`tv-ledger-body${key === "spend" ? " tv-ledger-body-plain" : ""}`}>{open && body}</div>
         </div>;
       })}
     </section>

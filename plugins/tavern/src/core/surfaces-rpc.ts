@@ -126,6 +126,7 @@ export type RoomRow = z.output<typeof roomRows>[number];
 const intakeRow = z.object({
   id: z.string(), at: z.number(), text: z.string(), outcome: z.enum(["Started", "Waiting", "Routed", "Set aside"]),
   questId: questId.nullable(), reason: z.string().nullable(), link: z.string().nullable(),
+  replyState: z.enum(["owed", "failed"]).nullish(),
 });
 const homeView = z.object({
   standing: standing.nullable(), asks: z.array(askView), intake: z.array(intakeRow), intakeCount: pageIndex,

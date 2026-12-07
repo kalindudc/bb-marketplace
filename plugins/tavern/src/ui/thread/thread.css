@@ -5,16 +5,16 @@
   min-inline-size: 0;
   max-inline-size: 100%;
   padding: 4px 6px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius);
   color: var(--foreground);
-  background: var(--card);
+  background: radial-gradient(ellipse 100% 160% at 50% 0%, var(--tavern-glow-chat), transparent), var(--tavern-paper);
   font: inherit;
   font-weight: var(--tavern-weight-regular);
   text-align: start;
 }
 button.tv-quest-segment { cursor: pointer; }
-button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { background: var(--accent); }
+button.tv-quest-segment:hover, button.tv-quest-segment[aria-expanded="true"] { background-color: color-mix(in oklab, var(--foreground) 6%, var(--tavern-paper)); }
 button.tv-quest-segment[aria-expanded="true"] .tv-thread-name { font-weight: var(--tavern-weight-medium); }
 .tv-quest-segment > :not(.tv-thread-name) { flex: none; }
 .tv-thread-name, .tv-pointer-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -54,6 +54,8 @@ button.tv-quest-segment[aria-expanded="true"] .tv-thread-name { font-weight: var
   gap: 4px;
 }
 .tv-ledger-summary li { min-inline-size: 0; }
+.tv-ledger-asks { justify-self: start; }
+.tv-ledger-asks p { display: flex; align-items: center; gap: 5px; }
 .tavern .tv-ledger-chip {
   display: grid;
   align-content: start;
@@ -126,13 +128,14 @@ button.tv-quest-segment[aria-expanded="true"] .tv-thread-name { font-weight: var
   border: 1px solid var(--tavern-line);
   border-radius: var(--radius);
   background: var(--background);
-  max-inline-size: 68ch;
+  min-inline-size: 0;
 }
+.tv-ledger-body.tv-ledger-body-plain { padding: 0 2px; border: 0; background: none; }
 .tv-ledger-body :is(.tv-plan-steps, .tv-evidence, ul[data-content]) { list-style: disc; padding-inline-start: 1.25em; }
 .tv-ledger-body :is(.tv-plan-steps, ul[data-content]) > li + li { margin-block-start: 4px; }
 .tv-ledger-body .tv-records [data-content] { white-space: pre-wrap; }
-.tv-ledger-body [data-content] { max-inline-size: 65ch; }
-.tv-ledger-body .tv-trail { max-inline-size: 100%; }
+.tv-ledger-body .tv-trail { inline-size: 100%; }
+.tv-ledger-body .tv-trail:not(.tv-trail-grouped) > .tv-trail-bit { flex: 1 1 0; }
 .tv-ledger-body :is(.tv-evidence, ul[data-content]) a { display: inline-flex; align-items: center; min-height: var(--tavern-control-standard); }
 .tv-thread-ledger .tv-thread-open { padding: 0; }
 .tv-thread-brief { white-space: pre-wrap; }

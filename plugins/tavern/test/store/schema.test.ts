@@ -16,14 +16,14 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
       ).all();
     const notOwned = new Set(["_bb_migrations", "settings", "journal_owners", "settings_history", "settings_migrated", "settings_pending", "settings_values",
       "raven_seen", "raven_readers", "raven_pins", "notes_pin", "probe_pins", "raven_asks", "forge_pins", "forge_cursors", "forge_poll_health", "forge_poll_calls", "looked", "transcript_receipts", "deployments", "setup", "setup_threads", "setup_holds", "setup_asks",
-      "decision_failure_reports", "settings_decided", "raven_notices", "member_thread_titles"]);
+      "decision_failure_reports", "settings_decided", "raven_notices", "member_thread_titles", "raven_owed"]);
     const optionallyOwned = new Set(["journal", "ravens"]);
     expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining([
       "_bb_migrations", "asks", "guard_descendants", "held_acts", "history", "home_quest_visibility", "journal", "keeper_handoffs", "outbox", "plans",
       "quest_holds", "quests", "ravens", "looked", "seen_dispatch_rows", "settings", "slot_holders", "slots",
       "thread_failures", "transcript_receipts", "typed_messages", "verdicts", "wakes", "worker_activity", "workers", "work_items", "work_deps", "done_when_evidence", "forge_cursors",
       "forge_events", "forge_item_watch", "forge_poll_health", "forge_poll_calls", "deployments", "work_deployments", "rollback_notes",
-      "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices",
+      "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices", "raven_owed",
     ]));
     expect(tables.find(({ name }) => name === "setup_asks")?.sql).toMatch(/thread_id TEXT NOT NULL REFERENCES setup_threads\(thread_id\)/);
     expect(tables.find(({ name }) => name === "member_thread_titles")?.sql).toMatch(/thread_id TEXT PRIMARY KEY NOT NULL/);
@@ -135,6 +135,36 @@ it("repairs a generated outpost name and its managed title once without changing
     expect(db.prepare("SELECT title FROM member_thread_titles WHERE thread_id = 'thr_holder'").pluck().get()).toBe("Wren · Watch Rowan's open changes");
     openDatabase(bb.storage);
     expect(db.prepare("SELECT name, display_number AS number FROM quests ORDER BY quest_id").all()).toEqual(result);
+  } finally { await harness.lifecycle.dispose(); }
+});
+
+it("backfills only recent chat arrivals without a sent reply, and never retries uncertain old sends", async () => {
+  const { bb, harness } = createFakePluginHost();
+  try {
+    const db = bb.storage.database();
+    db.function("tavern_derive_quest_name", legacyQuestName);
+    db.function("tavern_readable_quest_name", deriveQuestName);
+    db.function("tavern_quest_slug", questSlug);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, -1)]);
+    db.exec(`INSERT INTO quests (quest_id, kind, state, title, name, short_name, mandate, display_number)
+      VALUES ('qst_fixture', 'quest', 'open', 'Check the fixture', 'Check the fixture', 'check-the-fixture', 'Check the fixture', 1)`);
+    const at = Date.now();
+    const insert = db.prepare(`INSERT INTO ravens (source, item_id, raven_id, arrived_at, line, facts)
+      VALUES ('fixture', ?, ?, ?, 'Check', ?)`);
+    const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VALUES ('qst_fixture', ?, 'raven-reply', ?)");
+    for (const [id, delivery] of [["x7y2", "failed"], ["x7y3", "sent"], ["x7y4", "unconfirmed"], ["x7y5", "attempted"],
+      ["x7y6", null], ["x7y7", null], ["x7y8", null]] as const) {
+      insert.run(id, id, id === "x7y6" ? at - 25 * 3_600_000 : at - 1000, JSON.stringify({
+        origin: id === "x7y8" ? "CLI" : "reader",
+        thread: id === "x7y7" ? null : "https://chat.example/notes/42",
+      }));
+      if (delivery) history.run(at, JSON.stringify({ id, delivery }));
+    }
+    openDatabase(bb.storage);
+    openDatabase(bb.storage);
+    expect(db.prepare("SELECT raven_id AS id, backfilled, failed_at IS NOT NULL AS uncertain FROM raven_owed ORDER BY id").all())
+      .toEqual([{ id: "x7y2", backfilled: 1, uncertain: 0 }, { id: "x7y4", backfilled: 1, uncertain: 1 },
+        { id: "x7y5", backfilled: 1, uncertain: 1 }]);
   } finally { await harness.lifecycle.dispose(); }
 });
 

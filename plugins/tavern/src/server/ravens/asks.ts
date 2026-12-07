@@ -68,20 +68,24 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       const answers = [...previous, picked];
       const bytes = answers.reduce((sum, answer) => sum + (answer.action === "words" ? Buffer.byteLength(answer.text) : 0), 0);
       if (bytes > settings().askTextBytes) throw new AskRefusal("Shorten your written answers or use bb.");
-      if (answers.length === ask.questions.length) return asks.answer(ask.id, ask.version, { action: "batch", answers }, "slack");
+      if (answers.length === ask.questions.length) {
+        asks.answer(ask.id, ask.version, { action: "batch", answers }, "slack");
+        return ask.id;
+      }
       db.transaction(() => {
         requireOpenAsk(db, ask.id, ask.version);
         db.prepare("UPDATE asks SET slack_answers = ? WHERE id = ?").run(JSON.stringify(answers), ask.id);
         db.prepare("UPDATE raven_asks SET sent_at = NULL WHERE ask_id = ?").run(ask.id);
       }).immediate();
       asks.refresh(ask.id);
-      return;
+      return ask.id;
     }
     if (ravenNegation(text)) throw new AskRefusal("Which option did you mean? Reply with the number.");
     const selected = choice ?? ravenChoice(text, ask.options);
     if (selected.action === "words" && /^\d+$/.test(text.trim()))
       throw new AskRefusal(`Card ${handle} has no option ${text.trim()}. Reply with one of the numbers on the card.`);
-    return asks.answer(ask.id, ask.version, selected, "slack");
+    asks.answer(ask.id, ask.version, selected, "slack");
+    return ask.id;
   }
 
   function bareChoice(raven: Raven, thread: string | undefined, text: string, at: number) {
@@ -177,6 +181,7 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       .run(index + 1, ask.id, index).changes) return;
     const result = await reply.reply(raven.id, raven, { outcome: fits ? body : "Open the question in bb." }, {
       cardUrl, asks: fits ? [listing] : [], push, keeper,
+      owed: index > 0 ? { deliveryId: `ask-answer:${ask.id}` } : undefined,
     });
     if (fits && result.sent) db.prepare("UPDATE raven_asks SET sent_at = ? WHERE ask_id = ?").run(now(), ask.id);
   }
@@ -208,7 +213,9 @@ export function createRavenAsks(db: Database, asks: Asks, reply: RavenReplies, s
       : readQuest(db, ask.questId)?.state === "closed" ? `Card ${row.handle} closed with the quest.` : undefined;
     if (ending === undefined || !db.prepare("UPDATE raven_asks SET closed = 1 WHERE ask_id = ? AND closed = 0").run(row.askId).changes) return;
     if (ending) {
-      try { await reply.reply(raven.id, raven, { outcome: ending }, { push: "updated", thread: row.thread, bounded: true }); }
+      try { await reply.reply(raven.id, raven, { outcome: ending }, {
+        push: "updated", thread: row.thread, bounded: true, owed: { deliveryId: `ask-answer:${ask.id}` },
+      }); }
       catch (error) { warn(error instanceof Error ? error.message : "Could not send a Raven answer update."); }
     }
   }

@@ -81,11 +81,11 @@ export function registerTavern(
   const db = openDatabase(bb.storage);
   const dataDir = join(bb.server.experimental_dataDir, "plugins", identity.pluginId);
   const warn = (message: string) => bb.log.warn(message);
-  function notify(threadId: string, body: string, title = "Tavern needs your approval", kind: "ask" | "failure" = "ask") {
+  function notify(threadId: string | undefined, body: string, title = "Tavern needs your approval", kind: "ask" | "failure" = "ask") {
     if (!mayNotify(settings.read(), kind, new Date())) return;
     void Promise.resolve().then(() => bb.sdk.plugins.callRpc({
       pluginId: "push-notifications", method: "notifications.send",
-      input: { title, body, threadId },
+      input: { title, body, ...(threadId && { threadId }) },
       outputSchema: z.object({ ok: z.literal(true), channels: z.array(z.enum(["web", "desktop", "mobile"])) }),
     })).then(({ channels }) => {
       if (!channels.length) warn(`No notification channel reached for the Tavern card in ${threadId}.`);
@@ -162,7 +162,9 @@ export function registerTavern(
     path => approvedProbe(db, settings.read(), path));
   const spend = createSpend(bb, db, settings.read, askChanged, invalidateSurfaces);
   const outboxPacer = createOutboxPacer();
-  const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read, Date.now, Math.random, outboxPacer.wakeAt);
+  const ravens = createRavens(bb, db, identity, asks, pins, dataDir, settings.read, Date.now, Math.random, outboxPacer.wakeAt, {
+    changed: invalidateSurfaces, failed: (threadId, body) => notify(threadId, body, "Tavern could not reply in Slack", "failure"),
+  });
   const notes = createNotes(bb, db, dataDir, settings.read, noteCommand, questId => bb.rpc.experimental_invalidate([notesTag(questId)]));
   registerNotesRpc(bb, notes);
   const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose);

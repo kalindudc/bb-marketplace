@@ -173,7 +173,7 @@ export function IntakeRows({ rows, intakeId, previous, live = false }: {
   const root = useRef<HTMLUListElement>(null);
   useArrivalRows("intake", root, rows, live && !intakeId);
   if (!rows.length) return null;
-  return <ul ref={root} className="tv-records">{rows.map(({ id, at, text, outcome, questId, reason, link }, index) => {
+  return <ul ref={root} className="tv-records">{rows.map(({ id, at, text, outcome, questId, reason, link, replyState }, index) => {
     const day = historyDayBreak(index > 0 ? rows[index - 1].at : previous, at);
     return <li key={id} data-motion-row={id} className={id === intakeId ? "tv-highlight" : undefined}>
       {day && <span className="tv-record-day">{day}</span>}
@@ -181,6 +181,7 @@ export function IntakeRows({ rows, intakeId, previous, live = false }: {
       <div className="tv-intake-text"><ReadMore viewKey={`intake-text:${id}`} label="the intake message" text={text} /></div>
       {reason && <ReadMore viewKey={`intake-note:${id}`} label="the Home Keeper’s note" text={reason} />}
       <span className="tv-record-actions">
+        {replyState && <span className="m">{replyState === "failed" ? "Check Slack reply" : "Slack reply pending"}</span>}
         {questId && <PageLink path={questPath(questId)}>Open quest</PageLink>}
         {link && /^https?:\/\//i.test(link) && <a href={link} target="_blank" rel="noopener noreferrer">Open source</a>}
       </span>
@@ -238,7 +239,10 @@ export function HomeSpace({ view, needs, progress, unavailable, ask, goal, intak
 }) {
   const now = useMinute();
   const { standing } = view;
-  if (!standing) return <><h1 className="sr">Home Keeper</h1><StartHome unavailable={unavailable} /></>;
+  if (!standing) return <>
+    <h1 className="sr">Home Keeper</h1><StartHome unavailable={unavailable} />
+    {(view.intakeCount > 0 || intakeId) && <HomeIntake view={view} intakeId={intakeId} live={motionReady} />}
+  </>;
   const { keeper } = standing;
   const quests = homeQuests(needs);
   return <>

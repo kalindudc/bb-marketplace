@@ -17,4 +17,6 @@ Use a disposable bb server. The fixture installs Tavern, creates a synthetic pro
 
 At 390 and 1,400 px in each palette, the guard measures visible text in the sidebar, Common room, Home Keeper page and quest page. No more than 20% of visible text nodes may be semibold or heavier. It checks that only the selected sidebar name and rows with open asks use semibold, and that quiet names use regular.
 
+For the Quest tab alone, run `node test/live/ui/quest-tab.mjs <scratch-thread-url> <screenshot-directory>` with the same `TAVERN_PLAYWRIGHT` setting. Use a thread with three steps, completion checks and no open asks. The test checks that the asks line sits below the summary cards, the open folds use the Ledger width and the widget text stays readable in Gruve, Gruvbox dark and bb's default themes.
+
 The regular UI tests also use `assertPlainWords` from `test/ui/fixture-markup.ts` for headings, labels, body copy and live messages. Pass an exception only for the exact field that intentionally shows a command or raw source. IDs in links or control values must not become visible copy.

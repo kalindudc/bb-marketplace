@@ -103,7 +103,7 @@ export function runProgram(path: string, { commandTimeoutMs, outputBytes, stderr
             const code = (killError as NodeJS.ErrnoException).code;
             if (code === "EPERM") child.kill("SIGKILL");
             else if (code !== "ESRCH") {
-              error = new Error(`${error.message} Could not stop the ${label.toLowerCase()} process group (${code ?? "unknown error"}).`);
+              error = new ProgramUnconfirmed(`${error.message} Could not stop the ${label.toLowerCase()} process group (${code ?? "unknown error"}).`);
             }
           }
         }
