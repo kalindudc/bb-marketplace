@@ -13,7 +13,7 @@ import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import { ExpandsMark, Glyph, type GlyphName } from "../kit/glyphs.tsx";
 import { WorkingThreads } from "../kit/live-motion.ts";
-import { Fold, LedgerFold, PlanNotes } from "../page/quest-pane.tsx";
+import { Fold, LedgerFold, PlanNotes, WorkerRows } from "../page/quest-pane.tsx";
 import { DoneWhen, KeeperChange, QuestDecisions, QuestOutcome } from "../page/quest-record.tsx";
 import { QuestProgress } from "../page/quest.tsx";
 import { Trail, trailParts } from "../page/trail.tsx";
@@ -36,6 +36,12 @@ function WorkerBrief({ threadId }: { threadId: string }) {
     : data ? <p className="tv-thread-brief" data-content>{data}</p> : <p className="m">No brief recorded.</p>;
 }
 
+
+function WorkersContent({ questId, live }: { questId: QuestId; live: boolean }) {
+  const { data, error, isFetching, refetch } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.details", input: { questId } });
+  if (error) return <ReadError message={error.message} retry={refetch} />;
+  return data ? <WorkerRows workers={data.workers} live={live && !isFetching} /> : <p role="status">Loading workers…</p>;
+}
 
 type Context = NonNullable<ReturnType<typeof useThreadQuest>["data"]>;
 type LedgerItem = { key: string; title: string; glyph: GlyphName; count?: number; detail?: string; tone?: "attention" | "success"; body: ReactNode };
@@ -94,6 +100,7 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
         <WorkingThreads.Provider value={working}><Trail key={visibilityKey} steps={steps} hasAsk={!!asksCount} live={live} surface={surface}
           motionKey={questId} keeperThreadId={data.standing.keeper.threadId} paused={data.standing.paused || data.standing.closed} /></WorkingThreads.Provider>
         <QuestProgress {...data} plain /></> },
+    { key: "workers", title: "Workers", glyph: "standing", count: progress?.workers.length ?? 0, body: <WorkersContent questId={questId} live={live} /> },
     { key: "criteria", title: "Done when", glyph: "verified", count: criteria.length,
       tone: criteria.length > 0 && met === criteria.length ? "success" : undefined, body: <DoneWhen {...data} /> },
     { key: "rules", title: "Rules", glyph: "pin", count: plan.rules.length, body: <RecordList items={plan.rules} /> },

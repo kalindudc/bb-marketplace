@@ -134,6 +134,7 @@ const homeView = z.object({
 });
 const detailsView = z.object({
   workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable(),
+    retention: z.string().optional(),
     placement: z.object({ label: z.string(), remote: z.boolean(), forge: z.string().nullable() }).optional(),
     verdict: z.object({ result: z.enum(["verified", "rejected"]), commit: z.string(), tree: z.string() }).optional(),
   })),

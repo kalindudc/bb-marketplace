@@ -145,7 +145,7 @@ it("backfills only recent chat arrivals without a sent reply, and never retries 
     db.function("tavern_derive_quest_name", legacyQuestName);
     db.function("tavern_readable_quest_name", deriveQuestName);
     db.function("tavern_quest_slug", questSlug);
-    bb.storage.migrate(db, [...MIGRATIONS.slice(0, -1)]);
+    bb.storage.migrate(db, [...MIGRATIONS.slice(0, 59)]);
     db.exec(`INSERT INTO quests (quest_id, kind, state, title, name, short_name, mandate, display_number)
       VALUES ('qst_fixture', 'quest', 'open', 'Check the fixture', 'Check the fixture', 'check-the-fixture', 'Check the fixture', 1)`);
     const at = Date.now();

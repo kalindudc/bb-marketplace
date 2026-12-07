@@ -21,6 +21,16 @@ function fixture() {
   harness.sdk.stub("threads.get", async ({ threadId }) => threads.get(threadId)!);
   harness.sdk.stub("threads.send", send);
   harness.sdk.stub("threads.stop", async () => ({ ok: true }));
+  harness.sdk.stub("threads.experimental_listCascade", async ({ threadIds }: { threadIds: readonly string[] }) => ({
+    threads: threadIds.map(threadId => ({ threadId, cascadeThreadIds: [] })),
+  }));
+  harness.sdk.stub("threads.experimental_listDescendants", async ({ threadIds }: { threadIds: readonly string[] }) => ({
+    threads: threadIds.map(threadId => ({ threadId, descendantIds: [] })),
+  }));
+  harness.sdk.stub("threads.archive", async ({ threadId }) => {
+    threads.get(threadId)!.archivedAt = now;
+    return { ok: true, archivedThreadIds: [threadId] };
+  });
   harness.sdk.stub("threads.update", async ({ threadId, parentThreadId }) => {
     const thread = { ...threads.get(threadId)!, parentThreadId: parentThreadId ?? null };
     threads.set(threadId, thread);
@@ -112,7 +122,8 @@ it("starts, plans, hires, reports, replaces the Keeper, verifies and closes on t
   expect(ask.why).toContain("met, verified Warden verdict");
   await f.rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
   await f.sweep();
-  expect(readHistory(f.db, questId, 4)).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "quest-closed",
+  expect(f.harness.inspection.sdk.callsTo("threads.archive")).toEqual([[{ threadId: maker }], [{ threadId: checker }]]);
+  expect(readHistory(f.db, questId, 6)).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "quest-closed",
     detail: expect.objectContaining({ observed: expect.objectContaining({ verdicts: [expect.objectContaining({ commit, result: "verified" })] }) }),
   })]));
 });

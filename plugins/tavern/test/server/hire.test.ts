@@ -142,6 +142,12 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     expect(guardFenced(dir)).toBe(false);
     const stop = vi.fn(async () => ({ ok: true }) as never);
     harness.sdk.stub("threads.stop", stop);
+    harness.sdk.stub("threads.experimental_listCascade", async () => ({ threads: [{ threadId: worker.id, cascadeThreadIds: [] }] }));
+    harness.sdk.stub("threads.experimental_listDescendants", async () => ({ threads: [{ threadId: worker.id, descendantIds: [] }] }));
+    const archive = vi.fn(async () => ({ ok: true as const, archivedThreadIds: [worker.id] }));
+    harness.sdk.stub("threads.archive", archive);
+    await expect(call("release", { threadId: worker.id, keep: "next fix" }, "thr_outside")).rejects.toThrow(/current Keeper/);
+    expect(JSON.parse(await call("release", { threadId: worker.id, keep: " next fix " }) as string)).toMatchObject({ reason: "next fix" });
     await call("release", { threadId: worker.id });
     expect(claimGrant(dir, worker.id, grant.digest)).toBeUndefined();
     expect(await harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
@@ -151,7 +157,8 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     expect(role.tools.map(({ name }) => name)).toEqual(["journal"]);
     expect(stop).toHaveBeenCalledWith({ threadId: worker.id });
     await call("release", { threadId: worker.id });
-    expect(stop).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(archive).toHaveBeenCalledExactlyOnceWith({ threadId: worker.id });
     expect(db.prepare("SELECT COUNT(*) FROM history WHERE kind = 'worker-released'").pluck().get()).toBe(1);
     expect(resolveThreadIdentity(db, worker.id)).toMatchObject({ job: "smith", state: "fenced" });
     expect(db.prepare("SELECT state FROM outbox WHERE target_thread_id = ?").pluck().all(worker.id)).toEqual(["cancelled"]);

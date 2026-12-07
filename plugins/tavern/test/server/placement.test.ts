@@ -23,7 +23,9 @@ async function fixture(rules = [rule]) {
   harness.sdk.stub("environments.get", async () => ({ path: "/fixture", projectId: keeper.projectId, hostId: "host_main",
     isGitRepo: true, branchName: "scratch/smith" }) as never);
   harness.sdk.stub("threads.stop", async () => ({ ok: true }) as never);
-  const archive = vi.fn(async () => { worker.archivedAt = 1; return { ok: true } as never; });
+  harness.sdk.stub("threads.experimental_listCascade", async () => ({ threads: [{ threadId: worker.id, cascadeThreadIds: [] }] }));
+  harness.sdk.stub("threads.experimental_listDescendants", async () => ({ threads: [{ threadId: worker.id, descendantIds: [] }] }));
+  const archive = vi.fn(async () => { worker.archivedAt = 1; return { ok: true, archivedThreadIds: [worker.id] } as const; });
   harness.sdk.stub("threads.archive", archive);
   const dispatch = async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
     const environment = input.environment;

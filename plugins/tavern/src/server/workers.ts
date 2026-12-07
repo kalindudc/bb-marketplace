@@ -19,14 +19,14 @@ import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
 import { readSpendHold } from "../store/spend.ts";
 import type { VerdictInput } from "../store/verdicts.ts";
-import { insertWorker, markWorkerReported, readWorker, releaseWorker } from "../store/workers.ts";
+import { insertWorker, markWorkerReported, readWorker } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { QuestService } from "./quests.ts";
 import type { Settings } from "../core/settings.ts";
 import type { Verdicts } from "./verdicts.ts";
 import { requireBytes } from "./limit-settings.ts";
-import { checkPlacedRelease } from "./placed-release.ts";
+import { cleanupWorker, resetWorkerFinish } from "../store/worker-hygiene.ts";
 import type { Spend } from "./spend.ts";
 import { deferRoundForTell } from "../store/wakes.ts";
 import { roundInterval, scheduleRound } from "./wakes.ts";
@@ -207,38 +207,35 @@ export function createWorkers(
     return worker;
   }
 
-  const queueTell = db.transaction((keeper: ThreadId, target: ThreadId, message: string, wakeBytes: number) => {
+  const queueTell = db.transaction((keeper: ThreadId, target: ThreadId, message: string, wakeBytes: number, recheck: boolean) => {
     const questId = quests.keeperQuest(keeper);
     if (readQuest(db, questId)?.state === "closed") throw new Error("This quest is closed.");
-    ownedWorker(keeper, target);
+    const worker = ownedWorker(keeper, target);
+    if (recheck && worker.job !== "warden") throw new Error("Only a Warden can take a re-check.");
     const limit = wakeEventBytes(identity, questId, wakeBytes);
     if (Buffer.byteLength(message) > limit) {
       throw new Error(`Shorten the tell to ${limit} bytes (wake limit: ${wakeBytes} bytes), or put the detail in a plan note or hire brief.`);
     }
     const at = now();
+    resetWorkerFinish(db, target);
+    if (recheck) db.prepare("UPDATE workers SET recheck_request = ? WHERE thread_id = ?").run(randomUUID(), target);
     deferRoundForTell(db, target, at);
     enqueueWake(db, { id: randomUUID(), questId, threadId: target, kind: "tell", event: message }, at);
     return "Message queued.";
   }).immediate;
 
-  async function tell(keeper: ThreadId, target: ThreadId, message: string) {
-    return queueTell(keeper, target, message, (await settings()).wakeBytes);
+  async function tell(keeper: ThreadId, target: ThreadId, message: string, recheck = false) {
+    return queueTell(keeper, target, message, (await settings()).wakeBytes, recheck);
   }
 
-  async function release(keeper: ThreadId, target: ThreadId) {
-    const { questId, placementRule } = ownedWorker(keeper, target, true);
-    const archive = placementRule !== null && await checkPlacedRelease(bb, target);
-    db.transaction(() => {
-      ownedWorker(keeper, target, true);
-      releaseWorker(db, questId, target, now());
-    }).immediate();
-    if (placementRule !== null) {
-      if (archive) await bb.sdk.threads.archive({ threadId: target });
-      return { threadId: target, state: "released", stopping: false };
-    }
-    await bb.sdk.threads.stop({ threadId: target });
-    const thread = await bb.sdk.threads.get({ threadId: target });
-    return { threadId: target, state: "released", stopping: ["active", "starting", "stopping"].includes(thread.runtime.displayStatus) };
+  function keep(keeper: ThreadId, target: ThreadId, reason: string) {
+    ownedWorker(keeper, target);
+    return quests.workerLifecycle.keep(target, reason);
+  }
+
+  function release(keeper: ThreadId, target: ThreadId) {
+    ownedWorker(keeper, target, true);
+    return quests.workerLifecycle.release(target, "manual", () => ownedWorker(keeper, target, true));
   }
 
   async function report(threadId: ThreadId, input: Report, signal: AbortSignal) {
@@ -255,6 +252,7 @@ export function createWorkers(
     requireBytes("Report evidence", input.evidence, reportEvidenceBytes);
     if (input.verdict && owner.job !== "warden") throw new Error("Only a Warden can give a verdict.");
     if (input.verdict && !input.evidence?.trim()) throw new Error("Include the checks that support the verdict.");
+    const recheck = input.verdict && cleanupWorker(db, threadId)?.recheckRequest;
     const checked = input.verdict && await verdicts.verify(threadId, owner.questId, input.verdict, signal);
     signal.throwIfAborted();
     return db.transaction(() => {
@@ -268,6 +266,8 @@ export function createWorkers(
         detail: { id, threadId, status, summary, evidence, verdict, ...(author && { label: "author evidence, not independent" }) } });
       if (!author) {
         markWorkerReported(db, threadId);
+        if (verdict && recheck) db.prepare("UPDATE workers SET recheck_request = NULL WHERE thread_id = ? AND recheck_request = ?")
+          .run(threadId, recheck);
         const outcome = verdict ? ` ${verdict.result} ${verdict.commit} (${verdict.independence}).` : "";
         enqueueWake(db, { id, questId, kind: "report", foldMs: reportFoldSeconds * 1_000,
           event: `${threadId} reported ${status}.${outcome} ${withinBytes(summary, 500)}` }, at);
@@ -276,7 +276,7 @@ export function createWorkers(
     }).immediate();
   }
 
-  return { hire, bindFirstTurn, tell, release, report };
+  return { hire, bindFirstTurn, tell, keep, release, report };
 }
 
 export type Workers = ReturnType<typeof createWorkers>;

@@ -23,6 +23,7 @@ import { observeAssistantText, observeCompactions, observeFailures, observeHomeQ
 import { createVerdicts } from "./src/server/verdicts.ts";
 import { observeWorkerTurns, recoverWorkerIdle, sweepLongWorkers } from "./src/server/worker-events.ts";
 import { workerInstructions } from "./src/server/worker-instructions.ts";
+import { createWorkerLifecycle } from "./src/server/worker-hygiene.ts";
 import { createWorkers } from "./src/server/workers.ts";
 import { registerGuardEnv } from "./src/server/guard/env.ts";
 import { createThreadAncestry, refuseFencedKeeper, resolveSetupIdentity, resolveThreadIdentity } from "./src/server/identity.ts";
@@ -169,7 +170,9 @@ export function registerTavern(
   });
   const notes = createNotes(bb, db, dataDir, settings.read, noteCommand, questId => bb.rpc.experimental_invalidate([notesTag(questId)]));
   registerNotesRpc(bb, notes);
-  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose);
+  const workerLifecycle = createWorkerLifecycle(bb, db, settings.read, Date.now,
+    (threadId, message) => notify(threadId, message, "Tavern kept a worker", "failure"), invalidateSurfaces);
+  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose, workerLifecycle);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
       if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {
@@ -321,6 +324,7 @@ export function registerTavern(
           ["workers", () => sweepLongWorkers(bb, db, settings.read().workerLongMinutes * 60_000, Date.now(), signal)],
           ["spend", () => spend.sweep(signal)],
           ["wakes", () => wakes.sweep(signal)],
+          ["worker cleanup", () => workerLifecycle.sweep(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
             settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick,
             { get, retryCeilingMs: retryCeilingMs(), receiptChanged: threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]) })],

@@ -132,6 +132,10 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     const quest = createQuest(db, { kind: "quest", title: "Sample", shortName: "sample", mandate: "Test",
       keeper: { name: "Wren", threadId: keeper.id } }, 0);
     db.prepare("INSERT INTO workers (thread_id, quest_id, job, name, model_family, state) VALUES ('thr_worker', ?, 'smith', 'Juno', 'test', 'active')").run(quest.questId);
+    harness.sdk.stub("threads.get", async ({ threadId }) => {
+      expect(threadId).toBe("thr_worker");
+      throw Object.assign(new Error("Worker is already gone"), { status: 404 });
+    });
     db.prepare(`INSERT INTO slot_holders (quest_id, revision, thread_id, name, started_at, ended_at, reason)
       VALUES (?, 2, 'thr_former', 'Pine', 0, 1, 'fenced')`).run(quest.questId);
     const call = (tool: string, params: object, threadId = keeper.id) =>
@@ -163,7 +167,7 @@ it("scopes plan, ledger and close to the current Keeper and reopens only for new
     expect(await harness.behavior.callRpc("quest.status", { questId: quest.questId })).toMatchObject([{ state: "Done", closed: true, keeperFailed: false }]);
     setQuestHold(db, quest.questId, true);
     expect((await harness.behavior.runCli(["status"])).stdout).toContain("Completed");
-    expect(harness.inspection.sdk.callsTo("threads.get")).toHaveLength(0);
+    expect(harness.inspection.sdk.callsTo("threads.get")).toEqual([[{ threadId: "thr_worker" }]]);
     setQuestHold(db, quest.questId, false);
     expect(await call("ledger", { section: "plan" })).toMatch(/Tests pass/);
     const row = makeQueueEntry({ id: "stale", createdAt: 1, initiator: "user",

@@ -21,7 +21,7 @@ Read the ledger section you need and page with `nextOffset`. The journal tracks 
 
 ## Workers
 
-Hire a Wanderer to watch. Tavern picks workers' names from Settings. Give a focused brief and say what the worker may touch. Tell the worker through Tavern and release it when the quest no longer needs it. Tavern groups due updates in a silent wake; read the worker or history section if it is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
+Hire a Wanderer to watch. Tavern picks workers' names from Settings. Give a focused brief and say what the worker may touch. Release finished workers with `tavern_release`; pass `keep` with a reason to reuse one. Tavern archives finished workers after a grace period. Use `recheck: true` on a tell to request a Warden’s re-review. Tavern groups due updates in a silent wake; read the worker or history section if it is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
 
 ## Decisions and held work
 

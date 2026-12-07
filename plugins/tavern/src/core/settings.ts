@@ -182,6 +182,8 @@ export const SETTINGS_CATALOG = {
   workUnblockedFoldSeconds: number("events", "Combine ready-work notices for this many seconds", "Send the Keeper one update for work items that become ready within this time.", 120, z.number().int().nonnegative()),
   workBatchSize: number("quests", "Work items a Keeper can plan at once", "Maximum number of work items to plan in one call.", 50),
   workersPerQuest: number("workers", "Workers per quest", "How many workers a quest can have before the Keeper must release one.", 20),
+  workerGraceMinutes: number("workers", "Time to release a finished worker (minutes)", "After telling its Keeper, Tavern waits this long before archiving a finished worker.", 30),
+  workerKeepMinutes: number("workers", "Keep a worker for reuse (minutes)", "How long a Keeper’s reason keeps a worker available before the normal release grace period.", 120),
   workerLongMinutes: number("workers", "Notify the Keeper when a worker runs this long (minutes)", "How long a worker can run before Tavern wakes the Keeper once for that turn.", 60, z.number().positive()),
   questionsPerAsk: number("asks", "Questions per ask", "Maximum questions an agent can put on one card.", DEFAULT_QUESTIONS_PER_ASK),
   askTextBytes: number("asks", "Ask text limit (bytes)", "Maximum UTF-8 bytes per single-ask field, per batch question and across a batch. Also caps written batch answers and error details sent after a card fails.", DEFAULT_ASK_TEXT_BYTES, z.number().int().min(100)),

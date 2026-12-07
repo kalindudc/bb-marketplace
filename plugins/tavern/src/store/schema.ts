@@ -673,4 +673,15 @@ export const MIGRATIONS = [
         SELECT 1 FROM history WHERE kind = 'raven-reply' AND at >= r.arrived_at
           AND json_extract(detail, '$.id') = r.raven_id AND json_extract(detail, '$.delivery') = 'sent'
       );`,
+  `ALTER TABLE workers ADD COLUMN finished_at INTEGER;
+  ALTER TABLE workers ADD COLUMN keep_reason TEXT;
+  ALTER TABLE workers ADD COLUMN keep_until INTEGER;
+  ALTER TABLE workers ADD COLUMN recheck_request TEXT;
+  ALTER TABLE workers ADD COLUMN archive_handled_at INTEGER;
+  ALTER TABLE workers ADD COLUMN archive_issue TEXT;
+  ALTER TABLE workers ADD COLUMN archive_retry_at INTEGER;
+  ALTER TABLE forge_events ADD COLUMN change_head TEXT;
+  CREATE INDEX worker_cleanup_pending ON workers(quest_id) WHERE archive_handled_at IS NULL;
+  CREATE INDEX worker_latest_report ON history(quest_id, json_extract(detail, '$.threadId'), id DESC)
+    WHERE kind = 'worker-report';`,
 ] as const;

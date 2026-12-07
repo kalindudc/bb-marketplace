@@ -6,6 +6,7 @@ import { appendHistory } from "../store/history.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { readQuest } from "../store/quests.ts";
+import { resetWorkerFinish } from "../store/worker-hygiene.ts";
 import { stopWorkerActivity } from "../store/workers.ts";
 
 function endWorkerTurn(db: Database) {
@@ -41,7 +42,9 @@ export function observeWorkerTurns(bb: BbPluginApi, db: Database, now = Date.now
     WHERE thread_id = ? AND running_since IS NULL
       AND thread_id IN (SELECT thread_id FROM workers WHERE state <> 'released')`);
   const end = endWorkerTurn(db);
-  bb.events.on("thread.active", ({ thread }) => { active.run(now(), thread.id); });
+  bb.events.on("thread.active", ({ thread }) => db.transaction(() => {
+    if (active.run(now(), thread.id).changes) resetWorkerFinish(db, thread.id);
+  })());
   bb.events.on("thread.idle", ({ thread }) => end(thread.id, now()));
   for (const event of ["thread.archived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => { stopWorkerActivity(db, thread.id); });

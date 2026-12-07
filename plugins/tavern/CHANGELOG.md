@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Tavern tells a Keeper when a worker is finished, then archives it after a grace period. The Workers fold shows what keeps each worker, including open work and a Keeper’s reason for reuse. Closing or dropping a quest releases all its workers. Tavern checks that the thread is idle and that placed checkouts are clean before archiving.
 - Worker icons carry their job: a hammer over an anvil for Smiths, a spyglass for Rangers, an eye for Wardens and a compass rose for Wanderers, cut through each plate like the Keeper’s key, in enamels chosen to sit with the brass rim in every theme.
 - Tavern keeps track of Slack replies it owes. If no reply goes out, it sends an update on a later raven tick. Home Keeper Intake shows pending replies and replies you should check.
 - Hover or Tab to a quest in the sidebar, quest lists, recent changes or an ask header to see its standing, verified steps, Keeper and oldest ask. Open the quest or jump to the answer card without making a decision.

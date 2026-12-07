@@ -120,6 +120,24 @@ export function WorkerPlacement({ placement, verdict }: Pick<WorkerDetails, "pla
   </>;
 }
 
+export function WorkerRows({ workers, live }: { workers: WorkerDetails[]; live: boolean }) {
+  const navigate = useBbNavigate();
+  if (!workers.length) return <p className="m">No workers yet.</p>;
+  return <ul className="tv-records">{workers.map(worker => {
+    const job = jobAfterName(worker.name, worker.job);
+    return <li key={worker.threadId} className="tv-worker">
+      <ClassIcon job={worker.job} change={{ identity: worker.threadId,
+        state: JSON.stringify([worker.liveness, worker.verdict?.result, worker.verdict?.commit]), ready: live }} />
+      <button type="button" className="tv-worker-open" onClick={() => navigate.toThread(worker.threadId)}>
+        {worker.name}{job && <span className="m"> · {job}</span>}
+      </button>
+      <span className="m">{[worker.step !== null && `Step ${worker.step}`,
+        worker.retention === "Running" ? worker.liveness : worker.retention ?? worker.liveness].filter(Boolean).join(" · ")}</span>
+      <WorkerPlacement {...worker} />
+    </li>;
+  })}</ul>;
+}
+
 export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, keeperThreadId, outpost, closed = false }: {
   questId: QuestId; plan: QuestView["plan"]; ledger?: boolean; ledgerAnchor?: string; closed?: boolean;
   workCounts?: QuestView["workCounts"]; keeperThreadId?: string; outpost?: QuestView["outpost"];
@@ -144,19 +162,7 @@ export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, kee
       {!data && !error && <p role="status">Loading quest details…</p>}
       {empty && <p className="m">No additional details recorded.</p>}
       {data && (!closed || data.workers.length > 0) && <Fold title="Workers" count={data.workers.length}>
-        {data.workers.length === 0 && <p className="m">No workers yet.</p>}
-        <ul className="tv-records">{data.workers.map(worker => {
-          const job = jobAfterName(worker.name, worker.job);
-          return <li key={worker.threadId} className="tv-worker">
-          <ClassIcon job={worker.job} change={{ identity: worker.threadId,
-            state: JSON.stringify([worker.liveness, worker.verdict?.result, worker.verdict?.commit]), ready: !isFetching && !error }} />
-          <button type="button" className="tv-worker-open" onClick={() => navigate.toThread(worker.threadId)}>
-            {worker.name}{job && <span className="m"> · {job}</span>}
-          </button>
-          <span className="m">{worker.step !== null ? `Step ${worker.step} · ` : ""}{worker.liveness}</span>
-          <WorkerPlacement {...worker} />
-        </li>;
-        })}</ul>
+        <WorkerRows workers={data.workers} live={!isFetching && !error} />
       </Fold>}
       {showLedger && <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerAnchor={ledgerAnchor} />}
       <RulesAndNotes plan={plan} closed={closed} />

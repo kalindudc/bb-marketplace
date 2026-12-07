@@ -37,7 +37,7 @@ import { configuredNamePool } from "../store/member-names.ts";
 import { createMemberTitles, keeperTask, memberTitle, rememberMemberTitle } from "./member-titles.ts";
 import { cancelWakes } from "../store/wakes.ts";
 import { releaseWorker } from "../store/workers.ts";
-import { checkPlacedRelease } from "./placed-release.ts";
+import { createWorkerLifecycle } from "./worker-hygiene.ts";
 import { refuseFencedKeeper, resolveSetupIdentity, resolveThreadIdentity } from "./identity.ts";
 import { classifyDispatch } from "./provenance.ts";
 import type { Settings } from "../core/settings.ts";
@@ -55,6 +55,7 @@ export function createQuestService(
   bb: BbPluginApi, db: Database, identity: PluginIdentity, journal: JournalStore,
   settings: () => Readonly<Settings>, ravens: Pick<Ravens, "routed" | "result">, now = Date.now, askChanged?: (id: string) => void,
   asks?: Asks, recipesFor?: Work["recipes"], saveCloseNote?: Notes["saveClose"],
+  workerLifecycle = createWorkerLifecycle(bb, db, settings, now),
 ) {
   type Launch = ManagedStart & { bound?: ReturnType<typeof bind>; keeper?: { name: string; title: string } };
   const starting = new Map<string, Launch>();
@@ -370,16 +371,10 @@ export function createQuestService(
     return { claims: { ...claims, doneWhen: evidence.map(({ id, backing }) => ({ id, evidence: backing?.id ?? "not met" })) }, evidence };
   }
 
-  const placedWorkers = db.prepare<[QuestId], ThreadId>(
-    "SELECT thread_id FROM workers WHERE quest_id = ? AND placement_rule IS NOT NULL",
-  ).pluck();
-  const checkPlacedWorkers = async (questId: QuestId) => new Map(await Promise.all(placedWorkers.all(questId).map(async threadId =>
-    [threadId, await checkPlacedRelease(bb, threadId)] as const)));
-
   async function requestClose(threadId: ThreadId, input: CloseInput) {
     const limits = await settings();
     const questId = keeperQuest(threadId);
-    await checkPlacedWorkers(questId);
+    await workerLifecycle.checkPlacedQuest(questId);
     keeperQuest(threadId);
     const quest = requireQuest(questId);
     transitionQuest(quest.kind, quest.state, "close");
@@ -544,16 +539,14 @@ export function createQuestService(
     const byHome = approval.source === "ask" && approval.byHome === true;
     if (byHome && current.state === "closed" && !db.prepare(`SELECT 1 FROM history WHERE quest_id = ? AND kind = 'quest-closed'
       AND json_extract(detail, '$.approval.askId') = ?`).get(questId, approval.askId)) return;
-    const placed = await checkPlacedWorkers(questId);
+    const placed = await workerLifecycle.checkPlacedQuest(questId);
     if (current.kind === "quest" && current.state === "closed") {
-      for (const [threadId, archive] of placed) if (archive) await bb.sdk.threads.archive({ threadId });
+      await workerLifecycle.releaseQuest(questId);
       return { questId, state: current.state };
     }
     const limits = await settings();
     const closing = db.transaction(() => {
-      if (placedWorkers.all(questId).some(threadId => !placed.has(threadId))) {
-        throw new Error("Another placed worker joined while closing. Close the quest again to check its checkout.");
-      }
+      workerLifecycle.checkNewPlacedWorker(questId, placed);
       const quest = requireQuest(questId);
       const state = transitionQuest(quest.kind, quest.state, "close");
       if (quest.state === state) return byHome ? undefined : { result: { questId, state }, openAsks: [], workers: [], closed: false, summary: "" };
@@ -576,9 +569,7 @@ export function createQuestService(
       const closingEffect = approval.source === "ask" ? `ask-effect:${approval.askId}` : "";
       db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state IN ('held', 'pending') AND id <> ?")
         .run(questId, closingEffect);
-      const workers = db.prepare<[QuestId], ThreadId>(
-        "SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'",
-      ).pluck().all(questId);
+      const workers = db.prepare<[QuestId], ThreadId>("SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'").pluck().all(questId);
       for (const worker of workers) releaseWorker(db, questId, worker, at);
       db.prepare("UPDATE quests SET state = ?, auto_close = NULL WHERE quest_id = ?").run(state, questId);
       if (approval.source === "ask" && approval.askId && readAsk(db, approval.askId)?.questId === questId) {
@@ -606,21 +597,10 @@ export function createQuestService(
       return warning;
     }) : undefined;
     for (const ask of openAsks) askChanged?.(ask.id);
+    await workerLifecycle.releaseQuest(questId, workers);
     if (closed) {
       const origin = approval.source === "ask" && approval.askId ? readAsk(db, approval.askId) : undefined;
       await ravens.result(questId, summary, origin?.threadId, origin?.createdAt, { askId: origin?.id });
-    }
-    for (const threadId of workers) {
-      if (placed.has(threadId)) continue;
-      try { await bb.sdk.threads.stop({ threadId }); }
-      catch (error) { bb.log.warn(`Tavern closed the quest but could not stop released worker ${threadId}: ${String(error)}`); }
-    }
-    for (const [threadId, archive] of placed) {
-      if (!archive) continue;
-      try { await bb.sdk.threads.archive({ threadId }); }
-      catch (error) {
-        throw new Error(`The quest is closed, but placed worker ${threadId} was not archived; retry close. ${String(error)}`);
-      }
     }
     const noteWarning = await savingNote;
     return noteWarning ? { ...result, noteWarning } : result;
@@ -628,11 +608,9 @@ export function createQuestService(
 
   async function retire(questId: QuestId) {
     if (requireQuest(questId).kind !== "outpost") throw new Error("Choose an outpost to retire.");
-    const placed = await checkPlacedWorkers(questId);
+    const placed = await workerLifecycle.checkPlacedQuest(questId);
     const retired = db.transaction(() => {
-      if (placedWorkers.all(questId).some(threadId => !placed.has(threadId))) {
-        throw new Error("Another placed worker joined. Retire the outpost again to check its checkout.");
-      }
+      workerLifecycle.checkNewPlacedWorker(questId, placed);
       const at = now();
       if (!db.prepare("UPDATE quests SET retired_at = ? WHERE quest_id = ? AND retired_at IS NULL").run(at, questId).changes) return;
       const keeper = readSlot(db, questId)!;
@@ -654,15 +632,11 @@ export function createQuestService(
     }).immediate();
     if (retired) {
       for (const id of [...retired.openAsks.map(ask => ask.id), ...retired.failedAsks]) askChanged?.(id);
-      for (const threadId of [retired.keeper.threadId, ...retired.workers]) {
-        try { await bb.sdk.threads.stop({ threadId }); }
-        catch (error) { bb.log.warn(`Tavern retired the outpost but could not stop ${threadId}: ${String(error)}`); }
-      }
+      const threadId = retired.keeper.threadId;
+      try { await bb.sdk.threads.stop({ threadId }); }
+      catch (error) { bb.log.warn(`Tavern retired the outpost but could not stop ${threadId}: ${String(error)}`); }
     }
-    for (const [threadId, archive] of placed) if (archive) {
-      try { await bb.sdk.threads.archive({ threadId }); }
-      catch (error) { throw new Error(`The outpost is retired, but placed worker ${threadId} was not archived; retry retire. ${String(error)}`); }
-    }
+    await workerLifecycle.releaseQuest(questId, retired?.workers);
     return { questId, state: "closed" as const };
   }
 
@@ -778,7 +752,7 @@ export function createQuestService(
     close: async (questId: QuestId, claims: CloseClaims) => (await close(questId, claims, { source: "user" }))!,
     drop: async (questId: QuestId, reason: string) => (await close(questId, { dropped: reason }, { source: "user" }))!,
     status, standing,
-    forgetKeeperReads: () => keeperReads.clear() };
+    workerLifecycle, forgetKeeperReads: () => keeperReads.clear() };
 
 }
 

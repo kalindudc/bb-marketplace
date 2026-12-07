@@ -19,7 +19,7 @@ The home Keeper can start a finite quest with an outpost ID. The quest Keeper ge
 
 A Keeper hires a standing worker with `roundMinutes`, in whole minutes at or above **Minimum time between scheduled checks (minutes)**. The first check can happen at hire; subsequent rounds use Tavern's durable ticks. An empty round ends without a report. Tavern records **round done**, which doesn't count as a quiet worker or wake the Keeper. A finding goes through the normal report fold window. A tell queues a round now rather than waiting for the next tick. Neither pause nor a busy worker causes a backlog of rounds.
 
-Use **Retire** in the outpost menu or run `bb tavern retire <outpost-id>`. This is your decision, not the Keeper's. It cancels ticks, releases the workers and retains the outpost's records and linked quests. Tavern then shows the outpost as **Retired**, with a lowered-flag mark, counted apart from completed and dropped quests. As with a normal release, finish or stop placed workers and commit their changes before retiring, so work isn't discarded.
+Use **Retire** in the outpost menu or run `bb tavern retire <outpost-id>`. This is your decision, not the Keeper's. It cancels ticks, releases the workers, archives their threads once safe and retains the outpost's records and linked quests. Tavern then shows the outpost as **Retired**, with a lowered-flag mark, counted apart from completed and dropped quests. As with a normal release, finish or stop placed workers and commit their changes before retiring, so work isn't discarded.
 
 ## Probes
 

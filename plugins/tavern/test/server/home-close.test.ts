@@ -18,6 +18,9 @@ function setup() {
       status: threadId === "thr_busy" ? "active" : "idle", runtime: { displayStatus: threadId === "thr_busy" ? "active" : "idle" },
       archivedAt: threadId.startsWith("thr_archived") ? 1 : null }),
     stop: async () => ({ stopped: true }),
+    experimental_listCascade: async ({ threadIds }) => ({ threads: threadIds.map(threadId => ({ threadId, cascadeThreadIds: [] })) }),
+    experimental_listDescendants: async ({ threadIds }) => ({ threads: threadIds.map(threadId => ({ threadId, descendantIds: [] })) }),
+    archive: async ({ threadId }) => ({ ok: true, archivedThreadIds: [threadId] }),
   } } });
   const db = registerTavern(bb, TAVERN);
   const quest = (name: string, threadId: string, kind: "quest" | "home" | "outpost" = "quest") => createQuest(db, {

@@ -66,7 +66,11 @@ afterEach(async () => { await f.host.harness.lifecycle.dispose(); rmSync(f.root,
 it("withdraws plain asks at close, removes them from list and CLI and cancels defaults", async () => {
   const { db, quest, asks, now, host } = f;
   const ask = asks.create(keeper, { ...draft, defaultAt: now + 1_000 });
+  host.harness.sdk.stub("threads.get", async ({ threadId }) => makeThreadResponse({ id: threadId }));
   host.harness.sdk.stub("threads.stop", async () => ({ ok: true }) as never);
+  host.harness.sdk.stub("threads.experimental_listCascade", async () => ({ threads: [{ threadId: worker, cascadeThreadIds: [] }] }));
+  host.harness.sdk.stub("threads.experimental_listDescendants", async () => ({ threads: [{ threadId: worker, descendantIds: [] }] }));
+  host.harness.sdk.stub("threads.archive", async ({ threadId }) => ({ ok: true, archivedThreadIds: [threadId] }));
   await host.harness.behavior.callRpc("quest.close", { questId: quest.questId, summary: "Done", doneWhen: [], notDone: "Nothing" });
   expect(asks.get(ask.id)).toMatchObject({ status: "withdrawn", withdrawnReason: "The quest closed" });
   expect(await host.harness.behavior.callRpc("ask.list", {})).toEqual([]);

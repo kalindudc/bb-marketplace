@@ -11,7 +11,7 @@ const absent: Boundary = { through: 0, at: null };
 const scoped = `h.id <= @through AND (@questId IS NULL OR h.quest_id = @questId)`;
 const notable = `(h.kind IN ('quest-closed', 'thread-failed', 'delivery-failed', 'raven', 'raven-outcome', 'plan-changed',
       'keeper-replaced', 'keeper-check', 'quest-started', 'outpost-started', 'outpost-quest-started', 'outpost-quest-closed', 'outpost-retired',
-      'work-unblocked', 'spend-held')
+      'work-unblocked', 'spend-held', 'worker-archive-blocked')
     OR h.kind = 'raven-reply' AND json_extract(h.detail, '$.delivery') IN ('failed', 'unconfirmed')
     OR h.kind = 'work-state' AND json_extract(h.detail, '$.to') = 'merged'
     OR h.kind = 'forge-event' AND json_extract(h.detail, '$.event') = 'deploy-failed'

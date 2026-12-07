@@ -5,7 +5,7 @@ import { CLASS_ICON, ENAMEL } from "../../src/core/marks.ts";
 import { WORKER_JOBS } from "../../src/core/jobs.ts";
 import { ClassIcon, EnamelIcon } from "../../src/ui/kit/class-icon.tsx";
 import { expectPlainWords } from "../fixtures/plain-words.ts";
-import { renderToStaticMarkup } from "./fixture-markup.ts";
+import { assertPlainWords, renderToStaticMarkup } from "./fixture-markup.ts";
 import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
 import type { AskView } from "../../src/core/ask.ts";
 import { AskRows } from "../../src/ui/page/needs.tsx";
@@ -13,7 +13,7 @@ import type { SurfaceStanding } from "../../src/core/surfaces-rpc.ts";
 import { Room, QuestRows } from "../../src/ui/page/room.tsx";
 import { HomeIntake, HomeSpace, HomeStandings, IntakeRows, ReplaceHomeKeeper } from "../../src/ui/page/home.tsx";
 import { ReadMore } from "../../src/ui/page/read-more.tsx";
-import { Fold, Ledger, LedgerFold, QuestPane } from "../../src/ui/page/quest-pane.tsx";
+import { Fold, Ledger, LedgerFold, QuestPane, WorkerRows } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { QuestSpace } from "../../src/ui/page/quest.tsx";
 import { StateWord, PageLink, PageSidebar, QuestName, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
@@ -318,7 +318,7 @@ it("hides empty Details folds after an ending without hiding recorded work or le
 
 it("keeps all 20 workers, the 177-record ledger count and an explicit former Keeper", () => {
   const workers = Array.from({ length: 20 }, (_, index) => ({
-    threadId: `thr_worker${index}`, name: `Worker ${index + 1}`, job: WORKER_JOBS[index % WORKER_JOBS.length], step: index + 1, liveness: "Idle",
+    threadId: `thr_worker${index}`, name: `Worker ${index + 1}`, job: WORKER_JOBS[index % WORKER_JOBS.length], step: index + 1, liveness: "Idle", retention: index === 0 ? "PR in review" : "Finished",
   }));
   query.mockReturnValue({ data: { workers, ledgerCount: 177, former: [
     { threadId: "thr_former", name: "Aster", successorName: "Birch", endedAt: 1, reason: "Fresh context" },
@@ -326,7 +326,9 @@ it("keeps all 20 workers, the 177-record ledger count and an explicit former Kee
   const tree = nodes(QuestPane({ questId: "qst_report", plan }));
   const workerFold = tree.find(node => node.type === Fold && (node.props as { title?: string }).title === "Workers")!;
   expect(workerFold.props).toMatchObject({ count: 20 });
-  const workerNodes = nodes(workerFold.props.children);
+  const workerNodes = nodes(WorkerRows({ workers, live: true }));
+  expect(renderToStaticMarkup(<WorkerRows workers={workers} live />)).toContain("Step 1 · PR in review");
+  assertPlainWords(<WorkerRows workers={workers} live />);
   expect(workerNodes.filter(node => node.type === "button")).toHaveLength(20);
   expect(workerNodes.filter(node => node.type === ClassIcon).map(node => {
     const props = node.props as Parameters<typeof ClassIcon>[0];

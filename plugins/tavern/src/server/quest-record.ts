@@ -203,6 +203,8 @@ export function createQuestRecord(db: Database) {
       }
       case "worker-hired": return shown("Worker hired", get("name") ?? actor ?? null);
       case "worker-released": return shown("Worker released", actor ?? null);
+      case "worker-archived": return shown("Worker archived", get("text"));
+      case "worker-archive-blocked": return shown("Worker kept", get("text"));
       case "keeper-committed-without-smith":
         return shown("Keeper made a commit", `${get("name") ?? actor ?? "The Keeper"} made a commit without a Smith on the quest.`);
       case "worker-report": case "keeper-check": {

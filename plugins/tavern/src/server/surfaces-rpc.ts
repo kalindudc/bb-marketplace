@@ -24,6 +24,7 @@ import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
 import { createQuestRecord, presentPlanNote, takeoverWords } from "./quest-record.ts";
 import type { SettingsStore } from "./settings/store.ts";
+import { cleanupWorker } from "../store/worker-hygiene.ts";
 import { listWakes } from "../store/wakes.ts";
 import { outpostView, surfaceWorkPage, questWorkSummary, workerPlacement } from "./surface-data.ts";
 import { approvedProbe } from "./probes.ts";
@@ -143,7 +144,9 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         const { threadId } = row;
         const step = steps.get(threadId) ?? null;
         const verdict = verdicts.get(threadId);
-        if (state === "released") return { ...row, step, liveness: "Released", ...(verdict && { verdict }) };
+        const lifecycle = cleanupWorker(db, threadId);
+        if (state === "released") return { ...row, step, liveness: "Released", ...(verdict && { verdict }),
+          ...(lifecycle?.archiveIssue && { retention: "Archive needs attention" }) };
         const thread = await bb.sdk.threads.get({ threadId }).catch((error: unknown) => {
           if (!retiredThread(error)) throw error;
           return undefined;
@@ -153,8 +156,10 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
           : thread.archivedAt !== null || thread.deletedAt !== null ? "Unavailable"
           : display === "active" || display === "starting" || display === "provisioning" ? "Working"
           : display === "stopping" ? "Stopping" : display === "pending" ? "Waiting" : "Idle";
+        const retention = thread && lifecycle && thread.archivedAt === null && thread.deletedAt === null &&
+          quests.workerLifecycle.retention(thread, lifecycle);
         const placement = thread && await placements(thread);
-        return { ...row, step, liveness, ...(verdict && { verdict }), ...(placement && { placement }) };
+        return { ...row, step, liveness, ...(retention && { retention }), ...(verdict && { verdict }), ...(placement && { placement }) };
       }));
       const former = db.prepare<[QuestId], { threadId: string; name: string; successorName: string | null; endedAt: number; reason: string | null }>(`
         SELECT h.thread_id AS threadId, h.name, NULLIF(next.name, h.name) AS successorName, h.ended_at AS endedAt, h.reason
