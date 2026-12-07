@@ -183,6 +183,20 @@ it("keeps the Home heading, Message, Pause and Replace together and keeps Standi
   expect(pageCss).toMatch(/\.tv-home-table \.tv-home-standing\s*\{[^}]*white-space:\s*nowrap/);
 });
 
+it("keeps the four standings column labels associated with the stacked Quest tab cells", () => {
+  const standings = <HomeStandings quests={[standing]}
+    progress={[{ questId: standing.quest.questId, steps: [], closedAt: null, dropped: false, startedBy: "Maple" }]}
+    showPlan={false} unavailable={false} />;
+  assertPlainWords(standings);
+  const table = renderToStaticMarkup(standings);
+  expect(table).toContain('<table class="tv-home-table" role="table">');
+  const columns = [...table.matchAll(/<th\b(?=[^>]*\brole="columnheader")(?=[^>]*\bid="([^"]+)")[^>]*>([^<]+)<\/th>/g)];
+  expect(columns.map(([, , label]) => label)).toEqual(["Standing", "Quest or outpost", "Keeper", "Started by"]);
+  for (const [, id] of columns) expect(table).toContain(`headers="${id}"`);
+  expect(table).toContain('aria-label="Open Birch’s thread for Report"');
+  expect(table).toContain('Maple</td>');
+});
+
 it("keeps archived Keepers live and remembers the paged Done fold, newest first", () => {
   const archived = { ...standing, liveness: "Archived" as const };
   const done = Array.from({ length: LEDGER_PAGE_SIZE + 1 }, (_, i): SurfaceStanding => ({

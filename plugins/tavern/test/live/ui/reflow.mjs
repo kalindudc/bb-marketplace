@@ -7,6 +7,7 @@ import { checkEmphasis, checkEndedDetails, checkHeaders, checkInsights, checkSet
 import { checkQuestPeek, checkSinceGroups, checkTouchTap } from './peek-since.mjs';
 import { checkQuestWidget } from './quest-widget.mjs';
 import { checkNewThread } from './new-thread.mjs';
+import { checkHomeStandings } from './home-standings.mjs';
 
 const scratch = await requireScratch({ sandboxed: process.platform === 'darwin' });
 const { url, bb } = scratch;
@@ -242,6 +243,7 @@ const stats = await (async () => {
           await checkHeaders(page, fixture, save, note, !!process.env.TAVERN_OBSERVE_ONLY);
         }
         if (reducedMotion === 'no-preference') {
+          await checkHomeStandings(page, fixture, palette, save, note);
           await checkInsights(page, fixture.insights, palette, save, note, true);
           await checkEndedDetails(page, fixture.retired, palette, save, note);
           await checkSettingsTargets(page, fixture.settings, palette, save, note);

@@ -71,23 +71,35 @@ export const homeQuests = (needs?: NeedsView) => needs?.standings.filter(row => 
 function StandingTable({ rows, progress, unavailable, showPlan, live = false }: {
   rows: SurfaceStanding[]; progress: ReadonlyMap<string, RoomRow>; unavailable: boolean; showPlan: boolean; live?: boolean;
 }) {
-  return <table className="tv-home-table">
-    <thead><tr><th scope="col">Standing</th><th scope="col">Quest or outpost</th>{showPlan && <th className="tv-home-plan" scope="col">Plan</th>}<th scope="col">Keeper</th><th scope="col" className="tv-home-origin">Started by</th></tr></thead>
-    <tbody>{rows.map(row => {
-      const { quest, keeper, label, state, paused, openAsks, closed } = row;
-      return <tr key={quest.questId} data-peek-row data-motion-close-row={closed ? quest.questId : undefined}>
-      <td className="tv-home-standing">{closed ? <EndedMark state={state} /> : <><StateMark state={state} /> <StateWord state={state} />
-        {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></>}</td>
-      <th scope="row"><PageLink path={questPath(quest.questId)} peek={quest.questId} className="tv-crest-label"><QuestCrest {...quest} size={18}
-        change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /><QuestName row={{ label, twin: row.twin, quest }} /></PageLink>
-        {quest.kind === "outpost" && <span className="m"> · Outpost</span>}
-        <div className="m tv-home-origin-small">Started by: {progress.get(quest.questId)?.startedBy ?? "Not recorded"}</div></th>
-      {showPlan && <td className="tv-home-plan">{!closed && <Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
-        paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} />}</td>}
-      <td><KeeperIdentity standing={row} unavailable={unavailable} liveness={!closed} /></td>
-      <td className="tv-home-origin">{progress.get(quest.questId)?.startedBy ?? "Not recorded"}</td>
-    </tr>; })}</tbody>
-  </table>;
+  const id = useId();
+  const column = (name: string) => `${id}-${name}`;
+  // Explicit roles preserve the table when narrow rows stop using table layout.
+  return <div className="tv-home-standings">
+    <table className="tv-home-table" role="table">
+      <thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader" id={column("standing")}>Standing</th>
+        <th scope="col" role="columnheader" id={column("quest")}>Quest or outpost</th>
+        {showPlan && <th scope="col" role="columnheader" id={column("plan")} className="tv-home-plan">Plan</th>}
+        <th scope="col" role="columnheader" id={column("keeper")}>Keeper</th>
+        <th scope="col" role="columnheader" id={column("origin")} className="tv-home-origin">Started by</th>
+      </tr></thead>
+      <tbody role="rowgroup">{rows.map(row => {
+        const { quest, keeper, label, state, paused, openAsks, closed } = row;
+        return <tr key={quest.questId} role="row" data-peek-row data-motion-close-row={closed ? quest.questId : undefined}>
+          <td role="cell" headers={column("standing")} className="tv-home-standing">{closed ? <EndedMark state={state} /> : <><StateMark state={state} /> <StateWord state={state} />
+            {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></>}</td>
+          <th scope="row" role="rowheader" headers={column("quest")} className="tv-home-quest"><PageLink path={questPath(quest.questId)} peek={quest.questId} className="tv-crest-label"><QuestCrest {...quest} size={18}
+            change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /><QuestName row={{ label, twin: row.twin, quest }} /></PageLink>
+            {quest.kind === "outpost" && <span className="m"> · Outpost</span>}</th>
+          {showPlan && <td role="cell" headers={column("plan")} className="tv-home-plan">{!closed && <Trail steps={progress.get(quest.questId)?.steps ?? []} hasAsk={openAsks > 0} compact live={live}
+            paused={paused || closed} motionKey={quest.questId} keeperThreadId={keeper.threadId} />}</td>}
+          <td role="cell" headers={column("keeper")} className="tv-home-keeper"><KeeperIdentity standing={row} unavailable={unavailable} liveness={!closed} /></td>
+          <td role="cell" headers={column("origin")} className="tv-home-origin"><span className="tv-home-origin-label" aria-hidden="true">Started by: </span>
+            {progress.get(quest.questId)?.startedBy ?? "Not recorded"}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
 }
 
 function homePage(offset: number, count: number, change: (offset: number) => void) {

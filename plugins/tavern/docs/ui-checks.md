@@ -19,6 +19,8 @@ Use a disposable bb server. The fixture installs Tavern, creates a synthetic pro
 
 The fixture also opens the Tavern row with two asks at 390, 1,000 and 1,400 px. It checks that hiding it affects only that thread and that the shortcut, the composer menu and the context segment can restore it. With **bb's context row** selected, the test adds a long neighbour and sweeps through 81 context widths from 1,100 to 300 px. A neighbour must stay whole until Tavern has reached crest only.
 
+In each palette, the guard resizes the home Keeper’s **Quest** tab panel to 320, 450 and 600 px. It checks that the standings fit, names do not break mid-word, and each Keeper’s shield stays beside their name. It checks the same table on the Home Keeper page at 390 and 1,400 px.
+
 At 390 and 1,400 px in each palette, the guard measures visible text in the sidebar, Common room, Home Keeper page and quest page. No more than 20% of visible text nodes may be semibold or heavier. It checks that only the selected sidebar name and rows with open asks use semibold, and that quiet names use regular.
 
 For the Quest tab alone, run `node test/live/ui/quest-tab.mjs <scratch-thread-url> <screenshot-directory>` with the same `TAVERN_PLAYWRIGHT` setting. Use a thread with three steps, completion checks and no open asks. The test checks that the asks line sits below the summary cards, the open folds use the Ledger width and the widget text stays readable in Gruve, Gruvbox dark and bb's default themes.
