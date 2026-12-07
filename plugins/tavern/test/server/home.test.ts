@@ -204,6 +204,7 @@ it.each([true, false])("keeps a typed Home goal visible and follows the Enter st
   threads.set(keeper.threadId, { ...thread, archivedAt: 1 });
   await expect(rpc("home.sendGoal", { goal: "One goal" })).rejects.toThrow(/unavailable/);
   threads.set(keeper.threadId, thread);
+  await expect(rpc("home.sendGoal", { goal: "One goal", expectedThreadId: "thr_former" })).rejects.toThrow(/changed/);
   expect(sent).toEqual([]);
   await rpc("home.sendGoal", { goal: "One goal\nMore detail." });
   expect(sent).toEqual([{ threadId: keeper.threadId, mode: steerActiveThreadOnEnter ? "steer-if-active" : "queue-if-active",

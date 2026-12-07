@@ -156,6 +156,14 @@ it("credits the original Home Keeper separately from the current Keeper", async 
   ]));
 });
 
+it("reads just the selected board trails without loading ended work or failing on a stale row", async () => {
+  const { call, questId, addQuest } = fixture();
+  const other = addQuest("other");
+  expect(await call("room.view", { questIds: [other.questId, "qst_missing", other.questId] }))
+    .toMatchObject([{ questId: other.questId }]);
+  expect(await call("room.view", {})).toEqual(expect.arrayContaining([expect.objectContaining({ questId })]));
+});
+
 it("caps recent intake by the saved setting, pages earlier items without overlap and keeps direct links", async () => {
   const { db, call, addQuest } = fixture();
   addQuest("home", "home");

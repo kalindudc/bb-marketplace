@@ -92,15 +92,27 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
         }];
       });
     },
+    async "draft.preview"({ seed, projectId, hostId, environmentId }, { experimental_caller }) {
+      clientOnly(experimental_caller.kind);
+      const [project, machine] = await Promise.all([
+        projectId ? bb.sdk.projects.get({ projectId }) : null,
+        (async () => {
+          const id = hostId ?? (environmentId ? (await bb.sdk.environments.get({ environmentId })).hostId : null);
+          return id ? bb.sdk.hosts.get({ hostId: id }) : null;
+        })(),
+      ]);
+      return { keeper: quests.draftKeeper(seed), project: project?.name ?? null, machine: machine?.name ?? null };
+    },
     async "needs.list"(_, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       const standings = await quests.standing();
       const working = standings.filter(row => !row.closed && row.keeperActive).length + workersRunning.get()!;
       return { ...projectNeeds(asks.list(), await pendingSettings(settings), standings), standings, working, paused: !!readGlobalPause(db) };
     },
-    "room.view"(_, { experimental_caller }) {
+    "room.view"({ questIds }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
-      return listQuests(db).filter(quest => quest.kind !== "home").map(quest => {
+      const quests = questIds ? [...new Set(questIds)].map(id => readQuest(db, id)).filter(quest => quest !== undefined) : listQuests(db);
+      return quests.filter(quest => quest.kind !== "home").map(quest => {
         const { questId, state } = quest;
         const ending = state === "closed" ? close.get(questId) : undefined;
         const steps = orderedSteps(readSlot(db, questId)!.threadId).map(({ id, status, owner }) => ({ id, status, owner }));

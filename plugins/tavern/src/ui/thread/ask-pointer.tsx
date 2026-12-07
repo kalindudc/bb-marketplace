@@ -8,6 +8,7 @@ import { PANEL_PATH, questPath } from "../page/sidebar.tsx";
 import { Decision, decisionsAt, openDecisions, useThreadDecisions } from "./provenance.tsx";
 import { showsQuestRow, useQuestRowMutation, useThreadQuest } from "./quest-segment.tsx";
 import { QuestRow } from "./quest-row.tsx";
+import { toggleNewQuest } from "./new-quest.ts";
 
 type RowControl = { run(hidden?: boolean): Promise<void>; hidden: boolean };
 type BindRow = (key: string, control: RowControl) => () => void;
@@ -28,9 +29,9 @@ export function registerDecisionBanners(app: PluginAppBuilder) {
     run: ({ composer }) => control(composer)?.run(false),
   }] });
   app.composer.experimental_registerCommand({
-    id: "toggle-tavern-row", title: "Tavern: Hide or show the quest row",
+    id: "toggle-tavern-row", title: "Tavern: Toggle Quest or the quest row",
     defaultShortcut: { key: "t", mod: true, alt: true },
-    run: ({ composer }) => control(composer)?.run(),
+    run: ({ composer }) => composer.scope.kind === "new-thread" ? toggleNewQuest(composer) : control(composer)?.run(),
   });
 }
 

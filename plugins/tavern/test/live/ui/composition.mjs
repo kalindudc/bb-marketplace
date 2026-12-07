@@ -135,6 +135,48 @@ export async function checkSettingsTargets(page, path, palette, save, note) {
   }
 }
 
+async function measureHeader(page, surface, title, buttons, baseline, name, width) {
+  const deadline = Date.now() + 8_000;
+  console.log(JSON.stringify({ kind: 'header-measure', name, width }));
+  do {
+    const [surfaces, titles, controls] = await Promise.all([surface.elementHandles(), title.elementHandles(), buttons.elementHandles()]);
+    const [group] = surfaces, [heading] = titles;
+    // The host can replace a tab between Playwright calls; measure only one attached render.
+    const geometry = await page.evaluate(async ({ group, heading, controls, baseline }) => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (!group?.isConnected || !heading?.isConnected || !controls.length ||
+        !controls.every(button => group.contains(button)) || (!baseline && !group.contains(heading))) return null;
+      const rect = element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      const groupBox = rect(group), titleBox = rect(heading), boxes = controls.map(rect);
+      if (![groupBox, titleBox, ...boxes].every(box => box.width > 0 && box.height > 0)) return null;
+      let fit = null;
+      if (!baseline) {
+        const row = heading.closest('.tv-title-row');
+        const actions = row.querySelector('.tv-title-actions');
+        const style = getComputedStyle(row), actionStyle = getComputedStyle(actions);
+        const minimum = document.createElement('span');
+        minimum.style.cssText = 'position:absolute;visibility:hidden;width:8ch';
+        heading.append(minimum);
+        const titleWidth = minimum.getBoundingClientRect().width;
+        minimum.remove();
+        const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
+        const required = titleWidth + Number.parseFloat(style.columnGap) +
+          [...actions.children].reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) +
+          Math.max(0, actions.children.length - 1) * Number.parseFloat(actionStyle.columnGap);
+        fit = { width: row.clientWidth - padding, required };
+      }
+      return { group: groupBox, titleBox, boxes, fit };
+    }, { group, heading, controls, baseline });
+    await Promise.all([...surfaces, ...titles, ...controls].map(handle => handle.dispose()));
+    if (geometry) return geometry;
+    console.log(JSON.stringify({ kind: 'header-remount', name, width }));
+  } while (Date.now() < deadline);
+  throw new Error(`Could not measure an attached ${name} header at ${width}px`);
+}
+
 export async function checkHeaders(page, fixture, save, note, baseline = false) {
   const cases = [
     ['quest-tab', fixture.homeThread, '.tv-thread-ledger', 'h1', /^(Pause quest|Open quest(?: page)?|Open home)$/],
@@ -165,36 +207,16 @@ export async function checkHeaders(page, fixture, save, note, baseline = false) 
       const controls = baseline ? surface : title.locator('..').locator('.tv-title-actions');
       const buttons = controls.getByRole('button', { name: actions }).or(controls.getByRole('link', { name: actions }));
       await buttons.first().waitFor({ state: 'visible' });
-      if (!baseline) {
-        const expected = { 'quest-tab': 2, quest: 2, outpost: 2, home: 3, 'common-room': 2, settings: 1,
-          'settings-setup': 3, 'settings-export': 2 }[name];
-        await buttons.nth(expected - 1).waitFor({ state: 'visible', timeout: 8_000 });
-        note(await buttons.count() === expected, 'Header action is outside the title group', { kind: 'composition', name, width, expected });
-      }
+      const expected = { 'quest-tab': 2, quest: 2, outpost: 2, home: 3, 'common-room': 2, settings: 1,
+        'settings-setup': 3, 'settings-export': 2 }[name];
+      if (!baseline) await buttons.nth(expected - 1).waitFor({ state: 'visible', timeout: 8_000 });
       await settleHost(surface);
       if (name === 'common-room' || name.startsWith('settings')) await title.scrollIntoViewIfNeeded();
-      const titleBox = await title.boundingBox();
-      const boxes = await Promise.all((await buttons.all()).map(button => button.boundingBox()));
-      const group = await surface.boundingBox();
+      const { group, titleBox, boxes, fit } = await measureHeader(page, surface, title, buttons, baseline, name, width);
+      if (!baseline) note(boxes.length === expected, 'Header action is outside the title group', { kind: 'composition', name, width, expected });
       const sameRow = boxes.length > 0 && boxes.every(box => box &&
         Math.min(box.y + box.height, titleBox.y + titleBox.height) > Math.max(box.y, titleBox.y));
       const inside = boxes.every(box => box && box.x >= group.x - 1 && box.x + box.width <= Math.min(width, group.x + group.width) + 1);
-      const fit = baseline ? null : await title.evaluate(heading => {
-        const row = heading.closest('.tv-title-row');
-        const actions = row.querySelector('.tv-title-actions');
-        const style = getComputedStyle(row), actionStyle = getComputedStyle(actions);
-        const minimum = document.createElement('span');
-        minimum.style.cssText = 'position:absolute;visibility:hidden;width:8ch';
-        heading.append(minimum);
-        const titleWidth = minimum.getBoundingClientRect().width;
-        minimum.remove();
-        const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
-        const width = row.clientWidth - padding;
-        const required = titleWidth + Number.parseFloat(style.columnGap) +
-          [...actions.children].reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) +
-          Math.max(0, actions.children.length - 1) * Number.parseFloat(actionStyle.columnGap);
-        return { width, required };
-      });
       const wrapped = boxes.every(box => box && box.y >= titleBox.y + titleBox.height - 1);
       note(inside, 'Header action is clipped', { kind: 'composition', name, width });
       note(sameRow || (width === 390 && (baseline || wrapped && fit.width < fit.required + 1)),

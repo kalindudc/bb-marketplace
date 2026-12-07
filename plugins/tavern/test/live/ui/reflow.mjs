@@ -6,13 +6,14 @@ import { requireScratch } from '../support.ts';
 import { checkEmphasis, checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
 import { checkQuestPeek, checkSinceGroups, checkTouchTap } from './peek-since.mjs';
 import { checkQuestWidget } from './quest-widget.mjs';
+import { checkNewThread } from './new-thread.mjs';
 
 const scratch = await requireScratch({ sandboxed: process.platform === 'darwin' });
 const { url, bb } = scratch;
 const [manifest, screenshotDir] = process.argv.slice(2);
 assert(manifest && process.env.TAVERN_PLAYWRIGHT, 'Pass a fixture manifest and set TAVERN_PLAYWRIGHT to the installed Playwright module entry.');
 const fixture = JSON.parse(await readFile(manifest, 'utf8'));
-for (const key of ['outpost', 'quest', 'retired', 'empty', 'settings', 'home', 'homeThread', 'room', 'insights']) assert.equal(new URL(fixture[key]).origin, url);
+for (const key of ['outpost', 'quest', 'retired', 'empty', 'settings', 'home', 'homeThread', 'reportThread', 'room', 'insights', 'compose', 'firstAnswer']) assert.equal(new URL(fixture[key]).origin, url);
 const { chromium } = await import(pathToFileURL(resolve(process.env.TAVERN_PLAYWRIGHT)).href);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-mock-keychain'] });
 const widths = [390, 999, 1000, 1001, 1200, 1400];
@@ -29,6 +30,26 @@ const note = (condition, message, row) => { if (!condition) problems.push({ ...r
 const save = async (page, name) => {
   if (screenshotDir) await page.screenshot({ path: resolve(screenshotDir, `${name}.png`), animations: 'allow' });
 };
+function controlPaint(element, { kind, capturePress = false }) {
+  const read = () => {
+    const node = kind === 'History' ? element.querySelector('button') : element;
+    const box = value => { const r = value.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
+    const range = document.createRange();
+    range.selectNodeContents(element.querySelector('strong, .tv-nav-name') ?? element);
+    const css = getComputedStyle(element);
+    const focus = getComputedStyle(node);
+    const effect = getComputedStyle(element, '::after');
+    return { box: box(element), words: box(range), outline: focus.outline, focussed: node === document.activeElement,
+      mark: css.boxShadow, border: css.borderBlockStart, hover: css.backgroundColor,
+      press: effect.animationName, effectHit: effect.pointerEvents };
+  };
+  if (!capturePress) return read();
+  const sample = { value: null };
+  // Tavern adds the layer during document capture and removes it after 120 ms.
+  element.addEventListener('pointerdown', () => { sample.value = read(); }, { capture: true, once: true });
+  return sample;
+}
+
 const stats = await (async () => {
   const rows = [];
   if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
@@ -161,18 +182,7 @@ const stats = await (async () => {
               await page.mouse.move(width - 2, 1);
               await page.keyboard.press('Tab');
               await (kind === 'History' ? child : item).focus();
-              const paint = () => item.evaluate((element, label) => {
-                const node = label === 'History' ? element.querySelector('button') : element;
-                const box = value => { const r = value.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
-                const range = document.createRange();
-                range.selectNodeContents(element.querySelector('strong, .tv-nav-name') ?? element);
-                const css = getComputedStyle(element);
-                const focus = getComputedStyle(node);
-                const effect = getComputedStyle(element, '::after');
-                return { box: box(element), words: box(range), outline: focus.outline, focussed: node === document.activeElement,
-                  mark: css.boxShadow, border: css.borderBlockStart, hover: css.backgroundColor,
-                  press: effect.animationName, effectHit: effect.pointerEvents };
-              }, kind);
+              const paint = () => item.evaluate(controlPaint, { kind });
               const atRest = await paint();
               const box = await item.boundingBox();
               await page.mouse.move(box.x + 2, box.y + box.height / 2);
@@ -189,10 +199,16 @@ const stats = await (async () => {
               let atPress;
               if (kind === 'Button' && await item.evaluate(node => node.contains(document.elementFromPoint(
                 node.getBoundingClientRect().x + node.clientWidth / 2, node.getBoundingClientRect().y + node.clientHeight / 2)))) {
+                const sample = await item.evaluateHandle(controlPaint, { kind, capturePress: true });
                 await page.mouse.down();
-                atPress = await paint();
-                await page.mouse.move(width - 2, 1);
-                await page.mouse.up();
+                try {
+                  atPress = (await sample.jsonValue()).value;
+                  assert(atPress, `Button did not receive pointerdown at ${width}px`);
+                } finally {
+                  await sample.dispose();
+                  await page.mouse.move(width - 2, 1);
+                  await page.mouse.up();
+                }
                 note(JSON.stringify([atPress.box, atPress.words, atPress.mark, atPress.border]) ===
                   JSON.stringify([atChild.box, atChild.words, atChild.mark, atChild.border]), 'Button lost paint or moved while pressed', base);
                 note(reducedMotion === 'reduce' ? atPress.press === 'none' : atPress.press === 'tavern-feedback' && atPress.effectHit === 'none',
@@ -281,7 +297,22 @@ const stats = await (async () => {
       } finally { await context.close(); }
     }
   }
-  if (!process.env.TAVERN_OBSERVE_ONLY) await checkTouchTap(browser, fixture, url);
+  if (!process.env.TAVERN_OBSERVE_ONLY) {
+    await checkTouchTap(browser, fixture, url);
+    // Its final submit adds a quest. Run that after the other views have measured the original fixture.
+    for (const [palette, theme, colorScheme] of palettes) {
+      await bb('theme', 'set', theme);
+      const context = await browser.newContext({ colorScheme });
+      try {
+        const page = await context.newPage();
+        await page.route('**/*', route => {
+          const target = new URL(route.request().url());
+          return target.origin === url || target.protocol === 'data:' ? route.continue() : route.abort();
+        });
+        await checkNewThread(page, fixture, palette, save, palette === 'gruvbox-dark' ? scratch : undefined);
+      } finally { await context.close(); }
+    }
+  }
   return rows;
 })().finally(() => browser.close());
 console.error(JSON.stringify({ cases: stats.length, issues: problems.length, problems }));

@@ -63,8 +63,8 @@ export function rememberablePath(path: string) {
   return route?.kind ?? "room";
 }
 
-export function PageLink({ path, children, current, className, peek }: {
-  path: string; children: ReactNode; current?: boolean; className?: string; peek?: QuestId;
+export function PageLink({ path, children, current, className, peek, label }: {
+  path: string; children: ReactNode; current?: boolean; className?: string; peek?: QuestId; label?: string;
 }) {
   const navigate = useBbNavigate();
   const plugin = experimental_usePluginId();
@@ -75,7 +75,7 @@ export function PageLink({ path, children, current, className, peek }: {
   };
   const link = (props?: PeekTrigger) =>
     <a {...props} className={className} href={`/plugins/${plugin}/${PANEL_PATH}${path ? `/${path}` : ""}`}
-      aria-current={current ? "page" : undefined} onClick={click}>{children}</a>;
+      aria-label={label} aria-current={current ? "page" : undefined} onClick={click}>{children}</a>;
   return peek ? <QuestPeek questId={peek}>{link}</QuestPeek> : link();
 }
 

@@ -140,7 +140,7 @@ function registrations() {
   const slots = {
     messageDirective: vi.fn(), experimental_threadHeaderRow: vi.fn(), experimental_messageMetadata: vi.fn(), experimental_tab: vi.fn(),
     experimental_threadAction: vi.fn(), experimental_threadContextCardSection: vi.fn(), experimental_threadContextSegment: vi.fn(),
-    messageAction: vi.fn(), experimental_appOverlay: vi.fn(), settingsSection: vi.fn(),
+    messageAction: vi.fn(), experimental_appOverlay: vi.fn(), settingsSection: vi.fn(), homepageSection: vi.fn(),
   };
   const commands = { register: vi.fn() };
   const composer = { customize: vi.fn(), experimental_registerCommand: vi.fn() };
@@ -163,6 +163,11 @@ it("registers one grouped settings surface and no floating decision row", () => 
   const { slots } = registrations();
   expect(slots.settingsSection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tavern-settings", title: "Tavern settings" }));
   expect(slots.experimental_threadHeaderRow).not.toHaveBeenCalled();
+});
+
+it("registers one Tavern homepage section for the active quests board", () => {
+  const { slots } = registrations();
+  expect(slots.homepageSection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "tavern", title: "Tavern" }));
 });
 
 it("omits absent scope keys from the settings card's RPC input", () => {

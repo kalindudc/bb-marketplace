@@ -54,7 +54,7 @@ await plan(watch, [
   ["notes", "watch", "Compare the readings from the last round with the open review list."],
 ]);
 await ask(report.keeper.threadId, "Which readings should I share?");
-await until("oldest field report ask", async () => (await view(report.quest.questId)).asks[0]);
+const reportAsk = await until("oldest field report ask", async () => (await view(report.quest.questId)).asks[0]);
 await ask(watch.keeper.threadId, "Which station needs the next check?");
 const decision = await until("outpost ask", async () => (await view(watch.quest.questId)).asks[0]);
 await rpc("ask.answer", { id: decision.id, version: decision.version, answer: { action: "option", option: 1 } });
@@ -71,6 +71,7 @@ for (const goal of ["Check the first calibration batch.", "Check the second cali
 const old = await start("Old station watch", "Watch the old station's readings until the new station takes over.");
 
 using db = new DatabaseSync(join(root, "data/plugins/tavern/data.db"));
+db.exec("PRAGMA busy_timeout = 10000");
 db.prepare("UPDATE quests SET kind = 'outpost' WHERE quest_id = ?").run(old.quest.questId);
 await bb("tavern", "retire", old.quest.questId);
 const chair = "Morning watch: compare current reviews with the station log before posting the handoff. Keep this watch read-only.";
@@ -150,4 +151,5 @@ console.log(JSON.stringify({ retired: `${app}/quest/${old.quest.questId}`, outpo
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
   home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}`,
   reportThread: `${url}/projects/${project}/threads/${report.keeper.threadId}`,
+  compose: `${url}/projects/${project}`, firstAnswer: `${app}/quest/${report.quest.questId}/ask/${reportAsk.id}`,
   groupQuests, newestGroupQuest: grouped.at(-1)?.quest.questId, reportKeeper: report.keeper.name }));

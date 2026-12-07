@@ -1,0 +1,108 @@
+.tv-start-switch .btn {
+  padding-inline: 7px;
+  color: var(--tavern-muted);
+}
+.tv-start-switch .btn[aria-pressed="true"] {
+  background: var(--surface-attention, var(--tavern-you-fill));
+  color: var(--foreground);
+  font-weight: var(--tavern-weight-strong);
+}
+.tv-start-strip {
+  display: grid;
+  gap: 4px;
+  padding: 5px 8px 5px 11px;
+  border: 1px solid var(--tavern-line);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--card) 95%, var(--attention));
+  box-shadow: inset 2px 0 0 var(--tavern-wax);
+}
+.tv-start-strip.tv-start-refused { box-shadow: inset 2px 0 0 var(--tavern-bad); }
+.tv-start-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.tv-start-name { min-width: 0; }
+.tv-start-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-start-end { margin-inline-start: auto; flex: none; }
+.tv-start-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-inline-start: 27px;
+  color: var(--tavern-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tv-start-facts > :first-child, .tv-start-pi { color: var(--foreground); }
+.tv-start-pi { box-shadow: inset 0 -1px 0 var(--tavern-wax); }
+.tv-start-facts > :not(:first-child)::before { content: "·"; margin-inline-end: 10px; }
+.tv-start-alert {
+  color: var(--tavern-bad);
+  font-size: 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.tv-home-quests { container-type: inline-size; }
+.tv-home-quest { position: relative; }
+.tv-home-quest + .tv-home-quest { border-top: 1px solid var(--tavern-line); }
+.tv-home-quest-link::after { content: ""; position: absolute; inset: 0; }
+.tv-home-quests .tv-home-quest-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5em minmax(0, 10em) minmax(0, 6em);
+  align-items: center;
+  gap: 4px 10px;
+  padding: 3px 8px;
+  min-height: var(--tavern-control-standard);
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+.tv-home-quest:hover { background: var(--tavern-hover); }
+.tv-home-quest-link > span { min-width: 0; }
+.tv-home-quest-name, .tv-home-quest-state, .tv-home-quest-keeper, .tv-home-quest-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tv-home-quest-state, .tv-home-quest-progress, .tv-home-quest-keeper, .tv-home-quest-ask {
+  color: var(--tavern-muted);
+  font-size: 12px;
+}
+.tv-home-quest-keeper > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-home-quest-progress .tv-trail { flex: 1; min-width: 0; min-height: 9px; gap: 2px; }
+.tv-home-quest-progress .tv-trail-bit { flex: 1 1 0; min-width: 0; height: 7px; }
+.tv-home-quest-progress .tv-trail-notch::before { width: 4px; height: 4px; top: -5px; }
+.tv-home-quest-progress .num { white-space: nowrap; }
+.tv-home-quest-ask, .tv-home-quests-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 4px 30px;
+}
+.tv-home-quests-empty { padding-inline-start: 8px; flex-wrap: wrap; }
+.tv-home-quest-ask > .m { flex: none; white-space: nowrap; }
+.tv-home-quest-ask .btn { position: relative; flex: none; margin-inline-start: auto; }
+.tv-home-quest-question { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); }
+.tv-home-quest-all { margin-top: 3px; }
+.tv-home-quest:has(.tv-state-attention) {
+  background: color-mix(in oklab, var(--attention) 6%, transparent);
+  box-shadow: inset 2px 0 0 var(--tavern-you);
+}
+.tv-home-quest:has(.tv-state-attention):hover { background: var(--surface-attention, var(--tavern-you-fill)); }
+.tv-home-quest-state .tv-state-attention { font-weight: var(--tavern-weight-strong); }
+
+@container (max-width: 525px) {
+  .tv-home-quests .tv-home-quest-link { grid-template-columns: minmax(0, 1fr) auto; }
+  .tv-home-quest-state, .tv-home-quest-keeper { justify-self: end; }
+  .tv-home-quest-progress { padding-inline-start: 22px; max-width: 150px; width: 100%; }
+  .tv-home-quest-question {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+@media (max-width: 480px) {
+  .tv-home-quest:nth-child(n + 4), .tv-start-home-role, .tv-start-alt > span { display: none; }
+  .tv-start-facts { padding-inline-start: 0; }
+  .tv-start-alt { padding-inline: 7px; }
+}

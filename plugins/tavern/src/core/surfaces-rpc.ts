@@ -11,6 +11,7 @@ import { QUEST_KINDS } from "./quest.ts";
 import { STANDINGS } from "./standing.ts";
 import { insightInput, insightView } from "./insights.ts";
 import { workStates } from "./work.ts";
+import { HOMEPAGE_QUESTS } from "./homepage-quests.ts";
 
 export const SURFACES_TAG = "surfaces";
 export const ASKS_TAG = "asks";
@@ -152,11 +153,16 @@ export const surfacesRpc = defineRpcContract({
     input: z.strictObject({ threadIds: z.array(threadId).max(ROW_BATCH_SIZE) }),
     output: z.array(rowIdentity), tags,
   },
+  "draft.preview": {
+    input: z.strictObject({ seed: z.int().min(0).max(2 ** 32 - 1), projectId: z.string().min(1).optional(),
+      hostId: z.string().min(1).optional(), environmentId: z.string().min(1).optional() }),
+    output: z.object({ keeper: z.string(), project: z.string().nullable(), machine: z.string().nullable() }), tags,
+  },
   "needs.list": {
     input: z.strictObject({}), output: needs, tags: () => [...tags(), pendingSettingsTag()],
   },
   "room.view": {
-    input: z.strictObject({}), output: roomRows, tags,
+    input: z.strictObject({ questIds: z.array(questId).max(HOMEPAGE_QUESTS).optional() }), output: roomRows, tags,
   },
   "room.tally": {
     input: z.strictObject({ start: pageIndex, end: pageIndex }).refine(({ start, end }) => start < end),

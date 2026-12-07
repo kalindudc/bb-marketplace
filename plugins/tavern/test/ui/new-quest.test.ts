@@ -1,6 +1,6 @@
 import type { PluginAppBuilder, PluginComposerApi } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
-import { registerNewQuest } from "../../src/ui/thread/new-quest.ts";
+import { changeQuestDraft, questDraft, registerNewQuest, toggleNewQuest } from "../../src/ui/thread/new-quest.ts";
 
 function setup(overrides: Partial<PluginComposerApi> = {}) {
   const customize = vi.fn<PluginAppBuilder["composer"]["customize"]>();
@@ -18,6 +18,33 @@ function setup(overrides: Partial<PluginComposerApi> = {}) {
   const [start, home] = config.sendMenu!;
   return { composer, sendHome, start: () => start.run({ composer }), home: () => home.run({ composer }) };
 }
+
+it("toggles and backs out of a quest without losing other draft mentions", () => {
+  const goal = "Read @Log";
+  const log = { kind: "thread", threadId: "thr_log", label: "Log", from: 5, to: 9 } as const;
+  const pill = { kind: "plugin", pluginId: "tavern", provider: "new-quest", id: "quest:11:", label: "Tavern", from: 0, to: 7 } as const;
+  const unarmed = { text: goal, mentions: [log], attachments: [] };
+  const { composer } = setup({ focus: vi.fn(), draft: unarmed });
+  toggleNewQuest(composer);
+  const add = vi.mocked(composer.replace).mock.calls[0][0];
+  if (typeof add !== "function") throw new Error("Expected an atomic draft transform");
+  expect(composer.focus).toHaveBeenCalled();
+  const armed = { text: `@Tavern ${goal}`, mentions: [pill, { ...log, from: 13, to: 17 }], attachments: [] };
+  expect(add(unarmed)).toEqual({ text: armed.text, mentions: [
+    { ...pill, id: expect.stringMatching(/^quest:\d+:$/) }, armed.mentions[1],
+  ] });
+  const { composer: started } = setup({ draft: armed });
+  expect(questDraft(armed)).toEqual({ choice: { mode: "quest", seed: 11 }, goal, textOnly: false });
+  changeQuestDraft(started, { mode: "home" });
+  toggleNewQuest(started);
+  const [retarget, clear] = vi.mocked(started.replace).mock.calls.map(([update]) => update);
+  if (typeof retarget !== "function" || typeof clear !== "function") throw new Error("Expected atomic draft transforms");
+  expect(retarget(armed).mentions).toEqual([{ ...pill, id: "home" }, armed.mentions[1]]);
+  expect(clear(armed)).toEqual({ text: unarmed.text, mentions: unarmed.mentions });
+  const offScope = { ...composer, scope: { kind: "thread", threadId: "thr_sample" } } satisfies PluginComposerApi;
+  toggleNewQuest(offScope);
+  expect(composer.replace).toHaveBeenCalledTimes(1);
+});
 
 it("uses the selected project and native Pi submission", async () => {
   const { composer, start } = setup();

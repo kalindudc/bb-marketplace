@@ -215,6 +215,34 @@ it("rejects an explicit composer start without a goal or project, on non-Pi, or 
   }
 });
 
+it("binds the new-thread pill on native Enter and rejects a home draft without sending it", async () => {
+  const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
+  const db = registerTavern(bb, TAVERN);
+  try {
+    harness.sdk.stub("system.config", async () => ({ primaryHostId: null }));
+    const dispatch = (id: string, itemId: string, text: string) => harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+      thread: { ...keeper, id, status: "pending" }, requestedExecution: { providerId: "pi" },
+      attempt: "start-turn", initiator: "user", senderThreadId: null, origin: "app",
+      input: { text, blocks: [{ type: "text", text, mentions: [{ start: 0, end: 7,
+        resource: { kind: "plugin", pluginId: TAVERN.pluginId, itemId, label: "Tavern" } }] }] },
+    }));
+    await expect(harness.behavior.callRpc("draft.preview", { seed: 0 }, { experimental_caller: { kind: "client" } }))
+      .resolves.toEqual({ keeper: "Alder", project: null, machine: null });
+    const home = await dispatch("thr_home_draft", "new-quest:home", "@Tavern Ask about the launch");
+    expect(home).toMatchObject({ action: "reject", message: expect.stringMatching(/Use Send to/) });
+    expect(resolveThreadIdentity(db, "thr_home_draft")).toBeUndefined();
+    expect(harness.inspection.sdk.callsTo("threads.send")).toHaveLength(0);
+    await expect(dispatch("thr_empty", "new-quest:quest:0:", "@Tavern")).resolves.toMatchObject({ action: "reject", message: expect.stringMatching(/Write a goal/) });
+    await expect(dispatch("thr_native", "new-quest:quest:0:Field notes", "@Tavern Write the field notes")).resolves.toMatchObject({ action: "proceed" });
+    const owner = resolveThreadIdentity(db, "thr_native")!;
+    expect(owner).toMatchObject({ name: "Alder", job: "keeper" });
+    expect(harness.inspection.sdk.callsTo("threads.update")).toContainEqual([{ threadId: "thr_native", title: "Alder · Field notes" }]);
+    expect(db.prepare("SELECT name, mandate FROM quests WHERE quest_id = ?").get(owner.questId)).toEqual({ name: "Field notes", mandate: "Write the field notes" });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
+
 it("adopts only a new user-started Pi thread when the default job is Keeper", async () => {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
   const db = registerTavern(bb, TAVERN);

@@ -20,6 +20,7 @@ import { doneWhenFromGoal } from "../core/done-when.ts";
 import { changePlan, type Plan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { deriveQuestName, questSlug } from "../core/quest-name.ts";
+import { draftChoice, draftGoal, HOME_ENTER_REFUSAL, QUEST_DRAFT_PROVIDER } from "../core/quest-draft.ts";
 import { projectStanding } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
 import { failAskEffect, readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
@@ -74,14 +75,16 @@ export function createQuestService(
       event: `Linked quest ${questId} (${name}) ${event}.` }, at);
   }
 
-  function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: Launch, condition?: AutoClose) {
+  const draftKeeper = (seed?: number) => pickKeeperName(keeperNameUses(db), null,
+    configuredNamePool(db, settings(), "keeperNames"), seed === undefined ? Math.random : () => seed / 2 ** 32);
+
+  function bind(threadId: ThreadId, projectId: string | null, goal: string, name: string | undefined, launch?: Launch, condition?: AutoClose, seed?: number) {
     return db.transaction(() => {
       if (resolveThreadIdentity(db, threadId) || resolveSetupIdentity(db, threadId)) {
         throw new experimental_PluginRpcRefusal({ code: "conflict", message: "This thread already belongs to a Tavern quest." });
       }
       const kind = launch?.kind ?? "quest";
-      const keeperName = launch?.keeper?.name ?? pickKeeperName(keeperNameUses(db), null,
-        configuredNamePool(db, settings(), "keeperNames"));
+      const keeperName = launch?.keeper?.name ?? draftKeeper(seed);
       const at = now();
       const title = kind === "home" ? "Tavern home" : kind === "outpost" && name ? name : withinBytes(goal.split("\n", 1)[0], 200);
       const quest = createQuest(db, {
@@ -183,19 +186,46 @@ export function createQuestService(
     }
   }
 
-  function bindFirstTurn(context: MessageDispatchHookContext) {
+  async function bindFirstTurn(context: MessageDispatchHookContext) {
     const { thread, experimental_submission: submission } = context;
     const data = submission?.pluginId === identity.pluginId ? submission.data : null;
-    if (data && typeof data === "object" && !Array.isArray(data) && data.action === "start-quest") {
+    const explicit = data && typeof data === "object" && !Array.isArray(data) && data.action === "start-quest";
+    const choices = [];
+    const edited = new Map<number, string>();
+    for (const [index, block] of context.input.blocks.entries()) {
+      if (block.type !== "text" || block.visibility === "agent-only") continue;
+      const pills = [];
+      for (const { start, end, resource } of block.mentions) {
+        if (resource.kind !== "plugin" || resource.pluginId !== identity.pluginId ||
+            !resource.itemId.startsWith(`${QUEST_DRAFT_PROVIDER}:`)) continue;
+        choices.push(draftChoice(resource.itemId));
+        pills.push({ from: start, to: end });
+      }
+      if (pills.length) edited.set(index, draftGoal(block.text, pills));
+    }
+    if (explicit || choices.length) {
       const reject = (message: string) => ({ action: "reject" as const, message });
+      const [choice] = choices;
+      if (choices.length > 1 || (choices.length && !choice)) return reject("Remove the extra or invalid Tavern pill and try again.");
+      if (!explicit && choice?.mode === "home") return reject(HOME_ENTER_REFUSAL);
       if (context.attempt !== "start-turn" || thread.status !== "pending" || thread.parentThreadId !== null ||
           context.initiator !== "user" || context.senderThreadId !== null || context.origin !== "app" ||
           resolveThreadIdentity(db, thread.id)) return reject("Start the quest from a new thread.");
       if (!thread.projectId || context.project.kind === "personal") return reject("Pick a project first.");
       if (thread.providerId !== "pi" || context.requestedExecution.providerId !== "pi") return reject("Select Pi to start the quest.");
-      const goal = context.input.text.trim();
+      const goal = choices.length ? context.input.blocks.map((block, index) =>
+        block.type === "text" && block.visibility !== "agent-only" ? edited.get(index) ?? block.text.trim() : "",
+      ).filter(Boolean).join("\n") : context.input.text.trim();
       if (!goal) return reject("Write a goal first.");
-      bind(thread.id, thread.projectId, goal, undefined);
+      const { quest, keeper } = bind(thread.id, thread.projectId, goal, choice?.mode === "quest" ? choice.name : undefined,
+        undefined, undefined, choice?.mode === "quest" ? choice.seed : undefined);
+      const title = memberTitle(keeper.name, keeperTask(quest));
+      try {
+        await bb.sdk.threads.update({ threadId: thread.id, title });
+        rememberMemberTitle(db, thread.id, title);
+      } catch {
+        bb.log.warn("Could not set the new Keeper’s thread title.");
+      }
       return;
     }
     if (thread.originPluginId !== identity.pluginId || resolveThreadIdentity(db, thread.id)) return;
@@ -747,7 +777,7 @@ export function createQuestService(
     requireBytes("Ledger page", result, ledgerPageBytes);
     return result;
   }
-  return { start, startManaged, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, editCharter, ledger, projectLedger, rename, retire, backfillMemberTitles: titles.backfill,
+  return { start, startManaged, draftKeeper, bindFirstTurn, adoptOnFirstMessage, keeperQuest, plan, editCharter, ledger, projectLedger, rename, retire, backfillMemberTitles: titles.backfill,
     requestClose, requestHomeClose, applyHomeClose, proposeAutoClose, configureAutoClose, applyQuestEffect, sweepAutoClose,
     close: async (questId: QuestId, claims: CloseClaims) => (await close(questId, claims, { source: "user" }))!,
     drop: async (questId: QuestId, reason: string) => (await close(questId, { dropped: reason }, { source: "user" }))!,

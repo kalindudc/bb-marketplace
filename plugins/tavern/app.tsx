@@ -9,6 +9,8 @@ import { AskDirectiveCard } from "./src/ui/ask-card.tsx";
 import { registerDecisionBanners } from "./src/ui/thread/ask-pointer.tsx";
 import { askTab } from "./src/ui/thread/ask-tab.tsx";
 import { registerNewQuest } from "./src/ui/thread/new-quest.ts";
+import { registerQuestSwitch } from "./src/ui/thread/new-quest-view.tsx";
+import { TavernHomepage } from "./src/ui/page/homepage.tsx";
 import { ThreadProvenance } from "./src/ui/thread/provenance.tsx";
 import { QuestSegment, QuestSegmentDetails, useQuestSegmentVisible } from "./src/ui/thread/quest-segment.tsx";
 import { questTab, registerQuestLedgerActions } from "./src/ui/thread/quest-tab.tsx";
@@ -161,8 +163,10 @@ export default definePluginApp((app) => {
       },
     }],
   });
-  registerNewQuest(app, goal => {
+  const sendHome = registerNewQuest(app, (goal, expectedThreadId) => {
     if (!homeClient) throw new Error("Tavern is still loading. Try again.");
-    return homeClient.call("home.sendGoal", { goal });
+    return homeClient.call("home.sendGoal", { goal, ...(expectedThreadId ? { expectedThreadId } : {}) });
   });
+  registerQuestSwitch(app, sendHome);
+  app.slots.homepageSection({ id: "tavern", title: "Tavern", component: TavernHomepage });
 });

@@ -6,6 +6,7 @@ import type { Settings } from "./src/core/settings.ts";
 import { join } from "node:path";
 import { guardPolicy, guardPolicyKeys, writeGuardPolicy } from "./src/guard/policy-file.ts";
 import { TAVERN, type PluginIdentity } from "./src/plugin-id.ts";
+import { draftChoice, draftItem, QUEST_DRAFT_PROVIDER } from "./src/core/quest-draft.ts";
 import { registerAgentConfiguration } from "./src/server/agents.ts";
 import { JournalRefusal } from "./src/core/journal.ts";
 import { observeJournal } from "./src/server/journal-events.ts";
@@ -46,7 +47,7 @@ import { approvedProbe, createProbes } from "./src/server/probes.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
 import { createSpend } from "./src/server/spend.ts";
 import { createWork } from "./src/server/work.ts";
-import { readQuest } from "./src/store/quests.ts";
+import { readHome, readQuest } from "./src/store/quests.ts";
 import { readSlot } from "./src/store/slots.ts";
 import { completionProofs } from "./src/store/progress.ts";
 import { openDatabase } from "./src/store/db.ts";
@@ -196,6 +197,23 @@ export function registerTavern(
   }, signal) });
   registerTavernCli(bb, db, identity, pause, journal, quests, asks, replacement, settings, home, ravens, forges, wakes, forgePoller, spend, setup, review);
   registerHomeRpc(bb, home);
+  bb.ui.registerMentionProvider({
+    id: QUEST_DRAFT_PROVIDER, label: "Tavern", triggers: ["!"],
+    search({ query, threadId }) {
+      if (threadId) return [];
+      const homeQuest = readHome(db);
+      const holder = homeQuest && readSlot(db, homeQuest.questId);
+      return [
+        { id: draftItem({ mode: "quest", seed: Math.floor(Math.random() * 2 ** 32) }), title: "New quest", icon: `${identity.pluginId}/keeper` },
+        { id: draftItem({ mode: "home" }), title: `Tell ${holder?.name ?? "the home Keeper"}`, icon: `${identity.pluginId}/home-keeper` },
+      ].filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase()));
+    },
+    resolve(itemId) {
+      const choice = draftChoice(`${QUEST_DRAFT_PROVIDER}:${itemId}`);
+      return { context: choice?.mode === "quest" ? "Tavern starts a quest from this goal."
+        : "This draft carries a Tavern start choice. Follow the goal text, not the pill." };
+    },
+  });
   const workers = createWorkers(bb, db, identity, quests, readSettings, createVerdicts(bb, db, journal), Date.now, spend);
   registerJournalRpc(bb, journal);
   observeJournal(bb, journal);
@@ -279,7 +297,7 @@ export function registerTavern(
       await ancestry.resolve(context.thread.id, context.thread);
       if (resolveSetupIdentity(db, context.thread.id)) return decideSetup(context);
     }
-    const refused = quests.bindFirstTurn(context);
+    const refused = await quests.bindFirstTurn(context);
     if (refused) return refused;
     await quests.adoptOnFirstMessage(context);
     const decision = dispatch(context);

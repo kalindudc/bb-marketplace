@@ -139,6 +139,15 @@ it("dispatches dismiss, the composer shortcut and the plus menu to that composer
     await show.run({ composer: hooks.composer });
     expect(hooks.mutate).toHaveBeenLastCalledWith({ threadId: "thr_fixture", hidden: false });
     expect(show.disabled({ ...hooks.composer, key: "different-draft" })).toBe(true);
+    const replace = vi.fn(), focus = vi.fn();
+    const newComposer = { ...hooks.composer, scope: { kind: "new-thread" },
+      draft: { text: "Check the report", mentions: [], attachments: [] }, replace, focus };
+    const rowChanges = hooks.mutate.mock.calls.length;
+    await shortcut.run({ composer: newComposer });
+    expect(focus).toHaveBeenCalledOnce();
+    expect(replace.mock.calls[0][0](newComposer.draft)).toMatchObject({ text: "@Tavern Check the report" });
+    expect(hooks.mutate).toHaveBeenCalledTimes(rowChanges);
+    expect(experimental_registerCommand).toHaveBeenCalledOnce();
   } finally {
     for (const cleanup of effectCleanup) cleanup();
     hooks.effect.mockReset();
