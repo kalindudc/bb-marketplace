@@ -68,6 +68,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Raven replies reach Slack again. Replies start with `[raven <id>]` once more, as reply commands require, and the test reply command now refuses a reply without it.
 - Sidebar names, history and table rows use regular text. The current row, open asks and section headings stand out, and bold is reserved for page titles and headline numbers.
 - The default quest list gives dropped quests a short reason and leaves completed or retired rows free of reminders. The detailed and JSON views are unchanged.
 - Ended quest Details hides empty folds. History text wraps inside its row, and Settings checkboxes have larger targets.

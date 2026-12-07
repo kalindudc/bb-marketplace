@@ -75,9 +75,10 @@ function fixture() {
   const asks = createAsks(db, () => {}, clock);
   const ravens = createRavens(bb, db, TAVERN, asks, ravenPins(bb, db), join(root, "plugins", TAVERN.pluginId), settings.read, clock, () => .5);
   const failFlag = join(root, "fail-send");
+  // Like a real adapter, the fixture refuses a reply without the matching [raven <id>] prefix.
   const reader = join(root, "reader"), writer = join(root, "reply"), inbox = join(root, "inbox.json"), outbox = join(root, "outbox.jsonl");
   writeFileSync(reader, `#!/bin/sh\ncase "$1" in --help) exit 0;; esac\ncat "${inbox}"\n`, { mode: 0o700 });
-  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else if [ -f "${failFlag}" ]; then cat >/dev/null; echo "Fixture rejected the reply" >&2; exit 3; fi; printf '%s\\t' "$TAVERN_RAVEN_THREAD" >> "${outbox}"; cat >> "${outbox}"; printf '\\n' >> "${outbox}"; fi\n`, { mode: 0o700 });
+  writeFileSync(writer, `#!/bin/sh\ncase "$1" in --help) echo tavern-raven-reply: json; exit 0;; esac\nif [ "$TAVERN_RAVEN_ACK" = 1 ]; then printf '{"ack":"%s","link":"%s"}\\n' "$TAVERN_RAVEN_ID" "$TAVERN_RAVEN_LINK" >> "${outbox}"; else if [ -f "${failFlag}" ]; then cat >/dev/null; echo "Fixture rejected the reply" >&2; exit 3; fi; body=$(cat); case "$body" in *'"text":"[raven '"$TAVERN_RAVEN_ID"'] '*) ;; *) echo "Reply needs the matching raven prefix" >&2; exit 1;; esac; printf '%s\\t%s\\n' "$TAVERN_RAVEN_THREAD" "$body" >> "${outbox}"; fi\n`, { mode: 0o700 });
 
   writeFileSync(outbox, "");
   const output = () => readFileSync(outbox, "utf8").split("\n").filter(Boolean).map(line => {

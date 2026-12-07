@@ -128,7 +128,8 @@ export function ravenReply(id: string, keeper: { name: string; threadUrl: string
   ] : [];
   return {
     version: 1 as const, ravenId: id, keeper: { ...keeper, name },
-    text: [body ? `${name}: ${body}` : name, ...options, url ?? quest?.url ].filter(Boolean).join("\n"),
+    // Adapters check this prefix before posting, so a reply can never land in the wrong raven's conversation.
+    text: [`[raven ${id}] ${body ? `${name}: ${body}` : name}`, ...options, url ?? quest?.url ].filter(Boolean).join("\n"),
     body, card: { url }, quest, asks, notices: { notDelivered: null, notApplied: null, feedback: [] }, ...(push && { push }),
   };
 }
