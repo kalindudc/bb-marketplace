@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keeperTakeoverLine } from "../../core/slot.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
-import { JOBS } from "../../core/jobs.ts";
+import { jobAfterName } from "../../core/jobs.ts";
 import { LEDGER_FILTERS, surfacesRpc, type LedgerFilter, type LedgerRow, type QuestView, type WorkerDetails } from "../../core/surfaces-rpc.ts";
 import { decisionTime } from "../ask-card.tsx";
 import { PageLink, questPath } from "./sidebar.tsx";
@@ -108,12 +108,15 @@ function RulesAndNotes({ plan, closed }: { plan: QuestView["plan"]; closed: bool
   </>;
 }
 
+const shortSha = (sha: string) => sha.slice(0, 9);
+
 export function WorkerPlacement({ placement, verdict }: Pick<WorkerDetails, "placement" | "verdict">) {
   return <>
     <span className={!placement ? "m" : undefined} data-content>{placement?.label ?? "Checkout not available"} · {placement?.forge ?? "Forge not identified"}</span>
     {placement?.remote && <span className="m">held by the machine’s own policy</span>}
     {verdict && <span className="m tv-verdict-ids">{verdict.result === "verified" ? "Verified" : "Rejected"}
-      {" · commit "}<code>{verdict.commit}</code>{" · tree "}<code>{verdict.tree}</code></span>}
+      {" · commit\u00a0"}<code title={`Commit ${verdict.commit}`}>{shortSha(verdict.commit)}</code>
+      {" · tree\u00a0"}<code title={`Tree ${verdict.tree}`}>{shortSha(verdict.tree)}</code></span>}
   </>;
 }
 
@@ -142,14 +145,18 @@ export function QuestPane({ questId, plan, ledger, ledgerAnchor, workCounts, kee
       {empty && <p className="m">No additional details recorded.</p>}
       {data && (!closed || data.workers.length > 0) && <Fold title="Workers" count={data.workers.length}>
         {data.workers.length === 0 && <p className="m">No workers yet.</p>}
-        <ul className="tv-records">{data.workers.map(worker => <li key={worker.threadId}>
-          <button type="button" className="btn ghost tv-identity" onClick={() => navigate.toThread(worker.threadId)}>
-            <ClassIcon job={worker.job} change={{ identity: worker.threadId,
-              state: JSON.stringify([worker.liveness, worker.verdict?.result, worker.verdict?.commit]), ready: !isFetching && !error }} /><strong>{worker.name}</strong> {JOBS[worker.job].label}
+        <ul className="tv-records">{data.workers.map(worker => {
+          const job = jobAfterName(worker.name, worker.job);
+          return <li key={worker.threadId} className="tv-worker">
+          <ClassIcon job={worker.job} change={{ identity: worker.threadId,
+            state: JSON.stringify([worker.liveness, worker.verdict?.result, worker.verdict?.commit]), ready: !isFetching && !error }} />
+          <button type="button" className="tv-worker-open" onClick={() => navigate.toThread(worker.threadId)}>
+            {worker.name}{job && <span className="m"> · {job}</span>}
           </button>
           <span className="m">{worker.step !== null ? `Step ${worker.step} · ` : ""}{worker.liveness}</span>
           <WorkerPlacement {...worker} />
-        </li>)}</ul>
+        </li>;
+        })}</ul>
       </Fold>}
       {showLedger && <LedgerFold questId={questId} count={data?.ledgerCount} ledger={ledger} ledgerAnchor={ledgerAnchor} />}
       <RulesAndNotes plan={plan} closed={closed} />

@@ -12,6 +12,8 @@
   --tavern-weight-title: 700;
   --tavern-control-compact: 24px;
   --tavern-control-standard: 30px;
+  /* Inner padding of a hoverable row, so its fill never touches the text. */
+  --tavern-row-inset: 8px;
   --tavern-raised: var(--card);
   --tavern-recessed: color-mix(in oklab, var(--background) 60%, var(--surface-recessed-solid, var(--muted)));
   --tavern-ease: cubic-bezier(.2, .8, .2, 1);

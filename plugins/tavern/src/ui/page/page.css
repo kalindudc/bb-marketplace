@@ -82,7 +82,7 @@
   align-items: center;
   column-gap: 8px;
   min-height: var(--tavern-control-standard);
-  padding: 3px 8px;
+  padding: 3px var(--tavern-row-inset);
   border-radius: var(--radius);
   color: var(--foreground);
   text-decoration: none;
@@ -249,10 +249,20 @@
 .tv-work-filters :is(input, select) { inline-size: 100%; }
 .tv-work-deploys { overflow-wrap: anywhere; margin-block-end: 4px; }
 .tv-work-deploys a { display: inline-flex; align-items: center; min-block-size: var(--tavern-control-standard); text-decoration: underline; }
-.tv-verdict-ids, .tv-records code { overflow-wrap: anywhere; }
+.tv-records code { overflow-wrap: anywhere; }
+.tv-verdict-ids code { white-space: nowrap; }
 .tv-track-name { margin-block-start: 8px; }
 :is(.tv-surface, .tv-thread-ledger) .tv-records { list-style: none; display: grid; gap: 0; }
-.tv-records > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; border-block-start: 1px solid var(--border); padding: 6px 0 3px; }
+.tv-records > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; border-block-start: 1px solid var(--border); padding: 6px var(--tavern-row-inset) 5px; }
+/* A worker row is one link to its thread: the icon sits on the name line, and the button's ::after covers the row. */
+.tv-records > li.tv-worker { grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; row-gap: 1px; position: relative; }
+.tv-worker > .tv-class-icon { grid-row: 1; margin-block-start: -1px; }
+.tv-worker > :not(.tv-class-icon) { grid-column: 2; }
+.tavern .tv-worker-open { justify-self: start; padding: 0; border: 0; background: none; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.tv-worker-open::after { content: ""; position: absolute; inset: 0; }
+.tavern .tv-worker-open:focus-visible { outline: none; }
+.tv-worker-open:focus-visible::after { outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px; }
+.tv-worker .tv-verdict-ids code { position: relative; z-index: 1; }
 @media (hover: hover) {
   .tv-records > li:hover, .tv-room-row:hover { background: var(--tavern-hover); }
 }
@@ -292,7 +302,7 @@
   grid-template-columns: 16px minmax(0, 1fr) minmax(96px, 0.8fr) var(--tv-keeper-chip-width);
   align-items: center;
   gap: 4px 12px;
-  padding: 6px 0;
+  padding: 6px var(--tavern-row-inset);
 }
 .tv-room-item > span { display: block; }
 .tv-trail-caption, .tv-trail-pair { display: inline-flex; align-items: baseline; column-gap: .75em; }

@@ -15,14 +15,15 @@ vi.mock("react", async original => ({
   useRef: (initial: unknown) => ({ current: initial }), useState: (initial: unknown) => [initial, vi.fn()],
 }));
 
-it("names the checkout, forge, machine policy and exact verdict identifiers", () => {
+it("names the checkout, forge and machine policy, and shortens verdict identifiers with the full value in the title", () => {
   const verdict = { result: "verified" as const, commit: "abcdef0".repeat(6).slice(0, 40), tree: "c".repeat(40) };
   const local = renderToStaticMarkup(<WorkerPlacement placement={{ label: "worktree envoy-retry · this Mac · Pi", remote: false, forge: "GitHub" }} verdict={verdict} />);
   const remote = renderToStaticMarkup(<WorkerPlacement placement={{ label: "checkout at a1f3c0e · Preview machine", remote: true, forge: "Preview forge" }} />);
   expect(local).toContain("worktree envoy-retry · this Mac · Pi");
   expect(local).toContain("GitHub");
-  expect(local).toContain(verdict.commit);
-  expect(local).toContain(verdict.tree);
+  expect(local).toContain(`commit\u00a0<code title="Commit ${verdict.commit}">${verdict.commit.slice(0, 9)}</code>`);
+  expect(local).toContain(`tree\u00a0<code title="Tree ${verdict.tree}">${verdict.tree.slice(0, 9)}</code>`);
+  expect(local).not.toContain(`>${verdict.commit}<`);
   expect(remote).toContain("checkout at a1f3c0e · Preview machine");
   expect(remote).toContain("held by the machine’s own policy");
 });

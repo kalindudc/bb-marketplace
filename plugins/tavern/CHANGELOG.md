@@ -74,6 +74,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Workers rows in quest details read cleanly: the hover fill has inner padding, the icon sits on the name line, the whole row opens the worker’s thread, the job shows once (“Cairn · Warden”), and commits and trees show 9 characters with the full value on hover.
 - Raven replies reach Slack again. Replies start with `[raven <id>]` once more, as reply commands require, and the test reply command now refuses a reply without it.
 - Sidebar names, history and table rows use regular text. The current row, open asks and section headings stand out, and bold is reserved for page titles and headline numbers.
 - The default quest list gives dropped quests a short reason and leaves completed or retired rows free of reminders. The detailed and JSON views are unchanged.
