@@ -14,6 +14,7 @@ import { failAskEffect, readAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { appendHistory } from "../store/history.ts";
 import { readLedger, standingDetail } from "../store/ledger.ts";
+import { isEnded } from "../core/standing.ts";
 import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
 import { deliveryHeld } from "../store/pause.ts";
 import { questProject, readHome, readQuest } from "../store/quests.ts";
@@ -177,13 +178,16 @@ export function createHome(
     let page;
     if (section === "standing" && !target) {
       const at = now();
-      const rows = await quests.status(undefined, { offset, size: LEDGER_PAGE_SIZE + 1 });
-      page = ledgerPage(rows.map(({ quest, keeper, state, keeperFailed, openAsks }) => {
+      const rows = await quests.standing(undefined, { offset, size: LEDGER_PAGE_SIZE + 1 });
+      page = ledgerPage(rows.map(({ quest, keeper, state, reason, changedAt, keeperFailed, openAsks }) => {
         const detail = standingDetail(db, quest.questId, at);
-        const whoseMove = state === "Done" ? null : openAsks ? "user" : keeperFailed ? "home" : "keeper";
+        const whoseMove = isEnded(state) ? null : openAsks ? "user" : keeperFailed ? "home" : "keeper";
         return { questId: quest.questId, kind: quest.kind, title: quest.title, outpostId: quest.outpostId,
-          keeper: keeper.threadId, keeperName: keeper.name, state, whoseMove, openAsks, ...detail };
+          keeper: keeper.threadId, keeperName: keeper.name, state, reason, changedAt, whoseMove, openAsks, ...detail };
       }), offset, LEDGER_PAGE_SIZE);
+    } else if (section === "standing" && target) {
+      const { state, reason, changedAt } = await quests.standingFor(questId);
+      page = { state, reason, changedAt };
     } else if (section === "ravens" && !target) {
       const hints = ravenOutpostLookup(db);
       const rows = pendingRavens(db, offset, LEDGER_PAGE_SIZE + 1).map(raven => ({

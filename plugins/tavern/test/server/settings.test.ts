@@ -51,7 +51,8 @@ it("searches label, help, key and section, and intersects with changed-only", ()
     ]);
   }
   expect(filterSettings(listSettings(defaultSettings()), "ASK TEXT LIMIT", false).map(r => r.key)).toEqual(["askTextBytes"]);
-  expect(filterSettings(listSettings(defaultSettings()), "quiet quest without activity", false).map(r => r.key)).toEqual(["blockedMinutes"]);
+  expect(filterSettings(listSettings(defaultSettings()), "idle quest without activity", false).map(r => r.key)).toEqual(["blockedMinutes"]);
+  expect(filterSettings(listSettings(defaultSettings()), "standing reason length", false).map(r => r.key)).toEqual(["standingReasonBytes"]);
   expect(filterSettings(listSettings(defaultSettings()), "workerLongMinutes", false).map(r => r.key)).toEqual(["workerLongMinutes"]);
   expect(filterSettings(listSettings(defaultSettings()), "quests and keepers", false).map(r => r.key)).toContain("houseRules");
   expect(filterSettings(listSettings({ ...defaultSettings(), keeperModel: "demo" }), "model", true).map(r => r.key)).toEqual(["keeperModel"]);

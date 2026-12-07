@@ -12,7 +12,7 @@ import { KEEPER_NAMES, WORKER_NAMES } from "./names.ts";
 import { placementRulesSchema } from "./placement.ts";
 import { usd } from "./spend.ts";
 import { probePath } from "./charter.ts";
-import { DEFAULT_BLOCKED_MINUTES } from "./standing.ts";
+import { DEFAULT_BLOCKED_MINUTES, DEFAULT_STANDING_REASON_BYTES } from "./standing.ts";
 
 import { quietHours } from "./notifications.ts";
 
@@ -123,7 +123,8 @@ export const SETTINGS_CATALOG = {
     z.string().refine(value => new TextEncoder().encode(value).length <= 1_000, "House rules must fit in 1,000 bytes."), { multiline: true }),
   defaultJob: text("quests", "Default job for a new thread", "Give a new Pi thread you start its own quest on its first message.", "none",
     z.enum(defaultJobChoices.map(choice => choice.value)), { choices: defaultJobChoices }),
-  blockedMinutes: number("quests", "Blocked after (minutes)", "How long a quiet quest with open steps can go without activity before it shows as Blocked.", DEFAULT_BLOCKED_MINUTES),
+  blockedMinutes: number("quests", "Blocked after (minutes)", "How long an idle quest with open work can go without activity before it shows as Blocked. Waiting for review, checks, a merge or a deploy does not count.", DEFAULT_BLOCKED_MINUTES),
+  standingReasonBytes: number("quests", "Standing reason length (bytes)", "Maximum UTF-8 bytes shown in a standing reason. The full notes stay in the ledger.", DEFAULT_STANDING_REASON_BYTES, z.number().int().min(80)),
   outpostProbes: field("outposts", "Commands an outpost may run to check its watches", "Review these programs before saving. Use each executable's full path. Outpost checks do not go through the agent's approval guard.", [],
     z.array(z.strictObject({ path: probePath })).refine(rows => new Set(rows.map(row => row.path)).size === rows.length, "List each executable once."), { multiline: true }),
   probeIntervalMinutes: number("outposts", "Run outpost checks every (minutes)", "Time between probe runs while an outpost is not paused.", 5),

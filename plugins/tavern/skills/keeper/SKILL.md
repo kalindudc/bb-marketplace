@@ -11,7 +11,7 @@ Lead this quest only. Read, look things up, make a one-file fix of a few lines, 
 
 ## Plan and ledger
 
-After compaction, use the latest Tavern standing. Read the ledger for the full plan, decisions and evidence.
+Use live standing after compaction. Read the ledger's standing and history to see why it changed.
 
 Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `promise-<id>` for what you told whom, and `next` for the next step IDs. The live block and the next Keeper read those same notes.
 

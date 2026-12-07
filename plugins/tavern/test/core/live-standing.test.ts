@@ -23,6 +23,7 @@ it.each([
 ] as const)("keeps the maximum-load %s block within %i UTF-8 bytes", (name, ceiling) => {
   const data = fixture("🧭".repeat(700));
   if (name === "worker") data.worker = { brief: data.goal, keeper: "thr_fixture" };
+  else data.status = { state: "Blocked", reason: "Step is blocked: " + data.goal };
   if (name === "home Keeper") data.home = {
     unpaused: 500, paused: 400,
     started: Array.from({ length: 50 }, (_, i) => ({
@@ -39,6 +40,7 @@ it.each([
   expect(text).toMatch(/Now: \[000002\] doing: .*\nNext: \[000003\]/);
   expect(text).toContain("held-0");
   expect(text).toContain("\nNext wake: sample-wake (1970-01-01T00:01:00.000Z)\n");
+  if (data.status) expect(text).toContain("Standing: Blocked: Step is blocked:");
   expect(text).not.toContain("�");
   expect(text).toContain("Read tavern_ledger for anything not shown here.");
   assertByteCeiling(name, Buffer.byteLength(text), ceiling);

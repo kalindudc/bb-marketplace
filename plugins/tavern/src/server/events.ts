@@ -89,6 +89,7 @@ type Failure = {
   requestId: string | null;
   threadUpdatedAt: number | null;
   error: string | null;
+  category: string | null;
   observedAt: number;
   token: string;
   final: number;
@@ -96,18 +97,18 @@ type Failure = {
 
 export function observeFailures(bb: BbPluginApi, db: Database, now: () => number = Date.now) {
   const columns = `thread_id AS threadId, quest_id AS questId, request_id AS requestId,
-    thread_updated_at AS threadUpdatedAt, error, observed_at AS observedAt, token, final`;
+    thread_updated_at AS threadUpdatedAt, error, category, observed_at AS observedAt, token, final`;
   const current = db.prepare<[ThreadId], Failure>(`SELECT ${columns} FROM thread_failures WHERE thread_id = ?`);
   const pending = db.prepare<[number], Failure>(`SELECT ${columns} FROM thread_failures WHERE final = 0 AND observed_at <= ?`);
   const remove = db.prepare("DELETE FROM thread_failures WHERE thread_id = ? AND token = ?");
   const save = db.prepare(`
-    INSERT INTO thread_failures (thread_id, quest_id, request_id, thread_updated_at, error, observed_at, token)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO thread_failures (thread_id, quest_id, request_id, thread_updated_at, error, category, observed_at, token)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (thread_id) DO UPDATE SET request_id = excluded.request_id,
-      thread_updated_at = excluded.thread_updated_at, error = excluded.error,
+      thread_updated_at = excluded.thread_updated_at, error = excluded.error, category = excluded.category,
       observed_at = excluded.observed_at, token = excluded.token, final = 0
   `);
-  const record = (threadId: ThreadId, requestId: string | null, updatedAt: number | null, error: string | null) => {
+  const record = (threadId: ThreadId, requestId: string | null, updatedAt: number | null, error: string | null, category: string | null) => {
     const identity = resolveThreadIdentity(db, threadId);
     if (!identity || identity.state === "fenced") return;
     const previous = current.get(threadId);
@@ -116,10 +117,11 @@ export function observeFailures(bb: BbPluginApi, db: Database, now: () => number
     const related = previous && !previous.final &&
       (requestId === null ? previous.threadUpdatedAt === null : previous.requestId === null);
     save.run(threadId, identity.questId, requestId ?? (related ? previous.requestId : null),
-      updatedAt ?? (related ? previous.threadUpdatedAt : null), error ?? (related ? previous.error : null), now(), randomUUID());
+      updatedAt ?? (related ? previous.threadUpdatedAt : null), error ?? (related ? previous.error : null),
+      category ?? (related ? previous.category : null), now(), randomUUID());
   };
-  bb.events.on("thread.failed", ({ thread, error }) => { record(thread.id, null, thread.updatedAt, error); });
-  bb.events.on("turn.failed", ({ threadId, requestId }) => { record(threadId, requestId, null, null); });
+  bb.events.on("thread.failed", ({ thread, error }) => { record(thread.id, null, thread.updatedAt, error, null); });
+  bb.events.on("turn.failed", ({ threadId, requestId, errorInfo }) => { record(threadId, requestId, null, null, errorInfo?.category ?? null); });
   const clear = ({ thread }: { thread: { id: ThreadId } }) => {
     db.prepare("DELETE FROM thread_failures WHERE thread_id = ?").run(thread.id);
   };

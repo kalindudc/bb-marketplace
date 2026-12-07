@@ -1,5 +1,5 @@
 import { experimental_useAppPanel, experimental_useRpcMutation, experimental_useRpcQuery, useComposer, type ExperimentalThreadContextSegmentInput, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
-import { isEnded } from "../../core/standing.ts";
+import { isEnded, standingText } from "../../core/standing.ts";
 import { threadRpc, type ThreadContext } from "../../core/thread-rpc.ts";
 import { useRetainedAsks } from "../retained-asks.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
@@ -42,7 +42,7 @@ export function widgetNames(context: WidgetContext) {
 export function widgetLabel(context: WidgetContext, askCount: number, action: string) {
   const { name, full, report } = widgetNames(context);
   return [action, name, full !== name && full, report, context.workerStep !== null && `Assigned step ${context.workerStep}`,
-    !context.former && context.state,
+    !context.former && standingText(context),
     context.state !== "Paused" && context.paused && !isEnded(context.state) && "Paused",
     askCount > 0 && askWords(askCount), context.steps.length > 0 && stepsWords(context)].filter(Boolean).join(", ");
 }
@@ -58,7 +58,7 @@ export function WidgetState({ context, askCount, showWords = false }: WidgetProp
   const { state, paused, former } = context;
   const persistent = state === "Blocked" || state === "Paused";
   return <>
-    {!former && (state !== "Needs you" || askCount === 0) && <span className={`tv-segment-state${persistent ? "" : " tv-widget-normal-state"}`} title={state}>
+    {!former && (state !== "Needs you" || askCount === 0) && <span className={`tv-segment-state${persistent ? "" : " tv-widget-normal-state"}`} title={standingText(context)}>
       <StateMark state={state} /><span className={showWords ? "tv-row-state-word" : "sr"}>{state}</span>
     </span>}
     {!former && paused && state !== "Paused" && !isEnded(state) && <span className="tv-segment-state" title="Paused">

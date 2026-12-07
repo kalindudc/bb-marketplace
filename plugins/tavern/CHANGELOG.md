@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- Quest standings explain why they changed, in History and on hover. Waiting for review, checks, a merge, or a deploy no longer makes an idle quest look blocked. Keepers see the current reason and can read when the standing changed in the ledger.
 - The quest gets its own row above the composer by default. Open its ask count to answer without leaving the thread. Hide the row for one thread or choose bb's context row under Appearance. The compact quest segment gives up space before its neighbours.
 - Tavern tells a Keeper when a worker is finished, then archives it after a grace period. The Workers fold shows what keeps each worker, including open work and a Keeper’s reason for reuse. Closing or dropping a quest releases all its workers. Tavern checks that the thread is idle and that placed checkouts are clean before archiving.
 - Worker icons carry their job: a hammer over an anvil for Smiths, a spyglass for Rangers, an eye for Wardens and a compass rose for Wanderers, cut through each plate like the Keeper’s key, in enamels chosen to sit with the brass rim in every theme.

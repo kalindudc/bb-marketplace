@@ -36,7 +36,7 @@ function setup() {
   const now = 10;
   const access = createStandingAccess(host.bb.storage.kv);
   const dataDir = join(root, "plugins/tavern");
-  const read = liveStanding(db, journal, TAVERN, dataDir, () => now);
+  const read = liveStanding(db, journal, TAVERN, dataDir, async () => ({ state: "On track", reason: "Work remains open" }), () => now);
   registerStandingRpc(host.bb, read, access);
   const get = async (threadId: string, token?: string) =>
     host.harness.behavior.callRpc("standing.get", { threadId, token: token ?? await access.token(threadId) }) as Promise<{ text: string }>;
@@ -124,7 +124,7 @@ it("puts the same live block in a remote worker's wake without duplicating it on
     if (input?.[0]?.type === "text") packets.set(threadId, input[0].text);
     return { ok: true, delivery: "sent", messageSequence: 1 };
   }, TAVERN, () => 10, undefined, undefined, 512, undefined, standingForWorkerWake(host.bb, db, read));
-  expect(packets.get(worker)).toContain(read(worker));
+  expect(packets.get(worker)).toContain(await read(worker));
   expect(packets.get(worker)?.startsWith(event + "\n\n")).toBe(true);
   expect(Buffer.byteLength(packets.get(worker)!)).toBeGreaterThan(512);
   expect(packets.get(local)).not.toContain("TAVERN STANDING");

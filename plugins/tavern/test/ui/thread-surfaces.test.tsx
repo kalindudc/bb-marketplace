@@ -44,7 +44,7 @@ const markup = (node: ReactNode): string => {
 
 const base = {
   questWidget: "context", rowHidden: false, questId: "qst_sample", kind: "quest", openAsks: 0, keeperActive: false, name: "Envoy", title: "Envoy scaling overrides", shortName: "envoy", keeper: { name: "Wren", threadId: "thr_keeper" },
-  state: "Needs you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
+  state: "Needs you", reason: "2 asks need you", paused: true, steps: [{ id: "1", status: "verified" }, { id: "2", status: "doing" }],
   homeCount: 4, workerStep: null, former: false, failure: null, holderName: "Birch",
   takeover: { line: "Wren took over from Birch. Reason: Fresh context.", reason: "Fresh context", at: 120_000 },
 } as const;
@@ -100,10 +100,10 @@ it.each([
 
 it("shows a short quest name, counts and standing without repeating the Keeper in the Keeper's own row", () => {
   hooks.query.mockReturnValue({ data: [] });
-  const context = { ...base, steps: [...base.steps], state: "On track" as const, job: "keeper" as const };
+  const context = { ...base, steps: [...base.steps], state: "On track" as const, reason: "Waiting on review of example/patch#12", job: "keeper" as const };
   const row = QuestRow({ context, threadId: base.keeper.threadId, hide: vi.fn(), busy: false });
   const text = renderToStaticMarkup(row);
-  for (const words of ["Envoy", "On track", "Paused", "1/2", "tv-quest-mini-trail"]) expect(text).toContain(words);
+  for (const words of ["Envoy", "On track: Waiting on review of example/patch#12", "Paused", "1/2", "tv-quest-mini-trail"]) expect(text).toContain(words);
   expect(text).not.toContain("Wren");
   assertPlainWords(row);
   const worker = QuestRow({ context: { ...context, job: "smith" }, threadId: "thr_worker", hide: vi.fn(), busy: false });
@@ -199,8 +199,8 @@ it("gives workers, home and former Keepers their own short labels", () => {
   for (const text of ["reports to Wren", "Paused", "◆ 3", "1/2"]) expect(worker).toContain(text);
   expect(label({ ...base, job: "home-keeper" })).toContain("Home · 4 quests");
   expect(label({ ...base, job: "keeper", former: true })).toContain("Birch · no longer leads");
-  const blocked = label({ ...base, job: "keeper", state: "Blocked" });
-  expect(blocked).toContain('class="tv-segment-state" title="Blocked"');
+  const blocked = label({ ...base, job: "keeper", state: "Blocked", reason: "A step is blocked" });
+  expect(blocked).toContain('class="tv-segment-state" title="Blocked: A step is blocked"');
   expect(blocked).toContain('class="tv-segment-state" title="Paused"');
 });
 

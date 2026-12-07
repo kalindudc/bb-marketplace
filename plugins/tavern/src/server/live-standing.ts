@@ -41,7 +41,9 @@ export function createStandingAccess(kv: BbPluginApi["storage"]["kv"]) {
 }
 
 type HoldRow = { id: string; kind: string; state: HeldState; actor: ThreadId; issuer: ThreadId | null; exact: string };
-export function liveStanding(db: Database, journal: JournalStore, identity: PluginIdentity, dataDir: string, now = Date.now) {
+export function liveStanding(db: Database, journal: JournalStore, identity: PluginIdentity, dataDir: string,
+  standingFor: (questId: QuestId) => Promise<NonNullable<Standing["status"]>>, now = Date.now,
+) {
   const holds = db.prepare<{ threadId: ThreadId; questId: QuestId; keeper: number; now: number; limit: number }, HoldRow>(`
     SELECT id, kind, state, actor_thread_id AS actor, issued_by_thread_id AS issuer, exact_act AS exact
     FROM held_acts
@@ -59,14 +61,15 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
     SELECT state, count(*) AS count FROM work_items WHERE quest_id = ? AND (? OR owner_thread_id = ?)
     GROUP BY state ORDER BY state
   `);
-  return (threadId: ThreadId): string | undefined => {
+  return async (threadId: ThreadId): Promise<string | undefined> => {
     const owner = resolveThreadIdentity(db, threadId);
     if (!owner || owner.job === "descendant") return;
     const { questId } = owner;
-    const keeper = readSlot(db, questId)!;
     const isKeeper = owner.job === "keeper";
+    const status = isKeeper && owner.state !== "fenced" ? await standingFor(questId) : undefined;
+    const keeper = readSlot(db, questId)!;
     const quest = readQuest(db, questId)!;
-    if (owner.state === "fenced") {
+    if (owner.state === "fenced" || (isKeeper && keeper.threadId !== threadId)) {
       if (!isKeeper) return;
       return quest.kind === "outpost" && quest.state === "closed"
         ? "This outpost has been retired." : `You no longer hold this quest. The current Keeper is ${keeper.threadId}.`;
@@ -82,6 +85,7 @@ export function liveStanding(db: Database, journal: JournalStore, identity: Plug
     });
     return renderStanding({ questId, goal: quest.mandate, ledger: `${identity.toolPrefix}ledger`, grant: `${identity.toolPrefix}grant`,
       plan: readPlan(db, questId), ...readStandingAsks(db, questId, isKeeper), held,
+      ...(status && { status }),
       ...(isKeeper && quest.kind === "home" && { home: homeQuestStanding(db, questId) }),
       ...(isKeeper ? {} : { worker: { brief: workerBrief(db, threadId)!, keeper: keeper.threadId } }),
       now: entries.find(({ status }) => status === "doing" || status === "blocked"),

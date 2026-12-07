@@ -105,7 +105,7 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       const takeover = holder?.job === "keeper" ? readKeeperTakeover(db, threadId, former) : null;
       return {
         questId, kind: questKind, name: standing.label, title: quest.title.split("\n", 1)[0].trim() || standing.label,
-        shortName: quest.shortName, keeper, former, failure, state, paused, openAsks, keeperActive,
+        shortName: quest.shortName, keeper, former, failure, state, reason: standing.reason, paused, openAsks, keeperActive,
         holderName: holder?.job === "keeper" ? holder.name : null,
         takeover: takeover && { ...takeover, line: takeoverWords(takeover.line, takeover.reason) },
         job: owner.job === "keeper" && questKind === "home" ? "home-keeper" : owner.job,

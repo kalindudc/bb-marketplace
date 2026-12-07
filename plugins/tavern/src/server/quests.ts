@@ -21,7 +21,7 @@ import { changePlan, type Plan, type PlanChange } from "../core/plan.ts";
 import { transitionQuest, type QuestKind } from "../core/quest.ts";
 import { deriveQuestName, questSlug } from "../core/quest-name.ts";
 import { draftChoice, draftGoal, HOME_ENTER_REFUSAL, QUEST_DRAFT_PROVIDER } from "../core/quest-draft.ts";
-import { projectStanding } from "../core/standing.ts";
+import { projectStanding, QUIET_MINUTES, turnFailureReason } from "../core/standing.ts";
 import { withinBytes } from "../core/text.ts";
 import { failAskEffect, readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
@@ -29,7 +29,8 @@ import { voidKeeperGrants } from "../store/grants.ts";
 import { appendHistory, readHistory } from "../store/history.ts";
 import { oldestOpenAsk, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
-import { deliveryHeld } from "../store/pause.ts";
+import { deliveryHeld, readGlobalPause, readQuestHold } from "../store/pause.ts";
+import { readRecordedStanding, recordStanding, standingSweepTargets, standingWork } from "../store/standing.ts";
 import { enqueueWake } from "../store/outbox.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, displayName, listQuests, questTwin, readHome, readQuest } from "../store/quests.ts";
@@ -670,7 +671,7 @@ export function createQuestService(
     return { questId, state: "closed" as const };
   }
 
-  type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;
+  type Thread = Pick<Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>, "archivedAt" | "deletedAt" | "runtime" | "updatedAt">;
   const keeperReads = new Map<ThreadId, Promise<Thread | undefined>>();
   function keeperThread(threadId: ThreadId) {
     const current = keeperReads.get(threadId);
@@ -688,43 +689,96 @@ export function createQuestService(
   const lastClose = db.prepare<[QuestId], number>(`SELECT COALESCE(json_extract(detail, '$.dropped'), 0) FROM history
     WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`).pluck();
 
+  const lastActivity = db.prepare<[QuestId], { at: number; kind: string; worker: string | null }>(`
+    SELECT h.at, h.kind, w.name AS worker FROM history h LEFT JOIN workers w
+      ON h.kind = 'worker-report' AND w.thread_id = json_extract(h.detail, '$.threadId') AND w.quest_id = h.quest_id
+    WHERE h.quest_id = ? AND h.kind <> 'standing-changed' ORDER BY h.id DESC LIMIT 1
+  `);
+  const failed = db.prepare<[ThreadId], { category: string | null }>(`
+    SELECT category FROM thread_failures WHERE thread_id = ? AND final = 1
+  `);
+
+  async function standingFor(id: QuestId, threads?: ReadonlyMap<ThreadId, Thread>) {
+    let keeper = readSlot(db, id)!;
+    let thread = requireQuest(id).state === "open" ? threads?.get(keeper.threadId) ?? await keeperThread(keeper.threadId) : undefined;
+    let current = readSlot(db, id)!;
+    // A handoff may finish while bb looks up the old thread.
+    while (keeper.threadId !== current.threadId) {
+      keeper = current;
+      thread = await keeperThread(keeper.threadId);
+      current = readSlot(db, id)!;
+    }
+    const { blockedMinutes, standingReasonBytes } = settings();
+    const quest = requireQuest(id);
+    const closed = quest.state === "closed";
+    const display = thread?.runtime.displayStatus;
+    const entries = journal.read(keeper.threadId);
+    const steps = progress(entries);
+    const blocked = entries.find(({ status }) => status === "blocked");
+    const plan = readPlan(db, id);
+    const openStepCount = steps.total - steps.done;
+    const { count, oldestAt } = oldestOpenAsk(db, id);
+    const archived = !closed && !!thread && thread.deletedAt === null && thread.archivedAt !== null;
+    const unavailable = !thread || thread.deletedAt !== null;
+    const failure = !closed && failed.get(keeper.threadId);
+    const history = lastActivity.get(id);
+    const at = now();
+    const recent = history && at - history.at < QUIET_MINUTES * 60_000;
+    const activity = !recent ? undefined : history.kind === "worker-report" ? `${history.worker ?? "A worker"} reported`
+      : history.kind === "forge-event" || history.kind === "work-state" || history.kind === "work-unblocked" ? "A pull request or deploy was updated"
+      : history.kind === "quest-resumed" ? "You resumed the quest" : history.kind === "keeper-replaced" ? "A new Keeper took over"
+      : history.kind === "ask-answered" ? "An ask was answered" : undefined;
+    const allPaused = !!readGlobalPause(db);
+    const questPaused = !!readQuestHold(db, id);
+    const facts = projectStanding({
+      quest, closed, dropped: closed && !!lastClose.get(id), liveness: archived ? "Archived" : undefined,
+      paused: allPaused || questPaused, allPaused: allPaused && !questPaused, openAsks: count,
+      keeperName: keeper.name, keeperFailed: !closed && (unavailable || archived || !!failure),
+      failure: unavailable ? "unavailable" : failure ? turnFailureReason(failure.category) : undefined,
+      keeperActive: display === "active" || display === "starting" || display === "provisioning",
+      keeperIdle: display === "idle",
+      blockedSteps: steps.blocked, blockedStep: blocked && {
+        text: blocked.text, notes: blocked.notes.split("\n").filter(line => line.startsWith("Blocked: ")).at(-1)?.slice("Blocked: ".length) ?? "",
+      },
+      openSteps: openStepCount > 0 || plan.doneWhen.length > 0 || plan.deliverables.some(({ state }) => state === "claimed"),
+      openStepCount: openStepCount || undefined,
+      lastActivityAt: Math.max(history?.at ?? 0, thread?.updatedAt ?? 0), activity, now: at, blockedMinutes,
+      reasonBytes: standingReasonBytes, ...(!closed && standingWork(db, id)),
+    });
+    const liveness = facts.keeperFailed ? archived ? "Archived" as const : "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
+      : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
+    const saved = readRecordedStanding(db, id);
+    const changedAt = saved?.state === facts.state ? saved.changedAt : null;
+    return { quest, keeper, ...facts, changedAt, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
+  }
+
   // RPC results carry no undefined values: a quest without a twin has no field.
   const twinOf = (id: QuestId) => { const twin = questTwin(db, id); return twin === undefined ? {} : { twin }; };
   async function standing(questId?: QuestId, page?: { offset: number; size: number }) {
-    const { blockedMinutes } = await settings();
     const rows = questId ? [requireQuest(questId)] : listQuests(db);
     const selected = page ? rows.filter(({ kind }) => kind !== "home").slice(page.offset, page.offset + page.size) : rows;
-    return Promise.all(selected.map(async ({ questId: id, state }) => {
-      let keeper = readSlot(db, id)!;
-      let thread = state !== "closed" ? await keeperThread(keeper.threadId) : undefined;
-      let current = readSlot(db, id)!;
-      // A handoff may finish while bb looks up the old thread.
-      while (keeper.threadId !== current.threadId) {
-        keeper = current;
-        thread = await keeperThread(keeper.threadId);
-        current = readSlot(db, id)!;
-      }
-      const quest = requireQuest(id);
-      const history = readHistory(db, id, 1);
-      const plan = readPlan(db, id);
-      const closed = quest.state === "closed";
-      const display = thread?.runtime.displayStatus;
-      const steps = progress(journal.read(keeper.threadId));
-      const { count, oldestAt } = oldestOpenAsk(db, id);
-      const archived = !closed && !!thread && thread.deletedAt === null && thread.archivedAt !== null;
-      const facts = projectStanding({
-        quest, closed, dropped: closed && !!lastClose.get(id), liveness: archived ? "Archived" : undefined, paused: deliveryHeld(db, id), openAsks: count,
-        keeperFailed: !closed && (!thread || thread.deletedAt !== null || thread.archivedAt !== null || finalFailure(db, keeper.threadId)),
-        keeperActive: display === "active" || display === "starting" || display === "provisioning",
-        blockedSteps: steps.blocked,
-        openSteps: steps.done < steps.total ||
-          plan.doneWhen.length > 0 || plan.deliverables.some(({ state }) => state === "claimed"),
-        lastActivityAt: Math.max(history[0]?.at ?? 0, thread?.updatedAt ?? 0), now: now(), blockedMinutes,
-      });
-      const liveness = facts.keeperFailed ? archived ? "Archived" as const : "Failed" as const : closed ? "Closed" as const : display === "stopping" ? "Stopping" as const
-        : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
-      return { quest, keeper, ...facts, label: displayName(db, id) ?? quest.name, ...twinOf(id), blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
-    }));
+    return Promise.all(selected.map(async ({ questId: id }) => ({
+      ...await standingFor(id), label: displayName(db, id) ?? requireQuest(id).name, ...twinOf(id),
+    })));
+  }
+
+  async function sweepStanding(signal?: AbortSignal) {
+    const targets = standingSweepTargets(db);
+    const batchSize = 200; // The threads.list API accepts at most 200 IDs per call.
+    for (let offset = 0; offset < targets.length && !signal?.aborted; offset += batchSize) {
+      const batch = targets.slice(offset, offset + batchSize);
+      const threadIds = batch.flatMap(({ threadId }) => threadId === null ? [] : [threadId]);
+      const threads = threadIds.length ? await bb.sdk.threads.list({
+        threadIds, includeHidden: true, limit: threadIds.length, signal,
+      }) : [];
+      const byId = new Map(threads.map(thread => [thread.id, thread]));
+      const outcomes = await Promise.allSettled(batch.map(async ({ questId }) => {
+        const row = await standingFor(questId, byId);
+        if (!signal?.aborted) recordStanding(db, questId, row, now());
+      }));
+      const failed = outcomes.find(outcome => outcome.status === "rejected");
+      if (failed) throw failed.reason;
+    }
   }
 
   async function status(questId?: QuestId, page?: { offset: number; size: number }) {
@@ -760,7 +814,7 @@ export function createQuestService(
     throw new Error("No work page fits the ledger budget.");
   }
 
-  async function ledger(threadId: ThreadId, section: LedgerSection | "charter" | "work" | "progress" | "forge", offset: number, filters: WorkFilters = {}) {
+  async function ledger(threadId: ThreadId, section: LedgerSection | "standing" | "charter" | "work" | "progress" | "forge", offset: number, filters: WorkFilters = {}) {
     const owner = resolveThreadIdentity(db, threadId);
     const worker = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced";
     if (section === "work" || section === "progress" || section === "forge") {
@@ -768,7 +822,14 @@ export function createQuestService(
       return projectLedger(worker ? owner.questId : keeperQuest(threadId), section, offset,
         worker ? { ...filters, owner: threadId } : filters);
     }
-    const { ledgerPageBytes } = await settings();
+    const { ledgerPageBytes } = settings();
+    if (section === "standing") {
+      const { state, reason, changedAt } = await standingFor(keeperQuest(threadId));
+      refuseFencedKeeper(db, threadId);
+      const result = JSON.stringify({ section, state, reason, changedAt });
+      requireBytes("Ledger page", result, ledgerPageBytes);
+      return result;
+    }
     if (owner?.job === "keeper" && owner.state === "fenced") refuseFencedKeeper(db, threadId);
     const page = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced"
       ? readWorkerLedger(db, threadId, owner.questId, section, offset)
@@ -781,7 +842,7 @@ export function createQuestService(
     requestClose, requestHomeClose, applyHomeClose, proposeAutoClose, configureAutoClose, applyQuestEffect, sweepAutoClose,
     close: async (questId: QuestId, claims: CloseClaims) => (await close(questId, claims, { source: "user" }))!,
     drop: async (questId: QuestId, reason: string) => (await close(questId, { dropped: reason }, { source: "user" }))!,
-    status, standing,
+    status, standing, standingFor, sweepStanding,
     workerLifecycle, forgetKeeperReads: () => keeperReads.clear() };
 
 }

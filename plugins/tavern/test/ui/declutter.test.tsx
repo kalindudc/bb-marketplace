@@ -35,7 +35,7 @@ const base: SurfaceStanding = {
   quest: { questId: "qst_report", kind: "quest", name: "Report", shortName: "report", title: "Review the report",
     mandate: "Check the report", state: "open", outpostId: null },
   keeper: { threadId: "thr_current", questId: "qst_report", revision: 1, name: "Birch" },
-  state: "On track", closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
+  state: "On track", reason: "No open steps", changedAt: null, closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
   keeperActive: false, keeperFailed: false, openAsks: 0, oldestAt: null,
   openSteps: false, blockedSteps: 0, blockedMinutes: 60, lastActivityAt: 0,
 };

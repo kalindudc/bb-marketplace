@@ -39,7 +39,7 @@ it("opens BB’s chat by quest and routes the fallback and direct jump to the cu
     keeper: { name: "Wren", threadId: "thr_new", revision: 2, questId: "qst_fixture" },
     quest: { kind: "quest", questId: "qst_fixture", title: "Fixture", name: "Fixture", shortName: "fixture", mandate: "Review",
       outpostId: null, state: "open" },
-    keeperUpdatedAt: null, liveness: "Idle", state: "On track", closed: false, paused: false, openAsks: 0, oldestAt: null,
+    keeperUpdatedAt: null, liveness: "Idle", state: "On track", reason: "No open steps", changedAt: null, closed: false, paused: false, openAsks: 0, oldestAt: null,
     keeperFailed: false, keeperActive: false, openSteps: false, blockedSteps: 0, lastActivityAt: 0, blockedMinutes: 60, quiet: false,
   };
   type Button = ReactElement<{ onClick(): void }>;

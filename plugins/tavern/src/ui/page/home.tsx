@@ -6,7 +6,7 @@ import { homeRpc } from "../../server/rpc.ts";
 import { QuestCrest } from "../kit/crest.tsx";
 import { EnamelIcon } from "../kit/class-icon.tsx";
 import { compareStanding } from "../../core/needs.ts";
-import { endingCounts, projectStanding } from "../../core/standing.ts";
+import { endingCounts } from "../../core/standing.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { historyDayBreak } from "../../core/since.ts";
 import { surfacesRpc, type HomeView, type NeedsView, type RoomRow, type SurfaceStanding } from "../../core/surfaces-rpc.ts";
@@ -86,7 +86,7 @@ function StandingTable({ rows, progress, unavailable, showPlan, live = false }: 
       <tbody role="rowgroup">{rows.map(row => {
         const { quest, keeper, label, state, paused, openAsks, closed } = row;
         return <tr key={quest.questId} role="row" data-peek-row data-motion-close-row={closed ? quest.questId : undefined}>
-          <td role="cell" headers={column("standing")} className="tv-home-standing">{closed ? <EndedMark state={state} /> : <><StateMark state={state} /> <StateWord state={state} />
+          <td role="cell" headers={column("standing")} className="tv-home-standing">{closed ? <EndedMark {...row} /> : <><StateMark state={state} /> <StateWord {...row} />
             {openAsks > 0 && ` · ${openAsks}`} <HeldTag state={state} paused={paused} /></>}</td>
           <th scope="row" role="rowheader" headers={column("quest")} className="tv-home-quest"><PageLink path={questPath(quest.questId)} peek={quest.questId} className="tv-crest-label"><QuestCrest {...quest} size={18}
             change={{ state: JSON.stringify([state, openAsks, row.liveness]), ready: live }} /><QuestName row={{ label, twin: row.twin, quest }} /></PageLink>
@@ -129,7 +129,7 @@ export function HomeStandings({ quests, progress, unavailable, showPlan = !!prog
   quests: NeedsView["standings"]; progress?: readonly RoomRow[]; unavailable: boolean; showPlan?: boolean; motionReady?: boolean;
 }) {
   const now = useMinute();
-  const led = quests.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
+  const led = [...quests].sort(compareStanding);
   const live = led.filter(row => !row.closed);
   const byQuest = new Map(progress?.map(row => [row.questId, row]));
   const closedAt = (row: SurfaceStanding) => byQuest.get(row.quest.questId)?.closedAt ?? null;

@@ -1,6 +1,7 @@
 import { experimental_useRpcQuery, useComposer } from "@get-bb/plugin-sdk/app";
 import { expect, it, vi } from "vitest";
 import { TavernHomepage } from "../../src/ui/page/homepage.tsx";
+import { StateWord } from "../../src/ui/page/sidebar.tsx";
 import { assertPlainWords } from "./fixture-markup.ts";
 
 vi.mock("@get-bb/plugin-sdk/app", async importOriginal => ({
@@ -23,4 +24,26 @@ it("offers Start a quest on an empty board and arms the new-thread draft", () =>
   start.props.onClick();
   expect(focus).toHaveBeenCalledOnce();
   expect(replace.mock.calls[0][0](draft)).toMatchObject({ text: "@Tavern", mentions: [{ provider: "new-quest" }] });
+});
+
+it("shows the server's waiting reason even after the inactivity threshold", () => {
+  const reason = "Waiting on review of example/docs#12 (3 h)";
+  const waiting = {
+    quest: { questId: "qst_sample", kind: "quest", name: "Field report" },
+    keeper: { name: "Birch" }, state: "On track", reason, oldestAt: null,
+    closed: false, paused: false, openAsks: 0, keeperActive: false, keeperFailed: false,
+    openSteps: true, blockedSteps: 0, lastActivityAt: -3 * 3_600_000, blockedMinutes: 60,
+  };
+  vi.mocked(experimental_useRpcQuery).mockImplementation(({ method }) => ({
+    data: method === "needs.list" ? { standings: [waiting], queue: [] } : [],
+  }) as unknown as ReturnType<typeof experimental_useRpcQuery>);
+  const [list] = TavernHomepage().props.children;
+  const [row] = list.props.children;
+  const [link] = row.props.children;
+  const [, state] = link.props.children;
+  const [, word] = state.props.children;
+  expect(word.type).toBe(StateWord);
+  expect(StateWord(word.props).props).toMatchObject({
+    title: `On track: ${reason}`, "aria-label": `On track: ${reason}`,
+  });
 });

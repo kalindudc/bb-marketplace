@@ -71,6 +71,23 @@ function observations(item: WatchedItem, rows: readonly ForgeEvent[], snapshot: 
 
 const chronological = <T extends ForgeEvent | ForgeDeploy>(rows: readonly T[]) => [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
+function observePendingChecks(item: WatchedItem, rows: readonly ForgeEvent[], full: boolean) {
+  const facts = JSON.parse(item.snapshot) as { checkHead?: string; pendingChecks?: string[] };
+  const head = rows.filter(row => row.kind === "state").at(-1)?.head ?? facts.checkHead;
+  const pending = new Set(full || head !== facts.checkHead ? [] : facts.pendingChecks);
+  for (const event of rows) {
+    if (event.kind !== "check" || (head && event.head && event.head !== head)) continue;
+    const key = forgeDigest(event.check);
+    if (event.state === "pending") pending.add(key);
+    else if (event.state === "all-green") pending.clear();
+    else pending.delete(key);
+  }
+  if (head) facts.checkHead = head;
+  if (pending.size) facts.pendingChecks = [...pending];
+  else delete facts.pendingChecks;
+  item.snapshot = JSON.stringify(facts);
+}
+
 export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEvent>,
   snapshot: boolean, at: number, settings: Readonly<Settings>, next: (active: boolean) => number) {
   const { questId, id } = item;
@@ -79,8 +96,9 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
     if (deliveryHeld(db, questId) || readQuest(db, questId)?.state !== "open" ||
         current?.forge !== item.forge || current.url !== item.url || current.state === "reverted") return;
     item = { ...item, owner: current.owner, revision: item.revision + 1 };
-    const rows = observations(item, page.events.filter(event =>
-      event.change === item.url && (current.kind === "pr" || event.kind === "state")), snapshot);
+    const events = page.events.filter(event => event.change === item.url && (current.kind === "pr" || event.kind === "state"));
+    const rows = observations(item, events, snapshot);
+    if (current.kind === "pr") observePendingChecks(item, chronological(events), snapshot);
     const insert = db.prepare(`INSERT INTO forge_events
       (quest_id, item, event_id, kind, observed_at, at, actor, summary, text, woke, summary_bytes, change_head)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);

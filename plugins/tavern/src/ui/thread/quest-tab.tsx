@@ -210,7 +210,7 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           </div>
         </div>
         <p className="tv-ledger-identity">
-          <span className={`tv-ledger-standing tv-ledger-${STATE_MARK[data.state].color}`}><StateMark state={data.state} /> <StateWord state={data.state} /></span>
+          <span className={`tv-ledger-standing tv-ledger-${STATE_MARK[data.state].color}`}><StateMark state={data.state} /> <StateWord {...data} /></span>
           <HeldTag {...data} />
           <span className="tv-ledger-keeper"><ClassIcon job={data.kind === "home" ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
         </p>

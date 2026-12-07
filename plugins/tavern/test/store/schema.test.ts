@@ -20,7 +20,7 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
     const optionallyOwned = new Set(["journal", "ravens"]);
     expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining([
       "_bb_migrations", "asks", "guard_descendants", "held_acts", "history", "home_quest_visibility", "journal", "keeper_handoffs", "outbox", "plans",
-      "quest_holds", "quests", "ravens", "looked", "seen_dispatch_rows", "settings", "slot_holders", "slots",
+      "quest_holds", "quest_standing", "quests", "ravens", "looked", "seen_dispatch_rows", "settings", "slot_holders", "slots",
       "thread_failures", "transcript_receipts", "typed_messages", "verdicts", "wakes", "worker_activity", "workers", "work_items", "work_deps", "done_when_evidence", "forge_cursors",
       "forge_events", "forge_item_watch", "forge_poll_health", "forge_poll_calls", "deployments", "work_deployments", "rollback_notes",
       "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices", "raven_owed",

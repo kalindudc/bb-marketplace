@@ -684,4 +684,11 @@ export const MIGRATIONS = [
   CREATE INDEX worker_cleanup_pending ON workers(quest_id) WHERE archive_handled_at IS NULL;
   CREATE INDEX worker_latest_report ON history(quest_id, json_extract(detail, '$.threadId'), id DESC)
     WHERE kind = 'worker-report';`,
+  `CREATE TABLE quest_standing (
+    quest_id TEXT PRIMARY KEY NOT NULL REFERENCES quests(quest_id),
+    state TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    changed_at INTEGER NOT NULL
+  );
+  ALTER TABLE thread_failures ADD COLUMN category TEXT;`,
 ] as const;

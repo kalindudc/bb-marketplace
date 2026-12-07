@@ -6,7 +6,7 @@ import { surfacesRpc } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import { inView } from "../kit/motion.ts";
-import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
+import { HeldTag, PageLink, StateMark, questPath } from "./sidebar.tsx";
 import "./quest-peek.css";
 
 export type PeekTrigger = HTMLAttributes<HTMLElement> & { ref: (node: HTMLElement | null) => void; "data-quest-peek-trigger": "" };
@@ -39,7 +39,7 @@ function PeekContents({ questId, onChoose }: { questId: QuestId; onChoose: () =>
   const path = quest.kind === "home" ? "home" : questPath(questId);
   return <>
     <strong className="tv-peek-title"><QuestCrest {...quest} size={24} />{plainWords(standing.label ?? quest.name) || "Quest"}</strong>
-    <span className="tv-peek-facts"><span><StateMark {...standing} /> <StateWord {...standing} /> <HeldTag {...standing} /></span>
+    <span className="tv-peek-facts"><span><StateMark {...standing} /> {standing.state}: {standing.reason} <HeldTag {...standing} /></span>
       <span>{verified} of {total} steps verified</span></span>
     <span className="tv-peek-keeper"><ClassIcon job={quest.kind === "home" ? "home-keeper" : "keeper"} size={17} />
       <span>Keeper: {plainWords(keeper.name) || "Name not recorded"}</span></span>

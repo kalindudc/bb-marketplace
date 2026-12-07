@@ -67,7 +67,7 @@ const standingRpc = defineRpcContract({
 export function registerStandingRpc(bb: BbPluginApi, standing: ReturnType<typeof liveStanding>, access: ReturnType<typeof createStandingAccess>) {
   bb.rpc.register(standingRpc, {
     async "standing.get"({ threadId, token }, { experimental_caller }) {
-      const text = experimental_caller.kind === "client" && await access.permits(threadId, token) && standing(threadId);
+      const text = experimental_caller.kind === "client" && await access.permits(threadId, token) && await standing(threadId);
       if (!text) throw new experimental_PluginRpcRefusal({ code: "forbidden", message: "Live standing is only for the calling Tavern member." });
       return { text };
     },
@@ -136,7 +136,7 @@ export const questRpc = defineRpcContract({
     "quest.status": { input: scope, output: z.array(z.object({
       ...started, state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(),
       keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
-      lastActivityAt: z.number(), quiet: z.boolean(), spend: spendView,
+      lastActivityAt: z.number(), quiet: z.boolean(), reason: z.string(), changedAt: z.number().nullable(), spend: spendView,
     })), tags: () => [ASKS_TAG, SURFACES_TAG] },
 });
 

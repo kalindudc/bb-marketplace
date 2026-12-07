@@ -45,7 +45,7 @@ export async function checkQuestWidget(page, fixture, save, { bb }) {
   const row = page.getByRole('region', { name: 'Tavern quest' });
   const segment = page.locator('.tv-quest-segment');
   const pointer = page.getByLabel('Oldest open Tavern ask', { exact: true });
-  const asks = row.getByRole('button', { name: '2 asks' });
+  const asks = row.getByRole('button', { name: '2 asks', exact: true });
   const cards = row.locator('.tv-ask-card');
   for (const width of [390, 1000, 1400]) {
     await page.setViewportSize({ width, height: 900 });
@@ -53,7 +53,9 @@ export async function checkQuestWidget(page, fixture, save, { bb }) {
     assert.equal(await segment.count(), 0);
     assert.equal(await pointer.count(), 0);
     assert.equal(await cards.count(), 0);
-    assert(!(await row.locator('.tv-row-main').innerText()).includes(fixture.reportKeeper), 'The Keeper name is already in the thread title');
+    const ledger = row.locator('.tv-row-main');
+    assert(!(await ledger.innerText()).includes(fixture.reportKeeper), 'The Keeper name is already in the thread title');
+    assert.match(await ledger.getAttribute('aria-label'), /Needs you: 2 asks need you/);
     const collapsed = await geometry(row);
     assert(fits(collapsed, width), JSON.stringify(collapsed));
     await save(page, `quest-row-collapsed-${width}`);

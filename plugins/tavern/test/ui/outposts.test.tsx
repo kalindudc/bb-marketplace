@@ -20,21 +20,21 @@ const idle: SurfaceStanding = {
   quest: { questId: "qst_watch", kind: "outpost", name: "Harbour", shortName: "harbour", title: "Harbour watch",
     mandate: "Watch the preview", outpostId: null, state: "open" },
   keeper: { questId: "qst_watch", threadId: "thr_birch", name: "Birch", revision: 1 },
-  state: "Idle", closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
+  state: "Idle", reason: "No round is running", changedAt: null, closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
   keeperActive: false, keeperFailed: false, openAsks: 0, oldestAt: null, openSteps: false, blockedSteps: 0,
   lastActivityAt: 0, blockedMinutes: 1,
 };
 
 it("lists idle and stalled outposts in their own Common room group", () => {
-  const stalled = { ...idle, quest: { ...idle.quest, questId: "qst_stalled" as const, name: "Beacon" }, openSteps: true };
+  const stalled: SurfaceStanding = { ...idle, quest: { ...idle.quest, questId: "qst_stalled", name: "Beacon" },
+    openSteps: true, state: "Blocked", reason: "No activity for 1 min, with 1 open step" };
   const markup = renderToStaticMarkup(<Room view={{ standings: [idle, stalled], blocked: [], queue: [], count: 0, more: [], paused: false }}
     progress={[]} unavailable={false} />);
   expect(markup).toContain('aria-label="Outposts"');
   expect(markup).toContain("Harbour");
-  expect(markup).toMatch(/class="tv-state-word [^"]*">Idle</);
+  expect(markup).toContain('aria-label="Idle: No round is running"');
   expect(markup).toContain("Beacon");
-  expect(markup).toMatch(/class="tv-state-word [^"]*">Blocked</);
-  expect(markup).toContain("Quiet with steps open");
+  expect(markup).toContain('aria-label="Blocked: No activity for 1 min, with 1 open step"');
 });
 
 it("shows probe changes separately from standing rounds and preserves the charter", () => {

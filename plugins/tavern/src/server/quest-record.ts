@@ -188,6 +188,7 @@ export function createQuestRecord(db: Database) {
       }
       case "quest-paused": return shown("Paused", "Work on this quest was paused.");
       case "quest-resumed": return shown("Resumed", "Work on this quest resumed.");
+      case "standing-changed": return shown(get("label") ?? "Standing changed", get("reason"));
       case "keeper-replaced": return shown("Keeper replaced", takeoverWords(get("line") ?? "A new Keeper took over", get("reason")), { threadId: get("oldThreadId") });
       case "plan-changed": {
         const section = planLabels[get("section") as keyof typeof planLabels] ?? "Plan";

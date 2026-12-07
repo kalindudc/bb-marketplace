@@ -2,7 +2,6 @@ import { experimental_useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, useState } from "react";
 import type { AskView } from "../../core/ask.ts";
 import { compareAsks } from "../../core/needs.ts";
-import { projectStanding } from "../../core/standing.ts";
 import type { ClassName } from "../../core/marks.ts";
 import type { NeedsView, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { AskWithReceipt, RelativeTime, SettingsAsk, SettingsReceipt } from "../ask-card.tsx";
@@ -14,8 +13,7 @@ import { Glyph } from "../kit/glyphs.tsx";
 import { HearthMark, hearthWords } from "../kit/hearth.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import type { QuestKind } from "../../core/quest.ts";
-import { useMinute } from "../surface-clock.ts";
-import { blockedReason, HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
+import { HeldTag, PageLink, StateMark, StateWord, questPath } from "./sidebar.tsx";
 
 type Item = NeedsView["queue"][number];
 const tags = { send: "Sends as you", merge: "Merge", production: "Production command", credential: "Credentials" };
@@ -117,9 +115,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
   view: NeedsView; unavailable: boolean; inRoom?: boolean; stepByQuest?: ReadonlyMap<string, number | null>; focusAsk?: string;
   quietTally?: { closed: number; answered: number }; motionReady?: boolean;
 }) {
-  const now = useMinute();
-  const blocked = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) }))
-    .filter(row => row.state === "Blocked" && row.openAsks === 0);
+  const blocked = view.standings.filter(row => row.state === "Blocked" && row.openAsks === 0);
   const quiet = inRoom && !unavailable && view.count === 0 && blocked.length === 0;
   return <>
     {inRoom ? !quiet && <h2 className="tv-col-head"><span>Needs you {view.count > 0 && <><span className="tv-count-pill">{view.count}</span> <span className="tv-col-note">oldest first</span></>}</span></h2> : <header className="tv-surface-heading">
@@ -129,7 +125,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
     {quiet ? <p className="tv-quiet-line"><span title={hearthWords(view.working ?? 0)}><HearthMark lit={(view.working ?? 0) > 0} size={20} /></span><strong>Nothing needs you right now.</strong>
       {quietTally && <span className="m">Today: {quietTally.closed} {quietTally.closed === 1 ? "quest" : "quests"} closed, {quietTally.answered} {quietTally.answered === 1 ? "ask" : "asks"} answered.</span>}
     </p> : view.count === 0 && !unavailable && <p className="tv-surface-empty">{blocked.length
-      ? `No decisions waiting. Blocked: ${blocked.slice(0, 2).map(row => `${row.quest.kind === "home" ? "the Home Keeper" : row.label ?? row.quest.name} (${blockedReason(row).toLowerCase()})`).join(", ")}${blocked.length > 2 ? ` and ${blocked.length - 2} more` : ""}.`
+      ? `No decisions waiting. Blocked: ${blocked.slice(0, 2).map(row => `${row.quest.kind === "home" ? "the Home Keeper" : row.label ?? row.quest.name} (${row.reason})`).join(", ")}${blocked.length > 2 ? ` and ${blocked.length - 2} more` : ""}.`
       : "Nothing needs you right now."}</p>}
     <AskRows items={view.queue} unavailable={unavailable} standings={view.standings} stepByQuest={stepByQuest}
       expanded={focusAsk} focusAsk={focusAsk} motionReady={motionReady} />
@@ -141,7 +137,7 @@ export function NeedsPage({ view, unavailable, inRoom = false, stepByQuest, focu
     {!inRoom && blocked.length > 0 && <section className="tv-surface-section">
       <h2>Blocked with no ask</h2>
       <ul>{blocked.map(row => <li key={row.quest.questId}><PageLink path={questPath(row.quest.questId)} className="tv-blocked-link">
-        <StateMark {...row} /> {row.label ?? row.quest.name} · {blockedReason(row)} <HeldTag {...row} />
+        <StateMark {...row} /> {row.label ?? row.quest.name} · {row.reason} <HeldTag {...row} />
       </PageLink></li>)}</ul>
     </section>}
   </>;

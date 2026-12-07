@@ -1,13 +1,13 @@
 import { age } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
-import { endingCounts, projectStanding } from "../../core/standing.ts";
+import { endingCounts } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { ReplaceHomeKeeper } from "./home.tsx";
 import { NeedsPage } from "./needs.tsx";
-import { blockedReason, EndedMark, HeldTag, PageLink, QuestName, StateMark, StateWord, questPath } from "./sidebar.tsx";
+import { EndedMark, HeldTag, PageLink, QuestName, StateMark, StateWord, questPath } from "./sidebar.tsx";
 import { KeeperIdentity, Liveness } from "./keeper-bar.tsx";
 import { Glyph } from "../kit/glyphs.tsx";
 import { STATE_MARK } from "../../core/marks.ts";
@@ -28,7 +28,7 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
       change={{ state: JSON.stringify([state, openAsks, row.oldestAt, verified]), ready: motionReady }} /><QuestName row={row} className="tv-room-title" /></PageLink>;
     // An ended row is a record: its mark, its name, when it ended and who kept it. No trail, no state word, no liveness.
     if (row.closed) return <li key={quest.questId} data-peek-row className="tv-room-row tv-room-ended">
-      <EndedMark state={state} />
+      <EndedMark {...row} />
       <div className="tv-room-item">{name}</div>
       <span className="tv-room-progress">{endedOn(closedAt)}</span>
       <KeeperIdentity standing={row} unavailable={unavailable} className="tv-room-keeper" liveness={false} />
@@ -37,9 +37,8 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
       <StateMark state={state} />
       <div className="tv-room-item">
         {name}
-        <span><StateWord state={state} /> <HeldTag {...row} />
+        <span><StateWord {...row} /> <HeldTag {...row} />
           {openAsks > 0 && ` · ${openAsks} ${openAsks === 1 ? "ask" : "asks"}`}
-          {state === "Blocked" && ` · ${blockedReason(row)}`}
         </span>
       </div>
       <div className="tv-room-progress">
@@ -60,7 +59,7 @@ export function Room({ view, progress, unavailable, ask, archive, tally, motionR
   tally?: { closed: number; answered: number }; motionReady?: boolean; progressReady?: boolean;
 }) {
   const now = useMinute();
-  const standings = view.standings.map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
+  const standings = [...view.standings].sort(compareStanding);
   const home = standings.find(row => row.quest.kind === "home");
   const quests = standings.filter(row => row.quest.kind === "quest");
   const open = quests.filter(row => !row.closed);

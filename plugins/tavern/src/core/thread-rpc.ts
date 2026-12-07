@@ -15,7 +15,7 @@ const context = z.object({
   job: z.enum(["keeper", "home-keeper", ...WORKER_JOBS]),
   holderName: z.string().nullable(), takeover: z.object({ line: z.string(), reason: z.string(), at: z.number().optional() }).nullable(),
   former: z.boolean(), failure: z.object({ replacing: z.boolean(), home: keeper.nullable() }).nullable(),
-  state: z.enum(STANDINGS), paused: z.boolean(), openAsks: z.number().int().nonnegative(), keeperActive: z.boolean(),
+  state: z.enum(STANDINGS), reason: z.string(), paused: z.boolean(), openAsks: z.number().int().nonnegative(), keeperActive: z.boolean(),
   questWidget: z.enum(["row", "context"]), rowHidden: z.boolean(),
   steps: z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) })),
   homeCount: z.number().int().nonnegative(), workerStep: z.number().int().positive().nullable(),

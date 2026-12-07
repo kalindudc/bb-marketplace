@@ -37,19 +37,20 @@ const row: RowIdentity = {
     quest: { questId: "qst_envoy", kind: "quest", title: "Envoy", name: "Envoy", shortName: "envoy", mandate: "Finish the report", state: "open", outpostId: null },
     keeper: { questId: "qst_envoy", threadId: "thr_keeper", name: "Wren", revision: 1 },
     closed: false, paused: false, openAsks: 0, oldestAt: null, keeperFailed: false, keeperActive: false, openSteps: true,
-    blockedSteps: 0, lastActivityAt: 0, blockedMinutes: 1, quiet: false, state: "On track", liveness: "Idle", keeperUpdatedAt: null,
+    blockedSteps: 0, lastActivityAt: 0, blockedMinutes: 1, quiet: false, state: "On track", reason: "Work remains open", changedAt: null, liveness: "Idle", keeperUpdatedAt: null,
   },
 };
 
-it("changes the row at the quiet deadline using the facts, with no server event", () => {
-  expect(rowMark(row, 59_999)).toMatchObject({ icon: "tavern-row-keeper", label: "Keeper Wren · Envoy · On track" });
-  expect(rowMark(row, 60_000)).toMatchObject({ icon: "tavern-row-keeper-blocked", label: "Keeper Wren · Envoy · Blocked" });
+const blocked: RowIdentity = { ...row, standing: { ...row.standing, state: "Blocked", reason: "No activity for 1 min, with 1 open step" } };
+it("uses the server's standing and reason instead of deriving a different state on the client", () => {
+  expect(rowMark(row, 60_000)).toMatchObject({ icon: "tavern-row-keeper", label: "Keeper Wren · Envoy · On track: Work remains open" });
+  expect(rowMark(blocked, 60_000)).toMatchObject({ icon: "tavern-row-keeper-blocked", label: "Keeper Wren · Envoy · Blocked: No activity for 1 min, with 1 open step" });
 });
 
 it("keeps pause alongside an ask but does not mark workers or former holders as needing action", () => {
-  const held = { ...row, standing: { ...row.standing, paused: true, openAsks: 2, oldestAt: 0 } };
+  const held = { ...row, standing: { ...row.standing, paused: true, openAsks: 2, oldestAt: 0, state: "Needs you" as const, reason: "2 asks need you" } };
   expect(rowMark(held, 60_000)).toMatchObject({
-    icon: "tavern-row-keeper-needs-held", label: "Keeper Wren · Envoy · Needs you, paused, 2 asks, oldest 1 min",
+    icon: "tavern-row-keeper-needs-held", label: "Keeper Wren · Envoy · Needs you: 2 asks need you, paused, oldest 1 min",
     text: "◆ 2 ‖",
   });
   expect(rowMark({ ...held, job: "smith" }, 60_000)).toMatchObject({ icon: "tavern-row-smith", text: "Envoy · ◆ 2 ‖" });
@@ -57,17 +58,17 @@ it("keeps pause alongside an ask but does not mark workers or former holders as 
 });
 
 it("shows state without repeating the quest name for both kinds of Keeper", () => {
-  const needs = { ...row, standing: { ...row.standing, openAsks: 1, oldestAt: 0 } };
+  const needs = { ...row, standing: { ...row.standing, openAsks: 1, oldestAt: 0, state: "Needs you" as const, reason: "1 ask needs you" } };
   expect(rowMark(needs, 1000).text).toBe("◆ 1");
   expect(rowMark({ ...needs, job: "home-keeper", kind: "home" }, 1000).text).toBe("◆ 1");
-  expect(rowMark(row, 60_000).text).toBe("▲");
+  expect(rowMark(blocked, 60_000).text).toBe("▲");
 });
 
 it("preserves the state and unabridged text when a worker name must be clipped", () => {
   const name = "Compare documentation drafts";
   const title = "Compare the documentation drafts and pick the best title";
   const worker: RowIdentity = { ...row, job: "smith", standing: { ...row.standing,
-    quest: { ...row.standing.quest, title, name }, openAsks: 1, oldestAt: 0 } };
+    quest: { ...row.standing.quest, title, name }, openAsks: 1, oldestAt: 0, state: "Needs you", reason: "1 ask needs you" } };
   const mark = rowMark(worker, 1000);
   expect(mark.text.length).toBeLessThanOrEqual(24);
   expect(mark.text).toMatch(/… · ◆ 1$/);

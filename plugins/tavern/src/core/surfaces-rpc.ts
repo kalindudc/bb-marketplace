@@ -30,7 +30,7 @@ const standing = z.object({
   keeper: z.object({ questId, threadId, name: z.string(), revision: z.number() }),
   label: z.string().optional(), twin: z.number().int().optional(), state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
   keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
-  lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(),
+  lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(), reason: z.string(), changedAt: z.number().nullable(),
   keeperUpdatedAt: z.number().nullable(),
   liveness: z.enum(["Failed", "Archived", "Closed", "Stopping", "Held", "Working", "Waiting", "Idle"]),
 });

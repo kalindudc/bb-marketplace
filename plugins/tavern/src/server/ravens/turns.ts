@@ -2,6 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { wakeHeader } from "../../agents/wake.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Settings } from "../../core/settings.ts";
+import { turnFailureReason } from "../../core/standing.ts";
 import { readAsk } from "../../store/asks.ts";
 import type { Database } from "../../store/db.ts";
 import { readDelivery } from "../../store/outbox.ts";
@@ -53,11 +54,7 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       const [request] = await bb.sdk.threads.events.list({ threadId, order: "desc", limit: "1", types: ["client/turn/requested"] });
       if (request?.type !== "client/turn/requested" || request.data.requestId !== requestId ||
           readSlot(db, owner.questId)?.threadId !== threadId) return;
-      const category = errorInfo?.category;
-      const reason = category === "rate-limit" ? "the model hit its rate limit"
-        : category === "unauthorized" ? "bb could not sign in to its model"
-        : category === "connection-failed" || category === "stream-disconnected" ? "bb lost its connection to the model"
-        : category === "overloaded" ? "the model was overloaded" : "its turn in bb failed";
+      const reason = turnFailureReason(errorInfo?.category) ?? "its turn in bb failed";
       for (const block of request.data.input) {
         if (block.type !== "text") continue;
         const id = deliveryId(identity, owner.questId, block.text), row = id && readDelivery(db, id);

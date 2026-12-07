@@ -16,7 +16,7 @@ import { ReadMore } from "../../src/ui/page/read-more.tsx";
 import { Fold, Ledger, LedgerFold, QuestPane, WorkerRows } from "../../src/ui/page/quest-pane.tsx";
 import { QuestMenu } from "../../src/ui/page/quest-menu.tsx";
 import { QuestSpace } from "../../src/ui/page/quest.tsx";
-import { StateWord, PageLink, PageSidebar, QuestName, blockedReason, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
+import { StateWord, PageLink, PageSidebar, QuestName, pageRoute, resolveTavernPath } from "../../src/ui/page/sidebar.tsx";
 import { KeeperBar, KeeperIdentity, Liveness } from "../../src/ui/page/keeper-bar.tsx";
 import { PauseControls } from "../../src/ui/page/pause.tsx";
 import { closeTalkTabs, TALK_TAB } from "../../src/ui/page/talk-tab.tsx";
@@ -54,7 +54,7 @@ const standing: SurfaceStanding = {
   quest: { questId: "qst_report", kind: "quest", name: "Report", shortName: "report", title: "Review the report",
     mandate: "Check the report", state: "open", outpostId: null },
   keeper: { threadId: "thr_current", questId: "qst_report", revision: 2, name: "Birch" },
-  state: "On track", closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
+  state: "On track", reason: "No open steps", changedAt: null, closed: false, paused: false, quiet: false, liveness: "Idle", keeperUpdatedAt: null,
   keeperActive: false, keeperFailed: false, openAsks: 0, oldestAt: null,
   openSteps: false, blockedSteps: 0, blockedMinutes: 1, lastActivityAt: 0,
 };
@@ -71,7 +71,7 @@ it("omits 'No steps yet' once the quest is done", () => {
 
 it("keeps the full display name, visible state, pause and ask count in the desktop nav row", () => {
   const quest = { ...standing.quest, name: "An Unusually Long Quest Title" };
-  const view = { count: 3, queue: [], more: [], standings: [{ ...standing, quest, paused: true, openAsks: 3 }],
+  const view = { count: 3, queue: [], more: [], standings: [{ ...standing, quest, paused: true, openAsks: 3, state: "Needs you" as const, reason: "3 asks need you" }],
     paused: false, blocked: [] };
   const tree = nodes(PageSidebar({ needs: view, route: "" }));
   const name = tree.find(node => node.type === QuestName)!;
@@ -359,11 +359,12 @@ it("keeps all 20 workers, the 177-record ledger count and an explicit former Kee
 
 it("keeps all-clear and failure-without-ask distinct", () => {
   const clear = { count: 0, queue: [], more: [], standings: [standing], blocked: [], paused: false };
-  const failed = { ...standing, state: "Blocked" as const, liveness: "Failed" as const, keeperFailed: true };
+  const failed = { ...standing, state: "Blocked" as const, liveness: "Failed" as const, keeperFailed: true,
+    reason: "Birch's last turn failed: the model hit its rate limit" };
   const messages = (view: typeof clear) => nodes(NeedsPage({ view, unavailable: false, inRoom: true }))
     .filter(node => node.type === "p" || node.type === "strong").map(node => node.props.children);
   expect(messages(clear)).toContain("Nothing needs you right now.");
-  expect(messages({ ...clear, standings: [failed] })).toContain("No decisions waiting. Blocked: Report (keeper failed).");
+  expect(messages({ ...clear, standings: [failed] })).toContain("No decisions waiting. Blocked: Report (Birch's last turn failed: the model hit its rate limit).");
   expect(nodes(Room({ view: { ...clear, standings: [failed] }, progress: [], unavailable: false }))
     .find(node => node.type === QuestRows)?.props).toMatchObject({ rows: [failed] });
 });
@@ -433,8 +434,9 @@ it("labels the local day change, including the transition into earlier rows", ()
 });
 
 it("counts the archived Keeper after live quests and offers a replacement or drop on its row", () => {
-  expect(blockedReason({ keeperFailed: true, blockedSteps: 2 })).toBe("Keeper failed");
-  expect(blockedReason({ keeperFailed: false, blockedSteps: 1 })).toBe("Blocked journal step");
+  const label = "Blocked: Changes requested on example/patch#12";
+  expect(StateWord({ state: "Blocked", reason: "Changes requested on example/patch#12" }).props)
+    .toMatchObject({ title: label, "aria-label": label });
   const archived = { ...standing, state: "Keeper archived" as const, keeperFailed: true, liveness: "Archived" as const };
   const live = { ...standing, quest: { ...standing.quest, questId: "qst_live" as const } };
   const view = { count: 0, queue: [], more: [], standings: [archived, live], blocked: [], paused: false };

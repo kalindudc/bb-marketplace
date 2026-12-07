@@ -5,14 +5,13 @@ import { askId } from "../../core/ask.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { STATE_MARK } from "../../core/marks.ts";
 import { compareStanding } from "../../core/needs.ts";
-import { endingCounts, isEnded, projectStanding } from "../../core/standing.ts";
+import { endingCounts, isEnded, standingText } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import { Glyph, type GlyphName } from "../kit/glyphs.tsx";
 import { HearthMark, hearthWords } from "../kit/hearth.tsx";
 import { readRemembered, writeRemembered } from "../kit/remember.ts";
-import { useMinute } from "../surface-clock.ts";
 import { useViewValue } from "../view-state.ts";
 import { QuestPeek, type PeekTrigger } from "./quest-peek.tsx";
 
@@ -88,12 +87,9 @@ export function StateMark({ state }: Pick<SurfaceStanding, "state">) {
   return <span className={`tv-state tv-state-${color}`} aria-hidden="true">{glyph}</span>;
 }
 
-export function StateWord({ state }: Pick<SurfaceStanding, "state">) {
-  return <span className={`tv-state-word tv-state-${STATE_MARK[state].color}`}>{state}</span>;
-}
-
-export function blockedReason(row: Pick<SurfaceStanding, "keeperFailed" | "blockedSteps">) {
-  return row.keeperFailed ? "Keeper failed" : row.blockedSteps ? "Blocked journal step" : "Quiet with steps open";
+export function StateWord({ state, reason }: Pick<SurfaceStanding, "state" | "reason">) {
+  const label = standingText({ state, reason });
+  return <span className={`tv-state-word tv-state-${STATE_MARK[state].color}`} role="img" aria-label={label} title={label}>{state}</span>;
 }
 
 function NavCount({ count, unit = "ask" }: { count: number; unit?: string }) {
@@ -101,9 +97,8 @@ function NavCount({ count, unit = "ask" }: { count: number; unit?: string }) {
     <span className="sr">{count} {count === 1 ? unit : `${unit}s`}</span></span> : null;
 }
 
-function useQuestList(needs: NeedsView | undefined) {
-  const now = useMinute();
-  return (needs?.standings ?? []).map(row => ({ ...row, ...projectStanding({ ...row, now }) })).sort(compareStanding);
+function questList(needs: NeedsView | undefined) {
+  return [...(needs?.standings ?? [])].sort(compareStanding);
 }
 
 function navWording(row: SurfaceStanding, name = row.label ?? row.quest.name) {
@@ -147,9 +142,10 @@ export function QuestName({ row, className = "" }: { row: Pick<SurfaceStanding, 
 }
 
 /** The quiet mark an ended row carries in place of a state word: completed, dropped or retired. */
-export function EndedMark({ state }: Pick<SurfaceStanding, "state">) {
+export function EndedMark({ state, reason }: Pick<SurfaceStanding, "state" | "reason">) {
   const mark = ENDED_MARK[state as keyof typeof ENDED_MARK];
-  return mark ? <span className={`tv-ended-mark tv-ended-${mark.word}`}>
+  const label = standingText({ state, reason });
+  return mark ? <span className={`tv-ended-mark tv-ended-${mark.word}`} role="img" aria-label={label} title={label}>
     <Glyph name={mark.glyph} size={13} /><span className="sr">{mark.word}</span>
   </span> : null;
 }
@@ -161,7 +157,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
 }) {
   const nav = useRef<HTMLElement>(null);
   useFillScrollArea(nav);
-  const ordered = useQuestList(needs);
+  const ordered = questList(needs);
   const current = questRoute(route)?.questId;
   const [endedOpen, setEndedOpen] = useState(() => readRemembered<unknown>(ENDED_OPEN) === true);
   const held = (row: SurfaceStanding) => row.paused && !row.closed && row.state !== "Paused";
@@ -174,7 +170,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
     return <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} peek={row.quest.questId} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest">
       <span className="tv-crest-label">{crest(row)}<QuestName row={row} className="tv-nav-name" /></span>
-      <span className="tv-nav-state"><StateWord state={row.state} />
+      <span className="tv-nav-state"><StateWord {...row} />
         {held(row) && <span className="tv-held"><span aria-hidden="true">‖</span><span className="sr">paused</span></span>}
       </span>
       <NavCount count={row.openAsks} />
@@ -187,7 +183,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
   const endedRows = (entries: SurfaceStanding[]) => <ul className="tv-nav-list">{entries.map(row => <li key={row.quest.questId}>
     <PageLink path={questPath(row.quest.questId)} peek={row.quest.questId} current={row.quest.questId === current} className="tv-nav-row tv-nav-quest tv-nav-ended">
       <span className="tv-crest-label">{crest(row)}<QuestName row={row} className="tv-nav-name" /></span>
-      <EndedMark state={row.state} />
+      <EndedMark {...row} />
     </PageLink>
   </li>)}</ul>;
   const home = ordered.find(row => row.quest.kind === "home");
@@ -243,7 +239,7 @@ export function PageSidebar({ needs, route, progress, recent = SETTINGS_CATALOG.
 
 export function GoTo({ needs, route }: { needs?: NeedsView; route: string }) {
   const navigate = useBbNavigate();
-  const ordered = useQuestList(needs);
+  const ordered = questList(needs);
   const current = questRoute(route)?.questId;
   const page = pageRoute(route);
   const home = ordered.find(row => row.quest.kind === "home");

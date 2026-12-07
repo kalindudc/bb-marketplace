@@ -4,7 +4,6 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { CLASS_ICON, STATE_MARK, standingLabel } from "../core/marks.ts";
-import { projectStanding } from "../core/standing.ts";
 import { ROW_BATCH_SIZE, surfacesRpc, type RowIdentity } from "../core/surfaces-rpc.ts";
 import { registerClassIcons, rowIcon } from "./kit/class-icon.tsx";
 import { useMinute } from "./surface-clock.ts";
@@ -18,7 +17,6 @@ let metadata: ReadonlyMap<string, { label: string; text: string }> = new Map();
 
 export function rowMark(row: RowIdentity, now: number) {
   const { job, standing, former, descendant } = row;
-  const projected = projectStanding({ ...standing, now });
   const lead = !descendant && (job === "keeper" || job === "home-keeper");
   const { title } = standing.quest;
   const name = standing.label ?? standing.quest.name;
@@ -26,14 +24,14 @@ export function rowMark(row: RowIdentity, now: number) {
     `${former ? "Former " : ""}${CLASS_ICON[job].label}${lead ? ` ${row.formerName ?? standing.keeper.name}` : ""}${descendant ? " subthread" : ""}`,
     name,
     !lead && title !== name ? title : "",
-    !former ? standingLabel(projected, standing.oldestAt, now) : "",
+    !former ? standingLabel(standing, standing.oldestAt, now) : "",
   ].filter(Boolean).join(" · ");
   const mark = !lead ? undefined : former ? "former"
-    : projected.state === "Needs you" ? (projected.paused ? "needs-held" : "needs")
-    : projected.state === "Blocked" ? (projected.paused ? "blocked-held" : "blocked")
-    : projected.state === "Paused" ? "paused"
-    : projected.state === "Done" ? "done" : undefined;
-  const state = former ? "Former" : `${STATE_MARK[projected.state].glyph}${projected.openAsks ? ` ${projected.openAsks}` : ""}${projected.paused && projected.state !== "Paused" && !projected.closed ? " ‖" : ""}`;
+    : standing.state === "Needs you" ? (standing.paused ? "needs-held" : "needs")
+    : standing.state === "Blocked" ? (standing.paused ? "blocked-held" : "blocked")
+    : standing.state === "Paused" ? "paused"
+    : standing.state === "Done" ? "done" : undefined;
+  const state = former ? "Former" : `${STATE_MARK[standing.state].glyph}${standing.openAsks ? ` ${standing.openAsks}` : ""}${standing.paused && standing.state !== "Paused" && !standing.closed ? " ‖" : ""}`;
   const suffix = ` · ${state}`;
   const room = 24 - suffix.length;
   const characters = [...name];

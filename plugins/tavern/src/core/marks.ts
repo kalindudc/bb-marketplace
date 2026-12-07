@@ -88,12 +88,11 @@ export function age(at: number, now: number, compact = false): string {
   return `${Math.floor(minutes / 1_440)}${compact ? "d" : " d"}`;
 }
 
-export function standingLabel(standing: Pick<Standing, "state" | "paused" | "openAsks">, oldest: number | null, now: number) {
-  const { state, paused, openAsks } = standing;
+export function standingLabel(standing: Pick<Standing, "state" | "reason" | "paused">, oldest: number | null, now: number) {
+  const { state, paused, reason } = standing;
   return [
-    state,
+    `${state}: ${reason}`,
     paused && state !== "Paused" && !isEnded(state) ? "paused" : "",
-    openAsks > 0 ? `${openAsks} ${openAsks === 1 ? "ask" : "asks"}` : "",
     oldest !== null ? `oldest ${age(oldest, now)}` : "",
   ].filter(Boolean).join(", ");
 }

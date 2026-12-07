@@ -42,6 +42,8 @@ Use **Asks** to set **Questions per ask** and the text budget for [batch cards](
 
 Under **Workers**, **Time to release a finished worker (minutes)** (`workerGraceMinutes`) is how long Tavern waits after it tells the Keeper a worker is finished. It defaults to 30 minutes. **Keep a worker for reuse (minutes)** (`workerKeepMinutes`) is how long the Keeper’s reason keeps a worker available. It defaults to 120 minutes. When that expires, a finished worker gets the normal release grace period. Both keys belong in `[workers]` in TOML.
 
+Under **Quests and Keepers**, **Blocked after (minutes)** defaults to 60 minutes. It applies when the Keeper is idle, the quest has open work, and nothing is happening. Waiting for review, checks, a merge, or a deploy does not count. **Standing reason length (bytes)** sets the length of the short explanation (180 UTF-8 bytes by default); the full notes stay in the ledger. The settings keys are `blockedMinutes` and `standingReasonBytes`.
+
 Use **Wakes and ticks** to tune [scheduled reminders](wakes.md), including how often a tick may run and how many wakes a member or quest may keep.
 
 Use **Notes** to set the Markdown folder, configure the optional notes command and its limits, and choose whether to save close summaries. See [Member notes](notes.md).

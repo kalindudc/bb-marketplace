@@ -155,9 +155,6 @@ export function registerTavern(
     if (recordReceipt(db, { key: `own:${threadId}:${receiptId}`, threadId, at, label: "Recorded, not held: the quest's own PR" }))
       bb.rpc.experimental_invalidate([transcriptTag(threadId)]);
   });
-  const standing = liveStanding(db, journal, identity, dataDir);
-  const workerStanding = standingForWorkerWake(bb, db, standing);
-  registerStandingRpc(bb, standing, standingAccess);
   registerKeeperDelegation(bb, db, standingAccess);
   observeCompactions(bb, db);
   observeHomeQuestStarts(bb, db);
@@ -174,6 +171,9 @@ export function registerTavern(
   const workerLifecycle = createWorkerLifecycle(bb, db, settings.read, Date.now,
     (threadId, message) => notify(threadId, message, "Tavern kept a worker", "failure"), invalidateSurfaces);
   const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose, workerLifecycle);
+  const standing = liveStanding(db, journal, identity, dataDir, quests.standingFor);
+  const workerStanding = standingForWorkerWake(bb, db, standing);
+  registerStandingRpc(bb, standing, standingAccess);
   for (const event of ["thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted"] as const) {
     bb.events.on(event, ({ thread }) => {
       if (resolveThreadIdentity(db, thread.id)?.job === "keeper") {
@@ -343,6 +343,7 @@ export function registerTavern(
           ["spend", () => spend.sweep(signal)],
           ["wakes", () => wakes.sweep(signal)],
           ["worker cleanup", () => workerLifecycle.sweep(signal)],
+          ["standing", () => quests.sweepStanding(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
             settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick,
             { get, retryCeilingMs: retryCeilingMs(), receiptChanged: threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]) })],

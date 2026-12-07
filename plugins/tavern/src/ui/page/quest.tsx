@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { age, STATE_MARK } from "../../core/marks.ts";
 import { plainWords } from "../../core/plain-words.ts";
-import { projectStanding } from "../../core/standing.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { QuestCrest } from "../kit/crest.tsx";
 import { useViewValue } from "../view-state.ts";
@@ -14,7 +13,7 @@ import { QuestPane } from "./quest-pane.tsx";
 import { KeeperChange, QuestDecisions, QuestOutcome } from "./quest-record.tsx";
 import { ReadMore } from "./read-more.tsx";
 import { QuestHistory, Since } from "./since.tsx";
-import { blockedReason, HeldTag, StateMark, StateWord } from "./sidebar.tsx";
+import { HeldTag, StateMark, StateWord } from "./sidebar.tsx";
 import { heldStepNumber, Trail, TrailCaption } from "./trail.tsx";
 
 type Step = QuestView["steps"][number];
@@ -66,9 +65,8 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
   view: QuestView; ask?: string; unavailable: boolean; motionReady?: boolean; ledger?: boolean; ledgerAnchor?: string; action?: "Replace Keeper" | "Drop";
 }) {
   const now = useMinute();
-  const { quest, oldestAt } = view.standing;
-  const facts = projectStanding({ ...view.standing, now });
-  const { openAsks, state } = facts;
+  const facts = view.standing;
+  const { quest, oldestAt, openAsks, state } = facts;
   const byRoute = ask && view.asks.some(row => row.id === ask) ? ask : undefined;
   const [defaultAsk] = useState(view.asks[0]?.id);
   const opened = byRoute ?? defaultAsk;
@@ -98,10 +96,8 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         controls={!facts.closed && <PauseControls questId={quest.questId} unavailable={unavailable} />} />
       {quest.kind === "outpost" && <p className="m">Standing outpost</p>}
       <ReadMore text={quest.mandate} viewKey="goal" source />
-      {facts.closed ? view.spend.usd !== null && <p className="tv-quest-standing"><span>{view.spend.line}</span></p> : <p className="tv-quest-standing">
-        <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord state={state} />
-          {state === "Blocked" && ` · ${blockedReason(facts)}`}
-        </span>
+      {facts.closed ? <p className="tv-quest-standing"><StateWord {...facts} />{view.spend.usd !== null && <span>{view.spend.line}</span>}</p> : <p className="tv-quest-standing">
+        <span className={`tv-state-${STATE_MARK[state].color}`}><StateMark state={state} /> <StateWord {...facts} /></span>
         {facts.paused && state !== "Paused" && !facts.closed && <span><HeldTag {...facts} /></span>}
         <span>{openAsks} {openAsks === 1 ? "ask" : "asks"}{oldestAt !== null && ` · oldest ${age(oldestAt, now, true)}`}</span>
         {view.steps.length ? <TrailCaption verified={verified} claimed={claimed} total={view.steps.length} /> : !facts.closed && <span>No steps yet</span>}
