@@ -56,7 +56,9 @@ it("previews without spawning, then binds a new-machine worker before execution 
       environment: { machine: { type: "new" } } });
     await expect(f.call("hire", { job: "smith", brief: "Make", environment: "" })).rejects.toThrow(/environment/);
     expect(f.spawn).not.toHaveBeenCalled();
-    await f.call("hire", { job: "smith", name: "Fen", brief: "Make" });
+    const setNames = (name: string) => f.harness.behavior.runCli(["settings", "set", "smithNames=" + JSON.stringify([name])]);
+    expect((await setNames("Fen")).exitCode).toBe(0);
+    await f.call("hire", { job: "smith", brief: "Make" });
     expect(f.spawn.mock.calls[0][0].environment).toMatchObject({ type: "provider", machine: {
       type: "new", machineProviderId: "fixture-machine" }, inputs: { branch: `tavern/${f.questId}-test-fen` } });
     const detail = f.db.prepare("SELECT detail FROM history WHERE kind = 'worker-hired'").pluck().get();
@@ -72,7 +74,8 @@ it("previews without spawning, then binds a new-machine worker before execution 
       workers: [{ placement: { label: "checkout at aaaaaaa · Preview machine", remote: true, forge: "GitHub" } }],
     });
     expect(f.hostRpc).toHaveBeenCalledWith(expect.objectContaining({ method: "checkoutInfo", hostId: "host_remote" }));
-    await expect(f.call("hire", { job: "smith", name: "Fen!", brief: "Repeated branch" })).rejects.toThrow(/already used this branch/);
+    expect((await setNames("Fen-")).exitCode).toBe(0);
+    await expect(f.call("hire", { job: "smith", brief: "Repeated branch" })).rejects.toThrow(/already used this branch/);
     expect(f.spawn).toHaveBeenCalledOnce();
   } finally { await f.dispose(); }
 });

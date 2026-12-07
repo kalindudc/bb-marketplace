@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { ToolInput } from "../../src/core/act.ts";
 import { forgeAdapters } from "../../src/core/forges.ts";
 import { ownReview } from "../../src/core/own-review.ts";
-import { literalDraftArgv, literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
+import { gitCommitDirectories, literalDraftArgv, literalForgeArgv, matchToolCall, type MatchContext } from "../../src/core/matcher.ts";
 import { invocationDigest } from "../../src/core/act.ts";
 import { claimGrant, grantDirectory, guardPaused, recordGuardCall, type GuardRecord } from "../../src/guard/grants-file.ts";
 import { readGuardPolicy } from "../../src/guard/policy-file.ts";
@@ -17,7 +17,7 @@ import { TAVERN, type PluginIdentity } from "../../src/plugin-id.ts";
 
 export type ToolCallHook = (event: { toolName: string; input: ToolInput; toolCallId?: string }, context: { cwd: string }) => Block | undefined | Promise<Block | undefined>;
 type Block = { block: true; reason: string };
-type ToolResultHook = (event: { toolCallId: string; isError: boolean; content: { type: string; text?: string }[] }) => Promise<void>;
+export type ToolResultHook = (event: { toolCallId: string; isError: boolean; content: { type: string; text?: string }[] }) => Promise<void>;
 export type ContextHook = (event: { messages: readonly unknown[] }) => Promise<{ messages: unknown[] } | undefined>;
 type Pi = {
   on(event: "tool_call", handler: ToolCallHook): void;
@@ -60,6 +60,14 @@ function isSshPrivateKey(path: string): boolean | undefined {
   } catch { return; }
 }
 
+function headReflog(cwd: string): string {
+  try {
+    return execFileSync("git", ["reflog", "-1", "--no-show-signature", "--format=%H %gs", "HEAD"], {
+      cwd, timeout: 1_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch { return ""; }
+}
+
 export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, env = process.env): void {
   const dir = env[identity.guardVariable];
   if (!dir) return;
@@ -99,7 +107,26 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       return response.ok && (await response.json())?.result?.allowed === true;
     } catch { return false; }
   }
+  const keeperCommits = new Map<string, [cwd: string, previous: string][]>();
+  function watchCommit(toolCallId: string | undefined, toolName: string, input: ToolInput, cwd: string): undefined {
+    if (!token || !env[`${identity.guardVariable}_QUEST_KEEPER`] || !toolCallId ||
+        toolName !== "bash" || typeof input.command !== "string" || !input.command.includes("commit")) return;
+    const candidates = [...gitCommitDirectories(input.command, cwd)].map((dir): [string, string] => [dir, headReflog(dir)]);
+    if (candidates.length) keeperCommits.set(toolCallId, candidates);
+  }
   if (token) pi.on("tool_result", async ({ toolCallId, isError, content }) => {
+    const candidates = keeperCommits.get(toolCallId);
+    keeperCommits.delete(toolCallId);
+    if (candidates && env.BB_SERVER_URL && env.BB_THREAD_ID && candidates.some(([cwd, previous]) => {
+      const head = headReflog(cwd);
+      return head !== previous && /^[\da-f]{40,64} commit[: (]/.test(head);
+    })) {
+      try {
+        const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/keeper.commit`, env.BB_SERVER_URL);
+        await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
+          body: JSON.stringify({ threadId: env.BB_THREAD_ID, token }), signal: AbortSignal.timeout(2_000) });
+      } catch { /* Advice only. Never change the tool result. */ }
+    }
     const draft = drafts.get(toolCallId);
     drafts.delete(toolCallId);
     if (!draft || isError) return;
@@ -131,7 +158,8 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       },
       protectedWrite: (path, at) => protectedPath(path, at, home, [...roots, ...policy.pinnedPrograms]),
     });
-    if (match.kind === "none") return;
+    const watch = () => watchCommit(toolCallId, toolName, input, cwd);
+    if (match.kind === "none") return watch();
     const record = { threadId, at: Date.now(), match };
     const limit = positiveInteger(env[`${variable}_RECEIPT_BYTES`], guardLimits.callReceiptBytes);
     const paused = () => guardPaused(dataDir, env[`${variable}_QUEST`]);
@@ -152,7 +180,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
         drafts.set(toolCallId, { argv: draftArgv, record: { ...record, decision: "recorded" }, limit });
       }
       recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
-      return;
+      return watch();
     }
     const hold = (): Block | undefined => {
       if (paused()) return pauseBlock;
@@ -165,7 +193,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       if (paused()) return pauseBlock;
       if (grantId) {
         recordGuardCall(dir, { ...record, decision: "granted", grantId }, limit);
-        return;
+        return watch();
       }
       recordGuardCall(dir, { ...record, recordId: randomUUID(), decision: "held" }, limit, setup);
       return { block: true, reason: setup ? `Tavern held ${match.kind}. Wait for the user to decide in this setup thread.`
@@ -175,6 +203,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       return workReceipt(argv, undefined, timeout, randomUUID()).then(allowed => {
         if (!allowed || paused()) return hold();
         recordGuardCall(dir, { ...record, decision: "recorded" }, limit);
+        return watch();
       });
     }
     return hold();

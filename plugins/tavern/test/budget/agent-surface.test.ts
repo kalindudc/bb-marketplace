@@ -29,6 +29,8 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
   expect(names).toEqual(Object.fromEntries(roles.map((role) => [
     role, role === "questKeeper" ? questKeeper : role === "homeKeeper" ? homeKeeper : role === "setup" ? [identity.journalTool] : worker,
   ])));
+  const hire = registry.forRole("questKeeper").find(({ id }) => id === "hire")!;
+  expect(hire.parameters.properties).not.toHaveProperty("name");
   for (const role of ["homeKeeper", "questKeeper"] as const) {
     const close = registry.forRole(role).find(({ id }) => id === "close")!;
     expect(JSON.stringify(close.parameters).includes('"questIds"')).toBe(role === "homeKeeper");
@@ -44,7 +46,10 @@ it.each([TAVERN, TAVERN_LAB])("uses the same registry on the $pluginId host", as
   try {
     registerTavern(bb, identity);
     const expected = registerTavernTools(identity).all().map(({ name }) => name).sort();
-    expect(harness.inspection.registrations.agentTools.map(({ name }) => name).sort()).toEqual(expected);
+    const registered = harness.inspection.registrations.agentTools;
+    expect(registered.map(({ name }) => name).sort()).toEqual(expected);
+    const hireSchema: unknown = registered.find(({ name }) => name === `${identity.toolPrefix}hire`)!.inputSchema;
+    expect(hireSchema).not.toHaveProperty("properties.name");
   } finally {
     await harness.lifecycle.dispose();
   }

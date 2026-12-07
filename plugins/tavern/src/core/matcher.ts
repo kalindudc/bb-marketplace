@@ -297,26 +297,41 @@ function sharedBranches(facts: GitFacts | undefined): readonly string[] {
   return [...(facts?.defaultBranch ? [branch(facts.defaultBranch)] : ["main", "master"]), ...(facts?.protectedBranches ?? []).map(branch)];
 }
 
+function gitInvocation(args: readonly string[], cwd: string) {
+  let index = 0;
+  while (args[index]?.startsWith("-")) {
+    const flag = args[index++];
+    if (["-C", "-c", "--git-dir", "--work-tree", "--config-env", "--namespace"].includes(flag)) {
+      if (flag === "-C" && args[index]) cwd = resolve(cwd, args[index]);
+      index++;
+    }
+  }
+  const [verb, ...tail] = args.slice(index);
+  return { cwd, verb, tail };
+}
+
+export function gitCommitDirectories(source: string, cwd: string): ReadonlySet<string> {
+  const directories = new Set<string>();
+  for (const { forgeArgv: [exe, ...args], cwd: at } of shellParts(source, cwd)) {
+    if (!exe || basename(exe) !== "git") continue;
+    const invocation = gitInvocation(args, at);
+    if (invocation.verb === "commit" && !invocation.cwd.includes("\0")) directories.add(invocation.cwd);
+  }
+  return directories;
+}
+
 function mergeEffect(program: string, args: readonly string[], cwd: string, context: MatchContext): Effect | undefined {
   if (program === "git") {
-    let index = 0;
-    while (args[index]?.startsWith("-")) {
-      const flag = args[index++];
-      if (["-C", "-c", "--git-dir", "--work-tree", "--config-env", "--namespace"].includes(flag)) {
-        if (flag === "-C" && args[index]) cwd = resolve(cwd, args[index]);
-        index++;
-      }
-    }
-    const [verb, ...tail] = args.slice(index);
+    const { verb, tail, cwd: checkout } = gitInvocation(args, cwd);
     if (verb === "merge" && !tail.some((arg) => ["--abort", "--quit"].includes(arg))) {
-      const facts = context.resolveGit?.({ cwd });
+      const facts = context.resolveGit?.({ cwd: checkout });
       const target = facts?.currentBranch ? branch(facts.currentBranch) : "current branch";
       return { kind: sharedBranches(facts).includes(target) ? "merge" : "recorded", target };
     }
     if (verb === "push" && !tail.some((arg) => ["--dry-run", "-n"].includes(arg))) {
       const [remote, ...refs] = positionals(tail, ["--repo", "--receive-pack", "--exec", "--push-option", "-o"]);
       const repo = option(tail, "--repo") ?? remote;
-      const facts = context.resolveGit?.({ cwd, remote: repo });
+      const facts = context.resolveGit?.({ cwd: checkout, remote: repo });
       const shared = sharedBranches(facts);
       const forceAll = tail.some((arg) => ["--all", "--branches", "--mirror"].includes(arg)) || refs.some((ref) => /^\+?:$/.test(ref));
       const refspecs = refs.flatMap((ref, i) => ref === "tag" ? [] : refs[i - 1] === "tag" ? [`refs/tags/${ref}`] : [ref]);

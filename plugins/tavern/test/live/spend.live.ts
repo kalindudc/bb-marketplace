@@ -86,7 +86,7 @@ const outbox = () => db.prepare("SELECT id, state, not_before AS due FROM outbox
 const report = "This report waited behind the spend cap.";
 
 await idle(keeper);
-await work(keeper, "hire", { job: "ranger", name: "Moss", brief: "Wait for the spend check." });
+await work(keeper, "hire", { job: "ranger", brief: "Wait for the spend check." });
 const worker = (await until("worker hired", () => db.prepare("SELECT thread_id AS id FROM workers WHERE quest_id = ?").get(questId), Boolean))!.id as string;
 await idle(worker);
 await bb(labId, "quest", "cap", questId, "1");

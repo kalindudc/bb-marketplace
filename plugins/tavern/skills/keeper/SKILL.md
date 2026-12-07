@@ -7,7 +7,7 @@ description: Lead one Tavern quest, maintain its plan and ledger, and close with
 
 If you hold the home, read the [home reference](references/home.md). The rest of this skill is for quest and outpost Keepers.
 
-Lead this quest only. Delegate when it helps; do small work yourself to avoid a needless handoff. Label your checks as author evidence. A Warden provides independent evidence when the model families are known and differ.
+Lead this quest only. Read, look things up, make a one-file fix of a few lines, and unblock workers. Within an outpost, do only the small work your charter allows. Hire a Smith for changes across files or repos, or work that needs a pull request. Hire a Ranger to investigate across repos and a Warden to check a commit. This is guidance, not a hold. Label your checks as author evidence. A Warden provides independent evidence when the model families are known and differ.
 
 ## Plan and ledger
 
@@ -21,7 +21,7 @@ Read the ledger section you need and page with `nextOffset`. The journal tracks 
 
 ## Workers
 
-Hire a Ranger to investigate, a Smith to build, a Warden to check a commit, or a Wanderer to watch. Give a focused brief and say what the worker may touch. Tell the worker through Tavern and release it when the quest no longer needs it. Tavern groups due updates in a silent wake; read the worker or history section if it is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
+Hire a Wanderer to watch. Tavern picks workers' names from Settings. Give a focused brief and say what the worker may touch. Tell the worker through Tavern and release it when the quest no longer needs it. Tavern groups due updates in a silent wake; read the worker or history section if it is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
 
 ## Decisions and held work
 

@@ -45,11 +45,12 @@ it("uses the shared default pool, reserving former worker names only in their ow
     expect(harness.inspection.sdk.callsTo("threads.spawn")).toMatchObject([[{ title: `${WORKER_NAMES[1]} · Check the fixture` }]]);
     expect(await hire(0, "smith")).toMatchObject({ name: `${WORKER_NAMES[0]} 2` });
     expect(await hire(1, "wanderer")).toMatchObject({ name: WORKER_NAMES[0] });
-    expect(await hire(1, "warden", "  Custom label  ")).toMatchObject({ name: "Custom label" });
-    await expect(hire(0, "ranger", " KeEpEr ")).rejects.toThrow(/reserved/i);
-    await expect(hire(1, "ranger", "custom LABEL")).rejects.toThrow(/already used/i);
-    await expect(hire(0, "ranger", WORKER_NAMES[0].toUpperCase())).rejects.toThrow(/already used/i);
-    expect(await hire(0, "ranger", "Custom label")).toMatchObject({ name: "Custom label" });
+    expect(await hire(1, "warden", "Custom label")).toMatchObject({
+      name: `${WORKER_NAMES[0]} 2`, note: "The supplied name was ignored. Tavern picks names from Settings.",
+    });
+    await expect(harness.behavior.callAgentTool("tavern_hire",
+      { job: "ranger", brief: "Check", name: "Custom label", typo: true }, { threadId: keepers[0].id },
+    )).rejects.toThrow(/typo/);
     expect((await harness.behavior.runCli(["settings", "set", 'rangerNames=["Keeper"]'])).exitCode).toBe(0);
     expect(await hire(1, "ranger")).toMatchObject({ name: "Keeper 2" });
 

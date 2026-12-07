@@ -31,7 +31,7 @@ import type { Spend } from "./spend.ts";
 import { deferRoundForTell } from "../store/wakes.ts";
 import { roundInterval, scheduleRound } from "./wakes.ts";
 
-type Hire = { job: WorkerJob; brief: string; name?: string; model?: string; environment?: string; maker?: ThreadId; roundMinutes?: number };
+type Hire = { job: WorkerJob; brief: string; model?: string; environment?: string; maker?: ThreadId; roundMinutes?: number };
 type Report = { status: "done" | "blocked" | "question"; summary: string; evidence?: string; verdict?: VerdictInput };
 type Starting = Hire & { questId: QuestId; parent: ThreadId; projectId: string; name: string; model: string; placement?: Placement; limits: Readonly<Settings>; bound?: ThreadId; stopping?: boolean };
 
@@ -124,15 +124,12 @@ export function createWorkers(
       throw new Error(`This quest is at its worker cap (${options.workersPerQuest}). Release a worker first.`);
     }
     const placedNames = party.filter(({ placementRule }) => placementRule !== null).map(({ name }) => name);
-    const named = input.name?.trim();
-    const usedNames = [...party, ...unbound].map(({ name }) => name.toLowerCase());
-    if (named?.toLowerCase() === KEEPER_NOTE_OWNER) throw new Error("The worker name “Keeper” is reserved. Choose another name.");
-    if (named && usedNames.includes(named.toLowerCase())) throw new Error("A worker in this quest already used that name. Choose another name.");
-    const name = named || pickWorkerName([...usedNames, KEEPER_NOTE_OWNER], configuredNamePool(db, options, `${input.job}Names`));
+    const usedNames = [...party, ...unbound].map(({ name }) => name);
+    const name = pickWorkerName([...usedNames, KEEPER_NOTE_OWNER], configuredNamePool(db, options, `${input.job}Names`));
     const placement = rule && placementFor(rule, { questId, questShortName: quest.shortName, name, primaryHostId, makerBranch });
     if (placement && (placedNames.some(used => placementBranch(questId, quest.shortName, used) === placement.branch) ||
         unbound.some(hire => hire.placement?.branch === placement.branch))) {
-      throw new Error("A placed worker already used this branch. Choose a different worker name.");
+      throw new Error("A placed worker already used this branch. Update this job’s name list in Tavern Settings.");
     }
     const model = input.model?.trim() || placement?.model || options[`${input.job}Model`].trim();
     const pending: Starting = { ...input, questId, parent: threadId, projectId: parent.projectId, brief, name, model, placement, limits: options };

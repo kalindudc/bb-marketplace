@@ -35,6 +35,7 @@ import { pinnedProgramPaths, programKeys, reviewPrograms } from "./src/server/se
 import { createQuestService } from "./src/server/quests.ts";
 import { createKeeperReplacement } from "./src/server/replace.ts";
 import { keeperInstructions } from "./src/server/keeper-instructions.ts";
+import { registerKeeperDelegation } from "./src/server/keeper-delegation.ts";
 import { createOutboxPacer, runOutbox, sweepOutbox, sweepStuckDeliveries } from "./src/server/outbox.ts";
 import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src/server/live-standing.ts";
 import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
@@ -155,6 +156,7 @@ export function registerTavern(
   const standing = liveStanding(db, journal, identity, dataDir);
   const workerStanding = standingForWorkerWake(bb, db, standing);
   registerStandingRpc(bb, standing, standingAccess);
+  registerKeeperDelegation(bb, db, standingAccess);
   observeCompactions(bb, db);
   observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);

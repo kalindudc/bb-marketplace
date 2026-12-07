@@ -67,6 +67,11 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 - Find Tavern settings by section, label, help or key. Filter to settings you have changed, reset individual values, and export or preview a TOML import. Agents can tune settings from their threads. Changes record who made them, and the Always ask me list needs your confirmation when an agent requests it.
 - Pick a Pi model and reasoning together for each role. Save all settings edits and resets together, or discard them. Tavern warns before closing a page with unsaved edits, and command fields show the full value.
 
+### Changed
+
+- Keepers do small fixes and hand larger changes to Smiths. If a quest Keeper makes a commit without a Smith, Tavern sends one private reminder and records it in History without stopping the work.
+- Tavern picks worker names from each job's list in Settings, not from the hire request.
+
 ### Fixed
 
 - Raven replies reach Slack again. Replies start with `[raven <id>]` once more, as reply commands require, and the test reply command now refuses a reply without it.
