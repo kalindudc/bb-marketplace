@@ -31,17 +31,19 @@ const shield = "M4.5 3.5h15v6c0 5-3.1 9.3-7.5 11.2C7.6 18.8 4.5 14.5 4.5 9.5Z";
 const lozenge = "M12 2.5 21.5 12 12 21.5 2.5 12Z";
 const key = "M10.99 9L16.33 14.35L13.36 17.32L12.52 16.47L14 14.99L13.22 14.21L11.74 15.69L10.89 14.84L12.37 13.36L9.5 10.49A2.75 2.75 0 1 1 10.99 9ZM8.45 6.85a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2Z";
 const lantern = "M12 5.1a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2ZM10.6 7.6H13.4L15.3 9.1H14.6V15.1H15.3V16.6H8.7V15.1H9.4V9.1H8.7Z";
+// Each job's charge is cut through its own plate, as the Keeper's key is cut through the shield.
+const hammerOverAnvil = "M6.25 8.96L11.01 4.68L12.95 6.84L11.24 8.38L13.48 10.86L12.14 12.07L9.9 9.58L8.19 11.12ZM5.6 13.1H17.8V15H15.3L14.2 16.3V17.6H16V18.9H8V17.6H9.8V16.3L8.7 15H8Z";
+const spyglass = "M7 7.65H9.5V7.2H12.2V6.6H14.9V10.4H12.2V9.8H9.5V9.35H7Z";
+const eye = "M5.6 12C7.8 8.4 16.2 8.4 18.4 12C16.2 15.6 7.8 15.6 5.6 12ZM12 10.05a1.95 1.95 0 1 0 0 3.9a1.95 1.95 0 1 0 0 -3.9Z";
+const compassRose = "M12 4.5L13.34 10.66L19.5 12L13.34 13.34L12 19.5L10.66 13.34L4.5 12L10.66 10.66ZM12 10.85a1.15 1.15 0 1 0 0 2.3a1.15 1.15 0 1 0 0 -2.3Z";
 
 export const ENAMEL: Record<EnamelName, Enamel> = {
   "home-keeper": { shape: shield, color: CLASS_ICON["home-keeper"].color, cutout: lantern, light: "M10.65 10.25H13.35V13.95H10.65Z" },
   keeper: { shape: shield, color: CLASS_ICON.keeper.color, cutout: key },
-  smith: { shape: "M5 3.5h2V7h4V3.5h2V7h4V3.5h2v5l-2.5 2.5V18h2.5v3H5v-3h2.5v-7L5 8.5Z", color: CLASS_ICON.smith.color,
-    accent: { d: "M7.5 12h9v1.8h-9Z" } },
-  ranger: { shape: "M4 2.5h2v1h13l-3.5 5 3.5 5H6v8H4Z", color: CLASS_ICON.ranger.color,
-    accent: { d: "M5 3.5v17", line: true } },
-  warden: { shape: lozenge, color: CLASS_ICON.warden.color, accent: { d: "M12 8.75 15.25 12 12 15.25 8.75 12Z" } },
-  wanderer: { shape: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z", color: CLASS_ICON.wanderer.color,
-    detail: "M7 12c1.7-2.3 3.3-2.3 5 0s3.3 2.3 5 0" },
+  smith: { shape: "M6 3.5H18L21.5 20.5H2.5Z", color: CLASS_ICON.smith.color, cutout: hammerOverAnvil },
+  ranger: { shape: "M4 2.5h2v1h13l-3.5 5 3.5 5H6v8H4Z", color: CLASS_ICON.ranger.color, cutout: spyglass },
+  warden: { shape: lozenge, color: CLASS_ICON.warden.color, cutout: eye },
+  wanderer: { shape: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z", color: CLASS_ICON.wanderer.color, cutout: compassRose },
   tavern: { shape: "M5.75 8.75h15v12h-15Z", color: "slate",
     fitting: "M3.25 3.25v8.5M3.25 5.25h17.5M3.25 10.25l5-5M8.75 5.25v3.5M17.75 5.25v3.5",
     accent: { d: "M10.75 11.75h5v3c0 1.6-1 2.7-2.5 3.3-1.5-.6-2.5-1.7-2.5-3.3Z" } },

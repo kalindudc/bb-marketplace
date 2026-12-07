@@ -334,7 +334,7 @@ it("keeps all 20 workers, the 177-record ledger count and an explicit former Kee
     const svg = EnamelIcon(rendered.props);
     const fill = nodes(svg).find(child => (child.props as { className?: string }).className === "tv-enamel-fill");
     return [rendered.props.icon, (fill?.props as { d?: string }).d];
-  })).toEqual(workers.map(({ job }) => [CLASS_ICON[job].icon, ENAMEL[job].shape]));
+  })).toEqual(workers.map(({ job }) => [CLASS_ICON[job].icon, ENAMEL[job].shape + (ENAMEL[job].cutout ?? "")]));
   expect(tree.find(node => node.type === LedgerFold)?.props).toMatchObject({ count: 177 });
   const keeperFold = tree.find(node => node.type === Fold && (node.props as { title?: string }).title === "Keepers")!;
   const label = nodes(keeperFold.props.children).find(node => node.type === "strong")!;

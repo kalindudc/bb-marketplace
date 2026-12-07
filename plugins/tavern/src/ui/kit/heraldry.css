@@ -32,14 +32,19 @@ html.dark :is(.tv-class-icon, .tv-quest-crest) {
   .tv-class-icon {
     --tv-enamel-blue: oklch(from var(--tv-icon-brass) .42 .08 calc(h + 180));
     --tv-enamel-light: oklch(from var(--attention) .6 max(c, .13) calc(h - 8));
+    /* Worker enamels turn the brass rim's own hue and stay at .075 chroma or less beside it, so no rim clashes in any theme. */
+    --tv-enamel-iron: oklch(from var(--tv-icon-brass) .45 .015 h);
+    --tv-enamel-teal: oklch(from var(--tv-icon-brass) .45 .07 calc(h + 100));
+    --tv-enamel-plum: oklch(from var(--tv-icon-brass) .4 .075 calc(h + 270));
+    --tv-enamel-violet: oklch(from var(--tv-icon-brass) .48 .075 calc(h + 225));
   }
   html.dark .tv-class-icon {
     --tv-enamel-blue: oklch(from var(--tv-icon-brass) .68 .08 calc(h + 180));
     --tv-enamel-light: var(--tv-icon-brass);
-    --tv-enamel-iron: oklch(from var(--foreground) .68 .025 h);
-    --tv-enamel-teal: oklch(from var(--tv-icon-teal) .68 max(c, .10) h);
-    --tv-enamel-plum: oklch(from var(--tv-icon-plum) .68 max(c, .12) h);
-    --tv-enamel-violet: oklch(from var(--tv-violet-source) .68 max(c, .10) h);
+    --tv-enamel-iron: oklch(from var(--tv-icon-brass) max(.62, l - .13) .018 h);
+    --tv-enamel-teal: oklch(from var(--tv-icon-brass) max(.62, l - .17) .075 calc(h + 100));
+    --tv-enamel-plum: oklch(from var(--tv-icon-brass) max(.62, l - .17) .075 calc(h + 270));
+    --tv-enamel-violet: oklch(from var(--tv-icon-brass) max(.66, l - .09) .075 calc(h + 225));
     --tv-enamel-slate: oklch(from var(--foreground) .74 .035 h);
     --tv-enamel-success: oklch(from var(--success) .72 max(c, .13) h);
     --tv-enamel-bad: oklch(from var(--destructive-text, var(--destructive)) .68 max(c, .13) h);

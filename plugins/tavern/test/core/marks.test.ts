@@ -20,3 +20,13 @@ it("has one matching SVG per class and concept, with identity and state colors k
       ...(accent ? [accent.d] : []), shape]);
   }
 });
+
+it("cuts each worker's charge through a plate of its own, never the Keeper's shield", () => {
+  const plates = WORKER_JOBS.map(job => ENAMEL[job].shape);
+  expect(new Set([...plates, ENAMEL.keeper.shape]).size).toBe(WORKER_JOBS.length + 1);
+  for (const job of WORKER_JOBS) {
+    const { cutout, accent, detail } = ENAMEL[job];
+    expect(cutout, job).toMatch(/^M/);
+    expect(accent ?? detail, job).toBeUndefined();
+  }
+});
