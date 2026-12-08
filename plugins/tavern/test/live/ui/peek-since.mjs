@@ -21,6 +21,7 @@ function plain(text) {
 export async function checkQuestPeek(page, fixture, palette, save, { baseline = false, reduced = false } = {}) {
   for (const width of reduced ? [390] : [1400, 390]) {
     for (const surface of ['sidebar', 'home', 'since', 'ask']) {
+      await page.mouse.move(1, 1);
       await page.setViewportSize(screenshotWidth(width));
       await page.goto(surface === 'home' ? fixture.home : fixture.room);
       const root = page.locator('.tv-surface');
@@ -39,10 +40,8 @@ export async function checkQuestPeek(page, fixture, palette, save, { baseline = 
         trigger = root.getByRole('button', { name: new RegExp('Field report.*' + question.slice(0, -1)) }).first();
       }
       await visible(trigger);
-      await settleHost(trigger);
       await trigger.scrollIntoViewIfNeeded();
-      await page.mouse.move(1, 1);
-      const before = await rect(trigger);
+      await settleHost(trigger);
       if (baseline) {
         await trigger.hover();
         assert.equal(await peek(page).count(), 0, 'The baseline unexpectedly has a peek');
@@ -52,10 +51,33 @@ export async function checkQuestPeek(page, fixture, palette, save, { baseline = 
       }
 
       if (surface === 'since') await save(page, `since-grouped-${palette}-${width}`);
-      await trigger.hover();
-      assert.equal(await peek(page).count(), 0, 'The peek opens without a delay');
+      assert.equal(await peek(page).count(), 0, 'The peek is open before hovering');
+      // Playwright may scroll before dispatching hover and take longer than the delay to return.
+      const hover = await trigger.evaluateHandle(node => {
+        const sample = {};
+        node.addEventListener('pointerenter', () => {
+          const started = performance.now();
+          sample.before = (node.closest('[data-peek-row]') ?? node).getBoundingClientRect().toJSON();
+          const doc = node.ownerDocument;
+          const opened = () => {
+            if (!doc.querySelector('.tv-quest-peek:popover-open')) return;
+            sample.delay = performance.now() - started;
+            observer.disconnect();
+          };
+          const observer = new MutationObserver(opened);
+          observer.observe(doc.body, { childList: true, subtree: true });
+          opened();
+        }, { once: true });
+        return sample;
+      });
       const openQuest = peek(page).getByRole('link', { name: 'Open quest', exact: true });
-      await visible(openQuest);
+      let before, delay;
+      try {
+        await trigger.hover();
+        await visible(openQuest);
+        ({ before, delay } = await hover.jsonValue());
+      } finally { await hover.dispose(); }
+      assert(delay >= 299, `The peek opened before the 300 ms hover delay (${delay} ms)`);
       const after = await rect(trigger);
       const card = await peek(page).evaluate(element => element.getBoundingClientRect().toJSON());
       assert.deepEqual(after, before, `Peek moved the ${surface} row`);
@@ -103,7 +125,7 @@ export async function checkQuestPeek(page, fixture, palette, save, { baseline = 
           await page.waitForURL(fixture.quest);
         }
       }
-      console.log(JSON.stringify({ kind: 'quest-peek', surface, palette, width, reduced, card, row: after }));
+      console.log(JSON.stringify({ kind: 'quest-peek', surface, palette, width, reduced, delay, card, row: after }));
     }
   }
 }

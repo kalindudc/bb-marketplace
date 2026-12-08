@@ -13,13 +13,16 @@ export async function checkNewThread(page, fixture, palette, save, scratch) {
   const choosePreviousPicker = async () => {
     const button = page.getByRole('button', { name: /^Provider, model and reasoning/ }).first();
     await button.click();
+    // The host can briefly display Codex before its default selection settles. Make a real provider change to Codex.
+    await page.getByTitle('Claude Code', { exact: true }).click({ timeout: 15_000 });
+    await ready(page.locator(`${pickerSelector}[title^="Claude Code:"]:not([title*="Loading"])`).first());
     await page.getByTitle('Codex', { exact: true }).click({ timeout: 15_000 });
+    await ready(page.locator(`${pickerSelector}[title^="Codex:"]:not([title*="Loading"])`).first());
     const models = page.getByRole('listbox', { name: 'Models' });
     await models.getByRole('option', { name: /6\.2-Sol/i }).first().click({ timeout: 15_000 });
     if (await models.isVisible()) await page.keyboard.press('Escape');
     await models.waitFor({ state: 'hidden', timeout: 8_000 });
-    await ready(page.locator(`${pickerSelector}[title^="Codex:"][title*="6.2-Sol"]`).first());
-    return picker.getAttribute('title');
+    return page.locator(`${pickerSelector}[title^="Codex:"][title*="6.2-Sol"]`).first().getAttribute('title', { timeout: 15_000 });
   };
   const restorePicker = async (title, phase) => {
     try {
@@ -55,14 +58,15 @@ export async function checkNewThread(page, fixture, palette, save, scratch) {
     if (width > 480) assert((await board.boundingBox()).y > (await editor.boundingBox()).y, 'The board belongs below the desktop composer');
     await save(page, `${palette}-new-thread-${width}-rest`);
 
-    const previousPicker = await choosePreviousPicker();
     await setGoal(goal);
+    const previousPicker = await choosePreviousPicker();
     await toggle.click();
     await ready(strip.getByText(/starts .*'s thread/));
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
     assert.match(await editor.textContent(), /Tavern.*Check the station/);
     await ready(strip.getByText(/Field station on /));
     await ready(page.locator(`${pickerSelector}[title^="Pi:"]:not([title*="Loading"])`).first());
+    await ready(strip.getByTitle(/^Switched from Codex\./));
     assert(await board.isVisible(), 'The board stays open while a quest is drafted');
     const reflow = await strip.evaluate(el => el.scrollWidth - el.clientWidth);
     assert(reflow <= 1, `New thread preview overflows by ${reflow}px at ${width}px`);
