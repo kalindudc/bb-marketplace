@@ -64,6 +64,19 @@ it("shows state without repeating the quest name for both kinds of Keeper", () =
   expect(rowMark(blocked, 60_000).text).toBe("▲");
 });
 
+it("leaves calm standings off the row line but keeps them in the label", () => {
+  for (const state of ["On track", "Idle"] as const) {
+    const calm = { ...row, standing: { ...row.standing, state } };
+    expect(rowMark(calm, 60_000).text).toBe("");
+    expect(rowMark({ ...calm, job: "home-keeper", kind: "home" }, 60_000).text).toBe("");
+    expect(rowMark({ ...calm, job: "smith" }, 60_000).text).toBe("Envoy");
+    expect(rowMark(calm, 60_000).label).toContain(state);
+  }
+  const paused = { ...row, standing: { ...row.standing, paused: true } };
+  expect(rowMark(paused, 60_000).text).toBe("‖");
+  expect(rowMark({ ...paused, job: "smith" }, 60_000).text).toBe("Envoy · ‖");
+});
+
 it("preserves the state and unabridged text when a worker name must be clipped", () => {
   const name = "Compare documentation drafts";
   const title = "Compare the documentation drafts and pick the best title";
@@ -91,4 +104,5 @@ it("keeps the metadata on one line while exposing its full label", () => {
   expect(node.props).toMatchObject({ title: label, "aria-label": label, style: {
     whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "min(24ch, 100%)",
   } });
+  expect(component({ thread: { id: "thr_keeper" }, data: new Map([["thr_keeper", { label: "Keeper Wren · Envoy · On track", text: "" }]]) })).toBeNull();
 });

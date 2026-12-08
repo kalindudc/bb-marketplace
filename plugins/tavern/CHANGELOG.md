@@ -79,6 +79,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Thread rows no longer end in a dot when a quest is on track or idle. The optional row line shows a mark only when asks need you, the quest is blocked or it is paused.
 - Quest standings fit narrow panels. The standing and quest name sit together above the Keeper and who started the work.
 - Workers rows in quest details read cleanly: the hover fill has inner padding, the icon sits on the name line, the whole row opens the worker’s thread, the job shows once (“Cairn · Warden”), and commits and trees show 9 characters with the full value on hover.
 - Raven replies reach Slack again. Replies start with `[raven <id>]` once more, as reply commands require, and the test reply command now refuses a reply without it.

@@ -31,8 +31,12 @@ export function rowMark(row: RowIdentity, now: number) {
     : standing.state === "Blocked" ? (standing.paused ? "blocked-held" : "blocked")
     : standing.state === "Paused" ? "paused"
     : standing.state === "Done" ? "done" : undefined;
-  const state = former ? "Former" : `${STATE_MARK[standing.state].glyph}${standing.openAsks ? ` ${standing.openAsks}` : ""}${standing.paused && standing.state !== "Paused" && !standing.closed ? " ‖" : ""}`;
-  const suffix = ` · ${state}`;
+  // A calm standing says nothing the row icon doesn't, so the row line stays empty; the label still names it.
+  const glyph = former ? "Former" : standing.state === "On track" || standing.state === "Idle" ? ""
+    : `${STATE_MARK[standing.state].glyph}${standing.openAsks ? ` ${standing.openAsks}` : ""}`;
+  const held = !former && standing.paused && standing.state !== "Paused" && !standing.closed ? "‖" : "";
+  const state = [glyph, held].filter(Boolean).join(" ");
+  const suffix = state ? ` · ${state}` : "";
   const room = 24 - suffix.length;
   const characters = [...name];
   const compact = characters.length > room ? `${characters.slice(0, room - 1).join("").trimEnd()}…` : name;
@@ -108,7 +112,7 @@ export function registerRows(app: PluginAppBuilder) {
     id: "tavern-standing", useData: () => useSyncExternalStore(subscribers, () => metadata, () => metadata),
     component: ({ thread, data }) => {
       const row = data.get(thread.id);
-      return row ? <span title={row.label} aria-label={row.label} style={{
+      return row?.text ? <span title={row.label} aria-label={row.label} style={{
         display: "inline-block", minWidth: 0, maxWidth: "min(24ch, 100%)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
       }}>{row.text}</span> : null;
     },
