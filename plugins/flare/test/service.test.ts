@@ -95,7 +95,7 @@ function setup(world: World = {}) {
 }
 
 const active = (id: string, extra: Partial<Thread> = {}): Thread =>
-  makeThreadResponse({ id, status: "active", runtime: { displayStatus: "active" }, ...extra } as never) as Thread;
+  makeThreadResponse({ id, status: "active", runtime: { displayStatus: "active", failure: null }, ...extra } as never) as Thread;
 
 describe("sending a flare", () => {
   it("writes the flare and answers at once, before any notification finishes", async () => {
@@ -366,7 +366,7 @@ describe("child threads", () => {
   const family = {
     threads: {
       thr_child: { title: "Check the logs", parentThreadId: "thr_parent" },
-      thr_parent: { title: "Orchestrate", status: "active", runtime: { displayStatus: "active" } },
+      thr_parent: { title: "Orchestrate", status: "active", runtime: { displayStatus: "active", failure: null } },
     } as Record<string, Partial<Thread>>,
     ancestors: { thr_child: ["thr_parent", "thr_root"] },
   };
@@ -420,7 +420,7 @@ describe("child threads", () => {
   });
 
   it("leaves an idle or waiting parent alone, and does not forward findings by default", async () => {
-    const idle = setup({ ...family, threads: { ...family.threads, thr_parent: { status: "idle", runtime: { displayStatus: "idle" } } } });
+    const idle = setup({ ...family, threads: { ...family.threads, thr_parent: { status: "idle", runtime: { displayStatus: "idle", failure: null } } } });
     idle.service.send({ threadId: "thr_child", projectId: null, fields: { title: "Blocked", kind: "blocker" }, source: "tool" });
     await idle.service.settled();
     expect(idle.calls("threads.send")).toEqual([]);
@@ -624,7 +624,7 @@ describe("reminders", () => {
   });
 
   it("adds one reminder to a quiet running turn and none to a turn waiting on the user", async () => {
-    const working = { status: "active", runtime: { displayStatus: "active" } } as Partial<Thread>;
+    const working = { status: "active", runtime: { displayStatus: "active", failure: null } } as Partial<Thread>;
     const world = setup({ threads: { thr_a: working, thr_b: working }, pending: { thr_b: true }, settings: { nudgeMinutes: 10 } });
     world.service.onActive(active("thr_a"));
     world.service.onActive(active("thr_b"));
@@ -646,7 +646,7 @@ describe("reminders", () => {
   });
 
   it("counts a reminder's quiet time from the turn's start when the last flare came in an earlier turn", async () => {
-    const working = { status: "active", runtime: { displayStatus: "active" } } as Partial<Thread>;
+    const working = { status: "active", runtime: { displayStatus: "active", failure: null } } as Partial<Thread>;
     const world = setup({ threads: { thr_a: working }, settings: { nudgeMinutes: 10 } });
     world.service.send({ threadId: "thr_a", projectId: null, fields: { title: "From an earlier turn" }, source: "tool" });
     world.advance(60_000);

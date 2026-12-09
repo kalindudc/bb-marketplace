@@ -42,8 +42,8 @@ export default definePluginApp((app) => {
     id: "show-flares",
     title: "Flare: show this thread's flares",
     isAvailable: ({ threadId }) => threadId !== null,
-    run: ({ threadId, experimental_panel }) => {
-      if (threadId !== null) experimental_panel.openTab({ tab: FLARES_TAB, title: "Flares" });
+    run: ({ threadId, panel }) => {
+      if (threadId !== null) panel.openTab({ tab: FLARES_TAB, title: "Flares" });
     },
   });
 });
