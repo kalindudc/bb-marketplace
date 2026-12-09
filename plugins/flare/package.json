@@ -35,8 +35,8 @@
   },
   "dependencies": {
     "@radix-ui/react-slot": "1.5.0",
-    "zod": "4.6.6",
-    "@get-bb/plugin-sdk": "0.6.104"
+    "zod": "^4.6.7",
+    "@get-bb/plugin-sdk": "0.6.216"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

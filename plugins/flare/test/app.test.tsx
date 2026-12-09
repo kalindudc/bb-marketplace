@@ -64,7 +64,7 @@ describe("the context segment", () => {
       const [expanded, setExpanded] = useState(options.expanded ?? false);
       const input = { threadId: "thr_a", projectId: "proj_a", environment: null };
       const visible = useVisible(input);
-      const props = { ...input, segments: [], isExpanded: expanded, onToggle: () => setExpanded(!expanded) };
+      const props = { ...input, segments: [], isExpanded: expanded, onToggle: () => setExpanded(!expanded), toggleRef: () => {}, collapseRef: () => {} };
       return (
         <div data-visible={visible} data-expanded={expanded}>
           <Summary {...props} />
@@ -165,7 +165,7 @@ describe("the context segment", () => {
     const Details = registration.details!;
     function Pane({ name }: { name: string }) {
       const [expanded, setExpanded] = useState(false);
-      const props = { threadId: "thr_a", projectId: "proj_a", environment: null, segments: [], isExpanded: expanded, onToggle: () => setExpanded(!expanded) };
+      const props = { threadId: "thr_a", projectId: "proj_a", environment: null, segments: [], isExpanded: expanded, onToggle: () => setExpanded(!expanded), toggleRef: () => {}, collapseRef: () => {} };
       return (
         <section aria-label={name}>
           <Summary {...props} />
@@ -272,7 +272,7 @@ describe("the banner", () => {
       {
         experimental_rpcContract: rpcContract,
         rpc: { banner: () => banner, dismiss: options.dismiss ?? (() => ({ ok: true as const })) },
-        composer: { scope: { kind: "thread", threadId: "thr_a" } },
+        composer: { scope: { kind: "thread", threadId: "thr_a", projectId: "proj_a", environmentId: null } },
         experimental_panel: { openTab: () => true },
         ...(options.settings === "loading" ? {} : { settings: options.settings ?? {} }),
       },
@@ -378,7 +378,7 @@ describe("dividers in the rendered view", () => {
     const { publishMarks } = await import("../src/ui/dividers");
     const section = { key: "run_1", run, flares: [], latestAt: 0 };
     publishMarks("thr_companion", new Map([["t1", { flare: flare({ createdAt: NOW - 14 * 60_000 }), section, first: true }], ["t2", { flare: flare({ id: "fl_2" }), section, first: false }]]));
-    const message = (turnId: string | null, threadId = "thr_companion") => ({ id: `m_${turnId}`, threadId, createdAt: NOW, turnId, role: "assistant" as const });
+    const message = (turnId: string | null, threadId = "thr_companion") => ({ id: `m_${turnId}`, threadId, messageSeq: 1, createdAt: NOW, turnId, role: "assistant" as const });
 
     const first = renderSlot(registration, { message: message("t1") });
     expect(first.container.querySelector("[data-flare-turn]")?.textContent).toContain("Why is checkout slow?");
