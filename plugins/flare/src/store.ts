@@ -82,6 +82,8 @@ export const MIGRATIONS = [
   `ALTER TABLE shown ADD COLUMN skipped INTEGER NOT NULL DEFAULT 0`,
   // The newest flare the person had seen in a thread when they last opened its widget or Flares tab.
   `CREATE TABLE looks (thread_id TEXT PRIMARY KEY, through INTEGER NOT NULL)`,
+  // The project-wide feed: every flare of a project across its threads.
+  `CREATE INDEX flares_by_project ON flares (project_id, created_at)`,
 ];
 
 type FlareRecord = {
@@ -255,6 +257,14 @@ export class FlareStore {
       : this.db
           .prepare(`SELECT * FROM flares WHERE thread_id = @threadId AND created_at >= @since ORDER BY created_at DESC, rowid DESC LIMIT @limit`)
           .all({ threadId, since, limit: options.limit });
+    return (rows as FlareRecord[]).map(flare);
+  }
+
+  /** Every flare of a project across all of its threads, newest first. */
+  flaresForProject(projectId: string, options: { limit: number }): FlareRow[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM flares WHERE project_id = @projectId ORDER BY created_at DESC, rowid DESC LIMIT @limit`)
+      .all({ projectId, limit: options.limit });
     return (rows as FlareRecord[]).map(flare);
   }
 

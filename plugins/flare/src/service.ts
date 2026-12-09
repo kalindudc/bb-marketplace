@@ -481,6 +481,11 @@ export class FlareService {
     return this.store.flaresFor(threadId, { limit: options.limit, children: options.children });
   }
 
+  /** Every flare of a project across its threads, newest first. */
+  listProject(projectId: string, options: { limit: number }): FlareRow[] {
+    return this.store.flaresForProject(projectId, { limit: options.limit });
+  }
+
   /** Hides the widget until a newer flare; what it hid counts as seen. */
   dismiss(threadId: string, through: number): void {
     this.store.dismiss(threadId, through);
