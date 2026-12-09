@@ -10,14 +10,14 @@ const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.
 };
 const ICONS = Object.keys(manifest.bb.branding.experimental_icons);
 
-async function load(options: { settings?: Record<string, string | number | boolean>; callRpc?: () => Promise<unknown> } = {}) {
+async function load(options: { settings?: Record<string, string | number | boolean>; callRpc?: () => Promise<unknown>; threadProjectId?: string | null } = {}) {
   const { bb, harness } = createFakePluginHost({
     pluginId: "flare",
     experimental_declaredIconNames: ICONS,
     settings: options.settings,
     sdk: {
       threads: {
-        get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, title: "Thread" }),
+        get: async ({ threadId }: { threadId: string }) => makeThreadResponse({ id: threadId, title: "Thread", ...(options.threadProjectId ? { projectId: options.threadProjectId } : {}) }),
         experimental_listAncestors: async ({ threadIds }: { threadIds: readonly string[] }) => ({ threads: threadIds.map((threadId) => ({ threadId, ancestorIds: [] })) }),
         events: { list: async () => [] },
       },
@@ -267,5 +267,59 @@ describe("bb flare", () => {
     expect(outside.stderr).toContain("--thread <thread-id>");
     const empty = await harness.behavior.runCli(["send", "--thread", "thr_a"], {});
     expect(empty).toMatchObject({ exitCode: 2, stderr: expect.stringContaining("a flare needs a title") });
+  });
+});
+
+describe("the project-wide feed", () => {
+  const titles = (stdout: string): string[] => (JSON.parse(stdout) as { flares: { title: string }[] }).flares.map((flare) => flare.title);
+
+  it("lists every flare of a project across its threads, newest first, excluding other projects", async () => {
+    const harness = await load();
+    await harness.behavior.runCli(["send", "First from A"], { threadId: "thr_a", projectId: "proj_1" });
+    await harness.behavior.runCli(["send", "Second from B"], { threadId: "thr_b", projectId: "proj_1" });
+    await harness.behavior.runCli(["send", "Other project"], { threadId: "thr_c", projectId: "proj_2" });
+    const listed = JSON.parse((await harness.behavior.runCli(["list", "--project-id", "proj_1", "--json"], {})).stdout) as { projectId: string };
+    expect(listed.projectId).toBe("proj_1");
+    expect(titles((await harness.behavior.runCli(["list", "--project-id", "proj_1", "--json"], {})).stdout)).toEqual(["Second from B", "First from A"]);
+  });
+
+  it("reads the running thread's project with --project, and refuses a projectless one with a hint", async () => {
+    const harness = await load();
+    await harness.behavior.runCli(["send", "In project"], { threadId: "thr_a", projectId: "proj_1" });
+    const inside = await harness.behavior.runCli(["list", "--project", "--json"], { threadId: "thr_a", projectId: "proj_1" });
+    expect(titles(inside.stdout)).toEqual(["In project"]);
+    const outside = await harness.behavior.runCli(["list", "--project"], { threadId: "thr_x" });
+    expect(outside.exitCode).toBe(2);
+    expect(outside.stderr).toContain("no project");
+    expect(outside.stderr).toContain("--project-id");
+  });
+
+  it("names the source thread of another thread's flare in plain text", async () => {
+    const harness = await load();
+    await harness.behavior.runCli(["send", "From elsewhere"], { threadId: "thr_b", projectId: "proj_1" });
+    const listed = await harness.behavior.runCli(["list", "--project-id", "proj_1"], { threadId: "thr_a" });
+    expect(listed.stdout).toContain("[from thr_b]");
+  });
+
+  it("flare_list reads the whole project with project: true and explains a projectless thread", async () => {
+    const harness = await load();
+    await harness.behavior.callAgentTool("flare", { title: "From A" }, { threadId: "thr_a", projectId: "proj_1" });
+    await harness.behavior.callAgentTool("flare", { title: "From B" }, { threadId: "thr_b", projectId: "proj_1" });
+    const listed = text(await harness.behavior.callAgentTool("flare_list", { project: true }, { threadId: "thr_a", projectId: "proj_1" }));
+    expect(listed).toContain("From A");
+    expect(listed).toContain("From B");
+    expect(listed).toContain("[from thr_b]");
+    const without = text(await harness.behavior.callAgentTool("flare_list", { project: true }, { threadId: "thr_x", projectId: "" }));
+    expect(without).toContain("no project");
+    const ownOnly = text(await harness.behavior.callAgentTool("flare_list", {}, { threadId: "thr_a", projectId: "proj_1" }));
+    expect(ownOnly).toContain("From A");
+    expect(ownOnly).not.toContain("From B");
+  });
+
+  it("stores the target thread's project when a flare is sent with --thread", async () => {
+    const harness = await load({ threadProjectId: "proj_lookup" });
+    await harness.behavior.runCli(["send", "Targeted", "--thread", "thr_b"], { threadId: "thr_a", projectId: "proj_1" });
+    expect(titles((await harness.behavior.runCli(["list", "--project-id", "proj_lookup", "--json"], {})).stdout)).toEqual(["Targeted"]);
+    expect(titles((await harness.behavior.runCli(["list", "--project-id", "proj_1", "--json"], {})).stdout)).toEqual([]);
   });
 });

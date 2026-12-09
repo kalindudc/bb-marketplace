@@ -25,6 +25,7 @@ const listParameters = {
   properties: {
     limit: { type: "integer", description: "How many flares, newest first, from 1 to 50; 10 by default." },
     children: { type: "boolean", description: "Include flares from threads this thread started; true by default." },
+    project: { type: "boolean", description: "Read the flares of this thread's whole project instead, from every thread in it." },
   },
 };
 
@@ -79,17 +80,23 @@ export function registerTools(bb: BbPluginApi, flares: FlareService): void {
 
   bb.agents.registerTool({
     name: "flare_list",
-    description: "Read the flares already sent in this thread, newest first, including those from threads it started.",
+    description: "Read the flares already sent in this thread, newest first, including those from threads it started. With project: true, the flares of this thread's whole project, from every thread in it.",
     presentation: {
       label: { pending: "Reading flares", completed: "Read flares" },
       icon: { glyph: "flare/flare" },
       suppress: true,
     },
     parameters: listParameters,
-    execute(params, { threadId }) {
+    execute(params, { threadId, projectId }) {
       const args = argumentsOf(params);
       const requested = Number(args.limit);
       const limit = Number.isFinite(requested) ? Math.min(50, Math.max(1, Math.floor(requested))) : 10;
+      if (args.project !== undefined && truthy(args.project)) {
+        if (!projectId) {
+          return "This thread has no project, so its project's flares cannot be read. Read the thread's flares without project, or ask from a terminal: bb flare list --project-id <project-id>.\n";
+        }
+        return flaresText(flares.listProject(projectId, { limit }), threadId, Date.now(), { bodies: "excerpt", empty: "No flares in this project yet.\n" });
+      }
       const children = args.children === undefined || truthy(args.children) || args.children === 1;
       return flaresText(flares.list(threadId, { limit, children }), threadId, Date.now(), { bodies: "excerpt" });
     },

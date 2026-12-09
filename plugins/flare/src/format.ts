@@ -17,12 +17,17 @@ const excerpt = (body: string, max: number): string => {
   return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
 };
 
-/** Flares as plain text for an agent or a terminal, newest first. */
-export function flaresText(rows: readonly FlareRow[], viewer: string, now: number, options: { bodies: "excerpt" | "full" }): string {
-  if (rows.length === 0) return "No flares in this thread yet.\n";
+/** Flares as plain text for an agent or a terminal, newest first. A null viewer reads a whole project, so every line names its thread. */
+export function flaresText(
+  rows: readonly FlareRow[],
+  viewer: string | null,
+  now: number,
+  options: { bodies: "excerpt" | "full"; empty?: string },
+): string {
+  if (rows.length === 0) return options.empty ?? "No flares in this thread yet.\n";
   const head = rows.length === 1 ? "1 flare, newest first:" : `${rows.length} flares, newest first:`;
   const lines = rows.map((row) => {
-    const from = row.threadId === viewer ? "" : ` [from ${row.threadTitle ?? row.threadId} ${row.threadId}]`;
+    const from = row.threadId === viewer ? "" : ` [from ${row.threadTitle ?? row.threadId}]`;
     const line = `- ${ago(row.createdAt, now)} · ${KIND_LABELS[row.kind]}: ${row.title}${from} (${row.id})`;
     if (row.body === "") return line;
     const body = options.bodies === "full" ? row.body.split("\n").map((text) => `    ${text}`).join("\n") : `    ${excerpt(proseBody(row.body), 240)}`;
