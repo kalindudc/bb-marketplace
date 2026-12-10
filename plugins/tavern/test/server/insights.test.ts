@@ -8,6 +8,8 @@ import { createSpend, type InsightCostReader } from "../../src/server/spend.ts";
 import { openDatabase } from "../../src/store/db.ts";
 import { appendHistory } from "../../src/store/history.ts";
 import { createSlot } from "../../src/store/slots.ts";
+import { insertVerdict } from "../../src/store/verdicts.ts";
+import { insertWorker } from "../../src/store/workers.ts";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 
@@ -60,6 +62,26 @@ it("counts verdicts on Keeper-made commits without counting unassigned makers", 
   const view = (await read()).overview!;
   expect(view.party).toEqual([{ job: "Keeper", hires: 0, done: 0, verified: 1, rejected: 3, models: [] }]);
   expect(view.ideas).toContainEqual(expect.objectContaining({ id: "warden-rejections:Keeper", path: "settings/quests" }));
+});
+
+it("measures the recorded work chain without assuming old spend, tells or checks", async () => {
+  const { quest, event, db, read } = fixture();
+  const questId = quest("Checks", from - hour);
+  const maker = "thr_maker", checker = "thr_checker";
+  createSlot(db, { questId, threadId: maker, name: "Cove" }, from);
+  insertWorker(db, { questId, threadId: checker, job: "warden", name: "Ash", family: "checker", brief: "Check", hiredByRevision: 1, hiredAt: from });
+  const verdict = { questId, maker, checker, makerFamily: "maker", checkerFamily: "checker", makerConfirmed: true, tree: "a".repeat(40), evidence: "Checked" };
+  insertVerdict(db, { ...verdict, id: "reject", result: "rejected", commit: "b".repeat(40), at: from + hour });
+  insertVerdict(db, { ...verdict, id: "verify", result: "verified", commit: "c".repeat(40), at: from + 2 * hour, supersedes: "reject" });
+  insertVerdict(db, { ...verdict, id: "another", result: "verified", commit: "d".repeat(40), at: from + 3 * hour });
+  const unrelated = quest("Older_checks", from - 8 * DAY_MS);
+  insertVerdict(db, { ...verdict, questId: unrelated, id: "old", result: "verified", commit: "e".repeat(40) });
+  event(questId, from + hour, "worker-told", { threadId: checker, recheck: true });
+  event(questId, from + hour, "handoff", { threadId: checker, via: "tell", from: ["test-report"] });
+  expect((await read()).overview?.workChain).toEqual({ firstMs: 3 * hour, lastMs: 4 * hour, rounds: 1.5, reworkRate: 0.5,
+    costPerStep: null, handoffShare: 0.5, rejects: [{ job: "Keeper", checked: 3, rejected: 1, rate: 1 / 3 }] });
+  db.prepare("UPDATE workers SET cost_at_end = 3 WHERE thread_id = ?").run(checker);
+  expect((await read()).overview?.workChain?.costPerStep).toBe(1.5);
 });
 
 it("uses half-open range boundaries, distinct endings and independent start and completion cohorts", async () => {

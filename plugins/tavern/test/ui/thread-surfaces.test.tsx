@@ -230,8 +230,13 @@ it.each(["keeper", "smith", "home-keeper", "former"] as const)("selects the appr
   const components = markupComponents(tree);
   expect(components.includes("OpenAsks")).toBe(kind === "home-keeper");
   expect(components).toContain(kind === "home-keeper" ? "HomeLedger" : "QuestLedger");
-  expect(components.includes("WorkerBrief")).toBe(kind === "smith");
-  if (kind === "smith") expect(components.indexOf("WorkerBrief")).toBeLessThan(components.indexOf("QuestLedger"));
+  expect(components.includes("WorkerRecordContent")).toBe(kind === "smith");
+  if (kind === "smith") {
+    expect(components.indexOf("WorkerRecordContent")).toBeLessThan(components.indexOf("QuestLedger"));
+    const fold = findComponent(tree, "Fold");
+    expect(fold?.props.title).toBe("Quest ledger");
+    expect(fold?.props.initiallyOpen).toBeFalsy();
+  }
   expect(markup(tree).includes("no longer leads")).toBe(kind === "former");
   expect(hooks.query.mock.calls.at(-1)?.[0].method).toBe("thread.quest");
   hooks.query.mockReturnValue({ data: [{ kind: "ask", item: { id: "fixture", status: "open" } }] });

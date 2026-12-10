@@ -252,8 +252,25 @@ it("reads role-specific thread identity and the worker's own brief", async () =>
     takeover: { line: `${slot.name} took over from Birch. Reason: Fixture handoff.`, reason: "Fixture handoff" } });
   expect(await call("thread.quest", { threadId: "thr_current" })).toMatchObject({ holderName: slot.name });
   expect(await call("thread.quest", { threadId: "thr_unrelated" })).toBeNull();
+  expect(await call("thread.workerRecord", { threadId: "thr_worker" })).toMatchObject({
+    brief: "Read the report.", reports: [], messages: [], checks: [], costAtEnd: null,
+  });
+  expect(await call("thread.workerRecord", { threadId: "thr_current" })).toBeNull();
   expect(await call("thread.workerBrief", { threadId: "thr_worker" })).toBe("Read the report.");
   expect(await call("thread.workerBrief", { threadId: "thr_current" })).toBeNull();
+});
+
+it("reads worker cost only when the release snapshot is missing", async () => {
+  const { db, call, questId, harness } = fixture();
+  const threadId = "thr_worker";
+  insertWorker(db, { threadId, questId, job: "warden", name: "Forge", family: "fixture", brief: "Read the report." });
+  harness.sdk.stub("plugins.callRpc", async () => ({ threads: [{ threadId, cost: 1.44 }] }));
+  expect(await call("thread.workerRecord", { threadId })).toMatchObject({ costAtEnd: null, currentCost: 1.44 });
+  db.prepare("UPDATE workers SET state = 'released' WHERE thread_id = ?").run(threadId);
+  expect(await call("thread.workerRecord", { threadId })).toMatchObject({ costAtEnd: null, currentCost: 1.44 });
+  db.prepare("UPDATE workers SET cost_at_end = 2 WHERE thread_id = ?").run(threadId);
+  expect(await call("thread.workerRecord", { threadId })).toMatchObject({ costAtEnd: 2, currentCost: null });
+  expect(harness.inspection.sdk.callsTo("plugins.callRpc")).toHaveLength(2);
 });
 
 it("projects a worker's real job beside the outpost crest in the ask and queue", async () => {
@@ -369,7 +386,7 @@ it("refuses non-client access to the new page reads and writes", async () => {
   const { call, questId } = fixture();
   for (const [method, input] of [
     ["home.view", {}], ["home.intake", {}], ["room.view", {}], ["quest.details", { questId }], ["since.list", {}], ["since.markRead", { through: 0 }],
-    ["ledger.search", { questId }], ["work.list", { questId, offset: 0 }], ["wakes.list", { threadId: "thr_worker" }], ["quest.retire", { questId }], ["thread.workerBrief", { threadId: "thr_worker" }],
+    ["ledger.search", { questId }], ["work.list", { questId, offset: 0 }], ["wakes.list", { threadId: "thr_worker" }], ["quest.retire", { questId }], ["thread.workerBrief", { threadId: "thr_worker" }], ["thread.workerRecord", { threadId: "thr_worker" }],
     ["quest.rename", { questId, name: "No" }], ["quest.drop", { questId, reason: "No" }],
     ["quest.history", { questId }], ["quest.decisions", { questId }], ["since.groups", {}], ["quest.peek", { questId }],
   ] as const) await expect(call(method, input, { experimental_caller: { kind: "plugin", pluginId: "fixture" } })).rejects.toThrow(/Tavern client/);

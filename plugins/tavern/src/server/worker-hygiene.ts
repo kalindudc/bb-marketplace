@@ -16,7 +16,7 @@ import { placedCheckoutIssue } from "./placed-release.ts";
 import { retiredThread } from "./quests.ts";
 
 type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;
-type Mode = "manual" | "finished" | "quest ended" | "previously released";
+type Mode = "manual" | "finished" | "quest ended" | "previously released" | "archive observed";
 const minute = 60_000;
 
 function workerIsRunning(thread: Thread): boolean {
@@ -26,6 +26,7 @@ function workerIsRunning(thread: Thread): boolean {
 
 export function createWorkerLifecycle(bb: BbPluginApi, db: Database, settings: () => Readonly<Settings>, now = Date.now,
   notify?: (threadId: ThreadId, text: string) => void, changed?: () => void,
+  workerCost?: (threadId: ThreadId) => Promise<number | null>,
 ) {
   const releasing = new Set<ThreadId>();
   const loadThread = async (threadId: ThreadId, signal?: AbortSignal) => {
@@ -91,7 +92,7 @@ export function createWorkerLifecycle(bb: BbPluginApi, db: Database, settings: (
     return delivered !== undefined && now() - delivered >= settings().workerGraceMinutes * minute;
   }
 
-  async function release(threadId: ThreadId, mode: Mode = "manual", authorize?: () => unknown, signal?: AbortSignal) {
+  async function release(threadId: ThreadId, mode: Mode = "manual", authorize?: () => unknown, signal?: AbortSignal, reason?: string) {
     const result = (state: string, stopping: boolean) => ({ threadId, state, stopping });
     if (releasing.has(threadId)) return result("releasing", true);
     releasing.add(threadId);
@@ -109,17 +110,21 @@ export function createWorkerLifecycle(bb: BbPluginApi, db: Database, settings: (
             mode === "previously released" && fresh.state !== "released") return;
         return fresh;
       };
+      let cost: number | null = null;
       const markReleased = () => db.transaction(() => {
         resetWorkerFinish(db, threadId);
-        releaseWorker(db, worker.questId, threadId, now());
+        releaseWorker(db, worker.questId, threadId, now(), { closing: Boolean(worker.ending), note: reason, cost });
+        if (worker.state === "released" && cost !== null) db.prepare(`UPDATE workers SET cost_at_end = ? WHERE thread_id = ?
+          AND cost_at_end IS NULL AND ended_reason IS NOT NULL`).run(cost, threadId);
       }).immediate();
       const markHandled = () => {
         db.prepare(`UPDATE workers SET archive_handled_at = ?, archive_issue = NULL, archive_retry_at = NULL WHERE thread_id = ?`)
           .run(now(), threadId);
         changed?.();
       };
+      if (workerCost) cost = await workerCost(threadId);
       let thread = await loadThread(threadId, signal);
-      if (!current()) return result(worker.state, false);
+      if (!current() || mode === "archive observed" && thread) return result(worker.state, false);
       if ((mode === "manual" || mode === "quest ended") && worker.placementRule === null && thread) {
         markReleased();
         await bb.sdk.threads.stop({ threadId });
@@ -246,7 +251,11 @@ export function createWorkerLifecycle(bb: BbPluginApi, db: Database, settings: (
       archiveIssue: worker.archiveIssue !== null }, now()) ?? "Finished";
   }
 
-  return { keep, release, checkPlacedQuest, checkNewPlacedWorker, releaseQuest, sweep, retention };
+  async function observeArchive(threadId: ThreadId) {
+    if (cleanupWorker(db, threadId)) await release(threadId, "archive observed");
+  }
+
+  return { keep, release, checkPlacedQuest, checkNewPlacedWorker, releaseQuest, sweep, retention, observeArchive };
 }
 
 export type WorkerLifecycle = ReturnType<typeof createWorkerLifecycle>;

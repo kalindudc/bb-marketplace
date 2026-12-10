@@ -15,7 +15,8 @@ const notable = `(h.kind IN ('quest-closed', 'thread-failed', 'delivery-failed',
     OR h.kind = 'raven-reply' AND json_extract(h.detail, '$.delivery') IN ('failed', 'unconfirmed')
     OR h.kind = 'work-state' AND json_extract(h.detail, '$.to') = 'merged'
     OR h.kind = 'forge-event' AND json_extract(h.detail, '$.event') = 'deploy-failed'
-    OR h.kind = 'worker-report' AND (q.kind = 'outpost' OR json_type(h.detail, '$.verdict') = 'object')
+    OR h.kind = 'worker-report' AND (q.kind = 'outpost' OR json_type(h.detail, '$.verdict') = 'object'
+      OR EXISTS (SELECT 1 FROM reports r WHERE r.history_id = h.id AND r.verdict_id IS NOT NULL))
     OR h.kind IN ('held-act-approved', 'held-act-declined') AND json_type(h.detail, '$.issuer') = 'text' AND json_type(h.detail, '$.rowId') IS NULL
     OR h.kind = 'ask-answered' AND json_extract(h.detail, '$.answer.surface') IN ('slack', 'thread', 'timer'))`;
 

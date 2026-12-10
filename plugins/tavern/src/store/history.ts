@@ -53,7 +53,9 @@ export function recordForgeObservation(db: Database, questId: QuestId, at: numbe
 
 export function readHistoryPage(db: Database, questId: QuestId, offset: number, size: number, kind?: string) {
   const rows = db.prepare<(string | number)[], Omit<HistoryEntry, "questId" | "detail"> & { detail: string }>(`
-    SELECT at, kind, detail FROM history WHERE quest_id = ? ${kind ? "AND kind = ?" : ""} ORDER BY id DESC LIMIT ? OFFSET ?
+    SELECT h.at, h.kind, CASE WHEN r.id IS NULL THEN h.detail ELSE json_object('id', r.id, 'threadId', r.thread_id) END AS detail
+    FROM history h LEFT JOIN reports r ON r.history_id = h.id
+    WHERE h.quest_id = ? ${kind ? "AND h.kind = ?" : ""} ORDER BY h.id DESC LIMIT ? OFFSET ?
   `).all(questId, ...(kind ? [kind] : []), size + 1, offset);
   return { section: "history" as const, ...ledgerPage(rows.map((row): Record<string, unknown> => ({ ...row, detail: JSON.parse(row.detail) })), offset, size) };
 }

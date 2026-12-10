@@ -121,18 +121,18 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       return response.ok && (await response.json())?.result?.allowed === true;
     } catch { return false; }
   }
-  async function reportKeeper(method: "keeper.commit" | "keeper.delegate", redirect?: KeeperRedirect["kind"]) {
+  async function reportKeeper(method: "keeper.commit" | "keeper.delegate", redirect?: KeeperRedirect["kind"], sha?: string) {
     if (!token || !env.BB_SERVER_URL || !env.BB_THREAD_ID) return;
     try {
       const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/${method}`, env.BB_SERVER_URL);
       await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
-        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token, redirect }), signal: AbortSignal.timeout(2_000) });
+        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token, redirect, sha }), signal: AbortSignal.timeout(2_000) });
     } catch { /* A missing History entry must not change the tool decision. */ }
   }
 
   const keeperCommits = new Map<string, [cwd: string, previous: string][]>();
   function watchCommit(toolCallId: string | undefined, toolName: string, input: ToolInput, cwd: string): undefined {
-    if (!token || keeper !== "quest" || !toolCallId ||
+    if (!token || (keeper && keeper !== "quest") || !toolCallId ||
         toolName !== "bash" || typeof input.command !== "string" || !input.command.includes("commit")) return;
     const candidates = [...gitCommitDirectories(input.command, cwd)].map((dir): [string, string] => [dir, headReflog(dir)]);
     if (candidates.length) keeperCommits.set(toolCallId, candidates);
@@ -140,10 +140,12 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
   if (token) pi.on("tool_result", async ({ toolCallId, isError, content }) => {
     const candidates = keeperCommits.get(toolCallId);
     keeperCommits.delete(toolCallId);
-    if (candidates?.some(([cwd, previous]) => {
+    const commits = new Set(candidates?.flatMap(([cwd, previous]) => {
       const head = headReflog(cwd);
-      return head !== previous && /^[\da-f]{40,64} commit[: (]/.test(head);
-    })) await reportKeeper("keeper.commit");
+      const sha = head !== previous && /^([\da-f]{40,64}) commit[: (]/.exec(head)?.[1];
+      return sha ? [sha] : [];
+    }));
+    for (const sha of commits) await reportKeeper("keeper.commit", undefined, sha);
     const draft = drafts.get(toolCallId);
     drafts.delete(toolCallId);
     if (!draft || isError) return;

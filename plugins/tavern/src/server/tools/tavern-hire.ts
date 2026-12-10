@@ -7,6 +7,7 @@ const hireInput = z.strictObject({
   job: z.enum(WORKER_JOBS), brief: z.string(), model: z.string().optional(),
   environment: z.string().trim().min(1).optional().describe("Existing local environment ID, or local to skip placement."),
   maker: z.string().trim().min(1).optional().describe("For a placed Warden, the maker thread whose branch to start from."),
+  from: z.array(z.uuid()).optional().describe("Attach reports from this quest by ID."),
   roundMinutes: z.int().positive().optional().describe("Outpost only. Repeat at or above Shortest tick."),
 });
 

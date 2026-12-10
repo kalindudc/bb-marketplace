@@ -1,5 +1,6 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { workerChainView, workerReportView } from "./worker-record.ts";
 import { askId, askView } from "./ask.ts";
 import type { QuestId } from "./ids.ts";
 import { WORKER_JOBS } from "./jobs.ts";
@@ -139,7 +140,8 @@ const homeView = z.object({
 });
 const detailsView = z.object({
   workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable(),
-    retention: z.string().optional(), update: statusView.optional(),
+    retention: z.string().optional(), update: statusView.optional(), latestReport: workerReportView.optional(),
+    handoffs: z.array(workerReportView).optional(), chains: z.array(workerChainView).optional(),
     placement: z.object({ label: z.string(), remote: z.boolean(), forge: z.string().nullable() }).optional(),
     verdict: z.object({ result: z.enum(["verified", "rejected"]), commit: z.string(), tree: z.string() }).optional(),
   })),

@@ -5,13 +5,12 @@ import type { Settings } from "../core/settings.ts";
 import { guardHost } from "../host/guard-contract.ts";
 import type { Database } from "../store/db.ts";
 import type { doneWhenProgress, VerdictBacking } from "../store/progress.ts";
+import { observedHead } from "../store/verdicts.ts";
 import { forgeCheckLabel, type ForgeService } from "./forges/state.ts";
 
 export function createCompletionEvidence(bb: BbPluginApi, db: Database, settings: () => Readonly<Settings>, forges?: Pick<ForgeService, "state">) {
   const changes = db.prepare<[QuestId, string], { forge: string | null; url: string | null; cwd: string | null; head: string }>(`
-    SELECT w.forge, w.url, w.checkout AS cwd, (SELECT e.change_head FROM forge_events e
-      WHERE e.quest_id = w.quest_id AND e.item = w.id AND e.change_head IS NOT NULL
-      ORDER BY e.observed_at DESC, e.rowid DESC LIMIT 1) AS head
+    SELECT w.forge, w.url, w.checkout AS cwd, ${observedHead} AS head
     FROM work_items w WHERE w.quest_id = ? AND w.kind = 'pr' AND EXISTS (
       SELECT 1 FROM forge_events e WHERE e.quest_id = w.quest_id AND e.item = w.id AND e.change_head = ?
     ) ORDER BY w.id

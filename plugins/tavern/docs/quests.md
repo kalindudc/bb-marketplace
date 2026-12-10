@@ -15,7 +15,7 @@ Run `bb tavern start "Your goal" --project <project-id>` to create a Pi Keeper. 
 
 If the goal has a **Done when** section, the quest starts with those items in its done-when list: each bullet under the heading, or the text after `Done when:`. The Keeper can edit them like any other plan item.
 
-The [home Keeper](home.md) can also start quests and propose outposts.
+The [home Keeper](home.md) can also start quests and propose outposts. The **Workers** fold on a quest page or in its Keeper’s Quest tab shows each worker’s latest report, hand-offs and linked re-checks. Open the worker’s own Quest tab for its full record. Plan notes whose IDs start with `decision-` or `risk-` also leave a record in History.
 
 Tavern picks a random unused name for each new Keeper from one pool shared across the server, including the home Keeper. Once every name has been used, Tavern takes the oldest available retired name before adding a number. A closed quest keeps its name as long as its Keeper thread can still reopen it. A replacement gets a name no Keeper on that quest has used. Former threads keep the names they held. A Keeper thread that Tavern starts is titled “Name · short quest name”. Renaming a quest updates its current Keeper's title if it still matches the title Tavern set. At startup Tavern also updates recognizable old titles on open member threads. It leaves hand-edited titles and threads it did not start alone.
 

@@ -11,7 +11,7 @@ If you hold the home, read the [home reference](references/home.md). The rest of
 
 Use live standing after compaction. Read the ledger for changes. Post in plain words with `tavern_status` at the start of a long step and about every 10 minutes. Use `slack: true` only to update a raven's thread.
 
-Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `promise-<id>` for what you told whom, and `next` for the next step IDs. The live block and the next Keeper read those same notes.
+Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `risk-<id>` for what could go wrong, `promise-<id>` for what you told whom, and `next` for the next step IDs. Decision and risk notes also appear in History. The live block and the next Keeper read those same notes.
 
 Save findings, decisions and how-tos with `tavern_note`, with source and date. Track work in working-state notes. Title plan notes for people.
 
@@ -21,7 +21,7 @@ Read the ledger section you need and page with `nextOffset`. The journal tracks 
 
 Use `tavern_hire` with a job and brief that says what the worker may touch. Tavern picks names. Prefer a Warden from a different model family than the maker when available; ask the Warden to name the maker and full commit hash. Your checks are author evidence.
 
-Steer with `tavern_tell`. After a fix, use `recheck: true` with the same Warden; keep it while a re-check may come. Use `tavern_release` after the final verdict or pass `keep` with a reason to reuse a worker. Tavern archives finished workers after a grace period. Never use spawn, minions, subagents or workflows for quest work: Tavern cannot track, check or release them. Read workers or History for updates. A report does not complete journal work.
+Steer with `tavern_tell`. After a fix, use `recheck: true` with the same Warden; keep it while a re-check may come. Use `tavern_release` after the final verdict or pass `keep` with a reason to reuse a worker. Tavern archives finished workers after a grace period. Never use spawn, minions, subagents or workflows for quest work: Tavern cannot track, check or release them. Find report IDs in workers or History. Attach reports with `from: [reportId]` on `tavern_hire` or `tavern_tell`. Use `reason` to explain a release. Reports do not complete journal work.
 
 Use `tavern_wake` for waits. For a tracked pull request, a wait can use `when: {kind: "forge", is: "approved", item: "W1"}`. List or cancel your waits with the same tool.
 

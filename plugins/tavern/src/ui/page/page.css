@@ -262,7 +262,10 @@
 .tv-worker-open::after { content: ""; position: absolute; inset: 0; }
 .tavern .tv-worker-open:focus-visible { outline: none; }
 .tv-worker-open:focus-visible::after { outline: 2px solid var(--ring, var(--primary)); outline-offset: -2px; }
-.tv-worker .tv-verdict-ids code { position: relative; z-index: 1; }
+.tv-worker :is(.tv-verdict-ids code, .tv-worker-extra) { position: relative; z-index: 1; }
+.tv-worker-extra .tv-detail-fold { margin-block-start: 4px; }
+.tv-worker-record { min-width: 0; overflow-wrap: anywhere; }
+.tv-worker-record .tv-title-row > h1 { min-width: 0; margin: 0; }
 @media (hover: hover) {
   .tv-records > li:hover, .tv-room-row:hover { background: var(--tavern-hover); }
 }

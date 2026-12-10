@@ -1,5 +1,5 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keeperTakeoverLine } from "../../core/slot.ts";
 import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
@@ -11,7 +11,8 @@ import { PageLink, questPath } from "./sidebar.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { OutpostCharter } from "./outpost.tsx";
-import { useViewValue } from "../view-state.ts";
+import { useViewValue, ViewScope } from "../view-state.ts";
+import { WorkerChainRows, WorkerReports } from "../thread/worker-record.tsx";
 import { WorkFold } from "./work.tsx";
 
 const labels = { all: "All", open: "Open", answered: "Answered", alone: "Decided alone", withdrawn: "Withdrawn" };
@@ -123,6 +124,7 @@ export function WorkerPlacement({ placement, verdict }: Pick<WorkerDetails, "pla
 
 export function WorkerRows({ workers, live }: { workers: WorkerDetails[]; live: boolean }) {
   const navigate = useBbNavigate();
+  const scope = useContext(ViewScope);
   if (!workers.length) return <p className="m">No workers yet.</p>;
   return <ul className="tv-records">{workers.map(worker => {
     const job = jobAfterName(worker.name, worker.job);
@@ -136,6 +138,13 @@ export function WorkerRows({ workers, live }: { workers: WorkerDetails[]; live: 
         worker.retention === "Running" ? worker.liveness : worker.retention ?? worker.liveness].filter(Boolean).join(" · ")}</span>
       <StatusLine update={worker.update} />
       <WorkerPlacement {...worker} />
+      {(worker.latestReport || worker.handoffs?.length || worker.chains?.length) && <div className="tv-worker-extra">
+        <ViewScope.Provider value={scope && `${scope}:worker:${worker.threadId}`}>
+          {worker.latestReport && <Fold title="Latest report" initiallyOpen><WorkerReports rows={[worker.latestReport]} /></Fold>}
+          {!!worker.handoffs?.length && <Fold title="Handed-off reports" count={worker.handoffs.length}><WorkerReports rows={worker.handoffs} handoff /></Fold>}
+          {!!worker.chains?.length && <Fold title="Re-checks" count={worker.chains.length}><WorkerChainRows rows={worker.chains} /></Fold>}
+        </ViewScope.Provider>
+      </div>}
     </li>;
   })}</ul>;
 }

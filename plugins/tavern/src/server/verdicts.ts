@@ -6,7 +6,7 @@ import { guardHost } from "../host/guard-contract.ts";
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
-import { independence, insertVerdict, type VerdictInput } from "../store/verdicts.ts";
+import { independence, insertVerdict, verdictLineage, type VerdictInput } from "../store/verdicts.ts";
 import { readWorker } from "../store/workers.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
@@ -60,7 +60,7 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
     return { ...verdict, tree, id: randomUUID(), questId, checker, checkerFamily, makerFamily, makerConfirmed: history === "ancestor" };
   }
 
-  function record(verdict: Awaited<ReturnType<typeof verify>>, evidence: string) {
+  function record(verdict: Awaited<ReturnType<typeof verify>>, at: number, recheckOf?: string) {
     const { questId, maker, entry, deliverable, result, checkerFamily, makerFamily } = verdict;
     const plan = deliverable ? readPlan(db, questId) : undefined;
     if (deliverable && !plan?.deliverables.some(({ id }) => id === deliverable)) {
@@ -71,8 +71,9 @@ export function createVerdicts(bb: BbPluginApi, db: Database, journal: JournalSt
       writePlan(db, questId, { ...plan, changeCount: plan.changeCount + 1,
         deliverables: plan.deliverables.map((item) => item.id === deliverable ? { ...item, state: "seen" } : item) });
     }
-    insertVerdict(db, { ...verdict, evidence });
-    return { ...verdict, independence: independence(checkerFamily, makerFamily, verdict.makerConfirmed) };
+    const lineage = verdictLineage(db, questId, verdict, recheckOf);
+    insertVerdict(db, { ...verdict, ...lineage, at, evidence: "" });
+    return { ...verdict, ...lineage, at, independence: independence(checkerFamily, makerFamily, verdict.makerConfirmed) };
   }
 
   return { verify, record };

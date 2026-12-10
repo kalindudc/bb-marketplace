@@ -24,12 +24,15 @@ const outposts = z.object({ rounds: n, probes: n, changed: n, wakes: n, findings
 const keepers = z.object({ failed: n, replaced: n });
 const activity = z.object({ key: name, at: n, label: name, text: name, title: name, questId: name.nullable() });
 const spendGroup = z.object({ name, usd: n });
+const workChain = z.object({ firstMs: nullable, lastMs: nullable, rounds: nullable, reworkRate: nullable, costPerStep: nullable,
+  handoffShare: nullable, rejects: z.array(z.object({ job: name, checked: n, rejected: n, rate: n })) });
+export type WorkChainMetrics = z.output<typeof workChain>;
 export const insightView = z.object({
   collectingSince: nullable, from: n, to: n,
   overview: z.object({
     started: n, completed: n, dropped: n, retired: n, closeMs: nullable, answerMs: nullable, costPerQuest: nullable,
     opened: n, answered: n, withdrawn: n, time, attention: z.array(attention), ideas: z.array(idea), party: z.array(party),
-    guard: z.array(guard), settingsCards, ravens, outposts, keepers, ended: z.object({ rows: z.array(ended), next }),
+    guard: z.array(guard), settingsCards, ravens, outposts, keepers, workChain: workChain.optional(), ended: z.object({ rows: z.array(ended), next }),
   }).optional(),
   spend: z.object({
     partial: z.boolean(), days: z.array(z.object({ day: name, usd: n })), jobs: z.array(spendGroup), models: z.array(spendGroup),

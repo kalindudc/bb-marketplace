@@ -99,14 +99,6 @@ const history = db.prepare("INSERT INTO history (quest_id, at, kind, detail) VAL
 const longReport = Array.from({ length: 25 }, () => "The station readings match the calibration log.").join("     ");
 history.run(old.quest.questId, now - 1, "keeper-check", JSON.stringify({ summary: longReport }));
 history.run(old.quest.questId, now - 1, "raven-reply", JSON.stringify({ body: longReport, delivery: "sent" }));
-const groupQuests = ["River log", "Hill survey", "Morning dispatch"];
-const grouped = [];
-for (const name of groupQuests) grouped.push(await start(name, "Review the field station readings."));
-const planAt = Date.now();
-for (const [index, { quest }] of grouped.entries()) {
-  for (let change = 0; change < 22; change++) history.run(quest.questId, planAt + change * grouped.length + index, "plan-changed",
-    JSON.stringify({ section: "notes", noteTitles: ["Field readings"], text: "last=09:40 open=24" }));
-}
 for (let i = 1; i <= 5; i++) {
   const at = now - i * 7 * DAY_MS - 60_000;
   const id = `prior-ask-${i}`;
@@ -149,10 +141,23 @@ await bb("tavern", "settings", "set", `costSourcePlugin=${source}`);
 // Exercise the real tool before seeding deterministic timestamps for the width checks.
 await work(report.keeper.threadId, "status", { text: "Preparing the station check.", minutesLeft: 12 });
 await until("Keeper status tool", () => view(report.quest.questId), row => row.standing.update?.text === "Preparing the station check.");
-await work(report.keeper.threadId, "hire", { job: "ranger", model: "tavern-fixture/scripted", environment: "local", brief: "Check the southern stations." });
-const member = db.prepare("SELECT thread_id AS threadId, name FROM workers WHERE quest_id = ? AND job = 'ranger'");
-const worker = await until("linked Ranger", async () => member.get(report.quest.questId)) as { threadId: string; name: string };
+const longBrief = ["Check the southern stations.", ...Array.from({ length: 16 }, (_, i) =>
+  `Station ${i + 1}: confirm the reading against the field log before moving on.`), "Return the final comparison to the Keeper."].join("\n");
+await work(report.keeper.threadId, "hire", { job: "warden", model: "tavern-fixture/scripted", environment: "local", brief: longBrief });
+const member = db.prepare("SELECT thread_id AS threadId, name FROM workers WHERE quest_id = ? AND job = 'warden'");
+const worker = await until("linked Warden", async () => member.get(report.quest.questId)) as { threadId: string; name: string };
+const checkedCommit = "0123456789abcdef0123456789abcdef01234567";
+await work(report.keeper.threadId, "report", { status: "done", summary: "The field log is ready.", evidence: "The log covers every station." });
+const sourceReport = await until("Keeper report", async () => db.prepare("SELECT id FROM reports WHERE thread_id = ? ORDER BY history_id DESC LIMIT 1")
+  .get(report.keeper.threadId)) as { id: string };
+await work(report.keeper.threadId, "tell", { threadId: worker.threadId, message: "Compare the last two station readings.", from: [sourceReport.id] });
+await until("worker tell", async () => db.prepare("SELECT id FROM history WHERE quest_id = ? AND kind = 'worker-told'").get(report.quest.questId));
+await work(worker.threadId, "report", { status: "done", summary: "The two station readings agree.", evidence: "Both entries matched the log." });
+await until("worker report", async () => db.prepare("SELECT id FROM reports WHERE thread_id = ?").get(worker.threadId));
 const sampled = Date.now();
+db.prepare(`INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, checker_model_family, maker_model_family,
+  commit_sha, tree_sha, result, evidence, maker_confirmed, at) VALUES (?, ?, ?, ?, 'checker', 'maker', ?, ?, 'rejected', '"Compare again"', 1, ?)`)
+  .run(crypto.randomUUID(), report.quest.questId, worker.threadId, report.keeper.threadId, checkedCommit, "a".repeat(40), sampled);
 history.run(report.quest.questId, sampled - 11 * 60_000, "forge-event", JSON.stringify({ event: "check-success", count: 5 }));
 const status = (questId: string, at: number, threadId: string, author: string, text: string, extra: object = {}) =>
   history.run(questId, at, "status", JSON.stringify({ threadId, author, text, turnId: "status-fixture", ...extra }));
@@ -165,10 +170,19 @@ status(empty.quest.questId, sampled - 60_000, empty.keeper.threadId, "Tavern", `
 status(report.quest.questId, sampled - 10 * 60_000, worker.threadId, worker.name, "Checking the southern stations.");
 status(old.quest.questId, sampled, old.keeper.threadId, old.keeper.name, "The old watch is handing over.", { ended: true });
 
+const groupQuests = ["River log", "Hill survey", "Morning dispatch"];
+const grouped = [];
+for (const name of groupQuests) grouped.push(await start(name, "Review the field station readings."));
+const planAt = Date.now();
+for (const [index, { quest }] of grouped.entries()) {
+  for (let change = 0; change < 22; change++) history.run(quest.questId, planAt + change * grouped.length + index, "plan-changed",
+    JSON.stringify({ section: "notes", noteTitles: ["Field readings"], text: "last=09:40 open=24" }));
+}
 const app = `${url}/plugins/tavern/tavern`;
 console.log(JSON.stringify({ retired: `${app}/quest/${old.quest.questId}`, outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,
   home: `${app}/home`, room: `${app}/room`, homeThread: `${url}/projects/${project}/threads/${home.threadId}`,
   reportThread: `${url}/projects/${project}/threads/${report.keeper.threadId}`,
+  workerThread: `${url}/projects/${project}/threads/${worker.threadId}`, workerName: worker.name, checkedCommit,
   compose: `${url}/projects/${project}`, firstAnswer: `${app}/quest/${report.quest.questId}/ask/${reportAsk.id}`,
   groupQuests, newestGroupQuest: grouped.at(-1)?.quest.questId, reportKeeper: report.keeper.name }));

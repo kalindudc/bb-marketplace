@@ -25,16 +25,18 @@ import { MemberNotes, MemberNotesContent, useMemberNotes } from "./member-notes.
 import { StatusLine } from "../status-line.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue, ViewScope } from "../view-state.ts";
+import { WorkerOwnRecord } from "./worker-record.tsx";
 
 function ReadError({ message, retry }: { message: string; retry: () => unknown }) {
   return <p role="alert">{message} <button type="button" className="btn" onClick={retry}>Retry</button></p>;
 }
 
-function WorkerBrief({ threadId }: { threadId: string }) {
-  const { data, error, refetch } = experimental_useRpcQuery({ contract: threadRpc, method: "thread.workerBrief", input: { threadId } });
+function WorkerRecordContent({ threadId, keeper }: { threadId: string; keeper: { name: string; threadId: string } }) {
+  const { data, error, refetch } = experimental_useRpcQuery({ contract: threadRpc, method: "thread.workerRecord", input: { threadId } });
+  const navigate = useBbNavigate();
   if (error) return <ReadError message={error.message} retry={refetch} />;
-  return data === undefined ? <p role="status">Loading brief…</p>
-    : data ? <p className="tv-thread-brief" data-content>{data}</p> : <p className="m">No brief recorded.</p>;
+  return data === undefined ? <p role="status">Loading worker record…</p>
+    : data ? <WorkerOwnRecord record={data} keeper={keeper.name} openKeeper={() => navigate.toThread(keeper.threadId)} /> : <p className="m">Worker record not available.</p>;
 }
 
 
@@ -190,21 +192,17 @@ function HomeLedger({ questId }: { questId: QuestId }) {
 function ThreadLedger({ threadId }: { threadId: string }) {
   const now = useMinute();
   const { data, error, refetch, isFetching } = useThreadQuest(threadId);
-  const navigate = useBbNavigate();
   const plugin = experimental_usePluginId();
   const { open, selectedKey, tabs } = experimental_usePanelTabs();
   const visible = open && tabs.some(tab => tab.key === selectedKey && tab.detail.kind === "plugin"
     && tab.detail.pluginId === plugin && tab.detail.tab.id === QUEST_TAB.id && tab.detail.tab.context.kind === "thread");
-  return <div className="tavern tv-thread-ledger tv-page-stack">
-    {error && <ReadError message={error.message} retry={refetch} />}
-    {data === undefined && !error && <p role="status">Loading Tavern quest…</p>}
-    {data === null && <p>This thread is not part of a Tavern quest.</p>}
-    {data && <>
-      <header className="tv-ledger-heading">
+  const worker = data && data.job !== "keeper" && data.job !== "home-keeper";
+  const Heading = worker ? "h2" : "h1";
+  const heading = data && <header className="tv-ledger-heading">
         <div className="tv-title-row">
-          <h1 className="tv-crest-label"><QuestCrest {...data} size={28} change={{ surface: `thread:${threadId}`,
+          <Heading className="tv-crest-label"><QuestCrest {...data} size={28} change={{ surface: `thread:${threadId}`,
             state: JSON.stringify([data.state, data.openAsks, data.keeperActive, data.steps.filter(step => step.status === "verified").length]),
-            ready: visible && !isFetching && !error }} /><span>{data.name}</span></h1>
+            ready: visible && !isFetching && !error }} /><span>{data.name}</span></Heading>
           <div className="tv-title-actions">
             {!isEnded(data.state) && <PauseControls questId={data.questId} unavailable={!!error} compact />}
             <PageLink className="btn ghost" path={data.job === "home-keeper" ? "home" : questPath(data.questId)}>
@@ -217,20 +215,22 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           <HeldTag {...data} />
           <span className="tv-ledger-keeper"><ClassIcon job={data.kind === "home" ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
         </p>
-        <StatusLine update={data.update} scope={threadId} />
+        {!worker && <StatusLine update={data.update} scope={threadId} />}
         {data.former && <p className="m">{data.holderName} no longer leads this quest.</p>}
         <KeeperChange change={data.takeover} now={now} />
-      </header>
-      {data.job !== "keeper" && data.job !== "home-keeper" &&
-        <section className="tv-pane" aria-label="Worker assignment">
-          <p className="tv-inline-heading">Reports to <button type="button" className="btn" onClick={() => navigate.toThread(data.keeper.threadId)}>
-            {data.keeper.name}
-          </button></p>
-          <Fold title="Worker brief" initiallyOpen><WorkerBrief threadId={threadId} /></Fold>
-        </section>}
+      </header>;
+  return <div className="tavern tv-thread-ledger tv-page-stack">
+    {error && <ReadError message={error.message} retry={refetch} />}
+    {data === undefined && !error && <p role="status">Loading Tavern quest…</p>}
+    {data === null && <p>This thread is not part of a Tavern quest.</p>}
+    {data && (worker ? <ViewScope.Provider value={`${plugin}:view:worker-tab:${threadId}`}>
+      <WorkerRecordContent threadId={threadId} keeper={data.keeper} />
+      <Fold title="Quest ledger">{heading}<QuestLedger context={data} threadId={threadId} visible={visible} /></Fold>
+    </ViewScope.Provider> : <>
+      {heading}
       {data.job === "home-keeper" && !data.former ? <><OpenAsks context={data} /><HomeLedger questId={data.questId} /></>
         : <ViewScope.Provider key={data.questId} value={`${plugin}:view:quest-tab:${data.questId}`}><QuestLedger context={data} threadId={threadId} visible={visible} /></ViewScope.Provider>}
-    </>}
+    </>)}
   </div>;
 }
 

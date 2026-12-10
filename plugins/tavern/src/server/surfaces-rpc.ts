@@ -25,6 +25,7 @@ import { createQuestRecord, presentPlanNote, takeoverWords } from "./quest-recor
 import type { SettingsStore } from "./settings/store.ts";
 import { latestStatus } from "../store/status.ts";
 import { cleanupWorker } from "../store/worker-hygiene.ts";
+import { partyWorkerRecord, workerChains } from "../store/work-chain.ts";
 import { listWakes } from "../store/wakes.ts";
 import { outpostView, surfaceWorkPage, questWorkSummary, workerPlacement } from "./surface-data.ts";
 import { approvedProbe } from "./probes.ts";
@@ -54,7 +55,8 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
     FROM history WHERE at >= ? AND at < ? AND kind IN ('quest-closed', 'ask-answered')
   `);
   const criterionEvidence = db.prepare<[QuestId], { id: string; verdict: string | null; work: string | null }>(`
-    SELECT d.criterion AS id, v.evidence AS verdict, w.title AS work FROM done_when_evidence d
+    SELECT d.criterion AS id, COALESCE((SELECT json_quote(r.evidence) FROM report_records r WHERE r.verdict_id = v.id), v.evidence) AS verdict,
+      w.title AS work FROM done_when_evidence d
     LEFT JOIN verdicts v ON v.quest_id = d.quest_id AND v.id = d.evidence
     LEFT JOIN work_items w ON w.quest_id = d.quest_id AND w.id = d.evidence
     WHERE d.quest_id = ?
@@ -152,10 +154,14 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       }
       const placements = workerPlacement(bb, settings.read().forgeProfiles);
       const verdicts = new Map(workerVerdicts.all(questId).map(({ threadId, ...verdict }) => [threadId, verdict]));
+      const chains = workerChains(db, questId);
       const workers = await Promise.all(rows.map(async ({ state, ...member }) => {
         const { threadId } = member;
         const update = quest.state === "open" && latestStatus(db, questId, threadId);
-        const row = { ...member, ...(update && { update }) };
+        const { reports: [latestReport], handoffs } = partyWorkerRecord(db, questId, threadId);
+        const chain = chains.get(threadId);
+        const row = { ...member, ...(update && { update }), ...(latestReport && { latestReport }),
+          ...(handoffs.length && { handoffs }), ...(chain && { chains: chain }) };
         const step = steps.get(threadId) ?? null;
         const verdict = verdicts.get(threadId);
         const lifecycle = cleanupWorker(db, threadId);

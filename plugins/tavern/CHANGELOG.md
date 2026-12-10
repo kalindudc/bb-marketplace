@@ -8,6 +8,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Added
 
+- A worker’s Quest tab now leads with its own record: its brief, Keeper messages, reports, status updates, commits or verdicts, and what Tavern knows about its release and cost. The Workers fold shows hand-offs and re-checks, and Insights shows how recorded work reached verification.
 - Filter quest History by record type. Repeated check updates on the same pull request and commit now show one row with a count. State changes and the underlying forge observations stay intact. The home Keeper can also read another quest’s History.
 - Workers send questions to their Keeper as reports, not as asks to you. Any older worker question already on a card stays answerable.
 - Tavern points local Pi Keepers to its own waits and ask cards and records each kind of redirect once in History. Keepers learn which tools to use and how to ask the same Warden to check a fix. The forge ledger lists work items before you pick one, and an existing pull request can be registered without planning it first.

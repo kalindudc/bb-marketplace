@@ -276,11 +276,14 @@ export function createQuestService(
     if (change.section === "doneWhen") {
       db.prepare("DELETE FROM done_when_evidence WHERE quest_id = ? AND criterion = ?").run(questId, change.id);
     }
-    appendHistory(db, { questId, at: now(), kind: "plan-changed", detail: {
+    const at = now();
+    const historyId = appendHistory(db, { questId, at, kind: "plan-changed", detail: {
       threadId, section: change.section, id: change.id, changeCount: next.changeCount, removed: change.remove === true,
       ...(noteTitle && { noteTitles: [noteTitle] }),
       ...(change.text !== undefined && !change.remove && { text: change.text }),
     } });
+    const kind = change.section === "notes" && /^(decision|risk)-/.exec(change.id)?.[1];
+    if (kind) appendHistory(db, { questId, at, kind, detail: { historyId } });
   }
 
   async function plan(threadId: ThreadId, change: PlanChange) {
@@ -630,7 +633,7 @@ export function createQuestService(
       db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state IN ('held', 'pending') AND id <> ?")
         .run(questId, closingEffect);
       const workers = db.prepare<[QuestId], ThreadId>("SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'").pluck().all(questId);
-      for (const worker of workers) releaseWorker(db, questId, worker, at);
+      for (const worker of workers) releaseWorker(db, questId, worker, at, { closing: true });
       db.prepare("UPDATE quests SET state = ?, auto_close = NULL WHERE quest_id = ?").run(state, questId);
       if (approval.source === "ask" && approval.askId && readAsk(db, approval.askId)?.questId === questId) {
         enqueueWake(db, { id: `close-result:${approval.askId}`, questId, kind: "decision-notice",
@@ -686,7 +689,7 @@ export function createQuestService(
       });
       db.prepare("UPDATE outbox SET state = 'cancelled' WHERE quest_id = ? AND state IN ('held', 'pending')").run(questId);
       const workers = db.prepare<[QuestId], ThreadId>("SELECT thread_id FROM workers WHERE quest_id = ? AND state <> 'released'").pluck().all(questId);
-      for (const threadId of workers) releaseWorker(db, questId, threadId, at);
+      for (const threadId of workers) releaseWorker(db, questId, threadId, at, { closing: true });
       appendHistory(db, { questId, at, kind: "outpost-retired", detail: { threadId: keeper.threadId, workers } });
       return { keeper, workers, openAsks, failedAsks };
     }).immediate();
@@ -719,8 +722,8 @@ export function createQuestService(
     WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`).pluck();
 
   const lastActivity = db.prepare<[QuestId], { at: number; kind: string; worker: string | null }>(`
-    SELECT h.at, h.kind, w.name AS worker FROM history h LEFT JOIN workers w
-      ON h.kind = 'worker-report' AND w.thread_id = json_extract(h.detail, '$.threadId') AND w.quest_id = h.quest_id
+    SELECT h.at, h.kind, w.name AS worker FROM history h LEFT JOIN reports r ON r.history_id = h.id
+    LEFT JOIN workers w ON h.kind = 'worker-report' AND w.thread_id = COALESCE(r.thread_id, json_extract(h.detail, '$.threadId')) AND w.quest_id = h.quest_id
     WHERE h.quest_id = ? AND h.kind <> 'standing-changed' ORDER BY h.id DESC LIMIT 1
   `);
   const failed = db.prepare<[ThreadId], { category: string | null }>(`

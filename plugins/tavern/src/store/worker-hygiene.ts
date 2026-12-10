@@ -48,9 +48,10 @@ export function workerFacts(db: Database, worker: CleanupWorker): WorkerRetentio
     EXISTS(SELECT 1 FROM held_acts WHERE quest_id = @questId AND actor_thread_id = @threadId AND state IN ('waiting', 'escalated')) AS held,
     EXISTS(SELECT 1 FROM outbox WHERE quest_id = @questId AND target_thread_id = @threadId AND state IN ('pending', 'held')) AS queued,
     EXISTS(SELECT 1 FROM worker_activity WHERE thread_id = @threadId AND reported = 1)
-      AND (SELECT json_extract(h.detail, '$.status') FROM history h
-        WHERE h.quest_id = @questId AND h.kind = 'worker-report' AND json_extract(h.detail, '$.threadId') = @threadId
-        ORDER BY h.id DESC LIMIT 1) = 'done' AS reported`).get({ threadId, questId })!;
+      AND COALESCE((SELECT r.status FROM report_records r WHERE r.thread_id = @threadId ORDER BY r.history_id DESC LIMIT 1),
+        (SELECT json_extract(h.detail, '$.status') FROM history h
+          WHERE h.quest_id = @questId AND h.kind = 'worker-report' AND json_extract(h.detail, '$.threadId') = @threadId
+          ORDER BY h.id DESC LIMIT 1)) = 'done' AS reported`).get({ threadId, questId })!;
   const work = db.prepare<[QuestId, ThreadId], { kind: "pr" | "deploy"; state: WorkState }>(`SELECT
     CASE WHEN w.kind = 'pr' AND w.state IN ('draft', 'in-review', 'changes-requested', 'approved', 'queued') THEN 'pr' ELSE 'deploy' END AS kind, w.state
     FROM work_items w WHERE w.quest_id = ? AND w.owner_thread_id = ? AND (

@@ -9,6 +9,7 @@ import { displayName } from "../store/quests.ts";
 import { createQuestRecord } from "./quest-record.ts";
 import { attention, dateKey, guard, ideas, jobName, median, openTime, party, phaseKinds, type InsightEvent } from "./insight-overview.ts";
 import type { InsightCostReader } from "./spend.ts";
+import { workChainMetrics } from "./insight-work-chain.ts";
 
 type Range = { from: number; to: number };
 type QuestRow = { questId: QuestId; name: string; kind: "quest" | "outpost"; started: number | null; ended: number | null;
@@ -25,6 +26,7 @@ function endingOf(row: QuestRow) {
 
 export function createInsights(db: Database, readCosts: InsightCostReader, settings: () => Readonly<Settings>) {
   const record = createQuestRecord(db);
+  const chain = workChainMetrics(db);
   const earliest = db.prepare<[], number | null>("SELECT min(at) FROM history").pluck();
   const quests = db.prepare<[Range], QuestRow>(`
     WITH endings AS (
@@ -72,6 +74,13 @@ export function createInsights(db: Database, readCosts: InsightCostReader, setti
     WHERE json_extract(entry.value, '$.stamp.doneAt') >= @from AND json_extract(entry.value, '$.stamp.doneAt') < @to
       AND json_extract(entry.value, '$.status') IN ('done', 'verified')
     GROUP BY w.job, w.model_family
+    UNION ALL
+    SELECT COALESCE(w.job, 'keeper') AS maker_job, 0, 0, SUM(v.result = 'verified'), SUM(v.result = 'rejected'), NULL
+    FROM verdicts v LEFT JOIN reports r ON r.verdict_id = v.id
+    LEFT JOIN workers w ON w.quest_id = v.quest_id AND w.thread_id = v.maker_thread_id
+    LEFT JOIN slot_holders k ON k.quest_id = v.quest_id AND k.thread_id = v.maker_thread_id
+    WHERE COALESCE(v.at, r.at) >= @from AND COALESCE(v.at, r.at) < @to AND (w.thread_id IS NOT NULL OR k.thread_id IS NOT NULL)
+    GROUP BY maker_job
     UNION ALL
     SELECT COALESCE(w.job, 'keeper') AS maker_job, 0, 0, SUM(json_extract(h.detail, '$.verdict.result') = 'verified'),
       SUM(json_extract(h.detail, '$.verdict.result') = 'rejected'), NULL
@@ -131,8 +140,8 @@ export function createInsights(db: Database, readCosts: InsightCostReader, setti
   const outposts = db.prepare<[Range], { rounds: number; wakes: number; findings: number }>(`
     SELECT COUNT(CASE WHEN h.kind = 'worker-round-done' THEN 1 END) AS rounds,
       COUNT(CASE WHEN h.kind = 'wake-fired' THEN 1 END) AS wakes,
-      COUNT(CASE WHEN h.kind IN ('keeper-check', 'worker-report') AND json_extract(h.detail, '$.summary') <> '' THEN 1 END) AS findings
-    FROM history h JOIN quests q USING (quest_id)
+      COUNT(CASE WHEN h.kind IN ('keeper-check', 'worker-report') AND COALESCE(r.summary, json_extract(h.detail, '$.summary')) <> '' THEN 1 END) AS findings
+    FROM history h JOIN quests q USING (quest_id) LEFT JOIN report_records r ON r.history_id = h.id
     WHERE h.at >= @from AND h.at < @to AND q.kind = 'outpost' AND h.kind IN ('worker-round-done', 'wake-fired', 'keeper-check', 'worker-report')
   `);
   const probes = db.prepare<[Range], { probes: number; changed: number }>(`
@@ -225,7 +234,7 @@ export function createInsights(db: Database, readCosts: InsightCostReader, setti
       started: selected.filter(q => q.kind === "quest" && q.started !== null && q.started >= from).length,
       completed: done.length, dropped, retired, closeMs, costPerQuest,
       ...attention(asks.all(window), from, to), time: openTime(phases.all(window), from, to),
-      party: party(partyRows.all(window)), guard: held, settingsCards: cards.get(window)!,
+      party: party(partyRows.all(window)), workChain: chain(window), guard: held, settingsCards: cards.get(window)!,
       keepers: keepers.get(window)!, ravens: { ...ravenRows.get(window)!, routeMs: median(routeTimes.all(window)) },
       outposts: { ...outposts.get(window)!, ...probes.get(window)! },
       ended: { next: page.nextOffset, rows: page.items.map(q => ({ questId: q.questId, name: q.name, kind: q.kind,

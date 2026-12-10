@@ -141,6 +141,12 @@ it("silently steers once for an actual Keeper commit, and saves readable quest h
       input: [{ type: "text", text: expect.stringContaining("Smith"), mentions: [], visibility: "agent-only" }] });
     await f.pi()(commit, "second");
     expect(f.steer).toHaveBeenCalledOnce();
+    const saved = f.db.prepare("SELECT json_extract(detail, '$.sha') FROM history WHERE kind = 'keeper-commit' ORDER BY id").pluck().all();
+    expect(saved).toEqual([expect.stringMatching(/^[a-f0-9]{40}$/), expect.stringMatching(/^[a-f0-9]{40}$/)]);
+    expect(new Set(saved).size).toBe(2);
+    const [, init] = f.fetch.mock.calls.at(-1)!;
+    expect(await f.fetch(f.fetch.mock.calls.at(-1)![0], init)).toMatchObject({ ok: true });
+    expect(f.db.prepare("SELECT count(*) FROM history WHERE kind = 'keeper-commit'").pluck().get()).toBe(2);
     const history = await f.history();
     expect(history).toMatchObject([{ text: "Thistle made a commit without a Smith on the quest." }]);
     expectPlainWords(history.map(({ text }) => text));

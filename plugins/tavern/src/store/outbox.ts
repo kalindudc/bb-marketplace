@@ -65,7 +65,9 @@ export function reportDeliveryNames(db: Database, id: string, questId: QuestId):
   return db.prepare<[QuestId, string, string], string>(`
     SELECT COALESCE(w.name, '') FROM outbox o
     LEFT JOIN history h ON h.quest_id = ? AND h.kind = 'worker-report' AND json_extract(h.detail, '$.id') = o.id
-    LEFT JOIN workers w ON w.thread_id = json_extract(h.detail, '$.threadId')
+    LEFT JOIN report_records r ON r.id = unhex(o.id, '-')
+      AND EXISTS (SELECT 1 FROM history p WHERE p.id = r.history_id AND p.quest_id = o.quest_id)
+    LEFT JOIN workers w ON w.thread_id = COALESCE(r.thread_id, json_extract(h.detail, '$.threadId'))
     WHERE o.id = ? OR o.fold_parent_id = ? ORDER BY o.rowid
   `).pluck().all(questId, id, id);
 }

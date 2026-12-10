@@ -8,6 +8,8 @@ import { readPlan } from "./plans.ts";
 import { noteTitles } from "./notes.ts";
 import { readCharter } from "./probes.ts";
 import { countPendingRavens, pendingRavens } from "./ravens.ts";
+import { reportColumns, workerHandoffs } from "./reports.ts";
+import { withinBytes } from "../core/text.ts";
 import { independence } from "./verdicts.ts";
 import { listWakes } from "./wakes.ts";
 import { workerBrief } from "./workers.ts";
@@ -24,12 +26,13 @@ const sections = {
     FROM asks WHERE quest_id = ? ORDER BY answer IS NOT NULL OR withdrawn_reason IS NOT NULL, rowid DESC`,
   held: `SELECT id, kind, target, actor_thread_id AS actorThreadId, approver, state, checked_by AS checkedBy, exact_act
     FROM held_acts WHERE quest_id = ? ORDER BY state NOT IN ('waiting', 'escalated'), rowid DESC`,
-  workers: `SELECT thread_id AS threadId, job, name, model_family AS modelFamily, state, round_interval_ms AS roundIntervalMs
-    FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
+  workers: `SELECT thread_id AS threadId, job, name, model, model_family AS modelFamily, state, round_interval_ms AS roundIntervalMs,
+    ended_reason AS endedReason, release_note AS releaseNote FROM workers WHERE quest_id = ? ORDER BY rowid DESC`,
   verdicts: `SELECT id, checker_thread_id AS checkerThreadId, maker_thread_id AS makerThreadId, commit_sha AS "commit", tree_sha AS tree,
     checker_model_family AS checkerFamily, maker_model_family AS makerFamily, maker_confirmed AS makerConfirmed,
-    result, evidence, journal_entry AS journalEntry, deliverable
-    FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
+    result, COALESCE((SELECT json_quote(r.evidence) FROM reports r WHERE r.verdict_id = v.id), evidence) AS evidence,
+    journal_entry AS journalEntry, deliverable, at, work_item AS workItem, supersedes
+    FROM verdicts v WHERE quest_id = ? ORDER BY rowid DESC`,
 } satisfies Record<Exclude<LedgerSection, "plan" | "wakes" | "notes" | "history">, string>;
 
 export function readLedger(
@@ -68,6 +71,15 @@ export function readLedger(
       const value = row[field];
       if (typeof value === "string") row[field] = JSON.parse(value);
     }
+    if (section === "workers") {
+      const threadId = String(row.threadId);
+      const report = db.prepare(`SELECT ${reportColumns}, v.result AS verdict FROM reports r
+        LEFT JOIN verdicts v ON v.id = r.verdict_id WHERE r.thread_id = ? ORDER BY r.history_id DESC LIMIT 1`).get(threadId);
+      const brief = workerBrief(db, threadId);
+      row.brief = brief && withinBytes(brief, 280);
+      row.latestReport = report;
+      row.handoffs = workerHandoffs(db, questId, threadId).map(({ id }) => id);
+    }
     if (section === "verdicts") {
       row.independence = independence(String(row.checkerFamily), String(row.makerFamily), row.makerConfirmed === 1);
       delete row.makerConfirmed;
@@ -81,7 +93,9 @@ export function readWorkerLedger(db: Database, threadId: ThreadId, questId: Ques
   if (section !== "plan" && section !== "asks" && section !== "held" && section !== "wakes" && section !== "charter" && section !== "notes") {
     throw new Error("Workers can read their brief, plan, member notes, open asks, held acts, their wakes, their work and the charter.");
   }
-  return { brief: workerBrief(db, threadId), ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true, threadId) };
+  const handoffs = section === "plan" && offset === 0 ? workerHandoffs(db, questId, threadId) : [];
+  return { brief: workerBrief(db, threadId), ...(handoffs.length && { handoffs }),
+    ...readLedger(db, questId, section, offset, LEDGER_PAGE_SIZE, true, threadId) };
 }
 
 export function readFirstLedgerMessage(

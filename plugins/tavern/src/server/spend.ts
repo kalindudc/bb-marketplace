@@ -198,6 +198,9 @@ export function createSpend(bb: BbPluginApi, db: Database, settings: () => Reado
 
   return {
     insights,
+    async workerCost(threadId: string) {
+      return (await byThread(settings().costSourcePlugin.trim(), [threadId]))?.get(threadId) ?? null;
+    },
     checkCap,
     async sweep(signal?: AbortSignal) {
       if (signal?.aborted) return;

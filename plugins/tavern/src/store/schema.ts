@@ -699,4 +699,47 @@ export const MIGRATIONS = [
     turn_id TEXT NOT NULL,
     at INTEGER NOT NULL
   );`,
+  `ALTER TABLE workers ADD COLUMN hired_at INTEGER;
+  ALTER TABLE workers ADD COLUMN hired_by TEXT;
+  ALTER TABLE workers ADD COLUMN hired_by_revision INTEGER;
+  ALTER TABLE workers ADD COLUMN model TEXT;
+  ALTER TABLE workers ADD COLUMN ended_reason TEXT CHECK (ended_reason IN ('reported', 'unreported', 'superseded', 'quest-closed', 'replaced'));
+  ALTER TABLE workers ADD COLUMN release_note TEXT;
+  ALTER TABLE workers ADD COLUMN cost_at_end REAL;
+  ALTER TABLE verdicts ADD COLUMN at INTEGER;
+  ALTER TABLE verdicts ADD COLUMN work_item TEXT;
+  ALTER TABLE verdicts ADD COLUMN supersedes TEXT REFERENCES verdicts(id);
+  CREATE TABLE report_records (
+    history_id INTEGER PRIMARY KEY REFERENCES history(id),
+    id BLOB NOT NULL UNIQUE CHECK (length(id) = 16),
+    thread_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('done', 'blocked', 'question')),
+    summary TEXT NOT NULL,
+    evidence TEXT,
+    verdict_id TEXT REFERENCES verdicts(id)
+  );
+  CREATE INDEX reports_by_worker ON report_records(thread_id);
+  CREATE UNIQUE INDEX reports_by_verdict ON report_records(verdict_id) WHERE verdict_id IS NOT NULL;
+  CREATE VIEW reports AS SELECT r.history_id,
+    lower(substr(hex(r.id), 1, 8) || '-' || substr(hex(r.id), 9, 4) || '-' || substr(hex(r.id), 13, 4)
+      || '-' || substr(hex(r.id), 17, 4) || '-' || substr(hex(r.id), 21)) AS id,
+    r.thread_id, r.status, r.summary, r.evidence, r.verdict_id, h.quest_id, h.at
+    FROM report_records r JOIN history h ON h.id = r.history_id;
+  UPDATE workers AS w SET (hired_at, model) = (
+    SELECT at, json_extract(detail, '$.model') FROM history h
+    WHERE h.quest_id = w.quest_id AND h.kind = 'worker-hired' AND json_extract(h.detail, '$.threadId') = w.thread_id
+    ORDER BY h.id LIMIT 1
+  );
+  INSERT INTO report_records (history_id, id, thread_id, status, summary, evidence, verdict_id)
+    SELECT h.id, unhex(json_extract(h.detail, '$.id'), '-'), json_extract(h.detail, '$.threadId'),
+      json_extract(h.detail, '$.status'), json_extract(h.detail, '$.summary'), json_extract(h.detail, '$.evidence'), v.id
+    FROM history h LEFT JOIN verdicts v ON v.quest_id = h.quest_id AND v.id = json_extract(h.detail, '$.verdict.id')
+    WHERE h.kind IN ('worker-report', 'keeper-check') AND length(json_extract(h.detail, '$.id')) = 36
+      AND length(unhex(json_extract(h.detail, '$.id'), '-')) = 16
+      AND json_extract(h.detail, '$.id') = lower(json_extract(h.detail, '$.id'))
+      AND json_type(h.detail, '$.threadId') = 'text' AND json_type(h.detail, '$.summary') = 'text'
+      AND json_extract(h.detail, '$.status') IN ('done', 'blocked', 'question')
+      AND (json_type(h.detail, '$.verdict') IS NULL OR v.id IS NOT NULL);
+  UPDATE history SET detail = '{}' WHERE id IN (SELECT history_id FROM report_records);
+  DROP INDEX worker_latest_report;`,
 ] as const;

@@ -6,6 +6,7 @@ import { TAVERN } from "../../src/plugin-id.ts";
 import { sweepOutbox } from "../../src/server/outbox.ts";
 import { intake } from "../../src/server/forges/intake.ts";
 import { createQuestService } from "../../src/server/quests.ts";
+import { createSpend } from "../../src/server/spend.ts";
 import { createWorkerLifecycle } from "../../src/server/worker-hygiene.ts";
 import { createWorkers } from "../../src/server/workers.ts";
 import { insertAsk } from "../../src/store/asks.ts";
@@ -64,16 +65,57 @@ function setup({ placed = false, reported = true, job = "smith" as "smith" | "wa
   }
   const now = () => at;
   const config = () => ({ ...defaultSettings(), workerGraceMinutes: 1, workerKeepMinutes: 2 });
-  const lifecycle = createWorkerLifecycle(bb, db, config, now, notice);
+  const spend = createSpend(bb, db, config, () => {}, () => {}, now);
+  const lifecycle = createWorkerLifecycle(bb, db, config, now, notice, undefined, spend.workerCost);
   const quests = createQuestService(bb, db, TAVERN, createJournalStore(db, () => {}), config,
     { routed: async () => {}, result: async () => {} }, now, undefined, undefined, undefined, undefined, lifecycle);
-  return { bb, db, questId, worker, keeper, send, archive, stop, cascade, notice, host, lifecycle, quests, now, config,
+  return { bb, harness, db, questId, worker, keeper, send, archive, stop, cascade, notice, host, lifecycle, quests, now, config,
     reason: () => lifecycle.retention(worker, cleanupWorker(db, worker.id)!),
     advance: (minutes: number) => { at += minutes * minute; },
     state: () => readWorker(db, worker.id)?.state,
     sweep: async () => { await lifecycle.sweep(); await sweepOutbox(db, bb.sdk.threads.send, TAVERN, now); },
     history: () => readHistory(db, questId, 30) };
 }
+
+it.each([true, false])("records why a worker ended once (reported: %s)", async reported => {
+  const f = setup({ reported });
+  const workers = createWorkers(f.bb, f.db, TAVERN, f.quests, async () => f.config(), {} as never, f.now);
+  for (let i = 0; i < 2; i++) await workers.release(f.keeper.id, f.worker.id, "No more changes for this worker.");
+  expect(f.db.prepare("SELECT ended_reason AS reason, release_note AS note, cost_at_end AS cost FROM workers WHERE thread_id = ?").get(f.worker.id))
+    .toEqual({ reason: reported ? "reported" : "unreported", note: "No more changes for this worker.", cost: null });
+  expect(f.history().filter(({ kind }) => kind === "worker-released")).toHaveLength(1);
+});
+
+it.each(["superseded", "replaced"] as const)("uses the observed work lineage for %s and records spend", async reason => {
+  const f = setup({ job: "warden" });
+  const { db, questId, worker, keeper } = f;
+  const first = "a".repeat(40), next = "b".repeat(40);
+  const readCost = vi.fn(async () => ({ threads: [{ threadId: worker.id, cost: 1.25 }] }));
+  f.harness.sdk.stub("plugins.callRpc", readCost);
+  db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, updated_at)
+    VALUES (?, 'pull', 'pr', 'Pull', 'main', 'in-review', 1)`).run(questId);
+  db.prepare(`INSERT INTO forge_events (quest_id, item, event_id, kind, observed_at, at, actor, summary, text, woke, change_head)
+    VALUES (?, 'pull', 'moved', 'state', 2, 2, '', '', '', 0, ?)`).run(questId, next);
+  const check = { questId, workItem: "pull", checker: worker.id, maker: keeper.id, checkerFamily: "gpt", makerFamily: "other",
+    makerConfirmed: true, result: "rejected" as const, evidence: "Checked", tree: first };
+  insertVerdict(db, { ...check, id: "first", commit: first });
+  if (reason === "replaced") insertVerdict(db, { ...check, id: "second", checker: "thr_replacement", commit: next, supersedes: "first" });
+  await f.lifecycle.release(worker.id);
+  expect(readCost).toHaveBeenCalledTimes(1);
+  expect(db.prepare("SELECT ended_reason AS reason, cost_at_end AS cost FROM workers WHERE thread_id = ?").get(worker.id))
+    .toEqual({ reason, cost: 1.25 });
+});
+
+it("records an external archive once without asking BB to stop or archive again", async () => {
+  const f = setup({ reported: false });
+  f.worker.archivedAt = f.now();
+  await f.lifecycle.observeArchive(f.worker.id);
+  await f.lifecycle.observeArchive(f.worker.id);
+  expect(f.state()).toBe("released");
+  expect(f.history().filter(({ kind }) => kind === "worker-released")).toHaveLength(1);
+  expect(f.stop).not.toHaveBeenCalled();
+  expect(f.archive).not.toHaveBeenCalled();
+});
 
 it("sends one silent steer and archives once after the grace period", async () => {
   const f = setup();
@@ -251,7 +293,12 @@ it("retains the Warden for an unreported verdict, a moved PR head, or a Keeper's
   expect(await f.reason()).toBe("Finished");
   const workers = createWorkers(f.bb, db, TAVERN, f.quests, async () => f.config(), {
     verify: async () => ({}) as never,
-    record: () => ({ ...verdict("v3", next), id: "00000000-0000-0000-0000-000000000003" as const, independence: "independent" }),
+    record: () => {
+      const row = { ...verdict("v3", next), id: "00000000-0000-0000-0000-000000000003" as const,
+        at: f.now(), workItem: undefined, supersedes: undefined, independence: "independent" };
+      insertVerdict(db, row);
+      return row;
+    },
   }, f.now);
   await workers.tell(keeper.id, worker.id, "Please recheck the same commit.", true);
   db.prepare("UPDATE outbox SET state = 'sent'").run();
@@ -267,6 +314,7 @@ it.each([false, true])("archives workers, never the Keeper, on closing or droppi
   if (dropped) await f.quests.drop(f.questId, "No longer needed");
   else await f.quests.close(f.questId, { summary: "Done", notDone: "None", doneWhen: [] });
   expect(f.state()).toBe("released");
+  expect(f.db.prepare("SELECT ended_reason FROM workers WHERE thread_id = ?").pluck().get(f.worker.id)).toBe("quest-closed");
   expect(f.archive).toHaveBeenCalledExactlyOnceWith({ threadId: f.worker.id });
   await f.sweep();
   expect(f.send).not.toHaveBeenCalled();

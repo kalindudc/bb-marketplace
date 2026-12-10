@@ -9,6 +9,7 @@ import { checkQuestWidget } from './quest-widget.mjs';
 import { checkStatusLines } from './status-lines.mjs';
 import { checkNewThread } from './new-thread.mjs';
 import { checkHomeStandings } from './home-standings.mjs';
+import { checkWorkerRecord } from './worker-record.mjs';
 
 const scratch = await requireScratch({ sandboxed: process.platform === 'darwin' });
 const { url, bb } = scratch;
@@ -16,6 +17,7 @@ const [manifest, screenshotDir] = process.argv.slice(2);
 assert(manifest && process.env.TAVERN_PLAYWRIGHT, 'Pass a fixture manifest and set TAVERN_PLAYWRIGHT to the installed Playwright module entry.');
 const fixture = JSON.parse(await readFile(manifest, 'utf8'));
 for (const key of ['outpost', 'quest', 'retired', 'empty', 'settings', 'home', 'homeThread', 'reportThread', 'room', 'insights', 'compose', 'firstAnswer']) assert.equal(new URL(fixture[key]).origin, url);
+if (fixture.workerThread) assert.equal(new URL(fixture.workerThread).origin, url);
 const { chromium } = await import(pathToFileURL(resolve(process.env.TAVERN_PLAYWRIGHT)).href);
 const browser = await chromium.launch({ channel: 'chrome', args: ['--use-mock-keychain'] });
 const widths = [390, 999, 1000, 1001, 1200, 1400];
@@ -308,7 +310,10 @@ const stats = await (async () => {
             await save(page, `zero-asks-${palette}-${width}`);
           }
         }
-        if (reducedMotion === 'no-preference') await checkEmphasis(page, fixture, palette, note);
+        if (reducedMotion === 'no-preference') {
+          await checkEmphasis(page, fixture, palette, note);
+          if (!process.env.TAVERN_OBSERVE_ONLY) rows.push(...await checkWorkerRecord(page, fixture, palette, save, note));
+        }
         if (palette.startsWith('gruve-') && !process.env.TAVERN_OBSERVE_ONLY) {
           await checkStatusLines(page, fixture, palette, save, reducedMotion === 'reduce');
         }

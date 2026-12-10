@@ -10,6 +10,7 @@ import { readBoundary } from "../store/looked.ts";
 import { getNote } from "../store/notes.ts";
 import { readPlan } from "../store/plans.ts";
 import { readRaven } from "../store/ravens.ts";
+import { reportAt } from "../store/reports.ts";
 import { ravenOfferForAsk } from "../store/raven-asks.ts";
 import { displayName } from "../store/quests.ts";
 import { presentStatus } from "../store/status.ts";
@@ -50,11 +51,12 @@ export function createQuestRecord(db: Database) {
   const workerName = db.prepare<[string], string>("SELECT name FROM workers WHERE thread_id = ?").pluck();
   const work = db.prepare<[QuestId, string], { title: string; url: string | null }>("SELECT title, url FROM work_items WHERE quest_id = ? AND id = ?");
   const deployment = db.prepare<[number], { environment: string; url: string | null }>("SELECT environment, url FROM deployments WHERE id = ?");
-  const latest = db.prepare<[QuestId], Event>(`SELECT id, at, kind, detail FROM history WHERE quest_id = ?
-    AND (kind IN ('keeper-check', 'keeper-tell') OR kind = 'raven-reply'
-      AND json_extract(detail, '$.delivery') = 'sent' AND json_extract(detail, '$.report') = 1)
-    AND TRIM(COALESCE(json_extract(detail, '$.summary'), json_extract(detail, '$.message'), json_extract(detail, '$.body'), '')) <> ''
-    ORDER BY at DESC, id DESC`);
+  const latest = db.prepare<[QuestId], Event & { summary: string | null; author: string | null }>(`SELECT h.id, h.at, h.kind, h.detail,
+    r.summary, r.thread_id AS author FROM history h LEFT JOIN report_records r ON r.history_id = h.id WHERE h.quest_id = ?
+    AND (h.kind IN ('keeper-check', 'keeper-tell') OR h.kind = 'raven-reply'
+      AND json_extract(h.detail, '$.delivery') = 'sent' AND json_extract(h.detail, '$.report') = 1)
+    AND TRIM(COALESCE(r.summary, json_extract(h.detail, '$.summary'), json_extract(h.detail, '$.message'), json_extract(h.detail, '$.body'), '')) <> ''
+    ORDER BY h.at DESC, h.id DESC`);
   const close = db.prepare<[QuestId], Event>(`SELECT id, at, kind, detail FROM history
     WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`);
   const newest = db.prepare<[QuestId], number>("SELECT COALESCE(MAX(id), 0) FROM history WHERE quest_id = ?").pluck();
@@ -96,9 +98,9 @@ export function createQuestRecord(db: Database) {
     if (!closed) {
       for (const row of latest.iterate(questId)) {
         const data = detail(JSON.parse(row.detail));
-        const raw = string(data.summary ?? data.message ?? data.body);
+        const raw = row.summary ?? string(data.summary ?? data.message ?? data.body);
         const summary = raw && !looksLikeWorkingState(raw) && format(raw);
-        const thread = string(data.threadId ?? data.sender);
+        const thread = row.author ?? string(data.threadId ?? data.sender);
         if (summary) return { kind: "latest", at: row.at, keeper: format(thread && member(thread) || keeper), summary };
       }
       return;
@@ -164,6 +166,7 @@ export function createQuestRecord(db: Database) {
   function presentEvent(row: Event & { questId: QuestId }, unread = false): SinceRow & { unread: boolean } {
     const { questId } = row;
     const data = detail(JSON.parse(row.detail));
+    const report = row.kind === "keeper-check" || row.kind === "worker-report" ? reportAt(db, row.id) : undefined;
     const get = (key: string) => string(data[key]);
     const origin = get("ravenId") ?? (row.kind.startsWith("raven") ? get("id") : null);
     const raven = origin ? readRaven(db, origin) : undefined;
@@ -175,7 +178,7 @@ export function createQuestRecord(db: Database) {
     const workItem = (row.kind.startsWith("work-") || row.kind === "forge-event") && get("id") ? work.get(questId, get("id")!) : undefined;
     const deploy = typeof data.deployment === "number" ? deployment.get(data.deployment) : undefined;
     const source = { id: row.id, at: row.at, questId, title: questName, unread,
-      threadId: get("threadId") ?? get("sender") ?? get("sourceThreadId") ?? get("issuer") ?? get("actor") };
+      threadId: report?.threadId ?? get("threadId") ?? get("sender") ?? get("sourceThreadId") ?? get("issuer") ?? get("actor") };
     const actor = source.threadId ? member(source.threadId) : undefined;
     const link = sourceLink(raven?.link ?? deploy?.url ?? workItem?.url ?? get("url"));
     function shown(label: string, text: string | null = null, extras: Partial<SinceRow> = {}) {
@@ -236,9 +239,19 @@ export function createQuestRecord(db: Database) {
       case "keeper-committed-without-smith":
         return shown("Keeper made a commit", `${get("name") ?? actor ?? "The Keeper"} made a commit without a Smith on the quest.`);
       case "worker-report": case "keeper-check": {
-        const verdict = string(detail(data.verdict).result);
+        const verdict = report?.result ?? string(detail(data.verdict).result);
         const label = row.kind === "keeper-check" ? "Keeper check" : verdict ? `Warden ${verdict}` : "Worker report";
-        return shown(label, get("summary"), { ...(actor && { caption: format(actor) }) });
+        return shown(label, report?.summary ?? get("summary"), { ...(actor && { caption: format(actor) }) });
+      }
+      case "worker-told": return shown(data.recheck ? "Re-check requested" : "Worker message", get("text"), { caption: actor });
+      case "keeper-commit": case "worker-commit": return shown("Commit recorded", `${actor ?? "A member"} made commit ${get("sha")?.slice(0, 9) ?? ""}.`);
+      case "handoff": return shown("Reports handed off", actor ? `Tavern attached reports for ${actor}.` : "Tavern attached reports for a worker.");
+      case "decision": case "risk": {
+        const saved = typeof data.historyId === "number" && db.prepare<[number, QuestId], string>("SELECT detail FROM history WHERE id = ? AND quest_id = ?").pluck().get(data.historyId, questId);
+        const note = saved ? detail(JSON.parse(saved)) : {};
+        const titles = Array.isArray(note.noteTitles) ? note.noteTitles : [];
+        return shown(row.kind === "decision" ? "Decision recorded" : "Risk recorded",
+          string(note.text) ?? string(titles[0]) ?? null, { decision: row.kind === "decision" });
       }
       case "keeper-tell": return shown(actor ? `Keeper message · ${actor}` : "Keeper message", get("message"));
       case "thread-failed": case "delivery-failed": return shown("Failed", get("error") ?? "Tavern could not deliver an update.");

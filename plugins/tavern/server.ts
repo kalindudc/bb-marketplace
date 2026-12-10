@@ -170,7 +170,7 @@ export function registerTavern(
   const notes = createNotes(bb, db, dataDir, settings.read, noteCommand, questId => bb.rpc.experimental_invalidate([notesTag(questId)]));
   registerNotesRpc(bb, notes);
   const workerLifecycle = createWorkerLifecycle(bb, db, settings.read, Date.now,
-    (threadId, message) => notify(threadId, message, "Tavern kept a worker", "failure"), invalidateSurfaces);
+    (threadId, message) => notify(threadId, message, "Tavern kept a worker", "failure"), invalidateSurfaces, spend.workerCost);
   const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose, workerLifecycle, forges);
   const standing = liveStanding(db, journal, identity, dataDir, quests.standingFor);
   const workerStanding = standingForWorkerWake(bb, db, standing);
@@ -228,7 +228,7 @@ export function registerTavern(
   });
   registerAskRpc(bb, asks, authority, view => forges.showCheck(view, settings.read));
   registerSurfacesRpc(bb, db, quests, asks, settings, journal, home, spend);
-  registerThreadRpc(bb, db, quests, asks, settings, journal);
+  registerThreadRpc(bb, db, quests, asks, settings, journal, spend);
   observeReceiptTurns(bb, db);
   const statusUpdates = createStatusService(bb, db, settings.read, (threadId, step) => {
     const owner = resolveThreadIdentity(db, threadId);
@@ -324,6 +324,9 @@ export function registerTavern(
   }
   const reconcileFailures = observeFailures(bb, db);
   observeWorkerTurns(bb, db);
+  bb.events.on("thread.archived", ({ thread }) => workerLifecycle.observeArchive(thread.id).catch(error => {
+    bb.log.warn(`Tavern could not save the archived worker's record: ${String(error)}`);
+  }));
   bb.background.service("member-titles", { start: signal => quests.backfillMemberTitles(signal) });
   bb.background.service("outbox", {
     async start(signal) {

@@ -9,6 +9,7 @@ import { listQuests, readHome, readQuest } from "../store/quests.ts";
 import { takeoverWords } from "./quest-record.ts";
 import { listKeeperHandoffs, readKeeperTakeover, readSlot } from "../store/slots.ts";
 import { workerBrief } from "../store/workers.ts";
+import { ownWorkerRecord } from "../store/work-chain.ts";
 import { latestStatus } from "../store/status.ts";
 import type { Asks } from "./asks.ts";
 import { resolveThreadIdentity } from "./identity.ts";
@@ -17,6 +18,7 @@ import { retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
 import { isSetupThread } from "../store/setup.ts";
 import type { SettingsStore } from "./settings/store.ts";
+import type { Spend } from "./spend.ts";
 
 export function selectDecisionAnchor<T extends { id: string; turnId: string | null; role: "user" | "assistant"; createdAt: number }>(
   rows: readonly T[], turnId: string, at: number,
@@ -69,7 +71,7 @@ export async function anchors(bb: BbPluginApi, threadId: string, times: readonly
 }
 
 export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestService, asks: Asks,
-  settings: SettingsStore, journal: JournalStore,
+  settings: SettingsStore, journal: JournalStore, spend: Spend,
 ) {
   const heldByThread = db.prepare<[ThreadId], { id: string; heldId: string; callAt: number | null; messageId: string | null; issuer: string | null }>(`
     SELECT a.id, h.id AS heldId, CASE WHEN h.actor_thread_id = a.asker_thread_id THEN h.call_at END AS callAt,
@@ -134,6 +136,12 @@ export function registerThreadRpc(bb: BbPluginApi, db: Database, quests: QuestSe
       else await bb.storage.kv.delete(tag);
       bb.rpc.experimental_invalidate([tag]);
       return { hidden: next };
+    },
+    async "thread.workerRecord"({ threadId }, { experimental_caller }) {
+      check(experimental_caller.kind);
+      const record = ownWorkerRecord(db, threadId);
+      if (!record) return null;
+      return { ...record, currentCost: record.costAtEnd === null ? await spend.workerCost(threadId) : null };
     },
     "thread.workerBrief"({ threadId }, { experimental_caller }) {
       check(experimental_caller.kind);

@@ -219,6 +219,13 @@
 .tv-ledger-body :is(.tv-evidence, ul[data-content]) a { display: inline-flex; align-items: center; min-height: var(--tavern-control-standard); }
 .tv-thread-ledger .tv-thread-open { padding: 0; }
 .tv-thread-brief { white-space: pre-wrap; }
+.tv-thread-brief[data-preview] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.tv-brief-toggle { justify-self: start; }
 .tv-thread-ledger .tv-home-table button { height: auto; text-align: start; }
 .tv-thread-open h2 { margin: 0; font-size: var(--text-sm, 13px); }
 .tv-thread-open a { text-decoration: underline; justify-self: start; }

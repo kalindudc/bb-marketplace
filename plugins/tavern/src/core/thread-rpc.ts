@@ -7,6 +7,7 @@ import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings
 import { ASKS_TAG, SURFACES_TAG, questKind, surfaceQuestId } from "./surfaces-rpc.ts";
 import { STANDINGS } from "./standing.ts";
 import { statusView } from "./status.ts";
+import { workerRecordView } from "./worker-record.ts";
 
 const threadId = z.string().min(1);
 const input = z.strictObject({ threadId });
@@ -34,6 +35,7 @@ export const questRowTag = (threadId: string) => `quest-row:${threadId}`;
 export const threadRpc = defineRpcContract({
   "thread.quest": { input, output: context.nullable(), tags: ({ threadId }) => [SURFACES_TAG, ASKS_TAG, settingsTag, questRowTag(threadId)] },
   "thread.setQuestRow": { input: input.extend({ hidden: z.boolean().optional() }), output: z.object({ hidden: z.boolean() }) },
+  "thread.workerRecord": { input, output: workerRecordView.nullable(), tags: () => [SURFACES_TAG] },
   "thread.workerBrief": { input, output: z.string().nullable(), tags: () => [SURFACES_TAG] },
   "thread.decisions": { input, output: z.array(decision), tags: ({ threadId }) => [SURFACES_TAG, ASKS_TAG, pendingSettingsTag(), transcriptTag(threadId)] },
   "thread.receipts": { input, output: z.array(receipt), tags: ({ threadId }) => [transcriptTag(threadId)] },

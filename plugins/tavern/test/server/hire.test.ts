@@ -108,7 +108,7 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     const kickoff = vi.fn(async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       expect(input).toMatchObject({ parentThreadId: keeper.id, parentNotifications: "off",
         environment: { type: "host", hostId: "host_test", workspace: { type: "managed-worktree" } },
-        prompt: "Make it" });
+        prompt: expect.stringMatching(/^Make it[\s\S]+The station report[\s\S]+Two readings agree\.$/) });
       expect(input.prompt).not.toMatch(/(?:qst|thr)_/);
       expect(input).not.toHaveProperty("model");
       expect(input).not.toHaveProperty("reasoningLevel");
@@ -131,10 +131,17 @@ it("binds each worker before guard setup, authorizes the Keeper only, and caps a
     harness.sdk.stub("environments.get", async () => ({ hostId: "host_remote", projectId: keeper.projectId }) as never);
     await expect(call("hire", { job: "ranger", brief: "Read from a reused checkout" })).rejects.toThrow(/local guarded host/);
     expect(kickoff).not.toHaveBeenCalled();
-    expect(await call("hire", { job: "smith", brief: "Make it" })).toContain(worker.id);
+    const { id } = JSON.parse(await call("report", { status: "done", summary: "The station report", evidence: "Two readings agree." }) as string);
+    await expect(call("hire", { job: "smith", brief: "Make it", from: [crypto.randomUUID()] })).rejects.toThrow(/report IDs/);
+    expect(await call("hire", { job: "smith", brief: "Make it", from: [id, id] })).toContain(worker.id);
+    const hired = db.prepare("SELECT hired_at AS at, hired_by AS keeper, hired_by_revision AS revision FROM workers WHERE thread_id = ?").get(worker.id);
+    expect(hired).toEqual({ at: expect.any(Number), keeper: keeper.id, revision: 1 });
     await expect(call("hire", { job: "smith", brief: "Another" })).rejects.toThrow(/cap/);
     expect(await call("ledger", {}, worker.id)).toContain("Make it");
-    await call("tell", { threadId: worker.id, message: "Follow up" });
+    expect(await call("ledger", { section: "plan" }, worker.id)).toContain("Two readings agree.");
+    await call("tell", { threadId: worker.id, message: "Follow up", from: [id] });
+    expect(db.prepare("SELECT payload FROM outbox WHERE kind = 'tell'").pluck().get()).toContain("Two readings agree.");
+    expect(db.prepare("SELECT json_extract(detail, '$.via') FROM history WHERE kind = 'handoff' ORDER BY id").pluck().all()).toEqual(["hire", "tell"]);
     await expect(call("tell", { threadId: keeper.id, message: "Not a worker" })).rejects.toThrow(/worker/);
     const dir = grantDirectory(join(bb.server.experimental_dataDir, "plugins", TAVERN.pluginId), worker.id);
     const grant = { threadId: worker.id, digest: "a".repeat(64), expiresAt: Date.now() + 60_000 };

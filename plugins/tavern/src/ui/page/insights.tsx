@@ -31,6 +31,23 @@ function Pages({ label, offset, next, change }: { label: string; offset: number;
 }
 
 type Paging = Pick<Parameters<typeof Pages>[0], "offset" | "change">;
+const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
+
+function RecordedWork({ work, range }: { work: NonNullable<InsightOverview["workChain"]>; range: string }) {
+  const facts: [string, string][] = [];
+  if (work.firstMs !== null) facts.push(["Median time to first verified step", duration(work.firstMs)]);
+  if (work.lastMs !== null) facts.push(["Median time to latest verified step", duration(work.lastMs)]);
+  if (work.rounds !== null) facts.push(["Median checks to verify a step", number.format(work.rounds)]);
+  if (work.reworkRate !== null) facts.push(["Verified after more than one check", percent.format(work.reworkRate)]);
+  if (work.costPerStep !== null) facts.push(["Warden cost per verified step", money(work.costPerStep)]);
+  if (work.handoffShare !== null) facts.push(["Hires and tells with attached reports", percent.format(work.handoffShare)]);
+  if (!facts.length && !work.rejects.length) return null;
+  return <Panel title="Work and re-checks" caption={`Recorded work in the last ${range}. Older quests may not have these records.`}>
+    {!!facts.length && <Facts rows={facts} />}
+    {!!work.rejects.length && <InsightTable label="Warden verdicts by maker job" columns={["Maker job", "Checked", "Rejected", "Reject rate"]}
+      rows={work.rejects.map(row => ({ key: row.job, cells: [row.job, row.checked, row.rejected, percent.format(row.rate)] }))} />}
+  </Panel>;
+}
 
 function Overview({ data, range, paging }: { data: InsightOverview; range: string; paging: Paging }) {
   const { keepers, guard, settingsCards, ravens, outposts, ended } = data;
@@ -67,6 +84,7 @@ function Overview({ data, range, paging }: { data: InsightOverview; range: strin
       <InsightTable label="Work by job" columns={["Job", "Hires", "Steps done", "Verified checks", "Rejected checks", "Model recorded"]}
         rows={data.party.map(row => ({ key: row.job, cells: [row.job, row.hires, row.done, row.verified, row.rejected, row.models.join(", ") || "Not recorded"] }))} />
     </Panel>}
+    {data.workChain && <RecordedWork work={data.workChain} range={range} />}
     {(guard.length > 0 || settingsCards.applied > 0 || settingsCards.declined > 0) &&
       <Panel title="Guardrails" caption={`Recorded command holds and outcomes, and delivered settings card results in the last ${range}. Outcomes can follow earlier holds.`}>
         {guard.length > 0 && <InsightTable label="Command holds" columns={["Command kind", "Held", "Approved", "Declined", "Used", "Expired"]}

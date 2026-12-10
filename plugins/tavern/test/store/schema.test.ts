@@ -10,8 +10,8 @@ import { deriveQuestName, legacyQuestName, questSlug } from "../../src/core/ques
 it("scopes each quest-owned table to a non-null quest id", async () => {
   const { bb, harness } = createFakePluginHost();
   try {
-    const tables = openDatabase(bb.storage)
-      .prepare<[], { name: string; sql: string }>(
+    const db = openDatabase(bb.storage);
+    const tables = db.prepare<[], { name: string; sql: string }>(
         "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       ).all();
     const notOwned = new Set(["_bb_migrations", "settings", "journal_owners", "settings_history", "settings_migrated", "settings_pending", "settings_values",
@@ -23,14 +23,17 @@ it("scopes each quest-owned table to a non-null quest id", async () => {
       "quest_holds", "quest_standing", "quests", "ravens", "looked", "seen_dispatch_rows", "settings", "slot_holders", "slots",
       "thread_failures", "transcript_receipts", "typed_messages", "verdicts", "wakes", "worker_activity", "workers", "work_items", "work_deps", "done_when_evidence", "forge_cursors",
       "forge_events", "forge_item_watch", "forge_poll_health", "forge_poll_calls", "deployments", "work_deployments", "rollback_notes",
-      "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices", "raven_owed",
+      "probe_pins", "probe_results", "member_notes", "notes_pin", "decision_failure_reports", "settings_decided", "raven_notices", "raven_owed", "report_records",
     ]));
     expect(tables.find(({ name }) => name === "setup_asks")?.sql).toMatch(/thread_id TEXT NOT NULL REFERENCES setup_threads\(thread_id\)/);
     expect(tables.find(({ name }) => name === "member_thread_titles")?.sql).toMatch(/thread_id TEXT PRIMARY KEY NOT NULL/);
     expect(tables.find(({ name }) => name === "status_reminders")?.sql).toMatch(/thread_id TEXT PRIMARY KEY NOT NULL/);
     for (const { name, sql } of tables) {
       if (notOwned.has(name)) continue;
-      if (optionallyOwned.has(name)) {
+      if (name === "report_records") {
+        expect(sql, name).toMatch(/history_id INTEGER PRIMARY KEY REFERENCES history\(id\)/);
+        expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'reports'").pluck().get()).toMatch(/JOIN history h ON h.id = r.history_id/);
+      } else if (optionallyOwned.has(name)) {
         expect(sql, name).toMatch(/\bquest_id TEXT REFERENCES quests\(quest_id\)/);
       } else {
         expect(sql, name).toMatch(/\bquest_id TEXT (?:PRIMARY KEY )?NOT NULL/);

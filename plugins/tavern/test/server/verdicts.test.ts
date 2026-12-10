@@ -9,6 +9,7 @@ import { checkCheckout, makerHistory } from "../../src/host/check-checkout.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { readLedger } from "../../src/store/ledger.ts";
+import { workerChains } from "../../src/store/work-chain.ts";
 import { insertWorker } from "../../src/store/workers.ts";
 import { scratchRepo } from "../fixtures/scratch.ts";
 
@@ -60,19 +61,40 @@ it("only records a Warden verdict for another quest member at a clean, exact com
     unlinkSync(dirty);
     await expect(call("report", { ...args, verdict: { ...args.verdict, deliverable: "missing" } }, checker)).rejects.toThrow(/does not exist/);
     expect(readLedger(db, questId, "verdicts").items).toHaveLength(0);
-    expect(await call("report", args, checker)).toContain('"independence":"independent"');
-    expect(readLedger(db, questId, "verdicts").items).toMatchObject([{ commit, journalEntry: add.id, deliverable: "deliver",
-      makerThreadId: maker, checkerThreadId: checker, independence: "independent" }]);
+    db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, updated_at)
+      VALUES (?, 'change', 'pr', 'Change', 'main', 'in-review', 0)`).run(questId);
+    const observe = db.prepare(`INSERT INTO forge_events (quest_id, item, event_id, kind, observed_at, at, actor, summary, text, woke, change_head)
+      VALUES (?, 'change', ?, 'state', ?, 0, '', '', '', 0, ?)`);
+    observe.run(questId, "before", 1, commit);
+    const first = JSON.parse(await call("report", args, checker) as string);
+    expect(first.verdict.independence).toBe("independent");
+    await call("tell", { threadId: checker, message: "Check it again.", recheck: true, from: [first.id] }, keeper);
+    expect(db.prepare("SELECT detail FROM history WHERE kind = 'worker-told'").pluck().all())
+      .toEqual([JSON.stringify({ threadId: checker, by: keeper, text: "Check it again.", recheck: true, from: [first.id], verdict: first.verdict.id })]);
+    execFileSync("git", ["commit", "--allow-empty", "-m", "Fix the sample"], { cwd, stdio: "pipe" });
+    const fixed = execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+    execFileSync("git", ["checkout", "--detach", fixed], { cwd: makerPath, stdio: "pipe" });
+    observe.run(questId, "after", 2, fixed);
+    const followup = JSON.parse(await call("report", { ...args, verdict: { result: "verified", maker, commit: fixed } }, checker) as string);
+    expect(followup.verdict).toMatchObject({ workItem: "change", supersedes: first.verdict.id, at: expect.any(Number) });
+    expect(workerChains(db, questId).get(checker)).toEqual([[{
+      id: first.verdict.id, before: commit, first: "verified", after: fixed, last: "verified", requests: ["Check it again."],
+    }]]);
+    expect(db.prepare("SELECT summary, evidence FROM reports WHERE id = ?").get(first.id)).toEqual({ summary: "Checked", evidence: "Tests pass" });
+    expect(readLedger(db, questId, "verdicts").items).toMatchObject([
+      { commit: fixed, workItem: "change", supersedes: first.verdict.id },
+      { commit, workItem: "change", journalEntry: add.id, deliverable: "deliver", makerThreadId: maker, checkerThreadId: checker, independence: "independent" },
+    ]);
     expect(readLedger(db, questId, "plan").items).toMatchObject([{ id: "deliver", state: "seen" }]);
     expect(db.prepare("SELECT entries FROM journal WHERE thread_id = ?").pluck().get(maker)).toContain('"status":"verified"');
     for (const [model, label] of [["other/claude-opus", "same family"], ["opaque/model", "unknown family"]]) {
       makerModel = model;
-      expect(await call("report", { ...args, verdict: { result: "rejected", maker, commit } }, checker))
+      expect(await call("report", { ...args, verdict: { result: "rejected", maker, commit: fixed } }, checker))
         .toContain(`"independence":"${label}"`);
     }
     expect(await call("report", { status: "done", summary: "Checked my changes", evidence: "Tests pass" }, keeper))
       .toContain("author evidence, not independent");
-    expect(readLedger(db, questId, "verdicts").items).toHaveLength(3);
+    expect(readLedger(db, questId, "verdicts").items).toHaveLength(4);
   } finally {
     rmSync(root, { recursive: true, force: true });
     await harness.lifecycle.dispose();

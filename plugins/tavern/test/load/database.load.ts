@@ -190,12 +190,13 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
       const daily = Array.from({ length: QUESTS_PER_DAY }, (_, i) => startQuest(`day_${day}_quest_${i}`));
       const active = [...daily, long];
       const party = Array.from({ length: WORKERS_PER_DAY }, (_, i) => {
-        const { questId } = active[i % active.length];
+        const { questId, threadId: hiredBy } = active[i % active.length];
         const threadId = `thr_day_${day}_worker_${i}`;
         insertWorker(db, { questId, threadId, name: `Worker ${i}`, job: i < active.length ? "smith" : "warden",
-          family: i < active.length ? "maker" : "checker", brief: prose(BRIEF_BYTES) });
+          family: i < active.length ? "maker" : "checker", brief: prose(BRIEF_BYTES),
+          hiredAt: at, hiredBy, hiredByRevision: 1, model: i < active.length ? "Maker model" : "Checker model" });
         appendHistory(db, { questId, at, kind: "worker-hired", detail: { threadId } });
-        return { questId, threadId };
+        return { questId, threadId, hiredBy };
       });
       // Long turns post at their start and about every ten minutes. Half the workers make
       // a long pass; each Keeper makes one. Keep one silent turn and two Slack statuses a day.
@@ -214,8 +215,9 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
       const watched = [...longItems];
       for (const quest of daily) watched.push(...await watch(quest, PRS_PER_QUEST));
       for (let i = 0; i < PLAN_EDITS_PER_DAY; i++) {
+        const topic = i < 2 ? (i === 0 ? "decision" : "risk") : null;
         await quests.plan(daily[i % daily.length].threadId, { basedOn: Math.floor(i / daily.length),
-          section: "deliverables", id: `result-${i}`, text: `Result ${i}: ${prose(JOURNAL_NOTE_BYTES)}` });
+          section: topic ? "notes" : "deliverables", id: `${topic ?? "result"}-${i}`, text: `Result ${i}: ${prose(JOURNAL_NOTE_BYTES)}` });
       }
       editJournal(journal, day === 0 ? long.threadId : `thr_hot_journal_${day}`, HOT_JOURNAL_ENTRIES, HOT_JOURNAL_EDITS,
         day === 0 ? long.questId : undefined);
@@ -231,7 +233,9 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
         makeAsk(long, `long checklist item ${i}`);
       }
       for (let i = 0; i < REPORTS_PER_DAY; i++) {
-        await workers.report(party[i % party.length].threadId, { status: "done", summary: prose(REPORT_SUMMARY_BYTES) }, signal);
+        const { threadId, hiredBy } = party[i % party.length];
+        const report = await workers.report(threadId, { status: "done", summary: prose(REPORT_SUMMARY_BYTES) }, signal);
+        if (i < 8) await workers.tell(hiredBy, threadId, prose(140), false, i < 4 ? [report.id] : []);
         at += MINUTE;
         await sweep();
       }
@@ -240,8 +244,10 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
         const maker = party[i % active.length];
         insertVerdict(db, { id: `verdict-${day}-${i}`, questId: checker.questId, maker: maker.threadId,
           checker: checker.threadId, makerFamily: "maker", checkerFamily: "checker", makerConfirmed: true,
-          commit: "a".repeat(40), tree: "b".repeat(40), result: "verified", evidence: prose(JOURNAL_EVIDENCE_BYTES) });
+          commit: "a".repeat(40), tree: "b".repeat(40), result: "verified", at, evidence: prose(JOURNAL_EVIDENCE_BYTES) });
       }
+      for (const keeper of daily.slice(0, 3)) appendHistory(db, { questId: keeper.questId, at, kind: "keeper-commit",
+        detail: { threadId: keeper.threadId, sha: "a".repeat(40) } });
       for (const member of party) {
         for (let i = 0; i < NOTE_KEYS_PER_WORKER; i++) {
           putNote(db, { questId: member.questId, owner: member.threadId, key: `note-${i}`, title: `Sample finding ${i}`, kind: "finding",
@@ -304,7 +310,9 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
     const count = (from: string) => db.prepare(`SELECT count(*) FROM ${from}`).pluck().get();
     const undoDepth = db.prepare("SELECT json_array_length(undo) FROM journal WHERE thread_id = ?").pluck().get(long.threadId);
     const rows = {
-      quests: count("quests"), openQuests: count("quests WHERE state = 'open'"), workers: count("workers"), asks: count("asks"),
+      quests: count("quests"), openQuests: count("quests WHERE state = 'open'"), workers: count("workers"), asks: count("asks"), reports: count("report_records"),
+      tells: count("history WHERE kind = 'worker-told'"), handoffs: count("history WHERE kind = 'handoff'"),
+      decisions: count("history WHERE kind = 'decision'"), risks: count("history WHERE kind = 'risk'"), commits: count("history WHERE kind = 'keeper-commit'"),
       longQuestAsks: db.prepare("SELECT count(*) FROM asks WHERE quest_id = ?").pluck().get(long.questId),
       journals: count("journal"), history: count("history"), statuses: count("history WHERE kind = 'status'"), planEdits: count("history WHERE kind = 'plan-changed'"),
       forgeHistory: count("history WHERE kind = 'forge-event'"), workItems: count("work_items"), verdicts: count("verdicts"), outbox: count("outbox"), sent: count("outbox WHERE state = 'sent'"),
@@ -345,6 +353,12 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
     assert.equal(rows.quests, days * QUESTS_PER_DAY + 1);
     assert.equal(rows.openQuests, OPEN_QUESTS_AT_END);
     assert.equal(rows.workers, days * WORKERS_PER_DAY);
+    assert.equal(rows.reports, days * REPORTS_PER_DAY);
+    assert.equal(rows.tells, days * 8);
+    assert.equal(rows.handoffs, days * 4);
+    assert.equal(rows.decisions, days);
+    assert.equal(rows.risks, days);
+    assert.equal(rows.commits, days * 3);
     assert.equal(rows.asks, days * ASKS_PER_DAY + LONG_QUEST_ASKS);
     assert.equal(rows.longQuestAsks, LONG_QUEST_ASKS);
     assert.equal(rows.journals, days * JOURNALS_PER_DAY);

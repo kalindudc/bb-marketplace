@@ -60,7 +60,8 @@ try {
   db = new DatabaseSync(join(scratch.labDataDir, "data.db"), { readOnly: true });
   const hired = db.prepare("SELECT thread_id AS id FROM workers WHERE quest_id = ? AND job = ?");
   const wakes = db.prepare("SELECT state FROM outbox WHERE quest_id = ? AND kind = 'report' ORDER BY rowid");
-  const reports = db.prepare("SELECT detail FROM history WHERE kind = 'worker-report' AND quest_id = ? ORDER BY id");
+  const reports = db.prepare(`SELECT json_object('threadId', r.thread_id, 'evidence', r.evidence, 'status', r.status) AS detail
+    FROM reports r JOIN history h ON h.id = r.history_id WHERE h.kind = 'worker-report' AND r.quest_id = ? ORDER BY r.history_id`);
   const verdicts = db.prepare("SELECT checker_thread_id AS checker, maker_thread_id AS maker, commit_sha AS commitSha, result FROM verdicts WHERE quest_id = ?");
   const questId = started.quest.questId as string;
   const ids = new Map<string, string>();
