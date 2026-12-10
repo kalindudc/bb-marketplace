@@ -155,7 +155,7 @@ export function registerTavern(
     if (recordReceipt(db, { key: `own:${threadId}:${receiptId}`, threadId, at, label: "Recorded, not held: the quest's own PR" }))
       bb.rpc.experimental_invalidate([transcriptTag(threadId)]);
   });
-  registerKeeperDelegation(bb, db, standingAccess);
+  registerKeeperDelegation(bb, db, standingAccess, identity);
   observeCompactions(bb, db);
   observeHomeQuestStarts(bb, db);
   const askChanged = (id: string) => bb.rpc.experimental_invalidate([ASKS_TAG, askTag(id)]);

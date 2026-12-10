@@ -73,6 +73,25 @@ it("records the successful draft URL with the pre-call timestamp before notifyin
   } finally { rpc.mockRestore(); }
 });
 
+it.each(["spawn", "bb_workflow_run", "subagent", "Task", "Agent"])("blocks %s for each Keeper role but not for a worker", async toolName => {
+  const env = { [TAVERN_LAB.guardVariable]: dir, BB_THREAD_ID: threadId };
+  const invoke = (keeper?: string) => hook({ ...env, [TAVERN_LAB.guardVariable + "_KEEPER"]: keeper })!(
+    { toolName, input: {} }, { cwd: root },
+  );
+  expect(await invoke()).toBeUndefined();
+  for (const role of ["quest", "outpost", "home"]) {
+    const tool = role === "home" ? "lab_start" : "lab_hire";
+    expect(await invoke(role)).toMatchObject({ block: true, reason: expect.stringContaining(tool) });
+  }
+});
+
+it("leaves Tavern tools and unrelated tools available to Keepers", async () => {
+  const call = hook({ [TAVERN_LAB.guardVariable]: dir, BB_THREAD_ID: threadId, [TAVERN_LAB.guardVariable + "_KEEPER"]: "quest" })!;
+  for (const toolName of ["lab_hire", "lab_tell", "lab_release", "lab_start", "journal", "show_minion", "TaskList"]) {
+    expect(await call({ toolName, input: {} }, { cwd: root })).toBeUndefined();
+  }
+});
+
 it("refuses edits and shell writes to every pinned program without blocking other files", () => {
   const paths = ["probe", "reader", "reply", "ack", "forge"].map(name => join(root, name));
   writeGuardPolicy(data, defaultSettings(), paths);

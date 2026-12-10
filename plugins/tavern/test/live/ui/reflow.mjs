@@ -31,6 +31,33 @@ const note = (condition, message, row) => { if (!condition) problems.push({ ...r
 const save = async (page, name) => {
   if (screenshotDir) await page.screenshot({ path: resolve(screenshotDir, `${name}.png`), animations: 'allow' });
 };
+async function measureQuestTab(status) {
+  const deadline = Date.now() + 8_000;
+  do {
+    const geometry = await status.evaluate(async label => {
+      const ledger = label.closest('.tv-thread-ledger');
+      const attached = () => ledger?.isConnected && ledger.contains(label);
+      if (!attached()) return null;
+      const read = () => ledger.getBoundingClientRect().toJSON();
+      const initial = read();
+      let box = initial;
+      const start = performance.now();
+      let stableSince = start;
+      while (performance.now() - start < 1500) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        // A remount ends this sample; its last rectangle does not describe the visible tab.
+        if (!attached()) return null;
+        const next = read();
+        if (next.x !== box.x || next.width !== box.width) stableSince = performance.now();
+        box = next;
+        if (box.width > 0 && performance.now() - stableSince >= 100) return { initial, box, settled: true };
+      }
+      return { initial, box, settled: false };
+    }, undefined, { timeout: 8_000 });
+    if (geometry) return geometry;
+  } while (Date.now() < deadline);
+  throw new Error('Could not measure an attached Quest tab');
+}
 function controlPaint(element, { kind, capturePress = false }) {
   const read = () => {
     const node = kind === 'History' ? element.querySelector('button') : element;
@@ -272,22 +299,7 @@ const stats = await (async () => {
             const ledger = page.locator('.tv-thread-ledger');
             const status = ledger.getByText(process.env.TAVERN_OBSERVE_ONLY ? 'Open asks' : 'No open asks', { exact: true });
             await awaitVisible(status);
-            await settleHost(ledger);
-            const geometry = await ledger.evaluate(async element => {
-              const read = () => element.getBoundingClientRect().toJSON();
-              const initial = read();
-              let box = initial;
-              const start = performance.now();
-              let stableSince = start;
-              while (performance.now() - start < 1500) {
-                await new Promise(resolve => requestAnimationFrame(resolve));
-                const next = read();
-                if (next.x !== box.x || next.width !== box.width) stableSince = performance.now();
-                box = next;
-                if (performance.now() - stableSince >= 100) return { initial, box, settled: true };
-              }
-              return { initial, box, settled: false };
-            });
+            const geometry = await measureQuestTab(status);
             const { box } = geometry;
             note(geometry.settled && box.width > 0 && box.x >= -1 && box.right <= width + 1,
               'Quest tab did not settle inside the host window', { palette, width, ...geometry });

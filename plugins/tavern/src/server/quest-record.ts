@@ -206,6 +206,8 @@ export function createQuestRecord(db: Database) {
       case "worker-released": return shown("Worker released", actor ?? null);
       case "worker-archived": return shown("Worker archived", get("text"));
       case "worker-archive-blocked": return shown("Worker kept", get("text"));
+      case "keeper-delegation-redirected":
+        return shown("Keeper redirected to Tavern", `${get("name") ?? actor ?? "The Keeper"} tried to start a helper outside Tavern. Tavern pointed them to ${get("tool") ?? "its own tools"}.`);
       case "keeper-committed-without-smith":
         return shown("Keeper made a commit", `${get("name") ?? actor ?? "The Keeper"} made a commit without a Smith on the quest.`);
       case "worker-report": case "keeper-check": {

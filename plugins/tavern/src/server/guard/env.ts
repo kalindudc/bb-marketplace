@@ -38,12 +38,12 @@ export function registerGuardEnv(
     const entries = [entry(variable, dir), ...(extra ?? [])];
     if (setup) entries.push(entry(`${variable}_SETUP`, "1"));
     if (owner?.questId) entries.push(entry(`${variable}_QUEST`, owner.questId));
+    if (owner?.job === "keeper" && owner.state === "current") {
+      entries.push({ name: `${variable}_KEEPER`, value: owner.questKind, reason: "Tavern Keeper delegation" });
+    }
     if (owner && owner.job !== "descendant" && standingToken) {
       try {
         entries.push({ name: `${variable}_STANDING`, value: await standingToken(threadId), reason: "Tavern live standing" });
-        if (owner.job === "keeper" && owner.state === "current" && owner.questKind === "quest") {
-          entries.push({ name: `${variable}_QUEST_KEEPER`, value: "1", reason: "Tavern Keeper delegation reminder" });
-        }
       } catch {
         bb.log.warn("Tavern could not prepare live standing. The Pi guard remains active.");
       }

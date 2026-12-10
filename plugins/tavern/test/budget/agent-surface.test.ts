@@ -6,6 +6,7 @@ import { z } from "zod";
 import { registerTavern } from "../../server.ts";
 import { AGENT_BUDGET, assertByteCeiling, toolBytes, type AgentRole } from "../../src/agents/budget.ts";
 import { TAVERN, TAVERN_LAB } from "../../src/plugin-id.ts";
+import { keeperInstructions } from "../../src/server/keeper-instructions.ts";
 import { settingsPointer, setupPointer } from "../../src/server/agents.ts";
 import { createToolRegistry, registerTavernTools } from "../../src/server/tools/registry.ts";
 
@@ -105,6 +106,21 @@ it("directs a Keep all setup answer to read-back rather than another card or an 
   const skill = readFileSync(join(import.meta.dirname, "../../skills/tavern-setup/SKILL.md"), "utf8");
   expect(skill).toContain("On Keep all, skip the settings card and go to Read back.");
   expect(skill).not.toContain("Stop on Keep all");
+});
+
+it.each([TAVERN, TAVERN_LAB])("names $pluginId delegation tools in the Keeper prompts", (identity) => {
+  const entry = new URL("../../server.ts", import.meta.url).href;
+  for (const role of ["keeper", "outpost"] as const) {
+    const prompt = keeperInstructions(identity, entry, role)("qst_sample", "");
+    for (const tool of ["hire", "tell", "release"]) expect(prompt).toContain(identity.toolPrefix + tool);
+    expect(prompt).toContain("Never use spawn, minions, subagents or workflows");
+  }
+  const home = keeperInstructions(identity, entry, "home")("qst_sample", "");
+  expect(home).toContain(identity.toolPrefix + "start");
+  expect(home).toContain("Never spawn helpers");
+  const skill = readFileSync(new URL("../../skills/keeper/SKILL.md", import.meta.url), "utf8");
+  for (const tool of ["hire", "tell", "release"]) expect(skill).toContain(TAVERN.toolPrefix + tool);
+  expect(skill).toContain("Never use spawn, minions, subagents or workflows");
 });
 
 it("requires every agent instruction file to have a byte ceiling and stay within it", () => {

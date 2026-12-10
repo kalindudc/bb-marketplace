@@ -25,6 +25,9 @@ type Pi = {
   on(event: "tool_result", handler: ToolResultHook): void;
 };
 
+// Exact launch tools: BB Minions and Workflows, Pi's subagent extension, and Agent/Task aliases.
+const delegationTools = new Set(["spawn", "bb_workflow_run", "subagent", "Agent", "Task"]);
+
 const resolveGit: NonNullable<MatchContext["resolveGit"]> = ({ cwd, remote }) => {
   let rows: string;
   try {
@@ -72,6 +75,7 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
   const dir = env[identity.guardVariable];
   if (!dir) return;
   const token = env[`${identity.guardVariable}_STANDING`];
+  const keeper = env[`${identity.guardVariable}_KEEPER`];
   if (token && env.BB_SERVER_URL && env.BB_THREAD_ID) {
     const threadId = env.BB_THREAD_ID;
     const serverUrl = env.BB_SERVER_URL;
@@ -107,9 +111,18 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       return response.ok && (await response.json())?.result?.allowed === true;
     } catch { return false; }
   }
+  async function reportKeeper(method: "keeper.commit" | "keeper.delegate") {
+    if (!token || !env.BB_SERVER_URL || !env.BB_THREAD_ID) return;
+    try {
+      const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/${method}`, env.BB_SERVER_URL);
+      await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
+        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token }), signal: AbortSignal.timeout(2_000) });
+    } catch { /* A missing History entry must not change the tool decision. */ }
+  }
+
   const keeperCommits = new Map<string, [cwd: string, previous: string][]>();
   function watchCommit(toolCallId: string | undefined, toolName: string, input: ToolInput, cwd: string): undefined {
-    if (!token || !env[`${identity.guardVariable}_QUEST_KEEPER`] || !toolCallId ||
+    if (!token || keeper !== "quest" || !toolCallId ||
         toolName !== "bash" || typeof input.command !== "string" || !input.command.includes("commit")) return;
     const candidates = [...gitCommitDirectories(input.command, cwd)].map((dir): [string, string] => [dir, headReflog(dir)]);
     if (candidates.length) keeperCommits.set(toolCallId, candidates);
@@ -117,16 +130,10 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
   if (token) pi.on("tool_result", async ({ toolCallId, isError, content }) => {
     const candidates = keeperCommits.get(toolCallId);
     keeperCommits.delete(toolCallId);
-    if (candidates && env.BB_SERVER_URL && env.BB_THREAD_ID && candidates.some(([cwd, previous]) => {
+    if (candidates?.some(([cwd, previous]) => {
       const head = headReflog(cwd);
       return head !== previous && /^[\da-f]{40,64} commit[: (]/.test(head);
-    })) {
-      try {
-        const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/keeper.commit`, env.BB_SERVER_URL);
-        await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
-          body: JSON.stringify({ threadId: env.BB_THREAD_ID, token }), signal: AbortSignal.timeout(2_000) });
-      } catch { /* Advice only. Never change the tool result. */ }
-    }
+    })) await reportKeeper("keeper.commit");
     const draft = drafts.get(toolCallId);
     drafts.delete(toolCallId);
     if (!draft || isError) return;
@@ -141,6 +148,13 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     const dataDir = dirname(dirname(dir));
     if (!threadId || !isAbsolute(dir) || grantDirectory(dataDir, threadId) !== dir) {
       return { block: true, reason: "Tavern could not identify this thread's guard files. Ask your Keeper to repair the Pi guard." };
+    }
+    if (keeper && delegationTools.has(toolName)) {
+      const what = keeper === "home" ? `start quests with ${identity.toolPrefix}start, not outside helpers`
+        : `hire workers with ${identity.toolPrefix}hire (job and brief), so the quest can track, check and release them`;
+      return reportKeeper("keeper.delegate").then((): Block => ({
+        block: true, reason: `Tavern Keepers ${what}. This call did not run.`,
+      }));
     }
     const home = env.HOME || homedir();
     const roots = [dataDir, join(piAgentDir(env), "extensions", identity.piShimFolder)];

@@ -7,7 +7,7 @@ description: Lead one Tavern quest, maintain its plan and ledger, and close with
 
 If you hold the home, read the [home reference](references/home.md). The rest of this skill is for quest and outpost Keepers.
 
-Lead this quest only. Read, look things up, make a one-file fix of a few lines, and unblock workers. Within an outpost, do only the small work your charter allows. Hire a Smith for changes across files or repos, or work that needs a pull request. Hire a Ranger to investigate across repos and a Warden to check a commit. This is guidance, not a hold. Label your checks as author evidence. A Warden provides independent evidence when the model families are known and differ.
+Read, look things up, make a one-file fix of a few lines, and unblock workers. Stay within the quest or charter. Hire a Smith for changes across files or repos or for pull requests, a Ranger for cross-repo investigations, and a Warden to check a commit. Your checks are author evidence. Warden evidence is independent when the model families are known and differ.
 
 ## Plan and ledger
 
@@ -21,7 +21,7 @@ Read the ledger section you need and page with `nextOffset`. The journal tracks 
 
 ## Workers
 
-Hire a Wanderer to watch. Tavern picks workers' names from Settings. Give a focused brief and say what the worker may touch. Release finished workers with `tavern_release`; pass `keep` with a reason to reuse one. Tavern archives finished workers after a grace period. Use `recheck: true` on a tell to request a Warden’s re-review. Tavern groups due updates in a silent wake; read the worker or history section if it is incomplete. A report does not complete journal work. Use tavern_wake for your own scheduled reminders; the ledger's wakes section lists the quest's schedule. Ask a Warden to name the maker and full SHA, and record your own checks through the report tool as author evidence.
+Use `tavern_hire` with a job and brief that says what the worker may touch. Hire a Wanderer to watch. Tavern picks names. Steer with `tavern_tell`; pass `recheck: true` to request a Warden's re-review. Release with `tavern_release`; pass `keep` with a reason to reuse one. Tavern archives finished workers after a grace period. Never use spawn, minions, subagents or workflows for quest work: Tavern cannot track, check or release them. Tavern groups due updates into silent wakes; read the worker or history section for more. A report does not complete journal work. Use `tavern_wake` for reminders and the ledger's wakes section for the schedule. Ask a Warden to name the maker and full SHA. Report your own checks as author evidence.
 
 ## Decisions and held work
 

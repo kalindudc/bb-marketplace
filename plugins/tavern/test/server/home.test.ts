@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, makeMessageDispatchHookContext, makePluginAgentConfigurationContext, makeThreadResponse } from "@get-bb/plugin-sdk/testing";
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
 import { registerTavern } from "../../server.ts";
 import { wakeEventBytes } from "../../src/agents/wake.ts";
@@ -22,7 +23,8 @@ const disposers: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const dispose of disposers.splice(0)) await dispose(); });
 
 function setup() {
-  let { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "keeper", "tavern-settings"] });
+  let { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, agentSkillIds: ["journal", "keeper", "tavern-settings"],
+    experimental_callHostRpc: async () => null });
   disposers.push(() => harness.lifecycle.dispose());
   const dispatch = (thread: ReturnType<typeof makeThreadResponse>, input: Parameters<typeof bb.sdk.threads.spawn>[0]) =>
     harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
@@ -31,7 +33,7 @@ function setup() {
     }));
   const spawnInputs: Parameters<typeof bb.sdk.threads.spawn>[0][] = [];
   const threads = new Map<string, ReturnType<typeof makeThreadResponse>>();
-  let atGuard: (() => void) | undefined;
+  let atGuard: ((thread: ReturnType<typeof makeThreadResponse>) => void | Promise<void>) | undefined;
   function stubSdk() {
     harness.sdk.stub("threads.spawn", async (input: Parameters<typeof bb.sdk.threads.spawn>[0]) => {
       spawnInputs.push(input);
@@ -40,7 +42,7 @@ function setup() {
       threads.set(thread.id, thread);
       const decision = await dispatch(thread, input);
       expect(["proceed", "wait"]).toContain(decision.action);
-      atGuard?.();
+      if (decision.action === "proceed") await atGuard?.(thread);
       return thread;
     });
     harness.sdk.stub("threads.get", async ({ threadId }) => {
@@ -84,7 +86,7 @@ function setup() {
     await response();
     return response;
   };
-  return { db, bb, harness, start, call, rpc, reload, threads, spawnInputs, sweepUntil, answer, beforeFirstTurn: (fn: () => void) => { atGuard = fn; } };
+  return { db, bb, harness, start, call, rpc, reload, threads, spawnInputs, sweepUntil, answer, dispatch, beforeFirstTurn: (fn: typeof atGuard) => { atGuard = fn; } };
 }
 
 it("replaces home only from the client, archives the old holder and keeps its open state", async () => {
@@ -185,6 +187,59 @@ it("shows outside starts on home's next turn and folds them only into a pending 
   expect(await standing()).toContain("Starts during the turn");
   await idle();
   expect(await standing()).not.toContain("Starts during the turn");
+});
+
+it("gives every Keeper entry path its role prompt, safety rules, live standing, tools and guard on the first turn", async () => {
+  const { db, harness, start, call, rpc, threads, spawnInputs, sweepUntil, dispatch, beforeFirstTurn } = setup();
+  const hostId = "host_test", projectId = "proj_sample";
+  harness.sdk.stub("system.config", async () => ({ primaryHostId: hostId }));
+  const checked: unknown[] = [];
+  const safe = readFileSync(new URL("../../src/agents/safe-change.md", import.meta.url), "utf8").trimEnd();
+  const check = async (thread: ReturnType<typeof makeThreadResponse>, path: string) => {
+    const { questId, questKind } = resolveThreadIdentity(db, thread.id)!;
+    const role = questKind === "quest" ? "keeper" : questKind;
+    const expected = readFileSync(new URL(`../../src/agents/${role}.md`, import.meta.url), "utf8")
+      .trimEnd().replaceAll("{{tool}}", TAVERN.toolPrefix);
+    const configuration = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread }));
+    expect(configuration.instructions, path).toContain(expected + "\n\n" + safe);
+    const toolNames = configuration.tools.map(tool => typeof tool === "string" ? tool : tool.name);
+    expect(toolNames, path).toEqual(expect.arrayContaining(questKind === "home"
+      ? ["tavern_start", "tavern_tell"] : ["tavern_hire", "tavern_tell", "tavern_release"]));
+    const entries = await harness.behavior.resolveProviderEnv("pi", { threadId: thread.id, projectId, hostId });
+    const env = Object.fromEntries(entries.map(({ name, value }) => [name, value]));
+    const variable = TAVERN.guardVariable;
+    expect(env[variable], path).toMatch(new RegExp(`/guard/${thread.id}$`));
+    expect(env[variable + "_QUEST"], path).toBe(questId);
+    const token = env[variable + "_STANDING"];
+    if (typeof token !== "string") throw new Error(`${path} has no live standing token`);
+    expect(token, path).toMatch(/^[a-f0-9]{64}$/);
+    const block = await rpc("standing.get", { threadId: thread.id, token }) as { text: string };
+    expect(block.text, path).toContain(`TAVERN STANDING ${questId}`);
+    checked.push(env[variable + "_KEEPER"]);
+  };
+  let starting = "home Keeper";
+  beforeFirstTurn(thread => check(thread, starting));
+  const { keeper: home } = await start();
+  starting = "home tool";
+  await call(home.threadId, "start", { goal: "Inspect home fixtures" });
+  starting = "CLI quest";
+  expect((await harness.behavior.runCli(["start", "Inspect CLI fixtures", "--project", projectId])).exitCode).toBe(0);
+  const quest = listQuests(db)[0];
+  starting = "outpost";
+  expect((await harness.behavior.runCli(["start", "Watch the field notes", "--outpost", "--project", projectId])).exitCode).toBe(0);
+  const composer = makeThreadResponse({ id: "thr_switch", providerId: "pi", projectId, status: "pending" });
+  expect(await harness.inspection.registrations.hooks["message.dispatch"]!(makeMessageDispatchHookContext({
+    thread: composer, input: { text: "Inspect composer fixtures" }, attempt: "start-turn", requestedExecution: { providerId: "pi" },
+    initiator: "user", origin: "app", originPluginId: null, senderThreadId: null,
+    experimental_submission: { pluginId: TAVERN.pluginId, data: { action: "start-quest" } },
+  }))).toEqual({ action: "proceed" });
+  await check(composer, "Quest switch");
+  const next = await rpc("quest.replaceKeeper", { questId: quest.questId, reason: "Fresh context" }) as { threadId: string };
+  const thread = threads.get(next.threadId)!;
+  await sweepUntil(() => expect(db.prepare("SELECT prepared FROM keeper_handoffs WHERE thread_id = ?").pluck().get(thread.id)).toBe(1));
+  expect(await dispatch(thread, spawnInputs.at(-1)!)).toEqual({ action: "proceed" });
+  await check(thread, "replacement Keeper");
+  expect(checked).toEqual(["home", "quest", "quest", "outpost", "quest", "quest"]);
 });
 
 it.each([true, false])("keeps a typed Home goal visible and follows the Enter steering preference (%s)", async steerActiveThreadOnEnter => {
