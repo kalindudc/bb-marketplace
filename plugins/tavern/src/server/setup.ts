@@ -11,6 +11,8 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { cliCommand, PLUGIN_CLI_OUTPUT_MAX_BYTES, PluginCliError,
   type BbPluginApi, type MessageDispatchHookContext } from "@get-bb/plugin-sdk";
 import { forgeAdapters } from "../core/forges.ts";
+import { normalizeGitRemote, remoteUrl } from "../core/git-remote.ts";
+import { matchesPlacementTarget } from "../core/placement.ts";
 import { clusterContextKind } from "../core/matcher.ts";
 import { changedPin, programKeys, type reviewPrograms } from "./settings/programs.ts";
 import { SETUP_TAG, setupChecks, setupStatusSchema } from "../core/setup-rpc.ts";
@@ -100,15 +102,6 @@ export function createSetup(bb: BbPluginApi, db: Database, settings: () => Reado
 
 export type Setup = ReturnType<typeof createSetup>;
 
-function remoteUrl(value: string): URL | undefined {
-  const ssh = /^(?:[^:/@]+@)?([\w.-]+):([^/].*)$/.exec(value);
-  const parsed = URL.parse(ssh ? `ssh://${ssh[1]}/${ssh[2]}` : value);
-  if (!parsed || !["http:", "https:", "ssh:", "git:", "git+ssh:"].includes(parsed.protocol) || !parsed.hostname) return;
-  parsed.username = parsed.password = parsed.search = parsed.hash = "";
-  parsed.hostname = parsed.hostname.toLowerCase();
-  return parsed;
-}
-
 function profileHost(value: string) {
   return remoteUrl(value.includes("://") ? value : `https://${value}`)?.host;
 }
@@ -172,10 +165,20 @@ export async function discoverSetup(bb: BbPluginApi, settings: Readonly<Settings
   const local = hostId === config.primaryHostId;
   if (project && !projects.some(row => row.id === project)) throw new PluginCliError("Choose an existing project for discovery.");
   const projectId = project ?? projects.find(row => row.kind === "personal")?.id ?? projects[0]?.id;
-  const projectsInScope = projects.filter(row => !project || row.id === project);
-  const projectIds = new Set(projectsInScope.map(row => row.id));
-  const rules = settings.placementRules.filter(rule => !project || rule.projects.includes(project));
-  const placementProjects = new Set(rules.flatMap(rule => rule.projects.filter(id => projectIds.has(id))));
+  const projectsInScope = projects.filter(row => !project || row.id === project).map(row => ({
+    ...row, repository: row.gitRemoteUrl ? normalizeGitRemote(row.gitRemoteUrl) : undefined,
+  }));
+  const placementRules = settings.placementRules.map(rule => ({
+    rule, projects: projectsInScope.filter(row => matchesPlacementTarget(rule, row.id, row.repository)).map(row => row.id),
+  })).filter(row => !project || row.projects.length > 0);
+  const placementProjects = new Set(placementRules.flatMap(row => row.projects));
+  const shared = new Map<string, string[]>();
+  for (const { id, repository } of projectsInScope) if (repository) {
+    const ids = shared.get(repository);
+    if (ids) ids.push(id);
+    else shared.set(repository, [id]);
+  }
+  const sharedRepositories = [...shared].filter(([, ids]) => ids.length > 1).map(([repo, projects]) => ({ repo, projects }));
   if (projectId) placementProjects.add(projectId);
   const routed = hostId && projectId ? { hostId, projectId } : {};
   const [offered, unrouted, machines, pi, sources, contexts, reviewed] = await Promise.all([
@@ -206,14 +209,14 @@ export async function discoverSetup(bb: BbPluginApi, settings: Readonly<Settings
         return url ? [url] : [];
       });
       return { id: row.id, name: row.name, kind: row.kind, remotes: [...new Set(urls.map(url => url.host))],
-        remoteUrls: [...new Set(urls.map(url => url.href))], repos: inputs.map(row => row.repo) };
+        remoteUrls: [...new Set(urls.map(url => url.href))], repository: row.repository, repos: inputs.map(row => row.repo) };
     })),
     local ? run("kubectl", homedir(), ["config", "get-contexts", "-o", "name"]) : undefined,
     local ? review?.(programKeys, settings) : undefined,
   ]);
   const providers = new Map<string, (typeof offered)[number] | { id: string; machineProviderId?: string; configuredOnly: true }>();
   for (const row of [...offered, ...unrouted.flat()]) if (!providers.has(row.id)) providers.set(row.id, row);
-  for (const { environmentProvider, machineProvider } of rules) {
+  for (const { rule: { environmentProvider, machineProvider } } of placementRules) {
     if (!providers.has(environmentProvider)) providers.set(environmentProvider,
       { id: environmentProvider, machineProviderId: machineProvider, configuredOnly: true });
   }
@@ -237,6 +240,7 @@ export async function discoverSetup(bb: BbPluginApi, settings: Readonly<Settings
   const shellPrograms = new Set(["git", "kubectl", ...settings.sendCommands.map(rule => rule.prefix.split(" ")[0])]);
   const cli = local ? [...shellPrograms].map(program => ({ program, status: executable(program) })) : [];
   return { hostId, projects: sources, environments: [...providers.values()], machines, pi, forges, programs, cli, clusterContexts,
+    sharedRepositories, placementRules: placementRules.map(({ rule, projects }) => ({ id: rule.id, enabled: rule.enabled !== false, projects })),
     unclaimed: [...new Set(sources.flatMap(row => row.remotes))].filter(value => !claimed.has(value)) };
 }
 

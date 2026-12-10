@@ -9,9 +9,12 @@ const rule = { id: "fixture", jobs: ["smith", "warden"], projects: ["proj_test"]
   environmentInputs: { branch: "{branch}" } };
 const remote = { ...rule, machineProvider: "fixture-machine" };
 
-async function fixture(rules = [rule]) {
+const byRepo = { ...remote, projects: undefined, repos: ["code.example/team/repo"] };
+
+async function fixture(rules: unknown = [rule]) {
   const hostRpc = vi.fn(async () => null as never);
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId, experimental_callHostRpc: hostRpc });
+  const warn = vi.spyOn(bb.log, "warn");
   const db = registerTavern(bb, TAVERN);
   const keeper = makeThreadResponse({ id: "thr_keeper", providerId: "pi", projectId: "proj_test" });
   const { questId } = createQuest(db, { kind: "quest", title: "Test", shortName: "test", mandate: "Test",
@@ -45,7 +48,7 @@ async function fixture(rules = [rule]) {
   harness.sdk.stub("threads.spawn", spawn);
   expect((await harness.behavior.runCli(["settings", "set", "placementRules=" + JSON.stringify(rules)])).exitCode).toBe(0);
   const call = (tool: string, input: object) => harness.behavior.callAgentTool(`tavern_${tool}`, input, { threadId: keeper.id });
-  return { bb, harness, hostRpc, db, worker, questId, archive, call, spawn, dispose: () => harness.lifecycle.dispose() };
+  return { bb, harness, hostRpc, warn, db, worker, questId, archive, call, spawn, dispose: () => harness.lifecycle.dispose() };
 }
 
 it("previews without spawning, then binds a new-machine worker before execution and records the remote posture", async () => {
@@ -82,10 +85,45 @@ it("previews without spawning, then binds a new-machine worker before execution 
   } finally { await f.dispose(); }
 });
 
+it("previews and hires a placed worker using the project's recorded repository", async () => {
+  const f = await fixture([byRepo]);
+  const get = vi.fn(async () => ({ gitRemoteUrl: "git@CODE.example:team/repo.git" }) as never);
+  f.harness.sdk.stub("projects.get", get);
+  try {
+    const preview = await f.harness.behavior.runCli(["placement", "check", "--json", "--job", "smith", "--project", "proj_test"]);
+    expect(preview.exitCode).toBe(0);
+    expect(JSON.parse(preview.stdout!)).toMatchObject({ rule: "fixture" });
+    await f.call("hire", { job: "smith", brief: "Make" });
+    expect(f.spawn.mock.calls[0][0].environment).toMatchObject({ machine: { type: "new" } });
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledWith({ projectId: "proj_test" });
+  } finally { await f.dispose(); }
+});
+
+it.each(["unavailable", "missing", "invalid"])("skips repo matches when the project remote is %s and logs why", async (reason) => {
+  const f = await fixture([byRepo, { ...byRepo, id: "another" }]);
+  const get = vi.fn(async () => {
+    if (reason === "unavailable") throw new Error("do not log this private error");
+    return { gitRemoteUrl: reason === "missing" ? null : "/tmp/repo" } as never;
+  });
+  f.harness.sdk.stub("projects.get", get);
+  try {
+    await f.call("hire", { job: "smith", brief: "Make" });
+    expect(f.spawn.mock.calls[0][0].environment).toMatchObject({ type: "host", hostId: "host_main" });
+    expect(get).toHaveBeenCalledOnce();
+    expect(f.warn).toHaveBeenCalledOnce();
+    expect(f.warn).toHaveBeenCalledWith(expect.stringMatching(/placement.*proj_test.*remote/i));
+    expect(f.warn.mock.calls.flat().join(" ")).not.toContain("do not log");
+  } finally { await f.dispose(); }
+});
+
 it.each(["local", "env_override"])("uses the explicit %s override, never the matching machine rule", async (environment) => {
-  const f = await fixture([remote]);
+  const f = await fixture([byRepo]);
+  const get = vi.fn(async () => ({ gitRemoteUrl: "https://code.example/team/repo" }) as never);
+  f.harness.sdk.stub("projects.get", get);
   try {
     await f.call("hire", { job: "smith", brief: "Make", environment });
+    expect(get).not.toHaveBeenCalled();
     expect(f.spawn.mock.calls[0][0].environment).toMatchObject(environment === "local"
       ? { type: "host", hostId: "host_main" } : { type: "reuse", environmentId: environment });
     expect(f.hostRpc).toHaveBeenCalledWith(expect.objectContaining({ method: "installGuard" }));
@@ -114,12 +152,15 @@ it("keeps native rule arrays in the confirmation, persisted value and TOML round
     expect(invalid.stderr).toContain("unique ID");
     expect(await rpc("pending", { threadId: f.worker.id })).toEqual([]);
 
-    const result = await f.harness.behavior.runCli(["settings", "set", "placementRules=" + JSON.stringify([remote])],
+    const invalidRule = { ...rule, projects: undefined };
+    await expect(rpc("write", { key: "placementRules", before: [rule], value: [invalidRule] })).rejects.toThrow(/project ID or repository/);
+    const repoRule = { ...rule, repos: ["code.example/team/repo"] };
+    const result = await f.harness.behavior.runCli(["settings", "set", "placementRules=" + JSON.stringify([repoRule])],
       { threadId: f.worker.id });
     expect(result.exitCode).toBe(0);
     const { confirmation, changed } = JSON.parse(result.stdout!);
     expect(confirmation).toEqual(expect.any(String));
-    const change = { key: "placementRules", before: [rule], after: [remote] };
+    const change = { key: "placementRules", before: [rule], after: [repoRule] };
     expect(changed).toEqual([change]);
     expect(await rpc("pending", { threadId: f.worker.id })).toMatchObject([{ id: confirmation, changes: [change] }]);
     expect(await getRules()).toEqual([rule]);
@@ -127,16 +168,17 @@ it("keeps native rule arrays in the confirmation, persisted value and TOML round
     expect(f.spawn.mock.calls[0][0].environment).toMatchObject({ machine: { type: "existing" } });
 
     await rpc("answer", { id: confirmation, version: 1, answer: { action: "approve" } });
-    expect(await getRules()).toEqual([remote]);
+    expect(await getRules()).toEqual([repoRule]);
     const toml = (await cli("export")).stdout!;
     expect(toml).toContain("[[forges.placementRules]]");
+    expect(toml).toContain('repos = [ "code.example/team/repo" ]');
     expect((await cli("reset", "placementRules")).exitCode).toBe(0);
     const preview = JSON.parse((await cli("import", "--toml", toml, "--apply")).stdout!);
     expect(preview).toMatchObject({ applied: true, changed: [{ ...change, before: [] }] });
-    expect(await getRules()).toEqual([remote]);
+    expect(await getRules()).toEqual([repoRule]);
 
-    const userRules = [{ ...rule, model: " fixture/model " }];
-    await expect(rpc("write", { key: "placementRules", before: [remote], value: userRules })).resolves.toBeDefined();
+    const userRules = [{ ...repoRule, model: " fixture/model " }];
+    await expect(rpc("write", { key: "placementRules", before: [repoRule], value: userRules })).resolves.toBeDefined();
     expect(await getRules()).toEqual(userRules);
   } finally { await f.dispose(); }
 });

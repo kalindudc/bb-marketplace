@@ -16,7 +16,7 @@ Write a JSON draft to thread storage. Run `bb tavern setup ask --file <absolute-
 For first run put all eight choices on one card; on a rerun include only named sections. Pass `{"questions":[...]}`: header (up to 12 characters), question, options (label and detail), recommendation (one-based index), optional why. Recommend the current choice or default. Wait for the submitted answers; skipping leaves a section alone.
 
 1. Forges: Match hosts to a built-in, user-supplied command profile or plain Git. Never invent or run a profile.
-2. Machines: Local or known BB providers with inputs by job or project. No credentials.
+2. Machines: Local or known BB providers with inputs by job and project. Offer a repository match when discovery shows several projects share a remote. No credentials.
 3. Models: Keep Pi defaults or offer models and reasoning found in the catalog.
 4. Approvals: Confirm Always ask me (production and credentials by default) and any named send tools or commands.
 5. Memory: Markdown or a trusted executable to sync notes. Ask before changing the folder.

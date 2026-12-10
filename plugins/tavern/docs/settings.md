@@ -30,6 +30,8 @@ After you apply or decline a change requested by an agent, Tavern tells that thr
 
 Use **Verify saved command approvals** to find changed files for the raven reader, reply and acknowledgment commands, the notes command, forge scripts, and approved probe executables. The card shows the affected settings, paths, and changes in fingerprint or permissions. **Apply changes** re-pins only the file versions shown. If a file changes again, review the refreshed card before applying.
 
+Under **Forges**, **Where workers run** accepts [placement rules](placement.md) as a JSON list. Each rule can match BB project IDs (`projects`), repositories (`repos`), or both. Use `host/owner/repo` for a repository. TOML keeps the same lists under `[[forges.placementRules]]`, for example `repos = ["code.example/team/repo"]`.
+
 Under **Forges**, **Allow for a slower code server clock (seconds)** (`forgeClockSkewSeconds`) allows the forge clock to be behind Tavern's by up to 5 seconds when checking draft ownership. Set an integer from 0 to 60. This is an ordinary setting, not a trust setting.
 
 Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.

@@ -9,7 +9,8 @@ import { JOBS, modelFamily, type WorkerJob } from "../core/jobs.ts";
 import { pickWorkerName } from "../core/names.ts";
 import { KEEPER_NOTE_OWNER } from "../core/notes.ts";
 import { configuredNamePool } from "../store/member-names.ts";
-import { matchingPlacement, placementBranch, placementFor, type Placement } from "../core/placement.ts";
+import { placementBranch, placementFor, type Placement } from "../core/placement.ts";
+import { resolvePlacement } from "./placement.ts";
 import { withinBytes } from "../core/text.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import type { Database } from "../store/db.ts";
@@ -64,7 +65,7 @@ export function createWorkers(
     }
     const parent = await bb.sdk.threads.get({ threadId });
     const { primaryHostId } = await bb.sdk.system.config();
-    const rule = input.environment === undefined ? matchingPlacement(options.placementRules, input.job, parent.projectId) : undefined;
+    const rule = input.environment === undefined ? await resolvePlacement(bb, options.placementRules, input.job, parent.projectId) : undefined;
     let makerBranch: string | undefined;
     if (input.maker && input.job !== "warden") throw new Error("Only a Warden hire can name a maker.");
     if (rule && input.maker) {

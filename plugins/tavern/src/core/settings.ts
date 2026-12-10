@@ -115,7 +115,7 @@ export const SETTINGS_CATALOG = {
   deliveryRetryCeilingMinutes: number("events", "Longest wait before trying a notice again (minutes)", "Longest delay between attempts to deliver to an available thread.", 30),
   forgeWakeTextBytes: number("events", "Limit how much of each update a worker receives (bytes)", "Maximum UTF-8 bytes of quoted text per forge observation in a wake.", 400),
   forgeEventTextBytes: number("forges", "Limit how much text to read per code server field (bytes)", "Maximum UTF-8 bytes per text field read from forge events.", 8192),
-  placementRules: field("forges", "Where workers run", "Ordered list matching worker jobs and project IDs to BB providers. Do not put credentials in inputs.",
+  placementRules: field("forges", "Where workers run", "The first enabled rule that matches the worker job and either the project ID or repository wins. Use host/owner/repo for repositories. Do not put credentials in inputs.",
     [], placementRulesSchema, { multiline: true }),
   keeperModel: text("quests", "Keeper model", "Pi model ID, or blank for the Pi default.", ""),
   keeperReasoning: text("quests", "Keeper reasoning", "Pi reasoning level, or blank for the Pi default.", ""),

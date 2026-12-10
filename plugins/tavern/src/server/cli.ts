@@ -14,7 +14,8 @@ import type { QuestService } from "./quests.ts";
 import type { Home } from "./home.ts";
 import type { KeeperReplacement } from "./replace.ts";
 import { WORKER_JOBS } from "../core/jobs.ts";
-import { matchingPlacement, placementFor } from "../core/placement.ts";
+import { placementFor } from "../core/placement.ts";
+import { resolvePlacement } from "./placement.ts";
 import { journalOrder, progress } from "../core/journal.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { settingsCommands } from "./settings/cli.ts";
@@ -168,7 +169,7 @@ export function registerTavernCli(bb: BbPluginApi, db: Database, identity: Plugi
           if (quest && !/^qst_[A-Za-z0-9_-]+$/.test(quest)) throw new PluginCliError("Pass a Tavern quest ID.");
           if (base && workerJob !== "warden") throw new PluginCliError("Only a Warden can start from a placed maker's branch.");
           try {
-            const rule = matchingPlacement(settings.read().placementRules, workerJob, project);
+            const rule = await resolvePlacement(bb, settings.read().placementRules, workerJob, project);
             if (!rule) {
               const message = "No placement rule matched; normal local hiring applies.";
               return { exitCode: 0, stdout: json || detail ? JSON.stringify({ rule: null, message }) : message };

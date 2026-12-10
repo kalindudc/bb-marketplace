@@ -4,6 +4,7 @@ import { defaultSettings, listSettings } from "../../src/core/settings.ts";
 import { groupedSettings, ModelField, SettingField } from "../../src/ui/settings-fields.tsx";
 import { NameListField } from "../../src/ui/name-list-field.tsx";
 import { TavernSettings } from "../../src/ui/settings.tsx";
+import { expectPlainWords } from "../fixtures/plain-words.ts";
 import { SettingsAsks } from "../../src/ui/ask-card.tsx";
 
 const mocks = vi.hoisted(() => ({ mutate: vi.fn(), effect: vi.fn(), sdk: { providers: { models: vi.fn() } } }));
@@ -67,6 +68,15 @@ it("finds the same settings by effect, help and unchanged keys", () => {
   expect(groupedSettings(rows, "forgeFoldSeconds", false)).toMatchObject([{ label: "Combine review notices for this many seconds" }]);
   expect(groupedSettings(rows, "command adapters JSON", false).map(row => row.key)).toContain("forgeProfiles");
   expect(groupedSettings(rows, "notify the keeper waiting work", false).map(row => row.key)).toEqual(["trackUnblockWakes"]);
+});
+
+it("finds placement settings by repository and shows the saved repository list", () => {
+  const rule = { id: "remote", jobs: ["smith" as const], repos: ["code.example/team/repo"], environmentProvider: "remote-checkout" };
+  const [row] = groupedSettings(listSettings({ ...defaultSettings(), placementRules: [rule] }), "repository", false);
+  expect(row.key).toBe("placementRules");
+  expectPlainWords([row.help]);
+  const field = nodes(SettingField({ row, value: row.value, busy: false, stage: vi.fn() }));
+  expect(JSON.parse(field.find(node => node.type === "textarea")!.props.value)).toEqual([rule]);
 });
 
 it("finds one model row by role, model, reasoning and both catalog keys", () => {

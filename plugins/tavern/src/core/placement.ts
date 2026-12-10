@@ -9,27 +9,48 @@ const providerInputs = z.json().refine(tomlInput, "TOML cannot store null provid
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "Use a project or rule ID.");
 const providerId = z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/, "Use a BB provider ID.");
+const repo = z.string().refine(value => {
+  if (!/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?\/[^\s/\\?#]+(?:\/[^\s/\\?#]+)*$/i.test(value)) return false;
+  const url = URL.parse(`ssh://${value}`);
+  return url?.pathname === value.slice(value.indexOf("/")) && !url.pathname.endsWith("/.git");
+}, "Use a repository in host/owner/repo form, without a URL scheme or credentials.");
 const ruleSchema = z.strictObject({
   id, enabled: z.boolean().optional(),
-  jobs: z.array(z.enum(WORKER_JOBS)).nonempty(), projects: z.array(id).nonempty(),
+  jobs: z.array(z.enum(WORKER_JOBS)).nonempty(),
+  projects: z.array(id).nonempty().optional(), repos: z.array(repo).nonempty().optional(),
   environmentProvider: providerId, environmentInputs: providerInputs.optional(),
   machineProvider: providerId.optional(), machineInputs: providerInputs.optional(),
   model: z.string().refine(value => value.trim().length > 0, "Name a Pi model or omit the model.").optional(),
-}).refine(rule => rule.machineProvider !== undefined || rule.machineInputs === undefined, "Name a machine provider before supplying machine inputs.");
+}).refine(rule => rule.projects !== undefined || rule.repos !== undefined, "Add at least one project ID or repository.")
+  .refine(rule => rule.machineProvider !== undefined || rule.machineInputs === undefined, "Name a machine provider before supplying machine inputs.");
 export const placementRulesSchema = z.array(ruleSchema).refine(rules => new Set(rules.map(rule => rule.id)).size === rules.length,
   "Use a unique ID for each placement rule.");
 type Rule = z.output<typeof ruleSchema>;
 type Spawn = Parameters<BbPluginApi["sdk"]["threads"]["spawn"]>[0];
 type Environment = Extract<Spawn["environment"], { type: "provider" }>;
 
-export function matchingPlacement(value: unknown, job: WorkerJob, project: string): Rule | undefined {
+export function matchesPlacementTarget(rule: Rule, project: string, repository?: string): boolean {
+  return rule.projects?.includes(project) === true || (repository !== undefined && rule.repos?.some(repo => {
+    const slash = repo.indexOf("/");
+    return repo.slice(0, slash).toLowerCase() + repo.slice(slash).replace(/\.git$/, "") === repository;
+  }) === true);
+}
+
+export async function matchingPlacement(
+  value: unknown, job: WorkerJob, project: string, readRepository?: () => Promise<string | undefined>,
+): Promise<Rule | undefined> {
   const parsed = placementRulesSchema.safeParse(value);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const reason = [issue.path.join("."), issue.message].filter(Boolean).join(": ");
     throw new Error(`Placement rules: ${reason}`);
   }
-  return parsed.data.find(rule => rule.enabled !== false && rule.jobs.includes(job) && rule.projects.includes(project));
+  let repository: Promise<string | undefined> | undefined;
+  for (const rule of parsed.data) {
+    if (rule.enabled === false || !rule.jobs.includes(job)) continue;
+    if (matchesPlacementTarget(rule, project)) return rule;
+    if (rule.repos && readRepository && matchesPlacementTarget(rule, project, await (repository ??= readRepository()))) return rule;
+  }
 }
 
 export const placementBranch = (questId: string, questShortName: string, name: string) =>

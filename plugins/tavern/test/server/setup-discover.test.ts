@@ -20,6 +20,7 @@ async function fixture(verify: (f: Awaited<ReturnType<typeof discoverSetup>>, ru
     { id: "proj_dev", name: "Dev", kind: "project", gitRemoteUrl: "https://user:secret@code.example/team/repo.git?token=hidden",
       sources: [{ path: "/repo", hostId: "host_main", isDefault: true }] },
     { id: "proj_enterprise", name: "Enterprise", kind: "project", gitRemoteUrl: "https://other.example/team/repo", sources: [] },
+    { id: "proj_copy", name: "Copy", kind: "project", gitRemoteUrl: "git@CODE.example:team/repo.git", sources: [] },
   ] as never);
   harness.sdk.stub("system.config", async () => ({ primaryHostId: "host_main" }) as never);
   harness.sdk.stub("environments.list", async () => [{ projectId: "proj_dev", path: "/repo", hostId: "host_main", defaultBranch: "main" }] as never);
@@ -35,7 +36,7 @@ async function fixture(verify: (f: Awaited<ReturnType<typeof discoverSetup>>, ru
     forgeProfiles: [{ id: "fixture", kind: "command" as const, program: "private-cli", remotes: ["code.example/team/*"], sends: ["change comment"], state: "/tools/state" }],
     placementRules: [
       { id: "makers", jobs: ["smith" as const], projects: ["proj_dev"], environmentProvider: "remote-checkout", machineProvider: "remote-machine" },
-      { id: "checkers", jobs: ["warden" as const], projects: ["proj_dev"], environmentProvider: "private-checkout", machineProvider: "remote-machine" },
+      { id: "checkers", jobs: ["warden" as const], repos: ["code.example/team/repo"], environmentProvider: "private-checkout", machineProvider: "remote-machine" },
     ],
     notesCommand: "/tools/notes", ravenSource: "/tools/raven",
   };
@@ -59,6 +60,14 @@ it("reports all project remotes without credentials, and identifies which profil
   expect(result.unclaimed).toEqual(["other.example"]);
   expect(result.unclaimed).not.toContain("code.example");
   expect(JSON.stringify(result)).not.toMatch(/secret|token=hidden/);
+}));
+
+it("finds projects for a repository rule and suggests a shared repository selector", () => fixture(result => {
+  expect(result.placementRules).toEqual([
+    expect.objectContaining({ id: "makers", projects: ["proj_dev"] }),
+    expect.objectContaining({ id: "checkers", projects: ["proj_dev", "proj_copy"] }),
+  ]);
+  expect(result.sharedRepositories).toEqual([{ repo: "code.example/team/repo", projects: ["proj_dev", "proj_copy"] }]);
 }));
 
 it("checks built-in forge sign-in by host without executing a configured command", () => fixture((result, run) => {
