@@ -83,7 +83,8 @@ const questView = z.object({
   outpost: outpostView.optional(),
   progress: z.object({
     doneWhen: z.array(item.extend({ evidenceText: z.string().optional(), backing: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("verdict"), id: z.string(), commit: z.string() }),
+      z.object({ kind: z.literal("verdict"), id: z.string(), commit: z.string(), checker: z.string().nullable(),
+        family: z.string(), sameFamily: z.boolean(), currentHead: z.string().optional() }),
       z.object({ kind: z.literal("work"), id: z.string(), state: z.string(), url: z.string().nullable() }),
     ]).nullable() })),
     steps: z.array(z.object({ id: z.string(), work: z.array(z.object({ id: z.string(), state: z.string() })) })),

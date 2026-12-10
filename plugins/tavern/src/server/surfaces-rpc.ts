@@ -8,7 +8,6 @@ import { LOOKED_TAG, surfacesRpc, type RowIdentity, type WorkerDetails } from ".
 import type { Database } from "../store/db.ts";
 import type { JournalStore } from "../store/journal.ts";
 import { readGlobalPause } from "../store/pause.ts";
-import { questProgress } from "../store/progress.ts";
 import { readPlan } from "../store/plans.ts";
 import { displayName, listQuests, readQuest } from "../store/quests.ts";
 import { readKeeperTakeover, readSlot } from "../store/slots.ts";
@@ -262,7 +261,7 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       const takeover = readKeeperTakeover(db, standing.keeper.threadId, false);
       const format = record.formatter();
       const plan = readPlan(db, questId);
-      const progress = questProgress(db, journal, questId);
+      const progress = await quests.completionProgress(questId);
       const sources = new Map(criterionEvidence.all(questId).map(row => [row.id, row]));
       const doneWhen = progress.doneWhen.map(row => {
         const source = sources.get(row.id);

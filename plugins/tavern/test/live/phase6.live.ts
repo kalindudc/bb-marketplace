@@ -303,7 +303,7 @@ export default function (bb) {
       { id: "ship", evidence: "A1" }, { id: "finish", evidence: "not met" },
     ] });
     const card = await until("close card", () => get("SELECT * FROM asks WHERE quest_id = ? AND question = 'Close this quest?' AND answer IS NULL"));
-    assert.match(String(card.why), /met, deployed work item A1/);
+    assert.match(String(card.why), /met, First fixture change deployed/);
     assert.match(String(card.why), /Complete the later checks[^\n]*not met/);
     const options = JSON.parse(String(card.options)) as { label: string }[];
     assert.match(options[Number(card.recommendation) - 1].label, /Keep open/i);

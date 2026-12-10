@@ -5,7 +5,7 @@ const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
 export const guardHost = defineRpcContract({
   checkoutInfo: {
-    input: z.object({ path: z.string() }),
+    input: z.object({ path: z.string(), checkedCommit: commit.optional() }),
     output: z.object({ head: commit.nullable(), origin: z.string().nullable() }),
   },
   checkCheckout: {

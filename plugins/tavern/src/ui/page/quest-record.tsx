@@ -3,6 +3,7 @@ import { useLiveMotion } from "../kit/live-motion.ts";
 import { motion } from "../kit/motion.ts";
 import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import type { QuestId } from "../../core/ids.ts";
+import { checkedBy, earlierCheck } from "../../core/completion-evidence.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { KEEPER_NOTE_OWNER } from "../../core/notes.ts";
 import { surfacesRpc, type DecisionRow, type QuestView } from "../../core/surfaces-rpc.ts";
@@ -37,15 +38,18 @@ export function DoneWhen({ plan, progress, outcome }: Pick<QuestView, "plan" | "
   return <ul className="tv-criteria" role="list">{items.map(({ id, text, met: recorded }) => {
     const { backing, evidenceText } = evidence.get(id) ?? {};
     const met = recorded ?? !!backing;
+    const verdict = met && backing?.kind === "verdict" ? backing : null;
+    const earlier = verdict && earlierCheck(verdict, "Met");
+    const current = met && !earlier;
     const url = backing?.kind === "work" && backing.url && /^https?:\/\//i.test(backing.url) ? backing.url : null;
     return <li key={id}>
-      <span aria-hidden="true" className={met ? "tv-state-success" : "m"}>{met ? "✓" : "○"}</span>
+      <span aria-hidden="true" className={current ? "tv-state-success" : "m"}>{current ? "✓" : "○"}</span>
       <div>
-        <span data-content>{text}</span> <span className="m">· {met ? "Met" : "Not met"}</span>
-        {met && <CriterionEvidence id={id}>
-          {backing?.kind === "verdict" ? "A Warden verified this."
-            : backing?.kind === "work" ? backing.state === "deployed" ? "Work item deployed." : "Work item merged."
-            : "Recorded when the quest closed."}
+        <span data-content>{text}</span> <span className="m">· {earlier || (met ? "Met" : "Not met")}</span>
+        {verdict && <p className="m">{checkedBy(verdict, "Checked")}.</p>}
+        {met && (!verdict || evidenceText) && <CriterionEvidence id={id}>
+          {backing?.kind === "work" ? backing.state === "deployed" ? "Work item deployed." : "Work item merged."
+            : !verdict && "Recorded when the quest closed."}
           {evidenceText && ` ${evidenceText}`}
           {url && <> <a href={url} target="_blank" rel="noopener noreferrer">Open work item</a></>}
         </CriterionEvidence>}

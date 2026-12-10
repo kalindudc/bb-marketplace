@@ -49,6 +49,19 @@ it("registers a read-only client Insights RPC", async () => {
     .rejects.toMatchObject({ code: "forbidden" });
 });
 
+it("counts verdicts on Keeper-made commits without counting unassigned makers", async () => {
+  const { quest, event, db, read } = fixture();
+  const id = quest("Field_report", from), other = quest("Other_report", from);
+  createSlot(db, { questId: id, threadId: "thr_maker", name: "Cove" }, from);
+  for (const [questId, maker, result] of [
+    [id, "thr_maker", "verified"], [id, "thr_maker", "rejected"], [id, "thr_maker", "rejected"],
+    [id, "thr_maker", "rejected"], [other, "thr_maker", "verified"], [id, "thr_unknown", "verified"],
+  ] as const) event(questId, from + hour, "worker-report", { threadId: "thr_warden", verdict: { maker, result } });
+  const view = (await read()).overview!;
+  expect(view.party).toEqual([{ job: "Keeper", hires: 0, done: 0, verified: 1, rejected: 3, models: [] }]);
+  expect(view.ideas).toContainEqual(expect.objectContaining({ id: "warden-rejections:Keeper", path: "settings/quests" }));
+});
+
 it("uses half-open range boundaries, distinct endings and independent start and completion cohorts", async () => {
   const { quest, event, read } = fixture();
   const older = quest("Field_report", from - DAY_MS);

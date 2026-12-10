@@ -13,12 +13,19 @@ type GitError = { code?: unknown; stdout?: string; stderr?: string };
 // Exit 129 is git's usage error: an option this git does not implement.
 const unsupported = (error: unknown) => (error as GitError).code === 129;
 
-export async function checkoutInfo(path: string) {
+export async function checkoutInfo(path: string, checkedCommit?: string) {
   const [head, origin] = await Promise.all([
     git(path, ["rev-parse", "--verify", "HEAD"]).then(result => result.stdout.trim(), () => null),
     git(path, ["config", "--get", "remote.origin.url"]).then(result => result.stdout.trim(), () => null),
   ]);
-  return { head, origin };
+  if (!checkedCommit || !head || checkedCommit === head) return { head, origin };
+  const descendant = await git(path, ["merge-base", "--is-ancestor", checkedCommit, head]).then(() => true, () => false);
+  if (descendant) return { head, origin };
+  // The worktree's HEAD reflog crosses branches; only the current branch's reflog can link an amend to this work.
+  const branch = await git(path, ["symbolic-ref", "-q", "HEAD"]).then(result => result.stdout.trim(), () => null);
+  const replaced = branch && await git(path, ["log", "-g", "--format=%H", branch, "--"])
+    .then(result => result.stdout.split("\n").includes(checkedCommit), () => false);
+  return { head: replaced ? head : null, origin };
 }
 
 type Checkout = { status: "clean"; tree: string } | { status: "dirty" } | { status: "moved" };

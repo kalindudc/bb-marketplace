@@ -39,7 +39,7 @@ In the Common room or Tavern Settings, choose **Set up with an agent** to review
 3. Talk to the quest's Keeper in its thread. It edits the plan, hires workers and folds their reports.
 4. Open **Needs you** in Tavern's Common room to answer asks from all your quests. In a thread, select the ask count in the Tavern row above the composer to answer there. If you hide the row or choose **bb's context row** in Settings, use **Answer ask** above the composer instead. The first answer wins.
 5. Open a quest from Tavern's sidebar to see its goal, steps and current Keeper. Brass-rimmed icons identify jobs and round-footed crests identify quests. The [surface guide](docs/surfaces.md) explains the icons and badges. Tavern remembers your page, folds and scroll when you leave and return. On the command line, `bb tavern status` lists short quest names, Keepers and next actions for open work. Dropped quests show a short reason. Use `--detail` for full reasons, goals and references. Command-Shift-L opens any thread's journal.
-6. The Keeper asks you to close the quest, showing the verified evidence for each done-when and what is still open. You can opt into automatic close. Write in its thread to reopen it.
+6. The Keeper asks you to close the quest, showing who verified each done-when and what is still open. If a newer commit replaced the checked one, Tavern recommends a re-check. You can opt into automatic close. Write in its thread to reopen it.
 
 ## How it works
 

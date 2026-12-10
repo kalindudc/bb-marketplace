@@ -96,9 +96,9 @@ it("unblocks and matches a structured wake exactly once in a 200-item quest", ()
 
 it("shows each evidence kind, keeps one open card and closes only for Close", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {
   const criteria = [
-    { id: "ship", evidence: "W1", label: "merged work item W1" },
-    { id: "deploy", evidence: "W2", label: "deployed work item W2" },
-    { id: "check", evidence: "verdict", label: "verified Warden verdict verdict" },
+    { id: "ship", evidence: "W1", label: "met, Ship merged" },
+    { id: "deploy", evidence: "W2", label: "met, Deploy deployed" },
+    { id: "check", evidence: "verdict", label: "met, checked by a Warden on other" },
     { id: "miss", evidence: "made up", label: "not met" },
   ];
   for (const [basedOn, { id }] of criteria.entries()) await call("plan", { basedOn, section: "doneWhen", id, text: `Criterion ${id}` });
@@ -117,6 +117,55 @@ it("shows each evidence kind, keeps one open card and closes only for Close", ()
   for (const { label } of criteria) expect(asks[0].why).toContain(label);
   expect(asks[0].options[asks[0].recommendation - 1].label).toBe("Keep open");
   await rpc("ask.answer", { id: asks[0].id, version: asks[0].version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(state()).toBe("closed");
+}));
+
+it("shows the Warden and family, recommends re-checking an earlier head, and accepts the new verdict", () => fixture(async ({ db, questId, keeper, harness, call, rpc, state, sweep }) => {
+  harness.sdk.stub("threads.get", async () => keeper);
+  const checked = "a".repeat(40), current = "b".repeat(40);
+  db.prepare(`INSERT INTO workers (thread_id, quest_id, job, name, model_family, state)
+    VALUES ('thr_warden', ?, 'warden', 'Juniper', 'gpt', 'released')`).run(questId);
+  const verdict = db.prepare(`INSERT INTO verdicts (id, quest_id, checker_thread_id, maker_thread_id, commit_sha,
+    checker_model_family, maker_model_family, result, evidence, maker_confirmed)
+    VALUES (?, ?, 'thr_warden', 'thr_keeper', ?, 'gpt', 'gpt', 'verified', '[]', 1)`);
+  await call("plan", { basedOn: 0, section: "doneWhen", id: "check", text: "The readings are checked" });
+  await call("work", { action: "plan", items: [{ id: "report", title: "Field report", track: "A" }, { id: "another", title: "Another PR", track: "B" }] });
+  for (const id of ["report", "another"]) applyWorkFact(db, questId, id, "merged", Date.now(), null);
+  const observed = db.prepare(`INSERT INTO forge_events (quest_id, item, event_id, kind, observed_at, at, actor, summary, text, woke, change_head)
+    VALUES (?, ?, ?, 'state-open', ?, ?, '', '', '', 0, ?)`);
+  observed.run(questId, "report", "old", 1, 1, checked);
+  observed.run(questId, "another", "unrelated", 4, 4, "c".repeat(40));
+  const close = async (evidence: string) => {
+    await call("close", { summary: "Checked the readings", notDone: "None", doneWhen: [{ id: "check", evidence }] });
+    const [card] = await rpc("ask.list", { questId }) as { id: string; version: number; why: string; recommendation: number }[];
+    return card;
+  };
+  verdict.run("first", questId, checked);
+  const sameFamily = await close("first");
+  expect(sameFamily).toMatchObject({ recommendation: 1 });
+  expect(sameFamily.why).toContain("checked by Juniper on gpt (same model family as the maker)");
+  expect(sameFamily.why).not.toMatch(/\bfirst\b|^check:/m);
+  observed.run(questId, "report", "new", 2, 2, current);
+  const stale = await close("first");
+  expect(stale).toMatchObject({ recommendation: 2 });
+  expect(stale.why).toContain("met, but checked an earlier commit (aaaaaaaaa), not the current head bbbbbbbbb");
+  expect(await rpc("quest.view", { questId })).toMatchObject({ progress: { doneWhen: [{ backing: { checker: "Juniper",
+    family: "gpt", sameFamily: true, currentHead: current } }] } });
+  verdict.run("again", questId, current);
+  const rechecked = await close("again");
+  expect(rechecked).toMatchObject({ recommendation: 1 });
+  expect(rechecked.why).toContain("checked by Juniper on gpt (same model family as the maker)");
+  expect(rechecked.why).not.toContain("earlier commit");
+
+  await rpc("ask.answer", { id: rechecked.id, version: rechecked.version, answer: { action: "option", option: 2 } });
+  await call("work", { action: "back", id: "check", value: "first" });
+  await call("work", { action: "auto-close", value: "all-done-when" });
+  const [{ id, version }] = await rpc("ask.list", { questId }) as { id: string; version: number }[];
+  await rpc("ask.answer", { id, version, answer: { action: "option", option: 1 } });
+  await sweep();
+  expect(state()).toBe("open");
+  await call("work", { action: "back", id: "check", value: "again" });
   await sweep();
   expect(state()).toBe("closed");
 }));

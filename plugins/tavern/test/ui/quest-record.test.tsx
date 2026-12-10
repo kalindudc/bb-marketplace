@@ -48,6 +48,22 @@ it("marks criteria with and without evidence in words as well as shapes", () => 
   expect(text).not.toMatch(/hidden_id|private_work_id/);
 });
 
+it("shows the checker and same-family note on a completed step, and labels an earlier check", () => {
+  const row = { id: "private_step", text: "The readings are checked" };
+  const backing = { kind: "verdict" as const, id: "private_verdict", commit: "a".repeat(40), checker: "Juniper", family: "gpt", sameFamily: true };
+  const render = (currentHead?: string) => visibleText(<DoneWhen plan={{ ...plan, doneWhen: [row] }}
+    progress={{ workers: [], steps: [], doneWhen: [{ ...row, backing: { ...backing, currentHead } }] }} />);
+  const current = render();
+  expect(current).toMatch(/✓.*Met.*Checked by Juniper on gpt \(same model family as the maker\)/);
+  const earlier = render("b".repeat(40));
+  expect(earlier).toMatch(/○.*Met, but checked an earlier commit \(aaaaaaaaa\), not the current head bbbbbbbbb/);
+  expect(earlier).toContain("Checked by Juniper on gpt (same model family as the maker)");
+  for (const text of [current, earlier]) {
+    expectPlainWords([text]);
+    expect(text).not.toMatch(/private_step|private_verdict/);
+  }
+});
+
 it("shows the latest summary without making an open quest look closed", () => {
   const text = visibleText(<QuestOutcome view={view({ kind: "latest", keeper: "Wren", summary: "Checking the draft.", at: 10 })} />);
   expectPlainWords([text]);

@@ -10,7 +10,7 @@ export { default as tavernGuard } from "./adapters/pi/extension.ts";
 export default experimental_defineHostEntry({
   contract: guardHost,
   handlers: {
-    checkoutInfo: ({ path }) => checkoutInfo(path),
+    checkoutInfo: ({ path, checkedCommit }) => checkoutInfo(path, checkedCommit),
     checkCheckout: ({ path, commit }) => checkCheckout(path, commit),
     makerHistory: ({ path, commit, checkerPath, tree }, { signal }) => makerHistory(path, commit, checkerPath, tree, signal),
     installGuard: (id) => {

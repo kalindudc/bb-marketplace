@@ -73,11 +73,13 @@ export function createInsights(db: Database, readCosts: InsightCostReader, setti
       AND json_extract(entry.value, '$.status') IN ('done', 'verified')
     GROUP BY w.job, w.model_family
     UNION ALL
-    SELECT w.job, 0, 0, SUM(json_extract(h.detail, '$.verdict.result') = 'verified'),
+    SELECT COALESCE(w.job, 'keeper') AS maker_job, 0, 0, SUM(json_extract(h.detail, '$.verdict.result') = 'verified'),
       SUM(json_extract(h.detail, '$.verdict.result') = 'rejected'), NULL
-    FROM history h JOIN workers w ON w.thread_id = json_extract(h.detail, '$.verdict.maker')
-    WHERE h.kind = 'worker-report' AND h.at >= @from AND h.at < @to AND json_type(h.detail, '$.verdict.result') = 'text'
-    GROUP BY w.job
+    FROM history h LEFT JOIN workers w ON w.quest_id = h.quest_id AND w.thread_id = json_extract(h.detail, '$.verdict.maker')
+    LEFT JOIN slot_holders k ON k.quest_id = h.quest_id AND k.thread_id = json_extract(h.detail, '$.verdict.maker')
+    WHERE h.kind = 'worker-report' AND h.at >= @from AND h.at < @to
+      AND json_type(h.detail, '$.verdict.result') = 'text' AND (w.thread_id IS NOT NULL OR k.thread_id IS NOT NULL)
+    GROUP BY maker_job
   `);
   const guardRows = db.prepare<[Range], Parameters<typeof guard>[0][number]>(`
     SELECT COALESCE(a.kind, opened.act, json_extract(h.detail, '$.kind')) AS act, substr(h.kind, 10) AS state,

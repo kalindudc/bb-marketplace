@@ -82,6 +82,7 @@ Tavern 0.5.0 is being rebuilt from the ground up. On local Pi threads, Tavern ho
 
 ### Fixed
 
+- Close cards and completion checks name the Warden and model family. A matching family still counts. If a later commit replaced the checked one, the card shows both commits and recommends keeping the quest open for a re-check. Insights counts checks on Keepers' work too.
 - Keepers get clear instructions to hire, steer and release Tavern workers. The Pi guard stops other delegation tools in Keeper threads, points the Keeper to the right Tavern tool, and records the first redirect in History.
 - Thread rows no longer end in a dot when a quest is on track or idle. The optional row line shows a mark only when asks need you, the quest is blocked or it is paused.
 - Quest standings fit narrow panels. The standing and quest name sit together above the Keeper and who started the work.

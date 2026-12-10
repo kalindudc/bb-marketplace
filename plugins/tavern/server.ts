@@ -171,7 +171,7 @@ export function registerTavern(
   registerNotesRpc(bb, notes);
   const workerLifecycle = createWorkerLifecycle(bb, db, settings.read, Date.now,
     (threadId, message) => notify(threadId, message, "Tavern kept a worker", "failure"), invalidateSurfaces);
-  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose, workerLifecycle);
+  const quests = createQuestService(bb, db, identity, journal, settings.read, ravens, Date.now, askChanged, asks, work.recipes, notes.saveClose, workerLifecycle, forges);
   const standing = liveStanding(db, journal, identity, dataDir, quests.standingFor);
   const workerStanding = standingForWorkerWake(bb, db, standing);
   registerStandingRpc(bb, standing, standingAccess);

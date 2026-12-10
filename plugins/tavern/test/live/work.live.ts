@@ -133,7 +133,7 @@ try {
   const questState = () => db.prepare("SELECT state FROM quests WHERE quest_id = ?").get(questId)?.state;
   await until("native Close card", () => !!card());
   const { id, version, why } = card()!;
-  assert.match(why, /met, merged work item W1/);
+  assert.match(why, /met, One merged/);
   assert.equal(questState(), "open");
   const input = join(root, "close.json");
   writeFileSync(input, JSON.stringify({ id, version, answer: { action: "option", option: 1 } }));

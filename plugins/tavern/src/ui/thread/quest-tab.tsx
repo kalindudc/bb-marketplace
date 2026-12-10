@@ -88,6 +88,7 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
   const workDetail = needsKeeper ? `${data.prsNeedKeeper} ${data.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper` : undefined;
   const criteria = outcome && outcome.kind !== "latest" ? outcome.criteria : plan.doneWhen;
   const backed = new Set(progress?.doneWhen.filter(row => row.backing !== null).map(row => row.id));
+  const recheck = progress?.doneWhen.some(({ backing }) => backing?.kind === "verdict" && backing.currentHead);
   const met = outcome && outcome.kind !== "latest" ? outcome.criteria.filter(row => row.met).length
     : plan.doneWhen.filter(row => backed.has(row.id)).length;
   const asksCount = asks.decisions.data ? asks.open.length : null;
@@ -103,7 +104,7 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
         <QuestProgress {...data} plain /></> },
     { key: "workers", title: "Workers", glyph: "standing", count: progress?.workers.length ?? 0, body: <WorkersContent questId={questId} live={live} /> },
     { key: "criteria", title: "Done when", glyph: "verified", count: criteria.length,
-      tone: criteria.length > 0 && met === criteria.length ? "success" : undefined, body: <DoneWhen {...data} /> },
+      tone: recheck ? "attention" : criteria.length > 0 && met === criteria.length ? "success" : undefined, body: <DoneWhen {...data} /> },
     { key: "rules", title: "Rules", glyph: "pin", count: plan.rules.length, body: <RecordList items={plan.rules} /> },
     { key: "plan-notes", title: "Plan notes", glyph: "report", count: plan.notes.length, body: <PlanNotes items={plan.notes} /> },
     { key: "notes", title: "Notes", glyph: "book", count: notes.error ? undefined : notes.data?.notes.length, body: <MemberNotesContent {...notes} /> },
@@ -121,7 +122,8 @@ function QuestLedger({ context, threadId, visible }: { context: Context; threadI
     glyph: "list", body: <p className="m">{emptyTitle}.</p> });
   const chips = [
     { key: "spend", title: "Spend", value: spendLine, glyph: "ledger", tone: spend.held ? "attention" : undefined },
-    { key: "criteria", title: "Done when", value: `${met} of ${criteria.length} met`, glyph: "verified", tone: met > 0 ? "success" : undefined },
+    { key: "criteria", title: "Done when", value: recheck ? "Re-check needed" : `${met} of ${criteria.length} met`,
+      glyph: "verified", tone: recheck ? "attention" : met > 0 ? "success" : undefined },
     { key: "plan", title: "Steps", value: stepsLine, glyph: "journal", tone: undefined },
     { key: "work", title: "Work", value: workLine, glyph: "board-quest", tone: needsKeeper ? "attention" : undefined },
   ] as const;

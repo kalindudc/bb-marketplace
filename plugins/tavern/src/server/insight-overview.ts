@@ -137,7 +137,8 @@ export function ideas({ view, ravenEnabled, repeated, probe, largest }: {
     if (checks >= MIN_CHECKS && rejected / checks >= REJECTION_SHARE) ideas.push({ id: `warden-rejections:${job}`,
       title: `Wardens rejected ${rejected} of ${checks} checks of ${job} work.`,
       detail: "Review the model for this job and give workers clearer evidence to check before handing over.",
-      label: "Open worker models", path: "settings/workers" });
+      ...(job === "Keeper" ? { label: "Open Keeper settings", path: "settings/quests" }
+        : { label: "Open worker models", path: "settings/workers" }) });
   }
   if (view.keepers.failed >= KEEPER_ERRORS) ideas.push({ id: "keeper-reliability",
     title: `Tavern recorded ${view.keepers.failed} Keeper errors.`,

@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { checkCheckout, makerHistory } from "../../src/host/check-checkout.ts";
+import { checkCheckout, checkoutInfo, makerHistory } from "../../src/host/check-checkout.ts";
 import { scratchRepo } from "../fixtures/scratch.ts";
 
 // A git that ignores -c config with a warning and lacks config --name-only, status --ignore-submodules and log -g,
@@ -69,6 +69,23 @@ it("checks a clean checkout and a re-committed maker tree with a git that lacks 
   expect(await makerHistory(maker, "1".repeat(40), cwd, "2".repeat(40))).toBe("not-ancestor");
   expect(await makerHistory(maker, "1".repeat(40), cwd)).toBe("not-ancestor");
   expect(await makerHistory(cwd, commit, cwd, tree)).toBe("same-checkout");
+});
+
+it("finds the replacement of a checked local commit without treating an unrelated branch as its replacement", async () => {
+  const { cwd } = scratchRepo(root);
+  const base = run(cwd, "rev-parse", "HEAD");
+  run(cwd, "checkout", "-qb", "work");
+  run(cwd, "commit", "--allow-empty", "-qm", "Checked work");
+  const checked = run(cwd, "rev-parse", "HEAD");
+  expect((await checkoutInfo(cwd, checked)).head).toBe(checked);
+  run(cwd, "commit", "--amend", "--allow-empty", "-qm", "Replacement");
+  expect((await checkoutInfo(cwd, checked)).head).toBe(run(cwd, "rev-parse", "HEAD"));
+  const revised = run(cwd, "rev-parse", "HEAD");
+  run(cwd, "commit", "--allow-empty", "-qm", "Follow-up");
+  expect((await checkoutInfo(cwd, revised)).head).toBe(run(cwd, "rev-parse", "HEAD"));
+  run(cwd, "checkout", "-qb", "other-work", base);
+  run(cwd, "commit", "--allow-empty", "-qm", "Unrelated work");
+  expect((await checkoutInfo(cwd, checked)).head).toBeNull();
 });
 
 it("still refuses to drop the submodule option when the checkout has submodules", async () => {

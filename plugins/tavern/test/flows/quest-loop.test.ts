@@ -119,7 +119,7 @@ it("starts, plans, hires, reports, replaces the Keeper, verifies and closes on t
   expect(await f.tool("close", { summary: "Finished", doneWhen: [{ id: "check", evidence: verdict }], notDone: "None" }, next))
     .toContain("::tavern-ask");
   const [ask] = await f.rpc("ask.list", { questId }) as { id: string; version: number; why: string }[];
-  expect(ask.why).toContain("met, verified Warden verdict");
+  expect(ask.why).toContain("met, checked by ");
   await f.rpc("ask.answer", { id: ask.id, version: ask.version, answer: { action: "option", option: 1 } });
   await f.sweep();
   expect(f.harness.inspection.sdk.callsTo("threads.archive")).toEqual([[{ threadId: maker }], [{ threadId: checker }]]);

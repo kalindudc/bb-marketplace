@@ -5,18 +5,29 @@ import type { Database } from "./db.ts";
 import type { JournalStore } from "./journal.ts";
 import { readPlan } from "./plans.ts";
 import { readSlot } from "./slots.ts";
+import { independence } from "./verdicts.ts";
 import { readWork, type WorkItem } from "./work.ts";
 
 const verifiedVerdict = "result = 'verified' AND maker_confirmed = 1";
 
+export type VerdictBacking = { kind: "verdict"; id: string; commit: string; maker: ThreadId;
+  checker: string | null; family: string; sameFamily: boolean; currentHead?: string };
+
 export function backing(db: Database, questId: QuestId, evidence: string) {
   if (evidence.toLowerCase() === "not met") return null;
-  const verdict = db.prepare<[QuestId, string], { id: string; commit: string }>(`
-    SELECT id, commit_sha AS "commit" FROM verdicts WHERE quest_id = ? AND id = ? AND ${verifiedVerdict}
+  const verdict = db.prepare<[QuestId, string], Omit<VerdictBacking, "kind" | "sameFamily"> & { makerFamily: string }>(`
+    SELECT v.id, v.commit_sha AS "commit", v.maker_thread_id AS maker, w.name AS checker,
+      v.checker_model_family AS family, v.maker_model_family AS makerFamily
+    FROM verdicts v LEFT JOIN workers w ON w.quest_id = v.quest_id AND w.thread_id = v.checker_thread_id
+    WHERE v.quest_id = ? AND v.id = ? AND ${verifiedVerdict}
   `).get(questId, evidence);
-  if (verdict) return { kind: "verdict" as const, ...verdict };
+  if (verdict) {
+    const { makerFamily, ...proof } = verdict;
+    const backing: VerdictBacking = { kind: "verdict", ...proof, sameFamily: independence(proof.family, makerFamily, true) === "same family" };
+    return backing;
+  }
   const work = readWork(db, questId, evidence);
-  if (work && isMerged(work)) return { kind: "work" as const, id: work.id, state: work.state, url: work.url };
+  if (work && isMerged(work)) return { kind: "work" as const, id: work.id, state: work.state, title: work.title, url: work.url };
   return null;
 }
 
@@ -29,6 +40,10 @@ export function doneWhenProgress(db: Database, questId: QuestId, claims?: Map<st
     const reference = claims ? claims.get(id) : saved?.text === text ? saved.evidence : undefined;
     return { id, text, backing: reference ? backing(db, questId, reference) : null };
   });
+}
+
+export function evidenceIsCurrent({ backing }: ReturnType<typeof doneWhenProgress>[number]) {
+  return !!backing && !(backing.kind === "verdict" && backing.currentHead);
 }
 
 export function setDoneWhenEvidence(db: Database, questId: QuestId, id: string, evidence: string) {

@@ -184,7 +184,7 @@ it("does not turn retirement into a bulk drop for outposts", () => fixture(async
 it("shows each quest's verified or missing evidence and skips a close whose evidence is now stale", () => fixture(async f => {
   const shipped = f.quest("Shipped test", "thr_shipped");
   const unchecked = f.quest("Unchecked test", "thr_unchecked");
-  for (const [thread, text] of [["thr_shipped", "Ship confirmed"], ["thr_unchecked", "Check still needed"]]) {
+  for (const [thread, text] of [["thr_shipped", "Ship confirmed"], ["thr_unchecked", "Check still needed."]]) {
     await f.call("plan", { basedOn: 0, section: "doneWhen", id: "ship", text }, thread);
   }
   await f.call("work", { action: "plan", items: [{ id: "W1", title: "Ship", track: "A" }] }, "thr_shipped");
@@ -193,8 +193,9 @@ it("shows each quest's verified or missing evidence and skips a close whose evid
   await f.call("close", { summary: "Finish these tests", notDone: "One piece is still unverified", questIds: [shipped, unchecked] });
   const [card] = await f.cards();
   expect(card).toMatchObject({ question: "Close 2 quests?", recommendation: 2 });
-  expect(card.why).toContain("Ship confirmed — met, merged work item W1");
-  expect(card.why).toContain("Check still needed — not met");
+  expect(card.why).toContain("Ship confirmed: met, Ship merged.");
+  expect(card.why).toContain("Check still needed: not met.");
+  expect(card.why).not.toContain(".:");
   applyWorkFact(f.db, shipped, "W1", "reverted", Date.now(), null);
   await f.answer(card, 1);
   await f.sweep();
