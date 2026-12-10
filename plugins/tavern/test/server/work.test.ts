@@ -11,6 +11,36 @@ async function fixture(run: (f: ReturnType<typeof setup>) => Promise<void>) {
   try { await run(f); } finally { await f.harness.lifecycle.dispose(); vi.useRealTimers(); }
 }
 
+it("plans a PR and its dependent deployment when both omit track", () => fixture(async ({ questId, db, call }) => {
+  const items = [
+    { id: "pr-scaling", kind: "pr", forge: "github", title: "Support scaling overrides" },
+    { id: "deploy-scaling", kind: "deploy", dependsOn: ["pr-scaling"], title: "Deploy scaling overrides" },
+  ];
+  expect(JSON.parse(await call("work", { action: "plan", items }) as string)).toEqual({ items: ["pr-scaling", "deploy-scaling"] });
+  const ledger = JSON.parse(await call("ledger", { section: "work" }) as string);
+  expect(ledger.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "pr-scaling", forge: "github", url: null, track: "Unassigned", kind: "pr" }),
+    expect.objectContaining({ id: "deploy-scaling", track: "Unassigned", kind: "deploy", dependsOn: [expect.objectContaining({ item: "pr-scaling" })] }),
+  ]));
+  expect(db.prepare("SELECT COUNT(*) FROM work_items WHERE quest_id = ?").pluck().get(questId)).toBe(2);
+}));
+
+it("gives an exact register call when a Keeper puts a PR URL in a plan", () => fixture(async ({ call, db, questId }) => {
+  const url = "https://github.com/example/app/pull/7";
+  const fields = { id: "pr-7", kind: "pr", title: "Add a route", track: "Open" };
+  const input = { action: "plan", items: [{ ...fields, forge: "github", url }] };
+  const next = { action: "register", id: fields.id, forge: "github", url, items: [fields] };
+  await expect(call("work", input)).rejects.toThrow(`Call this tool with ${JSON.stringify(next)}`);
+  expect(db.prepare("SELECT COUNT(*) FROM work_items WHERE quest_id = ?").pluck().get(questId)).toBe(0);
+}));
+
+it("plans a PR with its forge before the draft has a URL", () => fixture(async ({ call }) => {
+  const input = { action: "plan", items: [{ id: "pr-route", kind: "pr", title: "Add a route", track: "Open", forge: "github" }] };
+  expect(JSON.parse(await call("work", input) as string)).toEqual({ items: ["pr-route"] });
+  const ledger = JSON.parse(await call("ledger", { section: "work" }) as string);
+  expect(ledger.items).toMatchObject([{ id: "pr-route", forge: "github", url: null }]);
+}));
+
 function setup() {
   const { bb, harness } = createFakePluginHost({ pluginId: TAVERN.pluginId });
   const db = registerTavern(bb, TAVERN);
@@ -57,8 +87,11 @@ it("unblocks and matches a structured wake exactly once in a 200-item quest", ()
   await expect(call("work", { action: "update", items: [{ id: "W0", dependsOn: ["missing"] }] })).rejects.toThrow(/unknown work dependency/i);
   await call("work", { action: "plan", items: [{ id: "P1", title: "Planned draft", track: "C", forge: "github" }] });
   expect(db.prepare("SELECT forge, url FROM work_items WHERE id = 'P1'").get()).toEqual({ forge: "github", url: null });
-  await expect(call("work", { action: "plan", items: [{ id: "P2", title: "Named PR", track: "C", forge: "github",
-    url: "https://github.com/example/app/pull/9" }] })).rejects.toThrow(/without its URL/);
+  const url = "https://github.com/example/app/pull/9";
+  const item = { id: "P2", title: "Named PR", track: "C" };
+  await expect(call("work", { action: "plan", items: [{ ...item, forge: "github", url }] })).rejects.toThrow(
+    `Call this tool with ${JSON.stringify({ action: "register", id: item.id, forge: "github", url, items: [item] })}`);
+  expect(db.prepare("SELECT 1 FROM work_items WHERE id = 'P2'").get()).toBeUndefined();
 }));
 
 it("shows each evidence kind, keeps one open card and closes only for Close", () => fixture(async ({ db, questId, call, rpc, state, sweep }) => {

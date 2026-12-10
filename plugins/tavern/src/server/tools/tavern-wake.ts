@@ -1,15 +1,16 @@
 import { z } from "zod";
 import { AGENT_BUDGET, type AgentRole } from "../../agents/budget.ts";
+import { wakeConditionKinds } from "../../core/wake.ts";
 import type { Wakes } from "../wakes.ts";
 import type { createToolRegistry } from "./registry.ts";
 
 export function registerWakeTool(registry: ReturnType<typeof createToolRegistry>, wakes?: Wakes) {
   registry.register("wake", (Object.keys(AGENT_BUDGET.roles) as AgentRole[]).filter(role => role !== "setup"), {
-    description: "Schedule (ISO times), list or cancel your own wakes.",
+    description: "Schedule or manage wakes.",
     parameters: z.strictObject({
       action: z.enum(["schedule", "list", "cancel"]), at: z.string().optional(), inMinutes: z.number().optional(),
       everyMinutes: z.number().optional(), count: z.number().optional(), until: z.string().optional(), note: z.string().optional(),
-      when: z.strictObject({ kind: z.string(), is: z.string(), item: z.string().optional() }).optional(),
+      when: z.strictObject({ kind: z.enum(wakeConditionKinds), is: z.string(), item: z.string().optional() }).optional(),
       id: z.string().optional(), offset: z.number().optional(),
     }),
     execute({ action, id, offset, ...input }, { threadId }) {

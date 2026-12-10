@@ -12,23 +12,33 @@ export function registerLedgerTool(registry: ReturnType<typeof createToolRegistr
   const project = ["work", "progress", "forge"] as const;
   const local = z.strictObject({ section: z.enum([...LEDGER_SECTIONS, "standing", "charter", ...project]).optional(), offset, ...workFilters });
   const worker = z.strictObject({ section: z.enum(WORKER_LEDGER_SECTIONS).optional(), offset, ...workFilters });
-  const sections = [...new Set([...LEDGER_SECTIONS, ...HOME_LEDGER_SECTIONS, ...project])];
+  const homeSections = [...HOME_LEDGER_SECTIONS, ...project] as const;
+  const sections = [...new Set([...LEDGER_SECTIONS, ...homeSections])];
+  const target = { questId: z.string().min(1).optional(), ...workFilters };
+  const homeStanding = 'Use section: "standing" to find a questId. Pass it with plan, notes, work, progress or forge, or with charter for an outpost.';
   registry.register("ledger", ["homeKeeper", "questKeeper", ...WORKER_JOBS], {
-    description: "Read the ledger. Filter work and page with nextOffset.",
-    parameters: z.strictObject({ section: z.enum(sections).optional(), offset, questId: z.string().min(1).optional(), ...workFilters }),
+    description: "Read ledger. Forge query selects a work item.",
+    parameters: z.strictObject({ section: z.enum(sections).optional(), offset, ...target }),
     execute({ section, offset = 0, questId, ...filters }, { threadId }) {
       if (!quests) throw new Error("Tavern quests are not loaded.");
       if (section === "work" || section === "progress" || section === "forge") {
-        if (home?.isCurrent(threadId) && questId) return quests.projectLedger(questId as QuestId, section, offset, filters);
+        if (home?.isCurrent(threadId)) {
+          if (!questId) throw new Error(homeStanding);
+          return quests.projectLedger(questId as QuestId, section, offset, filters);
+        }
         if (questId) throw new Error("Read your own quest ledger.");
         return quests.ledger(threadId, section, offset, filters);
       }
       if (home?.isCurrent(threadId)) {
-        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error("Home sees standings, ravens, its own held acts and wakes, plans, notes and charters.");
+        if (section && !HOME_LEDGER_SECTIONS.includes(section as HomeLedgerSection)) throw new Error(homeStanding);
         return home.ledger(threadId, section as HomeLedgerSection ?? "standing", offset, questId as QuestId | undefined);
       }
       if (questId || (section && section !== "standing" && section !== "charter" && !LEDGER_SECTIONS.includes(section as LedgerSection))) throw new Error("Read a section of your own quest ledger.");
       return quests.ledger(threadId, section as LedgerSection | "standing" | "charter" ?? "plan", offset);
     },
-  }, [{ roles: ["questKeeper"], parameters: local }, { roles: WORKER_JOBS, parameters: worker }]);
+  }, [
+    { roles: ["questKeeper"], parameters: local },
+    { roles: ["homeKeeper"], parameters: z.strictObject({ section: z.enum(homeSections).optional(), offset, ...target }) },
+    { roles: WORKER_JOBS, parameters: worker },
+  ]);
 }

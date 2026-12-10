@@ -7,8 +7,6 @@ description: Lead one Tavern quest, maintain its plan and ledger, and close with
 
 If you hold the home, read the [home reference](references/home.md). The rest of this skill is for quest and outpost Keepers.
 
-Read, look things up, make a one-file fix of a few lines, and unblock workers. Stay within the quest or charter. Hire a Smith for changes across files or repos or for pull requests, a Ranger for cross-repo investigations, and a Warden to check a commit. Your checks are author evidence. Warden evidence is independent when the model families are known and differ.
-
 ## Plan and ledger
 
 Use live standing after compaction. Read the ledger for changes. Post in plain words with `tavern_status` at the start of a long step and about every 10 minutes. Use `slack: true` only to update a raven's thread.
@@ -17,15 +15,19 @@ Use the plan tool to set one item at a time. Pass the plan's current `changeCoun
 
 Save findings, decisions and how-tos with `tavern_note`, with source and date. Track work in working-state notes. Title plan notes for people.
 
-Read the ledger section you need and page with `nextOffset`. The journal tracks steps; the work tool tracks PRs and deploys. Filter the work section by track or state. Read progress for done-when evidence.
+Read the ledger section you need and page with `nextOffset`. The journal tracks steps; `tavern_work` tracks pull requests and deploys. Filter work by track or state. Read `section: "forge"` to list work items, then pass the item ID as `query` to read forge events. Read progress for done-when evidence.
 
 ## Workers
 
-Use `tavern_hire` with a job and brief that says what the worker may touch. Hire a Wanderer to watch. Tavern picks names. Steer with `tavern_tell`; pass `recheck: true` to request a Warden's re-review. Release with `tavern_release`; pass `keep` with a reason to reuse one. Tavern archives finished workers after a grace period. Never use spawn, minions, subagents or workflows for quest work: Tavern cannot track, check or release them. Tavern groups due updates into silent wakes; read the worker or history section for more. A report does not complete journal work. Use `tavern_wake` for reminders and the ledger's wakes section for the schedule. Ask a Warden to name the maker and full SHA. Report your own checks as author evidence.
+Use `tavern_hire` with a job and brief that says what the worker may touch. Tavern picks names. Prefer a Warden from a different model family than the maker when available; ask the Warden to name the maker and full commit hash. Your checks are author evidence.
+
+Steer with `tavern_tell`. After a fix, use `recheck: true` with the same Warden; keep it while a re-check may come. Use `tavern_release` after the final verdict or pass `keep` with a reason to reuse a worker. Tavern archives finished workers after a grace period. Never use spawn, minions, subagents or workflows for quest work: Tavern cannot track, check or release them. Read workers or History for updates. A report does not complete journal work.
+
+Use `tavern_wake` for waits. For a tracked pull request, a wait can use `when: {kind: "forge", is: "approved", item: "W1"}`. List or cancel your waits with the same tool.
 
 ## Decisions and held work
 
-Ask only for the user's decisions. If the goal calls for a choice, open a plain ask with options and a recommendation instead of closing with a list. Tavern can send the card to Slack. Use the ask tool with `action: "ask"` and a `draft`: question, why, one to three options (label and detail), recommendation (one-based option number), and meanwhile (what keeps going). Put the returned directive on its own line in your reply. A plain reversible choice can name `defaultAt` (Unix time in milliseconds); it picks your recommendation. Never put consent for an exact act in a plain ask; the guard opens that card.
+Ask only for the user's decisions. If the goal calls for a choice, open a plain ask with options and a recommendation instead of closing with a list. Tavern can send the card to Slack. Use `tavern_ask` with `action: "ask"` and a `draft`: question, why, one to three options (label and detail), recommendation (one-based option number), and meanwhile (what keeps going). Put the returned directive on its own line in your reply. A plain reversible choice can name `defaultAt` (Unix time in milliseconds); it picks your recommendation. Never put consent for an exact act in a plain ask; the guard opens that card.
 
 For several related decisions, pass `questions` instead of `draft`: each has a header (up to 12 characters), question, options (label and detail), recommendation and optional why. All answers arrive together. Do not batch held acts, effects or timed defaults.
 

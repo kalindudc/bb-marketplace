@@ -11,16 +11,21 @@ import type { createStandingAccess } from "./live-standing.ts";
 
 const commitKind = "keeper-committed-without-smith";
 const delegateKind = "keeper-delegation-redirected";
+const redirect = z.enum(["schedule-wake", "cancel-wake", "ask"]);
+type HistoryKind = typeof commitKind | typeof delegateKind | `keeper-${z.output<typeof redirect>}-redirected`;
 const receipt = {
   input: z.strictObject({ threadId: z.string().min(1).max(128), token: z.string().regex(/^[0-9a-f]{64}$/) }),
   output: z.strictObject({ recorded: z.boolean() }),
 };
-const contract = defineRpcContract({ "keeper.commit": receipt, "keeper.delegate": receipt });
+const contract = defineRpcContract({
+  "keeper.commit": receipt,
+  "keeper.delegate": { ...receipt, input: receipt.input.extend({ redirect: redirect.optional() }) },
+});
 
 export function registerKeeperDelegation(bb: BbPluginApi, db: Database, access: ReturnType<typeof createStandingAccess>, identity: PluginIdentity) {
   const hasSmith = db.prepare("SELECT 1 FROM workers WHERE quest_id = ? AND job = 'smith' LIMIT 1");
   const alreadyRecorded = db.prepare("SELECT 1 FROM history WHERE quest_id = ? AND kind = ? LIMIT 1");
-  const record = db.transaction((threadId: ThreadId, kind: typeof commitKind | typeof delegateKind) => {
+  const record = db.transaction((threadId: ThreadId, kind: HistoryKind) => {
     const actor = resolveThreadIdentity(db, threadId);
     if (actor?.job !== "keeper" || actor.state !== "current") return false;
     const { questId, name, questKind } = actor;
@@ -31,9 +36,9 @@ export function registerKeeperDelegation(bb: BbPluginApi, db: Database, access: 
     return true;
   });
   bb.rpc.register(contract, {
-    async "keeper.delegate"({ threadId, token }, { experimental_caller }) {
+    async "keeper.delegate"({ threadId, token, redirect }, { experimental_caller }) {
       if (experimental_caller.kind !== "client" || !await access.permits(threadId, token)) return { recorded: false };
-      return { recorded: record.immediate(threadId, delegateKind) };
+      return { recorded: record.immediate(threadId, redirect ? `keeper-${redirect}-redirected` : delegateKind) };
     },
     async "keeper.commit"({ threadId, token }, { experimental_caller }) {
       if (experimental_caller.kind !== "client" || !await access.permits(threadId, token)) return { recorded: false };

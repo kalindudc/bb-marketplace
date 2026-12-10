@@ -66,7 +66,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     db.transaction(() => {
       for (const draft of items) {
         const item = metadata(questId, draft);
-        if (!item.title || !item.track) throw new Error("Planning needs an id, title and track for each item.");
+        if (!item.title) throw new Error("Give each planned item an id and title.");
         if (item.kind !== "deploy" && item.url) throw new Error("Plan a change without its URL; Tavern links it when its draft opens, or register it.");
         if (item.kind === "deploy" && !!item.url !== !!item.forge) throw new Error("Give both the forge and its change URL for a deploy.");
         if (item.reverts) {
@@ -79,7 +79,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
         const change = adapter && item.url ? forgeChange(item.url, adapter.refs.path).change : null;
         db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, step, owner_thread_id, forge, url,
           rollback_command, rollback_undo, reverts, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(questId, item.id, item.kind ?? "pr", item.title, item.track, item.step ?? null, item.owner ?? null,
+          .run(questId, item.id, item.kind ?? "pr", item.title, item.track ?? "Unassigned", item.step ?? null, item.owner ?? null,
             item.forge ?? null, change, item.command ?? null, item.undo ?? null, item.reverts ?? null, now());
       }
       for (const item of items) if (item.dependsOn) setDependencies(db, questId, item.id, item.dependsOn);
@@ -136,7 +136,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     const actor = owner ?? slot.threadId;
     if (!forge || !url) throw new Error("Registration needs a forge ID and URL.");
     const adapter = forges.adapterFor(forge, settings());
-    const change = forgeChange(url, adapter.refs.path).change;
+    const { change, selector } = forgeChange(url, adapter.refs.path);
     const existing = readWorkUrl(db, questId, forge, change);
     if (existing?.own) return existing;
     if (old?.url && old.url !== change) throw new Error("This work item already tracks another change.");
@@ -153,8 +153,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
       const own = proof && !otherOwn ? 1 : 0;
       const prior = readWork(db, questId, id);
       if (prior && (prior.kind !== "pr" || prior.url && prior.url !== change)) throw new Error("This work item already tracks another target.");
-      if (!prior && (!item.track || !item.title)) throw new Error("Set a title and track when registering a new item.");
-      if (!prior) plan(questId, [{ id, title: item.title, track: item.track, owner, step: item.step }]);
+      if (!prior) plan(questId, [{ id, title: item.title ?? `Pull request #${selector}`, track: item.track, owner, step: item.step }]);
       if (prior && (item.owner !== undefined || item.step !== undefined || item.title || item.track)) {
         update(questId, { id, owner: item.owner, step: item.step, title: item.title, track: item.track });
       }
@@ -277,7 +276,7 @@ export function createWork(bb: BbPluginApi, db: Database, journal: JournalStore,
     `).pluck().all(questId, owner, adapter.id);
     const id = prior?.id ?? (planned.length === 1 ? planned[0] : `W-${randomUUID()}`);
     const row = await register(questId, keeper, { id,
-      ...(!readWork(db, questId, id) && { title: "Draft change", track: "Unassigned" }), forge: adapter.id, url: change, owner }, undefined, "guarded-draft");
+      ...(!readWork(db, questId, id) && { title: "Draft change" }), forge: adapter.id, url: change, owner }, undefined, "guarded-draft");
     return !!row.own;
   }
 

@@ -801,9 +801,8 @@ export function createQuestService(
     for (let size = LEDGER_PAGE_SIZE; size >= 1; size--) {
       const page = rows ? { section, ...ledgerPage(rows.slice(offset, offset + size + 1), offset, size) } : workPage(size);
       function workPage(limit: number) {
-        if (section === "forge") {
-          const id = filters.query;
-          const item = id && readWork(db, questId, id);
+        if (section === "forge" && filters.query) {
+          const item = readWork(db, questId, filters.query);
           if (!item || filters.owner && filters.owner !== item.owner) throw new Error("Choose a work item ID you can read.");
           return readForgeEvents(db, questId, item.id, offset, limit);
         }

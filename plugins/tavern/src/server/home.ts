@@ -199,7 +199,8 @@ export function createHome(
     } else if (section === "charter" && quest.kind === "outpost") {
       page = readLedger(db, questId, "charter", offset);
     } else {
-      throw new Error("Read home standings, ravens, held acts or wakes, a quest plan or notes, or an outpost charter.");
+      throw new Error(section === "charter" ? 'Use section: "charter" with an outpost questId.'
+        : 'For "ravens", "held" or "wakes", omit questId.');
     }
     requireHome(threadId);
     const json = JSON.stringify({ section, ...page });

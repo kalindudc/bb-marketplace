@@ -30,6 +30,8 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
   expect(names).toEqual(Object.fromEntries(roles.map((role) => [
     role, role === "questKeeper" ? questKeeper : role === "homeKeeper" ? homeKeeper : role === "setup" ? [identity.journalTool] : worker,
   ])));
+  const wake = registry.forRole("questKeeper").find(({ id }) => id === "wake")!;
+  expect(wake.parameters).toHaveProperty("properties.when.properties.kind.enum", ["quest", "work-item", "forge"]);
   const hire = registry.forRole("questKeeper").find(({ id }) => id === "hire")!;
   expect(hire.parameters.properties).not.toHaveProperty("name");
   for (const role of ["homeKeeper", "questKeeper"] as const) {
@@ -108,18 +110,21 @@ it("directs a Keep all setup answer to read-back rather than another card or an 
   expect(skill).not.toContain("Stop on Keep all");
 });
 
-it.each([TAVERN, TAVERN_LAB])("names $pluginId delegation tools in the Keeper prompts", (identity) => {
+it.each([TAVERN, TAVERN_LAB])("names $pluginId tools in the Keeper prompts", (identity) => {
   const entry = new URL("../../server.ts", import.meta.url).href;
-  for (const role of ["keeper", "outpost"] as const) {
+  const shared = ["wake", "ask", "status", "work", "note"];
+  const workerTools = ["hire", "tell", "release"];
+  for (const role of ["keeper", "outpost", "home"] as const) {
     const prompt = keeperInstructions(identity, entry, role)("qst_sample", "");
-    for (const tool of ["hire", "tell", "release"]) expect(prompt).toContain(identity.toolPrefix + tool);
-    expect(prompt).toContain("Never use spawn, minions, subagents or workflows");
+    for (const tool of [...shared, ...(role === "home" ? ["start", "tell"] : workerTools)]) {
+      expect(prompt).toContain(identity.toolPrefix + tool);
+    }
+    expect(prompt).toMatch(/never (?:use )?spawn/i);
+    if (role !== "home") expect(prompt).toContain("recheck: true");
+    if (role === "outpost") expect(prompt).toContain("Hold a standing duty with no finish line.");
   }
-  const home = keeperInstructions(identity, entry, "home")("qst_sample", "");
-  expect(home).toContain(identity.toolPrefix + "start");
-  expect(home).toContain("Never spawn helpers");
   const skill = readFileSync(new URL("../../skills/keeper/SKILL.md", import.meta.url), "utf8");
-  for (const tool of ["hire", "tell", "release"]) expect(skill).toContain(TAVERN.toolPrefix + tool);
+  for (const tool of [...shared, ...workerTools]) expect(skill).toContain(TAVERN.toolPrefix + tool);
   expect(skill).toContain("Never use spawn, minions, subagents or workflows");
 });
 

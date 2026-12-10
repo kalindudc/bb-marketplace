@@ -22,6 +22,7 @@ vi.mock("node:child_process", async importOriginal => {
 
 it.each([
   ["explicit registration", 0, false],
+  ["registration with no plan or metadata", 0, false],
   ["RPC without a receipt", 0, false],
   ["RPC with another thread's receipt", 0, false],
   ["RPC with only a pre-call receipt", 0, false],
@@ -65,7 +66,7 @@ it.each([
       await expect(call(plan)).rejects.toThrow();
       db.prepare("INSERT INTO work_items (quest_id,id,kind,title,track,state,updated_at) VALUES (?, 'W0', 'pr', 'First', 'A', 'deploy-failed', 0)").run(questId);
       await call(plan);
-    } else {
+    } else if (scenario !== "registration with no plan or metadata") {
       const forge = scenario === "RPC with a matching planned forge" ? "github"
         : scenario === "RPC with another planned forge" ? "gitlab" : undefined;
       await call({ action: "plan", items: [{ id: "W1", title: "First", track: "A", ...(forge && { forge }) },
@@ -73,8 +74,11 @@ it.each([
     }
     const token = await createStandingAccess(bb.storage.kv).token(actor);
     const argv = ["gh", "pr", "create", "--draft"];
-    if (scenario === "explicit registration") {
-      await call({ action: "register", id: "W1", forge: "github", url });
+    if (scenario === "explicit registration" || scenario === "registration with no plan or metadata") {
+      const result = JSON.parse(await call({ action: "register", id: "W1", forge: "github", url }) as string);
+      if (scenario === "registration with no plan or metadata") {
+        expect(result).toMatchObject({ id: "W1", title: "Pull request #1", track: "Unassigned", url, own: 0 });
+      }
     } else if (scenario === "Tavern open") {
       await expect(call({ action: "open", id: "W1", forge: "gitlab", value: "main" })).rejects.toThrow(/planned.*forge/i);
       expect(fakeExec.run).not.toHaveBeenCalled();

@@ -5,6 +5,7 @@ import { withinBytes } from "./text.ts";
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const instant = z.iso.datetime({ offset: true });
+export const wakeConditionKinds = ["quest", "work-item", "forge"] as const;
 const questEvents = ["ask-opened", "ask-answered", "keeper-replaced", "worker-hired", "worker-released", "thread-failed"] as const;
 const slug = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+)*$/;
 

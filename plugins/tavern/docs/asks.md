@@ -13,6 +13,8 @@ A Keeper or worker asks when you need to make a decision. Each ask shows the que
 - `bb tavern asks` lists open asks by Keeper and question. Add `--detail` for exact card links and versions. It does not answer them. Closing a quest withdraws its plain asks and cancels their timers.
 - **Ask text limit (bytes)** caps each Keeper draft text field, including option labels and details, at 4,000 UTF-8 bytes by default. A longer field is refused so you never answer clipped text. Close and drop cards show the full quest list and done-when evidence. Outpost proposal details follow the charter size limit instead.
 
+The local Pi guard directs quest, outpost and home Keepers from the native question tool to `tavern_ask`. The first redirect appears in History. Each question asks for one choice; split multiple picks into separate questions and put any preview information in the option detail.
+
 ## Several questions on one card
 
 Use the headers on the card, or **Back** and **Next**, to move between questions. Each question starts with the recommended choice. Pick a different option, choose **Skip**, or write your own answer. With focus on a question, **1**, **2** and **3** select options, and **Enter** moves to the next step when you are not editing text. Review all choices and select **Submit all**. Nothing is sent before then. Your draft stays when you navigate away and back. The card and quest history keep the whole answer; Tavern sends it to the requester in one message.

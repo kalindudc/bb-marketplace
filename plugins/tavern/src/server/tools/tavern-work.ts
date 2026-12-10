@@ -29,7 +29,7 @@ const params = z.strictObject({
 export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>, quests?: QuestService,
   home?: Home, work?: Work, db?: Database) {
   registry.register("work", ["questKeeper", "homeKeeper"], {
-    description: "Plan/update (dependsOn: ID or ID:deployed; reverts: PR ID); register id/forge/url; open id/value (base), forge if unplanned; refresh id; back id/value; auto-close value; rollback id/command/undo (value: environment).",
+    description: "Plan/update items (dependsOn: ID or ID:deployed; reverts: PR ID); register id/forge/url (no plan); open id/value (base), forge if unplanned; refresh id; back id/value; auto-close value; rollback id/command/undo (value: environment).",
     parameters: params,
     async execute({ action, questId: target, id, forge, url, value, items, command, undo }, { threadId, signal }) {
       if (!quests || !work || !db) throw new Error("Tavern work is not loaded.");
@@ -40,7 +40,15 @@ export function registerWorkTool(registry: ReturnType<typeof createToolRegistry>
       if (!quest || quest.state !== "open" || quest.kind === "home") throw new Error("Choose an open quest.");
       const drafts: WorkDraft[] = items?.map(({ dependsOn, ...item }) => ({ ...item,
         dependsOn: dependsOn?.map(ref => ref.endsWith(":deployed") ? { item: ref.split(":")[0], needs: "deployed" } : ref) })) ?? [];
-      if (action === "plan") return JSON.stringify(work.plan(questId, drafts));
+      if (action === "plan") {
+        const [draft] = items ?? [];
+        if (items?.length === 1 && draft && (!draft.kind || draft.kind === "pr") && !draft.reverts && draft.forge && draft.url) {
+          const { forge, url, ...metadata } = draft;
+          const next = { action: "register", ...(target && { questId: target }), id: draft.id, forge, url, items: [metadata] };
+          throw new Error(`Call this tool with ${JSON.stringify(next)}`);
+        }
+        return JSON.stringify(work.plan(questId, drafts));
+      }
       if (action === "update" && drafts.length === 1) return JSON.stringify(work.update(questId, drafts[0]));
       if (action === "auto-close" && questId === local) {
         if (value === undefined) throw new Error("Provide all-done-when or null.");

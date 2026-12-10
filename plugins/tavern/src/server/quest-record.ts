@@ -225,6 +225,12 @@ export function createQuestRecord(db: Database) {
       case "worker-archive-blocked": return shown("Worker kept", get("text"));
       case "keeper-delegation-redirected":
         return shown("Keeper redirected to Tavern", `${get("name") ?? actor ?? "The Keeper"} tried to start a helper outside Tavern. Tavern pointed them to ${get("tool") ?? "its own tools"}.`);
+      case "keeper-schedule-wake-redirected":
+        return shown("Keeper redirected to Tavern", `${get("name") ?? actor ?? "The Keeper"} tried to schedule a wake outside Tavern. Tavern pointed them to its own wakes.`);
+      case "keeper-cancel-wake-redirected":
+        return shown("Keeper redirected to Tavern", `${get("name") ?? actor ?? "The Keeper"} tried to cancel a wake outside Tavern. Tavern pointed them to its own wakes.`);
+      case "keeper-ask-redirected":
+        return shown("Keeper redirected to Tavern", `${get("name") ?? actor ?? "The Keeper"} tried to ask a question outside Tavern. Tavern pointed them to its own ask cards.`);
       case "keeper-committed-without-smith":
         return shown("Keeper made a commit", `${get("name") ?? actor ?? "The Keeper"} made a commit without a Smith on the quest.`);
       case "worker-report": case "keeper-check": {

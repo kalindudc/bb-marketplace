@@ -15,7 +15,7 @@ import { expectPlainWords } from "../fixtures/plain-words.ts";
 const threadId = "thr_keeper";
 const commit = "git -C . -c commit.gpgsign=false commit --allow-empty -qm Fixture";
 
-async function fixture(kind: QuestKind = "quest") {
+async function fixture(kind: QuestKind = "quest", worker = false) {
   const root = mkdtempSync(join(tmpdir(), "tavern-delegation-"));
   execFileSync("git", ["init", "-q", root]);
   for (const [key, value] of [["user.name", "Fixture"], ["user.email", "fixture@example.com"], ["core.hooksPath", "/dev/null"]]) {
@@ -31,8 +31,10 @@ async function fixture(kind: QuestKind = "quest") {
     steer(input);
     return {} as never;
   });
-  const entries = await harness.behavior.resolveProviderEnv("pi", { threadId, projectId: "proj_test", hostId: "host_test" });
-  const env = { BB_SERVER_URL: "http://127.0.0.1", BB_THREAD_ID: threadId, ...Object.fromEntries(entries.map(({ name, value }) => [name, value])) };
+  const caller = worker ? "thr_worker" : threadId;
+  if (worker) insertWorker(db, { threadId: caller, questId, name: "Finch", job: "ranger", family: "test", brief: "Read" });
+  const entries = await harness.behavior.resolveProviderEnv("pi", { threadId: caller, projectId: "proj_test", hostId: "host_test" });
+  const env = { BB_SERVER_URL: "http://127.0.0.1", BB_THREAD_ID: caller, ...Object.fromEntries(entries.map(({ name, value }) => [name, value])) };
   const fetch = vi.fn(async (url: URL, init: RequestInit) => {
     expect(url.pathname).toMatch(/^\/api\/v1\/plugins\/tavern\/rpc\/keeper\.(commit|delegate)$/);
     return Response.json({ result: await harness.behavior.callRpc(url.pathname.split("/").at(-1)!, JSON.parse(init.body as string)) });
@@ -49,7 +51,7 @@ async function fixture(kind: QuestKind = "quest") {
       expect(spawnSync("bash", ["-c", command], { cwd: root }).status).toBe(status);
       await result({ toolCallId: id, isError: status !== 0, content: [] });
     };
-    return Object.assign(run, { invoke: (toolName: string) => call({ toolName, input: {} }, { cwd: root }) });
+    return Object.assign(run, { invoke: (toolName: string, input = {}) => call({ toolName, input }, { cwd: root }) });
   }
   const history = async (label = "Keeper made a commit") => (await harness.behavior.callRpc("quest.history", { questId }) as {
     rows: { label: string; text: string }[];
@@ -68,13 +70,60 @@ it.each(["quest", "outpost", "home"] as const)("records one readable delegation 
   try {
     expect(await f.report("0".repeat(64), "keeper.delegate")).toEqual({ recorded: false });
     const tool = kind === "home" ? "tavern_start" : "tavern_hire";
-    for (const name of ["spawn", "bb_workflow_run"]) {
+    for (const name of ["spawn", "bb_workflow_run", "subagent", "Agent", "Task"]) {
       expect(await f.pi().invoke(name)).toMatchObject({ block: true, reason: expect.stringContaining(tool) });
     }
     expect(f.steer).not.toHaveBeenCalled();
     const history = await f.history("Keeper redirected to Tavern");
     expect(history).toMatchObject([{ text: `Thistle tried to start a helper outside Tavern. Tavern pointed them to ${tool}.` }]);
     expectPlainWords(history.map(({ text }) => text));
+  } finally { await f.dispose(); }
+});
+
+const keeperRedirects = [
+  ["ScheduleWakeup", { until: { check: "test -f ready" } }, ["tavern_wake", "tavern_work", "shell", "timed"]],
+  ["CancelWakeup", { all: true }, ["tavern_wake", "list", "cancel", "one at a time"]],
+  ["AskUserQuestion", { questions: [] }, ["tavern_ask", "questions", "recommendation"]],
+] as const;
+const otherCalls = ["tavern_wake", "tavern_ask", "tavern_work", "tavern_hire", "shuttle_link", "ListWakeups", "flare"];
+
+it.each(["quest", "outpost", "home"] as const)("redirects waits and asks once each in %s History", async kind => {
+  const f = await fixture(kind);
+  try {
+    for (const [name, input, expected] of keeperRedirects) {
+      for (let i = 0; i < 2; i++) {
+        const result = await f.pi().invoke(name, input);
+        expect(result).toMatchObject({ block: true, reason: expect.stringContaining("This call did not run.") });
+        for (const word of expected) expect(result?.reason).toContain(word);
+      }
+    }
+    expect(await f.pi().invoke("ScheduleWakeup", { delaySeconds: 300 })).toMatchObject({
+      block: true, reason: expect.stringContaining("inMinutes"),
+    });
+    for (const name of otherCalls) expect(await f.pi().invoke(name)).toBeUndefined();
+    const history = await f.history("Keeper redirected to Tavern");
+    expect(history.map(({ text }) => text)).toEqual(expect.arrayContaining([
+      "Thistle tried to schedule a wake outside Tavern. Tavern pointed them to its own wakes.",
+      "Thistle tried to cancel a wake outside Tavern. Tavern pointed them to its own wakes.",
+      "Thistle tried to ask a question outside Tavern. Tavern pointed them to its own ask cards.",
+    ]));
+    expect(history).toHaveLength(3);
+    expectPlainWords(history.map(({ text }) => text));
+    expect(f.steer).not.toHaveBeenCalled();
+  } finally { await f.dispose(); }
+});
+
+it("does not redirect workers or threads without the Tavern guard", async () => {
+  const f = await fixture("quest", true);
+  try {
+    const on = vi.fn();
+    tavernGuard({ on }, TAVERN, {});
+    expect(on).not.toHaveBeenCalled();
+    for (const name of ["spawn", ...keeperRedirects.map(([tool]) => tool), ...otherCalls]) {
+      expect(await f.pi().invoke(name)).toBeUndefined();
+    }
+    expect(await f.history("Keeper redirected to Tavern")).toEqual([]);
+    expect(f.fetch).not.toHaveBeenCalled();
   } finally { await f.dispose(); }
 });
 

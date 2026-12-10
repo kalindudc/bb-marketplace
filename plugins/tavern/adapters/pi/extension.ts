@@ -25,8 +25,18 @@ type Pi = {
   on(event: "tool_result", handler: ToolResultHook): void;
 };
 
-// Exact launch tools: BB Minions and Workflows, Pi's subagent extension, and Agent/Task aliases.
-const delegationTools = new Set(["spawn", "bb_workflow_run", "subagent", "Agent", "Task"]);
+// Exact tools that would start helpers, waits or asks outside the Keeper's ledger.
+type KeeperRedirect = { tool: "hire" | "wake" | "ask"; kind?: "schedule-wake" | "cancel-wake" | "ask" };
+const keeperRedirects = new Map<string, KeeperRedirect>([
+  ["spawn", { tool: "hire" }],
+  ["bb_workflow_run", { tool: "hire" }],
+  ["subagent", { tool: "hire" }],
+  ["Agent", { tool: "hire" }],
+  ["Task", { tool: "hire" }],
+  ["ScheduleWakeup", { tool: "wake", kind: "schedule-wake" }],
+  ["CancelWakeup", { tool: "wake", kind: "cancel-wake" }],
+  ["AskUserQuestion", { tool: "ask", kind: "ask" }],
+]);
 
 const resolveGit: NonNullable<MatchContext["resolveGit"]> = ({ cwd, remote }) => {
   let rows: string;
@@ -111,12 +121,12 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
       return response.ok && (await response.json())?.result?.allowed === true;
     } catch { return false; }
   }
-  async function reportKeeper(method: "keeper.commit" | "keeper.delegate") {
+  async function reportKeeper(method: "keeper.commit" | "keeper.delegate", redirect?: KeeperRedirect["kind"]) {
     if (!token || !env.BB_SERVER_URL || !env.BB_THREAD_ID) return;
     try {
       const url = new URL(`/api/v1/plugins/${identity.pluginId}/rpc/${method}`, env.BB_SERVER_URL);
       await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, redirect: "error",
-        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token }), signal: AbortSignal.timeout(2_000) });
+        body: JSON.stringify({ threadId: env.BB_THREAD_ID, token, redirect }), signal: AbortSignal.timeout(2_000) });
     } catch { /* A missing History entry must not change the tool decision. */ }
   }
 
@@ -149,11 +159,22 @@ export default function tavernGuard(pi: Pi, identity: PluginIdentity = TAVERN, e
     if (!threadId || !isAbsolute(dir) || grantDirectory(dataDir, threadId) !== dir) {
       return { block: true, reason: "Tavern could not identify this thread's guard files. Ask your Keeper to repair the Pi guard." };
     }
-    if (keeper && delegationTools.has(toolName)) {
-      const what = keeper === "home" ? `start quests with ${identity.toolPrefix}start, not outside helpers`
-        : `hire workers with ${identity.toolPrefix}hire (job and brief), so the quest can track, check and release them`;
-      return reportKeeper("keeper.delegate").then((): Block => ({
-        block: true, reason: `Tavern Keepers ${what}. This call did not run.`,
+    const redirect = keeper === "quest" || keeper === "outpost" || keeper === "home" ? keeperRedirects.get(toolName) : undefined;
+    if (redirect) {
+      const prefix = identity.toolPrefix;
+      const tool = prefix + (keeper === "home" && redirect.tool === "hire" ? "start" : redirect.tool);
+      const reason = redirect.kind === "schedule-wake"
+        ? input.until
+          ? `${tool} does not run shell checks or commands. Register the pull request with ${prefix}work to follow forge events, or set a timed ${tool} for a manual check.`
+          : `Use ${tool} with action: "schedule" and at (ISO time) or inMinutes (whole minutes).`
+        : redirect.kind === "cancel-wake"
+          ? `Use ${tool} with action: "list", then "cancel" by ID, one at a time. It cannot cancel wakes made outside Tavern.`
+        : redirect.kind === "ask"
+          ? `Use ${tool} with action: "ask" and questions. Give each question up to three options (label and detail) and a one-based recommendation. For multiple picks, split the decision into questions; for a preview, describe it in the option detail.`
+        : keeper === "home" ? `Tavern Keepers start quests with ${tool}, not outside helpers.`
+          : `Tavern Keepers hire workers with ${tool} (job and brief), so the quest can track, check and release them.`;
+      return reportKeeper("keeper.delegate", redirect.kind).then((): Block => ({
+        block: true, reason: `${reason} This call did not run.`,
       }));
     }
     const home = env.HOME || homedir();

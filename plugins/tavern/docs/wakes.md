@@ -2,6 +2,8 @@
 
 A Keeper, home Keeper or worker can use `tavern_wake` to leave itself a reminder without starting an external timer. Tavern delivers it through the quest outbox as an update only the agent can see. A wake is your own note. It does not approve an act or grant new permissions.
 
+On local Pi, the guard redirects `ScheduleWakeup` and `CancelWakeup` in quest, outpost and home Keeper threads. History records the first of each kind. Workers and non-Tavern threads are not redirected.
+
 ## Schedule a wake
 
 Choose one timing form and an optional `note`:
@@ -15,7 +17,9 @@ Choose one timing form and an optional `note`:
 
 Use an ISO timestamp with a UTC offset or `Z`. Delays and intervals use elapsed whole minutes. A tick needs an `until` deadline. Leave `count` out to tick until that deadline. A condition wakes once when the fact is recorded, or at its deadline with “deadline reached”. Its default deadline is 24 hours. Quest conditions recognize `ask-opened`, `ask-answered`, `keeper-replaced`, `worker-hired`, `worker-released` and `thread-failed` in your quest. Earlier events do not count.
 
-The condition interface also accepts `{"kind":"work-item","is":"merged","item":"W12"}` and `{"kind":"forge","is":"review","item":"W12"}`. A forge item filter is optional. These two forms need the work-item and forge event producers to match before the deadline. A wake never runs a shell command or calls a forge.
+Register a pull request with [`tavern_work`](work.md) so Tavern can follow checks, reviews, merges and deploys that the forge reports. A condition can wait for `{"kind":"work-item","is":"merged","item":"W12"}` or `{"kind":"forge","is":"review","item":"W12"}`. A forge item filter is optional. Conditions match facts in the caller's own quest; the home Keeper cannot subscribe to another quest's facts with this tool.
+
+A wake never runs a shell command or calls a forge. It cannot match a named check, a particular head commit, or an environment-specific deploy. Use a timed wake for a manual check when a forge event is not specific enough or the adapter does not report it.
 
 ## How delivery works
 
@@ -29,7 +33,7 @@ Once bb accepts a worker report or forge wake, Tavern drops the outbox copy of i
 
 ## List or cancel
 
-Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake or a Tavern-managed [outpost](outposts.md) tick.
+Use `tavern_wake` with `{"action":"list"}` or `{"action":"cancel","id":"<wake id>"}`. You can cancel one Tavern wake at a time. Schedules from outside Tavern are not listed or cancelled here. Listing shows your pending schedules; pass the returned `nextOffset` as `offset` to read more. Your next scheduled wake also appears in the live standing block. A Keeper can read the `wakes` ledger section for its quest, but cannot cancel another member's wake or a Tavern-managed [outpost](outposts.md) tick.
 
 From your terminal, run `bb tavern wakes` or `bb tavern wakes --quest <quest-id>` to list pending schedules, and `bb tavern wakes --detail` for the references. Run `bb tavern wakes cancel <wake-id>` to cancel one. The existing machine output is available with `--json`.
 
