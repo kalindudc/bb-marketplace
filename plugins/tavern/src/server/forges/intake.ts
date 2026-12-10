@@ -9,7 +9,7 @@ import type { WorkState } from "../../core/work.ts";
 import type { Database } from "../../store/db.ts";
 import { isDeployFailure, latestDeploy, previousDeploy, recordDeployment } from "../../store/deploys.ts";
 import { forgeSummaryFromQuote, saveItemWatch, type WatchedItem } from "../../store/forge-events.ts";
-import { appendHistory } from "../../store/history.ts";
+import { appendHistory, recordForgeObservation } from "../../store/history.ts";
 import { enqueueWake } from "../../store/outbox.ts";
 import { deliveryHeld } from "../../store/pause.ts";
 import { readQuest } from "../../store/quests.ts";
@@ -107,6 +107,10 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
       saveItemWatch(db, { ...item, nextWatch: next(!!item.active) });
       return;
     }
+    // Snapshot state rows come after individual checks even if the forge changed state first.
+    const foldAfter = snapshot && rows.some(({ kind }) => kind === "state" || kind === "merge-state" || kind === "queue")
+      ? db.prepare<[QuestId], number>("SELECT COALESCE(MAX(id), 0) FROM history WHERE quest_id = ?").pluck().get(questId)!
+      : 0;
     let woke = false;
     const last = (kind: ForgeEvent["kind"]) => page.events.filter((event): event is ForgeEvent =>
       event.kind === kind && event.change === item.url).at(-1);
@@ -126,7 +130,8 @@ export function intake(db: Database, item: WatchedItem, page: ForgePage<ForgeEve
       const summaryBytes = summary && forgeSummaryFromQuote(quoted, settings.forgeWakeTextBytes) === summary ? settings.forgeWakeTextBytes : null;
       if (!insert.run(questId, id, event.id, label, at, eventAt, actor, summaryBytes === null ? summary : "", quoted,
         Number(shouldWake), summaryBytes, event.kind === "state" ? event.head ?? null : null).changes) continue;
-      appendHistory(db, { questId, at, kind: "forge-event", detail: { id, event: label, woke: shouldWake } });
+      recordForgeObservation(db, questId, at, { id, event: label, woke: shouldWake,
+        ...(event.kind === "check" && event.head && { head: event.head }) }, settings.forgeFoldSeconds * 1_000, foldAfter);
       if (!own) {
         recordWakeFact(db, questId, { kind: "forge", item: id, is: label }, at);
         if (event.kind === "review" && label !== "review") recordWakeFact(db, questId, { kind: "forge", item: id, is: "review" }, at);

@@ -2,6 +2,7 @@ import { createFakePluginHost, makeMessageDispatchHookContext, makeQueueEntry, m
 import { expect, it, vi } from "vitest";
 import { registerTavern } from "../../server.ts";
 import { TAVERN } from "../../src/plugin-id.ts";
+import { insertAsk } from "../../src/store/asks.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { beginSetup } from "../../src/store/setup.ts";
 import { insertWorker } from "../../src/store/workers.ts";
@@ -40,8 +41,23 @@ it("validates the shape, recommendation, question count, and aggregate UTF-8 bud
   await expect(ask([questions[1]])).resolves.toContain("::tavern-ask");
 }));
 
-it("writes all answer parts in one receipt and sends the worker who asked exactly one full answer", () => fixture(async ({ harness }, db) => {
-  await harness.behavior.callAgentTool("tavern_ask", { action: "ask", questions }, { threadId: worker });
+it("refuses a new worker ask but delivers a question report to its Keeper", () => fixture(async ({ harness }, db) => {
+  await expect(harness.behavior.callAgentTool("tavern_ask", { action: "ask", questions }, { threadId: worker })).rejects.toThrow(/Keeper/);
+  expect(await harness.behavior.callRpc("ask.list", {})).toEqual([]);
+  const summary = "Which sample should I check next?";
+  await harness.behavior.callAgentTool("tavern_report", { status: "question", summary }, { threadId: worker });
+  const send = vi.fn(async () => ({ ok: true, delivery: "sent", messageSequence: 1 } as const));
+  await sweepOutbox(db, send, TAVERN, () => Date.now() + 1_000_000);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    threadId: keeper, mode: "steer-if-active",
+    input: [expect.objectContaining({ visibility: "agent-only", text: expect.stringContaining(summary) })],
+  }));
+}));
+
+it("still sends one full answer to a worker with a pending batch from an older version", () => fixture(async ({ harness }, db) => {
+  const questId = db.prepare("SELECT quest_id FROM workers WHERE thread_id = ?").pluck().get(worker) as never;
+  insertAsk(db, { questId, threadId: worker, asker: "Cedar", createdAt: 1, version: 1, heldActId: null, defaultAt: null,
+    question: "Questions: Forge, Notes, Alerts", why: "", meanwhile: "", options: [], recommendation: null, questions });
   const [ask] = await harness.behavior.callRpc("ask.list", {}) as { id: string; version: number }[];
   await expect(harness.behavior.callRpc("ask.answer", { ...askInput(ask), answer: { action: "option", option: 1 } })).rejects.toThrow(/every question/i);
   await expect(harness.behavior.callRpc("ask.answer", { ...askInput(ask), answer: { ...batch, answers: batch.answers.slice(0, 2) } })).rejects.toThrow(/every question/i);
@@ -57,13 +73,13 @@ it("writes all answer parts in one receipt and sends the worker who asked exactl
   expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: worker, input: [expect.objectContaining({ text: expect.stringContaining("Alerts: What should Tavern announce?\nSkipped") })] }));
 }));
 
-it("never clips a batch answer when other updates for the same worker are due", () => fixture(async ({ harness }, db) => {
-  await harness.behavior.callAgentTool("tavern_ask", { action: "ask", questions }, { threadId: worker });
+it("never clips a batch answer when other updates for the requesting Keeper are due", () => fixture(async ({ harness }, db) => {
+  await harness.behavior.callAgentTool("tavern_ask", { action: "ask", questions }, { threadId: keeper });
   const [ask] = await harness.behavior.callRpc("ask.list", {}) as { id: string; version: number }[];
   const questId = db.prepare("SELECT quest_id FROM workers WHERE thread_id = ?").pluck().get(worker) as never;
-  enqueueWake(db, { id: "before", questId, threadId: worker as never, kind: "tell", event: "Earlier update" }, 1);
+  enqueueWake(db, { id: "before", questId, kind: "tell", event: "Earlier update" }, 1);
   await harness.behavior.callRpc("ask.answer", { ...askInput(ask), answer: batch });
-  enqueueWake(db, { id: "after", questId, threadId: worker as never, kind: "tell", event: "Later update" }, Date.now());
+  enqueueWake(db, { id: "after", questId, kind: "tell", event: "Later update" }, Date.now());
   const send = vi.fn(async (_input: { input: { text: string }[] }) => ({ ok: true, delivery: "sent", messageSequence: 1 } as const));
   await sweepOutbox(db, send as never, TAVERN, Date.now, undefined, undefined, 256);
   const texts = send.mock.calls.map(([{ input }]) => input.map(({ text }) => text).join("\n\n"));

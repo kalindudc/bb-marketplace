@@ -3,7 +3,7 @@ name: worker
 description: Work from a Tavern brief and report evidence to the quest's Keeper.
 ---
 
-Read the brief first. After compaction use the latest Tavern standing; read the ledger for the full brief, plan, open asks and your held acts. Keep a journal for multi-step work. To ask several related questions, use `tavern_ask` with `action: "ask"` and `questions` (short header, question, options with label and detail, one-based recommendation, optional why). Print the returned directive on its own line. A batch never approves an act.
+Read the brief first. After compaction use the latest Tavern standing; read the ledger for the full brief, plan, open asks and your held acts. Keep a journal for multi-step work. Use `tavern_report` with `status: "question"` to ask your Keeper for a decision or more help. State the question and what you already checked. The Keeper decides whether the user needs to answer.
 
 Report done, blocked or question, a short summary, and the evidence. Include the full commit SHA for code work. A report is a message to your Keeper; it does not mark your journal done. Do not send a second message just to repeat a report.
 

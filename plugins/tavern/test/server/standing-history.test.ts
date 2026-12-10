@@ -16,6 +16,25 @@ import { createQuest } from "../../src/store/quests.ts";
 import { insertWorker } from "../../src/store/workers.ts";
 
 const hour = 60 * 60_000;
+const change = "https://example.com/sample/app/pull/1";
+const head = "a".repeat(40);
+
+function forgeFixture(db: ReturnType<typeof openDatabase>, questId: ReturnType<typeof setup>["questId"]) {
+  for (const [id, url] of [["patch", change], ["other", change.replace(/1$/, "2")]]) db.prepare(`INSERT INTO work_items (quest_id, id, kind, title, track, state, forge, url, updated_at)
+    VALUES (?, ?, 'pr', 'Sample change', 'main', 'in-review', 'fixture', ?, 0)`).run(questId, id, url);
+  let sequence = 0;
+  const deliver = (at: number, event: Partial<ForgeEvent>, item = "patch") => {
+    const id = String(++sequence);
+    const watched = watchedItem(db, questId, item)!;
+    intake(db, watched, { events: [{
+      v: 1, id, actor: "Reviewer", at: new Date(at).toISOString(), change: watched.url, ...event,
+    } as ForgeEvent], cursor: id }, false, at, { ...defaultSettings(), forgeFoldSeconds: 5 }, () => at + 60_000);
+  };
+  return { deliver, checks: (at: number, item = "patch", sha: string | null = head) => deliver(at, {
+    kind: "check", state: "success", check: `check-${sequence}`, head: sha ?? undefined,
+  }, item), history: () => readHistory(db, questId, 40).filter(row => row.kind === "forge-event") };
+}
+
 const keeper = "thr_standing_keeper";
 
 async function withQuest(run: (fixture: ReturnType<typeof setup>) => Promise<void>) {
@@ -45,6 +64,60 @@ function setup() {
   const changes = () => readHistory(db, questId, 40).filter(({ kind }) => kind === "standing-changed");
   return { host, db, journal, questId, now, quests, sweep, changes, advance: (ms: number) => { at += ms; } };
 }
+
+it("counts repeated check observations on the same item and head inside one fixed window", () => withQuest(async ({ db, questId, now }) => {
+  const { checks, history } = forgeFixture(db, questId);
+  checks(now());
+  checks(now() + 1, "other");
+  checks(now() + 2);
+  checks(now() + 4_999);
+  checks(now() + 5_001); // Outside the first observation's window, not the last one's.
+  checks(now() + 5_002, "patch", "b".repeat(40));
+  checks(now() + 5_003);
+  checks(now() + 5_004, "patch", null);
+  checks(now() + 5_005, "patch", null);
+  expect(history().map(row => [row.detail.id, row.detail.count ?? 1])).toEqual([
+    ["patch", 1], ["patch", 1], ["patch", 1], ["patch", 1], ["patch", 1], ["other", 1], ["patch", 3],
+  ]);
+  expect(db.prepare("SELECT count(*) FROM forge_events").pluck().get()).toBe(9);
+  expect(createQuestRecord(db).history(questId, undefined, 0).rows).toContainEqual(expect.objectContaining({
+    label: "Check passed", count: 3, text: "Sample change",
+  }));
+}));
+
+it("does not combine state transitions or fold across a state change", () => withQuest(async ({ db, questId, now }) => {
+  const { checks, deliver, history } = forgeFixture(db, questId);
+  checks(now());
+  deliver(now() + 1, { kind: "state", state: "draft", head });
+  deliver(now() + 2, { kind: "state", state: "draft", head });
+  checks(now() + 3);
+  deliver(now() + 4, { kind: "comment", text: "Read the test result.", head });
+  deliver(now() + 5, { kind: "comment", text: "Check the replay too.", head });
+  checks(now() + 6);
+  appendHistory(db, { questId, at: now() + 7, kind: "work-state", detail: { id: "patch", to: "in-review" } });
+  checks(now() + 8);
+  expect(history().map(row => [row.detail.event, row.detail.count ?? 1])).toEqual([
+    ["check-success", 1], ["check-success", 1], ["comment", 1], ["comment", 1],
+    ["check-success", 1], ["state-draft", 1], ["state-draft", 1], ["check-success", 1],
+  ]);
+}));
+
+it("starts a new fold when a forge snapshot reports a state change later in the same page", () => withQuest(async ({ db, questId, now }) => {
+  const { checks, history } = forgeFixture(db, questId);
+  checks(now());
+  const item = watchedItem(db, questId, "patch")!;
+  const at = now() + 1;
+  const observation = { v: 1 as const, actor: "", change: item.url, at: new Date(at).toISOString(), head };
+  const events: ForgeEvent[] = [
+    { ...observation, id: "new-state", kind: "state", state: "draft" },
+    { ...observation, id: "check-a", kind: "check", state: "success", check: "A" },
+    { ...observation, id: "check-b", kind: "check", state: "success", check: "B" },
+  ];
+  intake(db, item, { events, cursor: "new-state-page" }, true, at, defaultSettings(), () => at + 60_000);
+  expect(history().map(row => [row.detail.event, row.detail.count ?? 1])).toEqual([
+    ["state-draft", 1], ["check-success", 2], ["check-success", 1],
+  ]);
+}));
 
 it("records a baseline, then one History row per state change and none for a growing idle reason", () => withQuest(async ({
   db, journal, questId, now, quests, sweep, changes, advance, host,

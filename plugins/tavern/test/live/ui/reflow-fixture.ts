@@ -153,6 +153,7 @@ await work(report.keeper.threadId, "hire", { job: "ranger", model: "tavern-fixtu
 const member = db.prepare("SELECT thread_id AS threadId, name FROM workers WHERE quest_id = ? AND job = 'ranger'");
 const worker = await until("linked Ranger", async () => member.get(report.quest.questId)) as { threadId: string; name: string };
 const sampled = Date.now();
+history.run(report.quest.questId, sampled - 11 * 60_000, "forge-event", JSON.stringify({ event: "check-success", count: 5 }));
 const status = (questId: string, at: number, threadId: string, author: string, text: string, extra: object = {}) =>
   history.run(questId, at, "status", JSON.stringify({ threadId, author, text, turnId: "status-fixture", ...extra }));
 status(report.quest.questId, sampled - 4 * 60_000, report.keeper.threadId, report.keeper.name, "Reading the station log.");

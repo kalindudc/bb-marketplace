@@ -12,7 +12,7 @@ import type { Settings } from "../core/settings.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import { failAskEffect, readAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
-import { appendHistory } from "../store/history.ts";
+import { appendHistory, readHistoryPage } from "../store/history.ts";
 import { readLedger, standingDetail } from "../store/ledger.ts";
 import { isEnded } from "../core/standing.ts";
 import { dueDeliveries, enqueueWake, readDelivery } from "../store/outbox.ts";
@@ -170,7 +170,7 @@ export function createHome(
     return "Message queued.";
   }
 
-  async function ledger(threadId: ThreadId, section: HomeLedgerSection, offset: number, target?: QuestId) {
+  async function ledger(threadId: ThreadId, section: HomeLedgerSection, offset: number, target?: QuestId, kind?: string) {
     const home = requireHome(threadId);
     const questId = target ?? home.questId;
     const quest = readQuest(db, questId);
@@ -194,6 +194,8 @@ export function createHome(
         id: raven.id, line: raven.line, link: raven.link, possibleOutposts: hints(raven),
       }));
       page = ledgerPage(rows, offset, LEDGER_PAGE_SIZE);
+    } else if (section === "history") {
+      page = readHistoryPage(db, questId, offset, LEDGER_PAGE_SIZE, kind);
     } else if (section === "plan" || section === "notes" || ((section === "held" || section === "wakes") && !target)) {
       page = readLedger(db, questId, section, offset);
     } else if (section === "charter" && quest.kind === "outpost") {

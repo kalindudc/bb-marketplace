@@ -8,7 +8,9 @@ On the **Home Keeper** page, **Led by** counts open work, including paused quest
 
 **Intake** shows the five newest goals and ravens by default, grouped by day. When it is empty, use **Message** followed by the home Keeper's name to open the message control. If Slack ravens are configured, you can also send a raven from Slack. Open **Earlier** to browse the rest. **Slack reply pending** means Tavern still owes a reply. **Check Slack reply** means delivery failed or Tavern could not confirm it. Use **Open source** to check the conversation. Longer messages and Home Keeper notes preview two lines each; choose **more** to read the full text in place. The page remembers which sections you opened. Change **Recent items shown** in [Settings → Ravens](settings.md) to set how many items stay above the fold.
 
-Read `tavern_ledger` with `section: "standing"` to find a quest. Pass its `questId` to read its plan, [member notes](notes.md), work, progress or forge events, or its charter if it is an outpost. Omit `questId` for the home Keeper's ravens, held acts or wakes. Its own member notes stay in `home/<quest-id>/` when you replace it. The same quest's working plan notes remain under `plan`.
+Read `tavern_ledger` with `section: "standing"` to find a quest. Pass its `questId` to read its plan, [member notes](notes.md), work, progress, forge events or History, or its charter if it is an outpost. Omit `questId` for the home Keeper's ravens, held acts or wakes. Its own member notes stay in `home/<quest-id>/` when you replace it. The same quest's working plan notes remain under `plan`.
+
+For History, set `section: "history"` with `questId`. Filter with `kind`, such as `worker-report`, and use `nextOffset` to page back.
 
 The home ledger lists waiting [ravens](ravens.md) and any charter matches as hints. A raven is an unverified lead. The home Keeper can route it to an existing quest or start a new quest from its ID. Starting from its ID keeps plain asks in the raven’s chat thread when a reply adapter is configured.
 

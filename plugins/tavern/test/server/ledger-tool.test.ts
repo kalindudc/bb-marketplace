@@ -18,7 +18,7 @@ const sections = (role: Parameters<ReturnType<typeof createToolRegistry>["forRol
 it("offers each worker only the ledger sections it may read", () => {
   for (const job of WORKER_JOBS) expect(sections(job)).toEqual(["plan", "asks", "held", "wakes", "charter", "work", "forge", "notes"]);
   expect(sections("questKeeper")).toEqual(expect.arrayContaining(["history", "workers", "verdicts", "charter", "progress"]));
-  expect(sections("homeKeeper")).toEqual(["standing", "plan", "notes", "charter", "ravens", "held", "wakes", "work", "progress", "forge"]);
+  expect(sections("homeKeeper")).toEqual(["standing", "plan", "notes", "charter", "ravens", "held", "wakes", "history", "work", "progress", "forge"]);
 });
 
 it("lists readable work items when no forge query is given, keeping filters and quest scope", async () => {

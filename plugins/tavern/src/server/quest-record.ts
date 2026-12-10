@@ -58,9 +58,11 @@ export function createQuestRecord(db: Database) {
   const close = db.prepare<[QuestId], Event>(`SELECT id, at, kind, detail FROM history
     WHERE quest_id = ? AND kind = 'quest-closed' ORDER BY id DESC LIMIT 1`);
   const newest = db.prepare<[QuestId], number>("SELECT COALESCE(MAX(id), 0) FROM history WHERE quest_id = ?").pluck();
-  const countNew = db.prepare<[QuestId, number, number], number>("SELECT COUNT(*) FROM history WHERE quest_id = ? AND id > ? AND id <= ?").pluck();
-  const events = db.prepare<[QuestId, number, number, number], Event>(`SELECT id, at, kind, detail FROM history
-    WHERE quest_id = ? AND id <= ? ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`);
+  const countNew = db.prepare<[QuestId, number, number, string | null, string | null], number>(`SELECT COUNT(*) FROM history
+    WHERE quest_id = ? AND id > ? AND id <= ? AND (? IS NULL OR kind = ?)`).pluck();
+  const kinds = db.prepare<[QuestId, number], string>("SELECT DISTINCT kind FROM history WHERE quest_id = ? AND id <= ? ORDER BY kind").pluck();
+  const events = db.prepare<[QuestId, number, string | null, string | null, number, number], Event>(`SELECT id, at, kind, detail FROM history
+    WHERE quest_id = ? AND id <= ? AND (? IS NULL OR kind = ?) ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`);
   const target = db.prepare<[QuestId, string], string>("SELECT target FROM held_acts WHERE quest_id = ? AND id = ?").pluck();
   const starterThread = db.prepare<[QuestId], string>(`SELECT json_extract(detail, '$.startedBy') FROM history WHERE quest_id = ?
     AND kind IN ('quest-started', 'outpost-started', 'quest-adopted') ORDER BY id LIMIT 1`).pluck();
@@ -139,11 +141,11 @@ export function createQuestRecord(db: Database) {
     })) };
   }
 
-  function history(questId: QuestId, snapshot: number | undefined, offset: number) {
+  function history(questId: QuestId, snapshot: number | undefined, offset: number, kind: string | null = null) {
     const { through: seen } = readBoundary(db, questId);
     const last = newest.get(questId)!;
     const through = Math.min(snapshot ?? last, last);
-    const page = ledgerPage(events.all(questId, through, LEDGER_PAGE_SIZE + 1, offset), offset, LEDGER_PAGE_SIZE);
+    const page = ledgerPage(events.all(questId, through, kind, kind, LEDGER_PAGE_SIZE + 1, offset), offset, LEDGER_PAGE_SIZE);
     const rows: ReturnType<typeof presentEvent>[] = [];
     let previousTurn: string | undefined;
     for (const event of page.items) {
@@ -156,7 +158,7 @@ export function createQuestRecord(db: Database) {
       } else rows.push(shown);
       previousTurn = turn;
     }
-    return { through, count: countNew.get(questId, seen, through)!, next: page.nextOffset, rows };
+    return { through, count: countNew.get(questId, seen, through, kind, kind)!, next: page.nextOffset, kinds: kinds.all(questId, through), rows };
   }
 
   function presentEvent(row: Event & { questId: QuestId }, unread = false): SinceRow & { unread: boolean } {
@@ -276,7 +278,12 @@ export function createQuestRecord(db: Database) {
         return shown(get("issuer") && !data.rowId ? "Decided alone" : words(row.kind),
           [act && `${row.kind === "held-act-approved" ? "Approved" : row.kind === "held-act-declined" ? "Declined" : "Refused"}: ${act}`, get("check"), get("reason")].filter(Boolean).join(" · "), { decision: true });
       case "work-state": return shown(words(get("to") ?? "Work changed"), workItem?.title ?? null);
-      case "forge-event": return shown(words(get("event") ?? "Forge update"), [workItem?.title, deploy?.environment].filter(Boolean).join(" · "));
+      case "forge-event": {
+        const event = get("event");
+        const label = event === "check-success" ? "Check passed" : event === "check-failure" ? "Check failed" : words(event ?? "Forge update");
+        return shown(label, [workItem?.title, deploy?.environment].filter(Boolean).join(" · "),
+          typeof data.count === "number" && data.count > 1 ? { count: data.count } : {});
+      }
       case "work-planned": return shown("Work planned", (Array.isArray(data.items) ? data.items : [])
         .flatMap(id => typeof id === "string" ? work.get(questId, id)?.title ?? [] : []).join(" · "));
       case "work-unblocked": return shown("Work unblocked", (Array.isArray(data.items) ? data.items : []).flatMap(item => {

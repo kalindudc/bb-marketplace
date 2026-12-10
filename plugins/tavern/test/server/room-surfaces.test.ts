@@ -349,6 +349,22 @@ it("reports merges, deploy failures, unblocked tracks and spend holds as distinc
   ] });
 });
 
+it("filters the complete quest history before paging and keeps the list of available kinds", async () => {
+  const { db, call, questId, addQuest } = fixture();
+  for (let i = 0; i <= LEDGER_PAGE_SIZE; i++) {
+    appendHistory(db, { questId, at: i, kind: "worker-report", detail: { summary: `Report ${i}` } });
+  }
+  appendHistory(db, { questId, at: 100, kind: "forge-event", detail: { event: "check-success", count: 3 } });
+  appendHistory(db, { questId: addQuest("other").questId, at: 101, kind: "keeper-check", detail: {} });
+  const page = await call("quest.history", { questId, kind: "worker-report" }) as { rows: { text: string }[]; through: number };
+  expect(page).toMatchObject({ kinds: ["forge-event", "worker-report"], next: LEDGER_PAGE_SIZE });
+  expect(page.rows.map(({ text }) => text)).toEqual(Array.from({ length: LEDGER_PAGE_SIZE }, (_, i) => `Report ${LEDGER_PAGE_SIZE - i}`));
+  expect(await call("quest.history", { questId, kind: "worker-report", through: page.through, offset: LEDGER_PAGE_SIZE }))
+    .toMatchObject({ next: null, rows: [{ text: "Report 0" }] });
+  expect(await call("quest.history", { questId, kind: "forge-event" }))
+    .toMatchObject({ next: null, rows: [{ label: "Check passed", count: 3 }] });
+});
+
 it("refuses non-client access to the new page reads and writes", async () => {
   const { call, questId } = fixture();
   for (const [method, input] of [

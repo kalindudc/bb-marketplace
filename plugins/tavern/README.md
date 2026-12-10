@@ -79,7 +79,7 @@ Keepers wake when something is delivered to them: your message, a report, an ans
 
 ### Asks
 
-A Keeper or worker asks when a decision is yours. An ask can be one question or a batch. Each question has options, a recommendation and room for your own words. For a batch, step through the choices, review them, and submit once. The first submission wins, and the card shows what was accepted, where and when. If a card action fails, Tavern shows the error and tells the requester without you having to relay it. `bb tavern asks` lists the open ones. See [Asks](docs/asks.md).
+Your Keeper asks when a decision is yours. Workers bring their questions to that Keeper. An ask can be one question or a batch. Each question has options, a recommendation and room for your own words. For a batch, step through the choices, review them, and submit once. The first submission wins, and the card shows what was accepted, where and when. If a card action fails, Tavern shows the error and tells the requester without you having to relay it. `bb tavern asks` lists the open ones. See [Asks](docs/asks.md).
 
 ### The journal
 

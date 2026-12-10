@@ -26,12 +26,19 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
   const expected = [`${identity.toolPrefix}grant`, `${identity.toolPrefix}wake`, `${identity.toolPrefix}note`, `${identity.toolPrefix}status`, identity.journalTool].sort();
   const questKeeper = [...expected, ...["ask", "close", "hire", "ledger", "plan", "release", "report", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
   const homeKeeper = [...expected, ...["ask", "close", "ledger", "plan", "raven", "replace", "start", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
-  const worker = [...expected, ...["ask", "ledger", "report"].map((name) => identity.toolPrefix + name)].sort();
+  const worker = [...expected, ...["ledger", "report"].map((name) => identity.toolPrefix + name)].sort();
   expect(names).toEqual(Object.fromEntries(roles.map((role) => [
     role, role === "questKeeper" ? questKeeper : role === "homeKeeper" ? homeKeeper : role === "setup" ? [identity.journalTool] : worker,
   ])));
   const wake = registry.forRole("questKeeper").find(({ id }) => id === "wake")!;
   expect(wake.parameters).toHaveProperty("properties.when.properties.kind.enum", ["quest", "work-item", "forge"]);
+  expect(AGENT_BUDGET.roles.smith.tools).toBe(4_720);
+  expect(AGENT_BUDGET.roles.warden.tools).toBe(5_220);
+  for (const role of roles.filter(role => role !== "setup")) {
+    const ledger = registry.forRole(role).find(({ id }) => id === "ledger")!;
+    if (role.endsWith("Keeper")) expect(ledger.parameters.properties).toHaveProperty("kind.type", "string");
+    else expect(ledger.parameters.properties).not.toHaveProperty("kind");
+  }
   const hire = registry.forRole("questKeeper").find(({ id }) => id === "hire")!;
   expect(hire.parameters.properties).not.toHaveProperty("name");
   for (const role of ["homeKeeper", "questKeeper"] as const) {

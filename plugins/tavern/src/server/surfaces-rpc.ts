@@ -201,10 +201,10 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       requireQuest(questId);
       return record.decisions(questId, offset);
     },
-    "quest.history"({ questId, through, offset }, { experimental_caller }) {
+    "quest.history"({ questId, through, offset, kind }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);
       requireQuest(questId);
-      return record.history(questId, through, offset);
+      return record.history(questId, through, offset, kind);
     },
     "since.groups"({ questId, through, offset }, { experimental_caller }) {
       clientOnly(experimental_caller.kind);

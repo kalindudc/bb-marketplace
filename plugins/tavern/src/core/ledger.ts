@@ -7,7 +7,7 @@ export const LEDGER_SECTIONS = ["plan", "asks", "held", "workers", "verdicts", "
 export type LedgerSection = typeof LEDGER_SECTIONS[number];
 // The sections a worker may read; readWorkerLedger and the work views enforce them.
 export const WORKER_LEDGER_SECTIONS = ["plan", "asks", "held", "wakes", "charter", "work", "forge", "notes"] as const;
-export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter", "ravens", "held", "wakes"] as const;
+export const HOME_LEDGER_SECTIONS = ["standing", "plan", "notes", "charter", "ravens", "held", "wakes", "history"] as const;
 export type HomeLedgerSection = typeof HOME_LEDGER_SECTIONS[number];
 export const LEDGER_PAGE_SIZE = 20;
 export const FIRST_LEDGER_LIMITS = { handoffMessageBytes: 6_000, handoffSectionBytes: 500 };

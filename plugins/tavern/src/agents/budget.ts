@@ -14,7 +14,7 @@ const worker = {
   jobInstructions: 330,
   startSkill: 1_400,
   journalSkill: 1_500,
-  tools: 5_150,
+  tools: 4_720,
   brief: 8_000,
   standing: 1_400,
 } as const;

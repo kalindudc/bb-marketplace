@@ -2,6 +2,7 @@ import type { QuestId, ThreadId } from "../core/ids.ts";
 import { firstHomeMessage, firstLedgerMessage, ledgerPage, LEDGER_PAGE_SIZE, type LedgerSection } from "../core/ledger.ts";
 import { PLAN_SECTIONS } from "../core/plan.ts";
 import type { Database } from "./db.ts";
+import { readHistoryPage } from "./history.ts";
 import { listQuests, readQuest } from "./quests.ts";
 import { readPlan } from "./plans.ts";
 import { noteTitles } from "./notes.ts";
@@ -29,8 +30,7 @@ const sections = {
     checker_model_family AS checkerFamily, maker_model_family AS makerFamily, maker_confirmed AS makerConfirmed,
     result, evidence, journal_entry AS journalEntry, deliverable
     FROM verdicts WHERE quest_id = ? ORDER BY rowid DESC`,
-  history: "SELECT at, kind, detail FROM history WHERE quest_id = ? ORDER BY id DESC",
-} satisfies Record<Exclude<LedgerSection, "plan" | "wakes" | "notes">, string>;
+} satisfies Record<Exclude<LedgerSection, "plan" | "wakes" | "notes" | "history">, string>;
 
 export function readLedger(
   db: Database, questId: QuestId, section: LedgerSection | "charter", offset = 0, size = LEDGER_PAGE_SIZE, openOnly = false, worker?: ThreadId,
@@ -50,6 +50,7 @@ export function readLedger(
     return { section, quest: readQuest(db, questId), changeCount: plan.changeCount,
       ...ledgerPage(items.slice(offset, offset + size + 1), offset, size) };
   }
+  if (section === "history") return readHistoryPage(db, questId, offset, size);
   const sql = openOnly && section === "asks"
     ? `SELECT a.id, a.question, a.version ${openAsks} ORDER BY a.rowid DESC`
     : section === "held" && worker

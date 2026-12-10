@@ -74,6 +74,7 @@ const JOURNAL_NOTE_BYTES = 160; // Synthetic progress note, in addition to comma
 const ASK_BODY_BYTES = 640;
 const BRIEF_BYTES = 704;
 const REPORT_SUMMARY_BYTES = 500; // 485-byte average historical report text.
+const FORGE_CHECKS_PER_BURST = 5;
 const FORGE_TEXT_BYTES = 512; // Substantive comments rather than the much smaller sampled check notifications.
 const RAVEN_TEXT_BYTES = 280; // Largest sampled 0.5 raven line.
 
@@ -281,6 +282,13 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
         if (i === 0) for (const { id } of schedule) enqueueScheduledWake(db, id, at);
         await sweep();
       }
+      const checkItem = watchedItem(db, long.questId, longItems[0].id);
+      assert(checkItem);
+      const checks: ForgeEvent[] = Array.from({ length: FORGE_CHECKS_PER_BURST }, (_, i) => ({
+        v: 1, kind: "check", state: "success", id: `check-${day}-${i}`, change: checkItem.url,
+        at: new Date(at).toISOString(), actor: "", head: "a".repeat(40), check: `Check ${i}`,
+      }));
+      intake(db, checkItem, { cursor: checks.at(-1)!.id, events: checks }, false, at, settings.read(), () => at + MINUTE);
       for (const { threadId } of party.slice(-THREAD_FAILURES_PER_DAY)) {
         failed.add(threadId);
         const thread = await bb.sdk.threads.get({ threadId });
@@ -299,7 +307,7 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
       quests: count("quests"), openQuests: count("quests WHERE state = 'open'"), workers: count("workers"), asks: count("asks"),
       longQuestAsks: db.prepare("SELECT count(*) FROM asks WHERE quest_id = ?").pluck().get(long.questId),
       journals: count("journal"), history: count("history"), statuses: count("history WHERE kind = 'status'"), planEdits: count("history WHERE kind = 'plan-changed'"),
-      workItems: count("work_items"), verdicts: count("verdicts"), outbox: count("outbox"), sent: count("outbox WHERE state = 'sent'"),
+      forgeHistory: count("history WHERE kind = 'forge-event'"), workItems: count("work_items"), verdicts: count("verdicts"), outbox: count("outbox"), sent: count("outbox WHERE state = 'sent'"),
       wakes: count("wakes WHERE state = 'done'"), forgeEvents: count("forge_events"), ravens: count("ravens"),
       settings: count("settings_history"), notes: count("member_notes"), threadFailures: count("thread_failures WHERE final = 1"),
       cardFailures: count("decision_failure_reports"), decided: count("settings_decided"), undoDepth,
@@ -346,7 +354,9 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
     assert.equal(rows.workItems, days * QUESTS_PER_DAY * PRS_PER_QUEST + LONG_QUEST_PRS);
     assert.equal(rows.verdicts, days * VERDICTS_PER_DAY);
     assert.equal(rows.wakes, days * (QUESTS_PER_DAY + 1) * WAKES_PER_QUEST_DAY);
-    assert.equal(rows.forgeEvents, days * (QUESTS_PER_DAY * PRS_PER_QUEST + LONG_QUEST_PRS) * FORGE_HOURS_PER_DAY * FORGE_EVENTS_PER_PR_HOUR);
+    const comments = days * (QUESTS_PER_DAY * PRS_PER_QUEST + LONG_QUEST_PRS) * FORGE_HOURS_PER_DAY * FORGE_EVENTS_PER_PR_HOUR;
+    assert.equal(rows.forgeEvents, comments + days * FORGE_CHECKS_PER_BURST);
+    assert.equal(rows.forgeHistory, comments + days);
     assert.equal(rows.ravens, days * RAVENS_PER_DAY);
     assert.equal(rows.settings, days * SETTINGS_EDITS_PER_DAY);
     assert.equal(rows.notes, days * WORKERS_PER_DAY * NOTE_KEYS_PER_WORKER);

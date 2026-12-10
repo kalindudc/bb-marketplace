@@ -111,7 +111,7 @@ export const SETTINGS_CATALOG = {
   forgeRetryMaxSeconds: number("events", "Maximum retry (seconds)", "Cap on retry delay unless the forge asks for longer.", 900),
   forgeCallsPerHour: number("events", "Code server requests allowed per hour", "Maximum number of background requests in any rolling hour, including failed requests.", 600),
   forgeTerminalHours: number("events", "Watch finished changes for (hours)", "Stop watching a closed or merged change after this long. A later deploy can still include it when another change is being watched.", 24),
-  forgeFoldSeconds: number("events", "Combine review notices for this many seconds", "Combine events for the same work item and recipient during this window.", 120),
+  forgeFoldSeconds: number("events", "Combine review notices for this many seconds", "Combine events for the same work item and recipient. History also groups matching checks for the same commit during this window.", 120),
   deliveryRetryCeilingMinutes: number("events", "Longest wait before trying a notice again (minutes)", "Longest delay between attempts to deliver to an available thread.", 30),
   forgeWakeTextBytes: number("events", "Limit how much of each update a worker receives (bytes)", "Maximum UTF-8 bytes of quoted text per forge observation in a wake.", 400),
   forgeEventTextBytes: number("forges", "Limit how much text to read per code server field (bytes)", "Maximum UTF-8 bytes per text field read from forge events.", 8192),

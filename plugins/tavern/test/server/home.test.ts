@@ -11,7 +11,9 @@ import { createStandingAccess } from "../../src/server/live-standing.ts";
 import { sweepOutbox } from "../../src/server/outbox.ts";
 import { setQuestHold } from "../../src/store/pause.ts";
 import { enqueueWake, readDelivery } from "../../src/store/outbox.ts";
-import { readHistory } from "../../src/store/history.ts";
+import { appendHistory, readHistory } from "../../src/store/history.ts";
+import { LEDGER_PAGE_SIZE } from "../../src/core/ledger.ts";
+import { insertWorker } from "../../src/store/workers.ts";
 import { insertAsk } from "../../src/store/asks.ts";
 import type { AskView } from "../../src/core/ask.ts";
 import { insertRaven, readRaven, routeRaven } from "../../src/store/ravens.ts";
@@ -88,6 +90,31 @@ function setup() {
   };
   return { db, bb, harness, start, call, rpc, reload, threads, spawnInputs, sweepUntil, answer, dispatch, beforeFirstTurn: (fn: typeof atGuard) => { atGuard = fn; } };
 }
+
+it("lets Home read a quest's history by kind without giving workers cross-quest access", async () => {
+  const { db, start, call } = setup();
+  const { keeper } = await start();
+  await call(keeper.threadId, "start", { goal: "Check History" });
+  const [quest] = listQuests(db);
+  const { questId } = quest;
+  const holder = readSlot(db, questId)!;
+  const worker = "thr_worker";
+  insertWorker(db, { questId, threadId: worker, job: "ranger", name: "Birch", family: "fixture", brief: "Read" });
+  for (let i = 0; i <= LEDGER_PAGE_SIZE; i++) {
+    appendHistory(db, { questId, at: 1, kind: "forge-event", detail: { count: i + 1 } });
+  }
+  appendHistory(db, { questId, at: 2, kind: "worker-report", detail: { summary: "A report" } });
+  const filter = { section: "history", kind: "forge-event" };
+  const read = async (threadId: string, input: object) => JSON.parse(await call(threadId, "ledger", input) as string);
+  expect(await read(keeper.threadId, { ...filter, questId })).toMatchObject({ nextOffset: LEDGER_PAGE_SIZE });
+  const older = { section: "history", nextOffset: null, items: [{ kind: "forge-event", detail: { count: 1 } }] };
+  expect(await read(keeper.threadId, { ...filter, questId, offset: LEDGER_PAGE_SIZE })).toMatchObject(older);
+  expect(await read(holder.threadId, { ...filter, offset: LEDGER_PAGE_SIZE })).toMatchObject(older);
+  await expect(read(holder.threadId, { ...filter, questId })).rejects.toThrow(/own quest/);
+  await expect(read(worker, filter)).rejects.toThrow(/Workers can read/);
+  await expect(read(keeper.threadId, { ...filter, questId: "qst_missing" })).rejects.toThrow(/not found/i);
+  await expect(read(holder.threadId, { section: "plan", kind: "forge-event" })).rejects.toThrow(/history/i);
+});
 
 it("replaces home only from the client, archives the old holder and keeps its open state", async () => {
   const { db, harness, rpc, start, threads, spawnInputs, sweepUntil } = setup();

@@ -18,7 +18,7 @@ it.each<[string, ThreadIdentity | undefined, string[]]>([
   ["fenced Keeper", { ...keeper, state: "fenced" }, ["journal"]],
   ["child thread of a Keeper", { ...scope, job: "descendant", rootThreadId: "thr_keeper", state: "current" } as ThreadIdentity, ["journal"]],
   ...(["warden", "smith", "ranger", "wanderer"] as const).map(
-    (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_ask", "tavern_grant", "tavern_ledger", "tavern_note", "tavern_report", "tavern_status", "tavern_wake"]],
+    (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_grant", "tavern_ledger", "tavern_note", "tavern_report", "tavern_status", "tavern_wake"]],
   ),
 ])("selects only the declared tools and skills for %s", async (_label, identity, expected) => {
   const { bb, harness } = createFakePluginHost({ agentSkillIds: skills });

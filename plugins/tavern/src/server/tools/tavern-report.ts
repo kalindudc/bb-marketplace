@@ -15,7 +15,7 @@ const wardenReport = report.extend({
 
 export function registerReportTool(registry: ReturnType<typeof createToolRegistry>, workers?: Workers) {
   registry.register("report", ["questKeeper", ...WORKER_JOBS], {
-    description: "Report a result, blocker or question with evidence. A Keeper's own check is author evidence.",
+    description: "Report results and blockers, or ask your Keeper a question. A Keeper's own check is author evidence.",
     parameters: wardenReport,
     async execute(input, { threadId, signal }) {
       if (!workers) throw new Error("Tavern workers are not loaded.");

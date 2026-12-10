@@ -68,6 +68,7 @@ function Record({ row, previous, questId }: { row: RecordRow; previous?: number;
   return <li data-motion-row={row.id}>
     {day && <span className="tv-record-day">{day}</span>}
     <span className="tv-record-meta"><strong className={`tv-state-${tone}`}>{row.label}</strong>
+      {row.count && <span className="m">{row.count} matching updates</span>}
       {row.unread && <span className="tv-record-new">New</span>}
       <time dateTime={new Date(row.at).toISOString()}>{clock(row.at)}</time></span>
     {row.text && <span className="tv-record-text" data-content>{row.text}</span>}
@@ -146,17 +147,48 @@ export function QuestHistory({ questId }: { questId: QuestId }) {
   </section>;
 }
 
+const historyLabels: Readonly<Record<string, string>> = {
+  "forge-event": "Pull request and deploy updates",
+  "standing-changed": "Standing changes",
+  "worker-report": "Worker reports",
+  "keeper-check": "Keeper checks",
+  "plan-changed": "Plan changes",
+  "work-state": "Work state changes",
+  "held-act-waiting": "Approval requested",
+  "held-act-approved": "Approval given",
+  "held-act-declined": "Approval declined",
+  "held-act-used": "Approval used",
+  "held-act-expired": "Approval expired",
+  "held-act-refused-at-use": "Approval refused",
+  "status": "Status updates",
+};
+
+function historyLabel(kind: string) {
+  return historyLabels[kind] ?? kind.replaceAll("-", " ").replace(/^./, letter => letter.toUpperCase())
+    .replace(/\b(keeper|raven)\b/gi, word => word[0].toUpperCase() + word.slice(1));
+}
+
 function HistoryRecords({ questId }: { questId: QuestId }) {
   const [offset, setOffset] = useViewValue<number>("history-offset", 0);
   const [through, setThrough] = useViewValue<number>("history-through", 0);
+  const [kind, setKind] = useViewValue<string>("history-kind", "");
   const { data, error, refetch, isFetching } = experimental_useRpcQuery({ contract: surfacesRpc, method: "quest.history",
-    input: { questId, offset, ...(offset > 0 && { through }) } });
+    input: { questId, offset, ...(offset > 0 && { through }), ...(kind && { kind }) } });
+  const kinds = data?.kinds ?? [];
+  const options = kind && !kinds.includes(kind) ? [...kinds, kind] : kinds;
   return <>
+    <div className="tv-work-filters">
+      <label>Record type <select value={kind} onChange={event => { setKind(event.target.value); setOffset(0); }}>
+        <option value="">All records</option>
+        {options.map(value => [value, historyLabel(value)]).sort((a, b) => a[1].localeCompare(b[1]))
+          .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+    </div>
     {error && <p role="alert">{error.message} <button className="btn" type="button" onClick={refetch}>Retry</button></p>}
     {!data && !error && <p role="status">Loading quest history…</p>}
     {data && <>
-      <Rows key={offset} rows={data.rows} questId={questId} live={offset === 0 && !isFetching && !error} />
-      {!data.rows.length && <p className="m">No history recorded.</p>}
+      <Rows key={`${kind}:${offset}`} rows={data.rows} questId={questId} live={offset === 0 && !isFetching && !error} />
+      {!data.rows.length && <p className="m" role="status">{kind ? "No matching records." : "No history recorded."}</p>}
       <div className="tv-inline-actions">
         {offset > 0 && <button className="btn" type="button" onClick={() => setOffset(Math.max(0, offset - LEDGER_PAGE_SIZE))}>Newer records</button>}
         {data.next !== null && <button className="btn" type="button" onClick={() => {

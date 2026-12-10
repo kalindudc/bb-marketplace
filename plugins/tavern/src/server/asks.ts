@@ -15,7 +15,6 @@ import { readSlot } from "../store/slots.ts";
 import { readSpendHold } from "../store/spend.ts";
 import { latestSetupThread } from "../store/setup.ts";
 import { answerSetupAsk, insertSetupAsk, openSetupAsks, setupAsk } from "../store/setup-asks.ts";
-import { readWorker } from "../store/workers.ts";
 import { actCardDetails } from "./guard/card-reply.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 
@@ -82,13 +81,8 @@ export function createAsks(db: Database, changed: (id: string) => void, now = Da
   }
 
   function createBatch(threadId: ThreadId, raw: AskQuestion[]) {
-    const identity = resolveThreadIdentity(db, threadId);
-    if (!identity || identity.job === "descendant" || identity.state === "fenced")
-      throw new AskRefusal("Only the current Keeper or an active worker can open a batch ask.");
-    if (readQuest(db, identity.questId)?.state !== "open") throw new AskRefusal("Reopen the quest before asking.");
-    const member = identity.job === "keeper" ? readSlot(db, identity.questId) : readWorker(db, threadId);
-    if (!member) throw new AskRefusal("This thread is not a current member of the quest.");
-    const ask = insertAsk(db, { ...batchFields(raw), questId: identity.questId, threadId, asker: member.name,
+    const slot = keeper(threadId);
+    const ask = insertAsk(db, { ...batchFields(raw), questId: slot.questId, threadId, asker: slot.name,
       createdAt: now(), version: 1, defaultAt: null, heldActId: null });
     changed(ask.id);
     return view(ask);

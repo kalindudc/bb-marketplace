@@ -30,7 +30,7 @@ import { withinBytes } from "../core/text.ts";
 import { failAskEffect, readAsk, readOpenAsks, withdrawAsk } from "../store/asks.ts";
 import type { Database } from "../store/db.ts";
 import { voidKeeperGrants } from "../store/grants.ts";
-import { appendHistory, readHistory } from "../store/history.ts";
+import { appendHistory, readHistory, readHistoryPage } from "../store/history.ts";
 import { oldestOpenAsk, observedCloseFacts, readLedger, readWorkerLedger } from "../store/ledger.ts";
 import type { PluginIdentity } from "../plugin-id.ts";
 import { deliveryHeld, readGlobalPause, readQuestHold } from "../store/pause.ts";
@@ -849,7 +849,7 @@ export function createQuestService(
     throw new Error("No work page fits the ledger budget.");
   }
 
-  async function ledger(threadId: ThreadId, section: LedgerSection | "standing" | "charter" | "work" | "progress" | "forge", offset: number, filters: WorkFilters = {}) {
+  async function ledger(threadId: ThreadId, section: LedgerSection | "standing" | "charter" | "work" | "progress" | "forge", offset: number, filters: WorkFilters & { kind?: string } = {}) {
     const owner = resolveThreadIdentity(db, threadId);
     const worker = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced";
     if (section === "work" || section === "progress" || section === "forge") {
@@ -868,7 +868,8 @@ export function createQuestService(
     if (owner?.job === "keeper" && owner.state === "fenced") refuseFencedKeeper(db, threadId);
     const page = owner && owner.job !== "keeper" && owner.job !== "descendant" && owner.state !== "fenced"
       ? readWorkerLedger(db, threadId, owner.questId, section, offset)
-      : readLedger(db, keeperQuest(threadId), section, offset);
+      : section === "history" ? readHistoryPage(db, keeperQuest(threadId), offset, LEDGER_PAGE_SIZE, filters.kind)
+        : readLedger(db, keeperQuest(threadId), section, offset);
     const result = JSON.stringify(page);
     requireBytes("Ledger page", result, ledgerPageBytes);
     return result;

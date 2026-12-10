@@ -115,7 +115,7 @@ const scope = { questId: questId.optional() };
 export const LOOKED_TAG = "looked";
 const statusNote = statusView.extend({ caption: z.string().optional() });
 const sinceRow = z.object({
-  status: statusNote.optional(), earlier: z.array(statusNote).optional(),
+  status: statusNote.optional(), earlier: z.array(statusNote).optional(), count: z.int().min(2).optional(),
   id: pageIndex, at: z.number(), questId, title: z.string(), label: z.string(), text: z.string(),
   threadId: threadId.nullable(), source: z.string().optional(), caption: z.string().optional(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
 });
@@ -229,8 +229,8 @@ export const surfacesRpc = defineRpcContract({
     output: z.object({ rows: z.array(decisionRow), next: pageIndex.nullable(), count: pageIndex }), tags,
   },
   "quest.history": {
-    input: z.strictObject({ questId, through: pageIndex.optional(), offset: pageIndex.default(0) }),
-    output: z.object({ through: pageIndex, count: pageIndex, next: pageIndex.nullable(),
+    input: z.strictObject({ questId, through: pageIndex.optional(), offset: pageIndex.default(0), kind: z.string().min(1).optional() }),
+    output: z.object({ through: pageIndex, count: pageIndex, next: pageIndex.nullable(), kinds: z.array(z.string()),
       rows: z.array(sinceRow.extend({ unread: z.boolean() })) }),
     tags: () => [...tags(), LOOKED_TAG],
   },

@@ -210,5 +210,18 @@ export async function checkSinceGroups(page, fixture, save, scratch) {
   const history = page.getByRole('region', { name: 'History', exact: true });
   await history.getByText('History', { exact: true }).click();
   await visible(history.getByText('Plan changed', { exact: true }).first());
+  const filter = history.getByLabel('Record type');
+  await filter.focus();
+  await filter.selectOption('forge-event');
+  await visible(history.getByText('5 matching updates', { exact: true }));
+  assert(await filter.evaluate(node => node === document.activeElement), 'Filtering history dropped keyboard focus');
+  assert.equal(await history.getByText('Plan changed', { exact: true }).count(), 0);
+  assert.equal(await history.locator('li').count(), 1);
+  plain(await history.innerText());
+  await page.reload();
+  await visible(history.getByText('5 matching updates', { exact: true }));
+  assert.equal(await filter.inputValue(), 'forge-event', 'The selected record type did not survive reload');
+  await filter.selectOption('');
+  await visible(history.getByText('Plan changed', { exact: true }).first());
   console.log(JSON.stringify({ kind: 'since-groups', groups: fixture.groupQuests.length, repetitions: 66, keptAfterRead: 22 }));
 }
