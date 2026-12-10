@@ -14,7 +14,7 @@ const worker = {
   jobInstructions: 330,
   startSkill: 1_400,
   journalSkill: 1_500,
-  tools: 4_720,
+  tools: 5_150,
   brief: 8_000,
   standing: 1_400,
 } as const;
@@ -48,6 +48,7 @@ export const AGENT_BUDGET = {
     wake: 700,
     work: 1_500,
     note: 750,
+    status: 520,
   },
   settingsPointer: 199,
   setupPointer: 199,

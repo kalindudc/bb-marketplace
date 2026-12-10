@@ -1,5 +1,7 @@
 import { experimental_useAppPanel, experimental_useRpcQuery, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { useRef, type ReactNode } from "react";
+import { StatusMark, StatusTags } from "../status-line.tsx";
+import { Glyph } from "../kit/glyphs.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
 import { useArrivalRows } from "../kit/live-motion.ts";
 import { useRpcMutation } from "../rpc-input.ts";
@@ -33,8 +35,34 @@ function SinceSource({ row, questId }: { row: SinceRow; questId: QuestId }) {
 
 type RecordRow = SinceRow & { unread?: boolean };
 
+function StatusNote({ note, run = false }: { note: NonNullable<SinceRow["status"]>; run?: boolean }) {
+  return <>
+    <time dateTime={new Date(note.at).toISOString()}>{clock(note.at)}</time><StatusMark automatic={note.automatic} />
+    <span className="tv-status-note-text" title={run ? note.text : undefined}>
+      <span className="tv-status-author">{note.author}: </span><span data-content>{note.text}</span>
+      {!run && <StatusTags {...note} />}
+      {!run && note.caption && <span className="tv-status-caption">{note.caption}</span>}
+    </span>
+  </>;
+}
+
+function StatusRecord({ row, day }: { row: RecordRow & { status: NonNullable<SinceRow["status"]> }; day?: string | null }) {
+  const { status, earlier } = row;
+  return <li data-motion-row={row.id} className="tv-status-note">
+    {day && <span className="tv-record-day">{day}</span>}
+    {earlier?.length ? <details className="tv-status-run">
+      <summary className="tv-status-note-line">
+        <StatusNote note={status} run />
+        <span className="tv-status-run-count">{earlier.length + 1} since {clock(earlier.at(-1)!.at)} <Glyph name="chevron" size={11} /></span>
+      </summary>
+      <ol>{[status, ...earlier].map(note => <li className="tv-status-note-line" key={note.id}><StatusNote note={note} /></li>)}</ol>
+    </details> : <div className="tv-status-note-line"><StatusNote note={status} /></div>}
+  </li>;
+}
+
 function Record({ row, previous, questId }: { row: RecordRow; previous?: number; questId: QuestId }) {
   const day = historyDayBreak(previous, row.at);
+  if (row.status) return <StatusRecord row={{ ...row, status: row.status }} day={day} />;
   const tone = /failed|rejected/i.test(row.label) ? "destructive-text"
     : /Closed|verified|Answered|Merged/.test(row.label) ? "success" : "attention";
   return <li data-motion-row={row.id}>

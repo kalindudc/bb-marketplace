@@ -4,6 +4,7 @@ import type { ThreadContext } from "../../core/thread-rpc.ts";
 import { ExpandsMark } from "../kit/glyphs.tsx";
 import { PANEL_PATH, questPath } from "../page/sidebar.tsx";
 import { OpenAsksContent, WidgetMarks, WidgetProgress, WidgetState, askWords, useOpenAsks, widgetLabel, widgetNames } from "./quest-segment.tsx";
+import { StatusLine } from "../status-line.tsx";
 import { QUEST_TAB } from "./tabs.ts";
 
 export function QuestRow({ context, threadId, hide, busy }: {
@@ -37,6 +38,7 @@ export function QuestRow({ context, threadId, hide, busy }: {
         <span aria-hidden="true">×</span>
       </button>
     </div>
+    <StatusLine update={context.update} announce scope={threadId} />
     <div id={id} className="tv-row-body" hidden={!expanded}>
       {expanded && <>
         <OpenAsksContent context={context} asks={asks} composerThread={threadId} />

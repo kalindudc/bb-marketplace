@@ -12,6 +12,7 @@ import { STANDINGS } from "./standing.ts";
 import { insightInput, insightView } from "./insights.ts";
 import { workStates } from "./work.ts";
 import { HOMEPAGE_QUESTS } from "./homepage-quests.ts";
+import { statusView } from "./status.ts";
 
 export const SURFACES_TAG = "surfaces";
 export const ASKS_TAG = "asks";
@@ -31,7 +32,7 @@ const standing = z.object({
   label: z.string().optional(), twin: z.number().int().optional(), state: z.enum(STANDINGS), closed: z.boolean(), paused: z.boolean(), openAsks: z.number(), oldestAt: z.number().nullable(),
   keeperFailed: z.boolean(), keeperActive: z.boolean(), openSteps: z.boolean(), blockedSteps: z.number(),
   lastActivityAt: z.number(), blockedMinutes: z.number(), quiet: z.boolean(), reason: z.string(), changedAt: z.number().nullable(),
-  keeperUpdatedAt: z.number().nullable(),
+  keeperUpdatedAt: z.number().nullable(), update: statusView.optional(),
   liveness: z.enum(["Failed", "Archived", "Closed", "Stopping", "Held", "Working", "Waiting", "Idle"]),
 });
 const rowIdentity = z.object({
@@ -111,7 +112,9 @@ export type DecisionRow = z.output<typeof decisionRow>;
 const pageIndex = z.number().int().nonnegative().safe();
 const scope = { questId: questId.optional() };
 export const LOOKED_TAG = "looked";
+const statusNote = statusView.extend({ caption: z.string().optional() });
 const sinceRow = z.object({
+  status: statusNote.optional(), earlier: z.array(statusNote).optional(),
   id: pageIndex, at: z.number(), questId, title: z.string(), label: z.string(), text: z.string(),
   threadId: threadId.nullable(), source: z.string().optional(), caption: z.string().optional(), link: z.url().optional(), decision: z.boolean().optional(), askId: askId.optional(), intakeId: z.string().optional(),
 });
@@ -135,7 +138,7 @@ const homeView = z.object({
 });
 const detailsView = z.object({
   workers: z.array(z.object({ threadId, job: z.enum(WORKER_JOBS), name: z.string(), liveness: z.string(), step: z.number().nullable(),
-    retention: z.string().optional(),
+    retention: z.string().optional(), update: statusView.optional(),
     placement: z.object({ label: z.string(), remote: z.boolean(), forge: z.string().nullable() }).optional(),
     verdict: z.object({ result: z.enum(["verified", "rejected"]), commit: z.string(), tree: z.string() }).optional(),
   })),

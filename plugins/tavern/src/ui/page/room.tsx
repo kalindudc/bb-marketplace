@@ -4,6 +4,7 @@ import { endingCounts } from "../../core/standing.ts";
 import type { NeedsView, RoomRow, SurfaceStanding } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
+import { StatusLine } from "../status-line.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { ReplaceHomeKeeper } from "./home.tsx";
 import { NeedsPage } from "./needs.tsx";
@@ -33,13 +34,13 @@ export function QuestRows({ rows, progress, unavailable, motionReady = false }: 
       <span className="tv-room-progress">{endedOn(closedAt)}</span>
       <KeeperIdentity standing={row} unavailable={unavailable} className="tv-room-keeper" liveness={false} />
     </li>;
-    return <li key={quest.questId} data-peek-row className="tv-room-row">
+    return <li key={quest.questId} data-peek-row className={`tv-room-row${row.update && state !== "Keeper archived" ? " tv-room-with-status" : ""}`}>
       <StateMark state={state} />
       <div className="tv-room-item">
         {name}
-        <span><StateWord {...row} /> <HeldTag {...row} />
+        <span className="tv-room-status"><span><StateWord {...row} /> <HeldTag {...row} />
           {openAsks > 0 && ` · ${openAsks} ${openAsks === 1 ? "ask" : "asks"}`}
-        </span>
+        </span><StatusLine update={row.update} inline /></span>
       </div>
       <div className="tv-room-progress">
         <Trail steps={steps} hasAsk={openAsks > 0} compact live={motionReady}

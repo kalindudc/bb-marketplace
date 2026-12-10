@@ -96,13 +96,13 @@ function fixture() {
   });
   const answer = (id: string, line: string, patch: Partial<Wire> = {}) => wire(id, { kind: "answer", at: clock() + 1, line, ...patch });
   const ids = () => db.prepare<[], string>("SELECT raven_id FROM ravens ORDER BY rowid").pluck().all();
-  function request(threadId: string, input: Input, steeredTurn?: string) {
+  function request(threadId: string, input: Input, steeredTurn?: string, originPluginId?: string) {
     const seq = events.length + 1, requestId = `request-${seq}`, providerThreadId = "fixture";
     const common = { id: requestId, threadId, createdAt: clock() };
     const scope = { kind: "turn" as const, turnId: steeredTurn ?? `turn-${seq}` };
     events.push(
       { ...common, seq, type: "client/turn/requested", scope: { kind: "thread" }, data: {
-        requestId, input, direction: "outbound", source: "tell", initiator: "agent", senderThreadId: null,
+        requestId, input, ...(originPluginId && { originPluginId }), direction: "outbound", source: "tell", initiator: "agent", senderThreadId: null,
         target: steeredTurn ? { kind: "steer", expectedTurnId: steeredTurn } : { kind: "new-turn" },
         request: { method: "turn/start", params: {} },
         execution: { model: "fixture", permissionMode: "auto", reasoningLevel: "low", serviceTier: "default", source: "client/turn/requested" },
@@ -112,10 +112,10 @@ function fixture() {
     return { common, scope, providerThreadId };
   }
   async function idle(threadId: string, lastAssistantText: string | null, input?: Input,
-    assistantText = lastAssistantText, parentToolCallId?: string, nextInput?: Input, originalInput?: Input) {
+    assistantText = lastAssistantText, parentToolCallId?: string, nextInput?: Input, originalInput?: Input, originPluginId?: string) {
     if (input) {
       const original = originalInput && request(threadId, originalInput);
-      const { common, scope, providerThreadId } = request(threadId, input, original && original.scope.turnId), { length } = events;
+      const { common, scope, providerThreadId } = request(threadId, input, original && original.scope.turnId, originPluginId), { length } = events;
       events.push(
         { ...common, seq: length + 1, type: "item/completed", scope, data: { providerThreadId,
           item: { id: "reply", type: "agentMessage", text: assistantText ?? "", parentToolCallId } } },
@@ -488,6 +488,26 @@ it("posts a quest start, report and actual close only to the founding raven thre
   ]);
 });
 
+it("sends a status to the founding raven only, without settling replies it owes", async () => {
+  const id = await waitingRaven();
+  const { quest, keeper } = await f.startFrom(id);
+  expect(f.ravens.prepareStatus("thr_quest", "Checking the sample.")).toBeUndefined();
+  const queued = owed();
+  const send = f.ravens.prepareStatus(keeper.threadId, "Checking the sample.")!;
+  expect(await send()).toBe("sent");
+  expect(f.output().at(-1)).toMatchObject({ ravenId: id, target: sourceThread, body: "Checking the sample." });
+  expect(owed()).toEqual(queued);
+  writeFileSync(f.failFlag, "");
+  expect(await f.ravens.prepareStatus(keeper.threadId, "The sample passed.")!()).toBe("failed");
+  rmSync(f.failFlag);
+  writeFileSync(f.unconfirmedFlag, "");
+  expect(await f.ravens.prepareStatus(keeper.threadId, "Checking the report.")!()).toBe("unconfirmed");
+  expect(owed()).toEqual(queued);
+  setQuestHold(f.db, quest.questId, true);
+  expect(await f.ravens.prepareStatus(keeper.threadId, "Do not send while paused.")!()).toBe("failed");
+  expect(f.output().some(row => row.body === "Do not send while paused.")).toBe(false);
+});
+
 it("does not post lifecycle messages without the raven's own recorded reply thread", async () => {
   const id = await waitingRaven({ replyThread: undefined });
   const { quest, keeper } = await f.startFrom(id);
@@ -591,6 +611,21 @@ it.each([true, false])("keeps unrelated input and assistant output in bb when a 
   expect(f.output()).toContainEqual(expect.objectContaining({
     ravenId: id, target: sourceThread, body: "Your Keeper finished this turn in bb. Open the thread for details.",
   }));
+});
+
+it.each([TAVERN.pluginId, "another-plugin"])("keeps the original raven reply only after Tavern’s own status nudge (%s)", async pluginId => {
+  const id = await routedRaven();
+  await f.wakes();
+  f.page([f.answer("note", "Please check again", { ravenIds: [id] })]);
+  await f.poll();
+  const [wake] = await f.wakes();
+  const reminder: Input = [{ type: "text", visibility: "agent-only", mentions: [],
+    text: "Post a short status with tavern_status so the person following this quest can see what you’re doing." }];
+  const response = "The reading is unchanged.";
+  await f.idle(wake.threadId, response, reminder, undefined, undefined, undefined, wake.input, pluginId);
+  const relay = f.output().filter(row => row.body?.includes(response));
+  expect(relay).toHaveLength(pluginId === TAVERN.pluginId ? 1 : 0);
+  if (relay.length) expect(relay[0]).toMatchObject({ ravenId: id, target: sourceThread });
 });
 
 it("clarifies a shared label without answering or waking a Keeper", async () => {

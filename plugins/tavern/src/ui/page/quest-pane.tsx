@@ -5,6 +5,7 @@ import type { QuestId } from "../../core/ids.ts";
 import { LEDGER_PAGE_SIZE } from "../../core/ledger.ts";
 import { jobAfterName } from "../../core/jobs.ts";
 import { LEDGER_FILTERS, surfacesRpc, type LedgerFilter, type LedgerRow, type QuestView, type WorkerDetails } from "../../core/surfaces-rpc.ts";
+import { StatusLine } from "../status-line.tsx";
 import { decisionTime } from "../ask-card.tsx";
 import { PageLink, questPath } from "./sidebar.tsx";
 import { TALK_TAB } from "./talk-tab.tsx";
@@ -133,6 +134,7 @@ export function WorkerRows({ workers, live }: { workers: WorkerDetails[]; live: 
       </button>
       <span className="m">{[worker.step !== null && `Step ${worker.step}`,
         worker.retention === "Running" ? worker.liveness : worker.retention ?? worker.liveness].filter(Boolean).join(" · ")}</span>
+      <StatusLine update={worker.update} />
       <WorkerPlacement {...worker} />
     </li>;
   })}</ul>;

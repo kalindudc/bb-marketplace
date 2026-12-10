@@ -3,6 +3,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { QuestId, ThreadId } from "../../core/ids.ts";
 import { parseRavenRead, parseRavenAnswer, ravenLead, ravenLine, ravenSendInput, safeRavenText } from "../../core/raven.ts";
 import type { Settings } from "../../core/settings.ts";
+import type { SlackStatus } from "../../core/status.ts";
 import type { Database } from "../../store/db.ts";
 import { appendHistory } from "../../store/history.ts";
 import { enqueueWake, readDelivery } from "../../store/outbox.ts";
@@ -142,6 +143,29 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     await relayLifecycle(raven, () =>
       ({ outcome: summary, ...(closed && { acknowledgement: `${readQuest(db, questId)?.name ?? "Quest"} has ended.` }) }),
       threadId ? { threadId, at, reason: closed ? "Quest result" : "Quest update", report: true } : undefined);
+  }
+
+  function prepareStatus(threadId: ThreadId, text: string) {
+    const owner = resolveThreadIdentity(db, threadId);
+    if (owner?.job !== "keeper" || owner.state !== "current" || owner.questKind !== "quest") return;
+    const { questId, name } = owner;
+    const raven = foundingRaven(db, questId);
+    if (raven?.questId !== questId || raven.origin !== "reader" || !raven.thread || raven.source !== source()) return;
+    const current = () => readSlot(db, questId)?.threadId === threadId && readQuest(db, questId)?.state === "open";
+    return async (): Promise<SlackStatus> => {
+      let delivery: SlackStatus = "failed";
+      if (!settings().ravenReply || !current() || deliveryHeld(db, questId) ||
+          !replies.claimKeeperReply(raven, { id: `status:${randomUUID()}` })) return delivery;
+      try {
+        await replies.reply(raven.id, raven, { outcome: text }, {
+          sender: threadId, keeper: { name, threadUrl: null }, bounded: true,
+          status: { current, delivered: result => { delivery = result; } },
+        });
+      } catch (error) {
+        warn(error instanceof Error ? error.message : "Could not send a raven status update.");
+      }
+      return delivery;
+    };
   }
 
   async function act(thread: ThreadId, input: { id: string; action: "route" | "reply" | "aside"; quest?: string; text?: string }) {
@@ -313,6 +337,6 @@ export function createRavens(bb: BbPluginApi, db: Database, identity: PluginIden
     return { enabled: !!settings().ravenSource, paused: !!readGlobalPause(db), lastGoodRead,
       lastError: lastError ?? sendError, itemsToday: day === Math.floor(now() / (24 * HOUR)) ? itemsToday : 0 };
   }
-  return { send, act, poll, status, routed, result };
+  return { send, act, poll, status, routed, result, prepareStatus };
 }
 export type Ravens = ReturnType<typeof createRavens>;

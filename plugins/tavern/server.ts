@@ -43,6 +43,7 @@ import { createStandingAccess, liveStanding, standingForWorkerWake } from "./src
 import { ASKS_TAG, askTag, registerAskRpc, registerPauseRpc, registerQuestRpc, registerSetupRpc, registerHomeRpc, registerRavenRpc, registerStandingRpc, registerWorkGuardRpc } from "./src/server/rpc.ts";
 import { authorityHandlers, authorityRpc, cardTag } from "./src/server/authority-rpc.ts";
 import { registerTavernTools } from "./src/server/tools/registry.ts";
+import { createStatusService } from "./src/server/status.ts";
 import { approvedProbe, createProbes } from "./src/server/probes.ts";
 import { createWakes, threadReadyForTick } from "./src/server/wakes.ts";
 import { createSpend } from "./src/server/spend.ts";
@@ -229,6 +230,11 @@ export function registerTavern(
   registerSurfacesRpc(bb, db, quests, asks, settings, journal, home, spend);
   registerThreadRpc(bb, db, quests, asks, settings, journal);
   observeReceiptTurns(bb, db);
+  const statusUpdates = createStatusService(bb, db, settings.read, (threadId, step) => {
+    const owner = resolveThreadIdentity(db, threadId);
+    const keeper = owner && readSlot(db, owner.questId);
+    return !!keeper && journal.read(keeper.threadId).some(row => row.id === step);
+  }, ravens.prepareStatus, Date.now, `${identity.toolPrefix}status`);
   const registry = registerTavernTools(identity, bb.agents, authority, {
     store: journal,
     questOf: (threadId) => resolveThreadIdentity(db, threadId)?.questId,
@@ -244,7 +250,7 @@ export function registerTavern(
         throw error;
       }
     },
-  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes, work, db, notes);
+  }, quests, asks, workers, (threadId) => refuseFencedKeeper(db, threadId), home, ravens, wakes, work, db, notes, statusUpdates);
   const instructions = keeperInstructions(identity, import.meta.url);
   const homeInstructions = keeperInstructions(identity, import.meta.url, "home");
   const outpostInstructions = keeperInstructions(identity, import.meta.url, "outpost");
@@ -321,6 +327,8 @@ export function registerTavern(
   bb.background.service("member-titles", { start: signal => quests.backfillMemberTitles(signal) });
   bb.background.service("outbox", {
     async start(signal) {
+      try { await statusUpdates.recover(signal); }
+      catch { if (!signal.aborted) warn("Tavern could not recover running turns for status updates."); }
       try { await recoverWorkerIdle(bb, db, Date.now(), signal); }
       catch (error) { warn(`Tavern could not recover idle workers (${(error as Error)?.name ?? "error"})`); }
       const get = (input: Parameters<typeof bb.sdk.threads.get>[0]) => bb.sdk.threads.get(input);
@@ -344,6 +352,7 @@ export function registerTavern(
           ["wakes", () => wakes.sweep(signal)],
           ["worker cleanup", () => workerLifecycle.sweep(signal)],
           ["standing", () => quests.sweepStanding(signal)],
+          ["status updates", () => statusUpdates.sweep(signal)],
           ["outbox", () => sweepOutbox(db, (input) => bb.sdk.threads.send(input), identity, Date.now, signal, warn,
             settings.read().wakeBytes, threadId => home.isCurrent(threadId) && home.failed(threadId), workerStanding, readyForTick,
             { get, retryCeilingMs: retryCeilingMs(), receiptChanged: threadId => bb.rpc.experimental_invalidate([transcriptTag(threadId)]) })],

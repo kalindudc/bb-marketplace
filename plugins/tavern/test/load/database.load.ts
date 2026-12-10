@@ -30,6 +30,7 @@ import { insertRaven, routeRaven } from "../../src/store/ravens.ts";
 import { createQuest } from "../../src/store/quests.ts";
 import { insertVerdict } from "../../src/store/verdicts.ts";
 import { enqueueScheduledWake, insertWake } from "../../src/store/wakes.ts";
+import { appendStatus, finishStatusTurns } from "../../src/store/status.ts";
 import { insertWorker } from "../../src/store/workers.ts";
 
 const DAYS = 21;
@@ -64,6 +65,8 @@ const WAKES_PER_QUEST_DAY = 1;
 const RAVENS_PER_DAY = 2;
 const NOTE_KEYS_PER_WORKER = 3;
 const SETTINGS_CARDS_PER_DAY = 1;
+const POSTING_WORKERS_PER_DAY = 16;
+const STATUS_PER_TURN = 4;
 
 // Round up sampled 0.5 payloads: 306-byte journal evidence, 540-byte ask bodies, 565-byte briefs.
 const JOURNAL_EVIDENCE_BYTES = 320;
@@ -193,6 +196,20 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
         appendHistory(db, { questId, at, kind: "worker-hired", detail: { threadId } });
         return { questId, threadId };
       });
+      // Long turns post at their start and about every ten minutes. Half the workers make
+      // a long pass; each Keeper makes one. Keep one silent turn and two Slack statuses a day.
+      for (const [i, { threadId, questId }] of [...active, ...party.slice(0, POSTING_WORKERS_PER_DAY)].entries()) {
+        const turnId = `turn-${day}`;
+        for (let update = 0; update < STATUS_PER_TURN; update++) {
+          const automatic = i === 0 && update === 0;
+          appendStatus(db, questId, at + update * 10 * MINUTE, { threadId, turnId,
+            author: automatic ? "Tavern" : i < active.length ? "Thistle" : "Ash",
+            text: automatic ? "Thistle is still working: 10 min" : `Sample ${update + 1} checked. I am moving on to the next regression test.`,
+            ...(automatic && { automatic, keeper: "Thistle", waited: 10 }), ...((i === 1 || i === 2) && update === 2 && { slack: "sent" }),
+          });
+        }
+        finishStatusTurns(db, threadId);
+      }
       const watched = [...longItems];
       for (const quest of daily) watched.push(...await watch(quest, PRS_PER_QUEST));
       for (let i = 0; i < PLAN_EDITS_PER_DAY; i++) {
@@ -281,7 +298,7 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
     const rows = {
       quests: count("quests"), openQuests: count("quests WHERE state = 'open'"), workers: count("workers"), asks: count("asks"),
       longQuestAsks: db.prepare("SELECT count(*) FROM asks WHERE quest_id = ?").pluck().get(long.questId),
-      journals: count("journal"), history: count("history"), planEdits: count("history WHERE kind = 'plan-changed'"),
+      journals: count("journal"), history: count("history"), statuses: count("history WHERE kind = 'status'"), planEdits: count("history WHERE kind = 'plan-changed'"),
       workItems: count("work_items"), verdicts: count("verdicts"), outbox: count("outbox"), sent: count("outbox WHERE state = 'sent'"),
       wakes: count("wakes WHERE state = 'done'"), forgeEvents: count("forge_events"), ravens: count("ravens"),
       settings: count("settings_history"), notes: count("member_notes"), threadFailures: count("thread_failures WHERE final = 1"),
@@ -324,6 +341,7 @@ export async function runDatabaseLoad(days = DAYS, log = false) {
     assert.equal(rows.longQuestAsks, LONG_QUEST_ASKS);
     assert.equal(rows.journals, days * JOURNALS_PER_DAY);
     assert.equal(undoDepth, 50);
+    assert.equal(rows.statuses, days * (2 * (QUESTS_PER_DAY + 1 + POSTING_WORKERS_PER_DAY) + 2));
     assert.equal(rows.planEdits, days * PLAN_EDITS_PER_DAY);
     assert.equal(rows.workItems, days * QUESTS_PER_DAY * PRS_PER_QUEST + LONG_QUEST_PRS);
     assert.equal(rows.verdicts, days * VERDICTS_PER_DAY);

@@ -12,6 +12,7 @@ import { readPlan } from "../store/plans.ts";
 import { readRaven } from "../store/ravens.ts";
 import { ravenOfferForAsk } from "../store/raven-asks.ts";
 import { displayName } from "../store/quests.ts";
+import { presentStatus } from "../store/status.ts";
 import { settledDecisions } from "../store/surface-ledger.ts";
 import { resolveThreadIdentity } from "./identity.ts";
 import { sourceLink } from "./surface-data.ts";
@@ -143,9 +144,19 @@ export function createQuestRecord(db: Database) {
     const last = newest.get(questId)!;
     const through = Math.min(snapshot ?? last, last);
     const page = ledgerPage(events.all(questId, through, LEDGER_PAGE_SIZE + 1, offset), offset, LEDGER_PAGE_SIZE);
-    return { through, count: countNew.get(questId, seen, through)!, next: page.nextOffset,
-      rows: page.items.map(row => presentEvent({ ...row, questId }, row.id > seen)),
-    };
+    const rows: ReturnType<typeof presentEvent>[] = [];
+    let previousTurn: string | undefined;
+    for (const event of page.items) {
+      const shown = presentEvent({ ...event, questId }, event.id > seen);
+      const turn = event.kind === "status" ? JSON.parse(event.detail).turnId as string : undefined;
+      const run = rows.at(-1);
+      if (shown.status && run?.status && turn === previousTurn && shown.threadId === run.threadId) {
+        (run.earlier ??= []).push(shown.status);
+        run.unread ||= shown.unread;
+      } else rows.push(shown);
+      previousTurn = turn;
+    }
+    return { through, count: countNew.get(questId, seen, through)!, next: page.nextOffset, rows };
   }
 
   function presentEvent(row: Event & { questId: QuestId }, unread = false): SinceRow & { unread: boolean } {
@@ -171,6 +182,12 @@ export function createQuestRecord(db: Database) {
         ...(diagnostic && { source: diagnostic }), ...(link && { link }), ...(askId && ask && { askId }), ...extras };
     }
     switch (row.kind) {
+      case "status": {
+        const status = presentStatus(row, JSON.parse(row.detail));
+        const caption = status.automatic && typeof data.waited === "number"
+          ? `Tavern wrote this after ${data.waited} minutes with no update from ${format(get("keeper")) || "the Keeper"}.` : undefined;
+        return { ...source, label: "", text: status.text, status: { ...status, ...(caption && { caption }) } };
+      }
       case "quest-started": case "quest-adopted": case "outpost-started": case "home-started": {
         const who = get("name") ?? actor;
         const starter = get("startedBy");

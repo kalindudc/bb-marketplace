@@ -6,6 +6,7 @@ import { requireScratch } from '../support.ts';
 import { checkEmphasis, checkEndedDetails, checkHeaders, checkInsights, checkSettingsTargets, checkSidebar, settleHost } from './composition.mjs';
 import { checkQuestPeek, checkSinceGroups, checkTouchTap } from './peek-since.mjs';
 import { checkQuestWidget } from './quest-widget.mjs';
+import { checkStatusLines } from './status-lines.mjs';
 import { checkNewThread } from './new-thread.mjs';
 import { checkHomeStandings } from './home-standings.mjs';
 
@@ -308,6 +309,9 @@ const stats = await (async () => {
           }
         }
         if (reducedMotion === 'no-preference') await checkEmphasis(page, fixture, palette, note);
+        if (palette.startsWith('gruve-') && !process.env.TAVERN_OBSERVE_ONLY) {
+          await checkStatusLines(page, fixture, palette, save, reducedMotion === 'reduce');
+        }
       } finally { await context.close(); }
     }
   }

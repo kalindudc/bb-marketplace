@@ -12,13 +12,13 @@ const skills = ["journal", "tavern-settings"];
 
 it.each<[string, ThreadIdentity | undefined, string[]]>([
   ["plain", undefined, ["journal"]],
-  ["Keeper", keeper, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_note", "tavern_plan", "tavern_release", "tavern_report", "tavern_tell", "tavern_wake", "tavern_work"]],
-  ["home Keeper", { ...keeper, questKind: "home" }, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_ledger", "tavern_note", "tavern_plan", "tavern_raven", "tavern_replace", "tavern_start", "tavern_tell", "tavern_wake", "tavern_work"]],
-  ["outpost Keeper", { ...keeper, questKind: "outpost" }, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_note", "tavern_plan", "tavern_release", "tavern_report", "tavern_tell", "tavern_wake", "tavern_work"]],
+  ["Keeper", keeper, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_note", "tavern_plan", "tavern_release", "tavern_report", "tavern_status", "tavern_tell", "tavern_wake", "tavern_work"]],
+  ["home Keeper", { ...keeper, questKind: "home" }, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_ledger", "tavern_note", "tavern_plan", "tavern_raven", "tavern_replace", "tavern_start", "tavern_status", "tavern_tell", "tavern_wake", "tavern_work"]],
+  ["outpost Keeper", { ...keeper, questKind: "outpost" }, ["journal", "tavern_ask", "tavern_close", "tavern_grant", "tavern_hire", "tavern_ledger", "tavern_note", "tavern_plan", "tavern_release", "tavern_report", "tavern_status", "tavern_tell", "tavern_wake", "tavern_work"]],
   ["fenced Keeper", { ...keeper, state: "fenced" }, ["journal"]],
   ["child thread of a Keeper", { ...scope, job: "descendant", rootThreadId: "thr_keeper", state: "current" } as ThreadIdentity, ["journal"]],
   ...(["warden", "smith", "ranger", "wanderer"] as const).map(
-    (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_ask", "tavern_grant", "tavern_ledger", "tavern_note", "tavern_report", "tavern_wake"]],
+    (job): [string, ThreadIdentity, string[]] => [job, { ...scope, job }, ["journal", "tavern_ask", "tavern_grant", "tavern_ledger", "tavern_note", "tavern_report", "tavern_status", "tavern_wake"]],
   ),
 ])("selects only the declared tools and skills for %s", async (_label, identity, expected) => {
   const { bb, harness } = createFakePluginHost({ agentSkillIds: skills });
@@ -29,6 +29,8 @@ it.each<[string, ThreadIdentity | undefined, string[]]>([
     expect(selected.tools.map(tool => tool.name).sort()).toEqual(expected);
     const report = selected.tools.find(({ name }) => name === "tavern_report");
     if (report) expect(JSON.stringify(report.inputSchema).includes('"verdict"')).toBe(identity?.job === "warden");
+    const status = selected.tools.find(({ name }) => name === "tavern_status");
+    if (status) expect(JSON.stringify(status.inputSchema).includes('"slack"')).toBe(identity?.job === "keeper");
     expect(selected.skills).toEqual(skills);
     expect(selected.instructions).toContain("tavern-settings");
     expect(Buffer.byteLength(selected.instructions!)).toBeGreaterThan(0);

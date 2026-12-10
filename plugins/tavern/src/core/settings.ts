@@ -119,6 +119,8 @@ export const SETTINGS_CATALOG = {
     [], placementRulesSchema, { multiline: true }),
   keeperModel: text("quests", "Keeper model", "Pi model ID, or blank for the Pi default.", ""),
   keeperReasoning: text("quests", "Keeper reasoning", "Pi reasoning level, or blank for the Pi default.", ""),
+  statusRemindMinutes: number("quests", "Remind a quiet Keeper after (minutes)", "Silently ask the Keeper for an update if its running turn has not posted one.", 5),
+  statusAutoMinutes: number("quests", "Post an automatic update after (minutes)", "Wait this long after the reminder. If the Keeper is still working and has not posted an update, Tavern posts one.", 5),
   houseRules: text("quests", "House rules", "Extra guidance for Keepers. Up to 1,000 UTF-8 bytes.", "",
     z.string().refine(value => new TextEncoder().encode(value).length <= 1_000, "House rules must fit in 1,000 bytes."), { multiline: true }),
   defaultJob: text("quests", "Default job for a new thread", "Give a new Pi thread you start its own quest on its first message.", "none",

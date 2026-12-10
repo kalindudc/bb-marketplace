@@ -4,3 +4,26 @@
 .tv-since-heading strong { min-inline-size: 0; }
 .tv-since-fold > summary { min-block-size: var(--tavern-control-standard); align-content: center; cursor: pointer; }
 .tv-since-repeat > .tv-since-fold { border-block-start: 0; }
+.tv-records > .tv-status-note { padding-block: 4px; font-size: 12px; }
+.tv-status-note-line {
+  display: grid; grid-template-columns: 5ch 13px minmax(0, 1fr); align-items: baseline; column-gap: 6px;
+}
+.tv-status-note-line time { white-space: nowrap; }
+.tv-surface details.tv-status-run > summary.tv-status-note-line::before { content: none; }
+.tv-status-note-line > svg { align-self: start; margin-block-start: 2px; }
+.tv-status-note time, .tv-status-author, .tv-status-caption, .tv-status-run-count { color: var(--tavern-muted); }
+.tv-status-note-text { min-inline-size: 0; overflow-wrap: anywhere; }
+.tv-status-note-text :is(.tv-status-auto, .tv-status-via) { margin-inline-start: 6px; }
+.tv-status-caption { display: block; }
+.tv-status-run > summary.tv-status-note-line {
+  grid-template-columns: 5ch 13px minmax(0, 1fr) auto;
+  min-block-size: var(--tavern-control-standard);
+  align-items: center;
+  cursor: pointer;
+}
+.tv-status-run > summary > svg { align-self: center; margin-block-start: 0; }
+.tv-status-run > summary .tv-status-note-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-status-run-count { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.tv-status-run-count svg { transform: rotate(90deg); }
+.tv-status-run[open] .tv-status-run-count svg { transform: rotate(-90deg); }
+.tv-status-run ol { display: grid; gap: 4px; border-inline-start: 2px solid var(--tavern-line); margin-inline-start: 6px; padding-inline-start: 8px; }

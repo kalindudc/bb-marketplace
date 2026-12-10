@@ -24,6 +24,7 @@ import { finalFailure, retiredThread, type QuestService } from "./quests.ts";
 import { pendingSettings } from "./settings/rpc.ts";
 import { createQuestRecord, presentPlanNote, takeoverWords } from "./quest-record.ts";
 import type { SettingsStore } from "./settings/store.ts";
+import { latestStatus } from "../store/status.ts";
 import { cleanupWorker } from "../store/worker-hygiene.ts";
 import { listWakes } from "../store/wakes.ts";
 import { outpostView, surfaceWorkPage, questWorkSummary, workerPlacement } from "./surface-data.ts";
@@ -152,8 +153,10 @@ export function registerSurfacesRpc(bb: BbPluginApi, db: Database, quests: Quest
       }
       const placements = workerPlacement(bb, settings.read().forgeProfiles);
       const verdicts = new Map(workerVerdicts.all(questId).map(({ threadId, ...verdict }) => [threadId, verdict]));
-      const workers = await Promise.all(rows.map(async ({ state, ...row }) => {
-        const { threadId } = row;
+      const workers = await Promise.all(rows.map(async ({ state, ...member }) => {
+        const { threadId } = member;
+        const update = quest.state === "open" && latestStatus(db, questId, threadId);
+        const row = { ...member, ...(update && { update }) };
         const step = steps.get(threadId) ?? null;
         const verdict = verdicts.get(threadId);
         const lifecycle = cleanupWorker(db, threadId);

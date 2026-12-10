@@ -32,6 +32,7 @@ import type { PluginIdentity } from "../plugin-id.ts";
 import { deliveryHeld, readGlobalPause, readQuestHold } from "../store/pause.ts";
 import { readRecordedStanding, recordStanding, standingSweepTargets, standingWork } from "../store/standing.ts";
 import { enqueueWake } from "../store/outbox.ts";
+import { latestStatus } from "../store/status.ts";
 import { readPlan, writePlan } from "../store/plans.ts";
 import { createQuest, displayName, listQuests, questTwin, readHome, readQuest } from "../store/quests.ts";
 import { keeperNameUses, readSlot, recordKeeperDeletion, reserveKeeperName } from "../store/slots.ts";
@@ -749,7 +750,9 @@ export function createQuestService(
       : facts.paused ? "Held" as const : facts.keeperActive ? "Working" as const : display === "pending" ? "Waiting" as const : "Idle" as const;
     const saved = readRecordedStanding(db, id);
     const changedAt = saved?.state === facts.state ? saved.changedAt : null;
-    return { quest, keeper, ...facts, changedAt, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null };
+    const update = facts.closed ? undefined : latestStatus(db, id, keeper.threadId);
+    return { quest, keeper, ...facts, changedAt, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: thread?.updatedAt ?? null,
+      ...(update && { update }) };
   }
 
   // RPC results carry no undefined values: a quest without a twin has no field.
@@ -782,7 +785,7 @@ export function createQuestService(
   }
 
   async function status(questId?: QuestId, page?: { offset: number; size: number }) {
-    return (await standing(questId, page)).map(({ label, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, ...row }) =>
+    return (await standing(questId, page)).map(({ label, blockedMinutes, oldestAt, liveness, keeperUpdatedAt: _keeperUpdatedAt, update: _update, ...row }) =>
       row.state === "Dropped" || row.state === "Retired" ? { ...row, state: "Done" as const } : row);
   }
 

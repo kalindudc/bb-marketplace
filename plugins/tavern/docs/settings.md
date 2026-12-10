@@ -36,6 +36,8 @@ Under **Forges**, **Allow for a slower code server clock (seconds)** (`forgeCloc
 
 Use **Notifications** to choose what reaches your devices. Quiet hours use the bb server’s clock and don’t hide decision cards.
 
+Under **Quests and Keepers**, **Remind a quiet Keeper after** and **Post an automatic update after** default to five minutes each. The first sends an agent-only reminder during the turn. The second waits after that reminder and posts a Tavern update if the Keeper is still working and has not posted one. If bb’s provider reports one current task, Tavern names it. Neither runs while Tavern or that quest is paused. The CLI and TOML keys are `statusRemindMinutes` and `statusAutoMinutes`.
+
 Under **Appearance**, **Quest widget** defaults to **Tavern row**, with progress and asks together above the composer. Choose **bb's context row** to keep the quest beside bb’s other segments and show asks separately above the composer. Hiding a Tavern row affects only that thread, and switching modes remembers that choice. Use `questWidget=row` or `questWidget=context` in the CLI, or the `questWidget` key under `[appearance]` in TOML.
 
 Under **Appearance**, **Icon sheen interval (seconds)** sets the time between glints on larger Tavern icons. It defaults to 9 seconds. Use `0` to turn off the glint without turning off live event cues. Icons stay still under system reduced motion. The CLI and the `[appearance]` TOML table use `iconSheenSeconds`.

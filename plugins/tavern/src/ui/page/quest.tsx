@@ -4,6 +4,7 @@ import { plainWords } from "../../core/plain-words.ts";
 import type { QuestView } from "../../core/surfaces-rpc.ts";
 import { QuestCrest } from "../kit/crest.tsx";
 import { useViewValue } from "../view-state.ts";
+import { StatusLine } from "../status-line.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { KeeperBar } from "./keeper-bar.tsx";
 import { AskRows } from "./needs.tsx";
@@ -104,6 +105,7 @@ export function QuestSpace({ view, ask, unavailable, ledger, ledgerAnchor, actio
         {view.prsNeedKeeper > 0 && <span className="tv-state-attention">{view.prsNeedKeeper} {view.prsNeedKeeper === 1 ? "PR needs" : "PRs need"} the Keeper</span>}
         <span>{view.spend.line}</span>
       </p>}
+      <StatusLine update={facts.update} scope={quest.questId} />
       <KeeperChange change={view.takeover} now={now} />
     </header>
     <QuestOutcome view={view} live={motionReady} />

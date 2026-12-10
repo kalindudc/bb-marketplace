@@ -23,7 +23,7 @@ it.each([TAVERN, TAVERN_LAB])("pins the tool list and byte budgets for $pluginId
     assertByteCeiling(role, bytes, AGENT_BUDGET.roles[role].tools);
     return [role, tools.map(({ name }) => name).sort()];
   }));
-  const expected = [`${identity.toolPrefix}grant`, `${identity.toolPrefix}wake`, `${identity.toolPrefix}note`, identity.journalTool].sort();
+  const expected = [`${identity.toolPrefix}grant`, `${identity.toolPrefix}wake`, `${identity.toolPrefix}note`, `${identity.toolPrefix}status`, identity.journalTool].sort();
   const questKeeper = [...expected, ...["ask", "close", "hire", "ledger", "plan", "release", "report", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
   const homeKeeper = [...expected, ...["ask", "close", "ledger", "plan", "raven", "replace", "start", "tell", "work"].map((name) => identity.toolPrefix + name)].sort();
   const worker = [...expected, ...["ask", "ledger", "report"].map((name) => identity.toolPrefix + name)].sort();

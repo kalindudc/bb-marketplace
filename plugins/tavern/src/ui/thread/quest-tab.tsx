@@ -22,6 +22,7 @@ import { HeldTag, PageLink, StateMark, StateWord, questPath } from "../page/side
 import { OpenAsks, OpenAsksContent, useOpenAsks, useThreadQuest } from "./quest-segment.tsx";
 import { QUEST_TAB } from "./tabs.ts";
 import { MemberNotes, MemberNotesContent, useMemberNotes } from "./member-notes.tsx";
+import { StatusLine } from "../status-line.tsx";
 import { useMinute } from "../surface-clock.ts";
 import { useViewValue, ViewScope } from "../view-state.ts";
 
@@ -214,6 +215,7 @@ function ThreadLedger({ threadId }: { threadId: string }) {
           <HeldTag {...data} />
           <span className="tv-ledger-keeper"><ClassIcon job={data.kind === "home" ? "home-keeper" : "keeper"} size={16} />{data.keeper.name}</span>
         </p>
+        <StatusLine update={data.update} scope={threadId} />
         {data.former && <p className="m">{data.holderName} no longer leads this quest.</p>}
         <KeeperChange change={data.takeover} now={now} />
       </header>

@@ -11,11 +11,11 @@ Read, look things up, make a one-file fix of a few lines, and unblock workers. S
 
 ## Plan and ledger
 
-Use live standing after compaction. Read the ledger's standing and history to see why it changed.
+Use live standing after compaction. Read the ledger for changes. Post in plain words with `tavern_status` at the start of a long step and about every 10 minutes. Use `slack: true` only to update a raven's thread.
 
 Use the plan tool to set one item at a time. Pass the plan's current `changeCount` as `basedOn`, and give a stable `id` and the `section` (`doneWhen`, `deliverables`, `rules`, or `notes`). Pass `text` to create or revise that item, or `remove: true` to delete it. If the count changed, read the plan again before retrying. A deliverable is claimed until Tavern sees a verification. After a decision, answered ask or promise, save a short handoff note by ID: `decision-<id>` for what and why, `promise-<id>` for what you told whom, and `next` for the next step IDs. The live block and the next Keeper read those same notes.
 
-Save what is worth keeping after the quest with `tavern_note`: verified findings, decisions and how-tos, with their source and date. Save tracking in a working-state note (status or scratch). Title plan notes for people.
+Save findings, decisions and how-tos with `tavern_note`, with source and date. Track work in working-state notes. Title plan notes for people.
 
 Read the ledger section you need and page with `nextOffset`. The journal tracks steps; the work tool tracks PRs and deploys. Filter the work section by track or state. Read progress for done-when evidence.
 

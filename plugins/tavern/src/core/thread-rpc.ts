@@ -6,6 +6,7 @@ import { journalStatuses } from "./journal.ts";
 import { pendingSettingsCard, pendingSettingsTag, settingsTag } from "./settings-rpc.ts";
 import { ASKS_TAG, SURFACES_TAG, questKind, surfaceQuestId } from "./surfaces-rpc.ts";
 import { STANDINGS } from "./standing.ts";
+import { statusView } from "./status.ts";
 
 const threadId = z.string().min(1);
 const input = z.strictObject({ threadId });
@@ -16,7 +17,7 @@ const context = z.object({
   holderName: z.string().nullable(), takeover: z.object({ line: z.string(), reason: z.string(), at: z.number().optional() }).nullable(),
   former: z.boolean(), failure: z.object({ replacing: z.boolean(), home: keeper.nullable() }).nullable(),
   state: z.enum(STANDINGS), reason: z.string(), paused: z.boolean(), openAsks: z.number().int().nonnegative(), keeperActive: z.boolean(),
-  questWidget: z.enum(["row", "context"]), rowHidden: z.boolean(),
+  questWidget: z.enum(["row", "context"]), rowHidden: z.boolean(), update: statusView.optional(),
   steps: z.array(z.object({ id: z.string(), status: z.enum(journalStatuses) })),
   homeCount: z.number().int().nonnegative(), workerStep: z.number().int().positive().nullable(),
 });

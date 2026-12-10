@@ -3,6 +3,7 @@ import { wakeHeader } from "../../agents/wake.ts";
 import type { PluginIdentity } from "../../plugin-id.ts";
 import type { Settings } from "../../core/settings.ts";
 import { turnFailureReason } from "../../core/standing.ts";
+import { statusReminder } from "../../core/status.ts";
 import { readAsk } from "../../store/asks.ts";
 import type { Database } from "../../store/db.ts";
 import { readDelivery } from "../../store/outbox.ts";
@@ -88,7 +89,7 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       let beforeSeq = String(completed.seq);
       let hasStart = false;
       // A steer can join ordinary work, and an ordinary follow-up can steer into a raven turn.
-      // Only relay the raw reply if every accepted input belongs to one raven.
+      // Only relay raw replies when the turn carries one raven and no other context.
       seek: for (;;) {
         const events = await list({ ...scope, beforeSeq, types: ["turn/input/accepted", "client/turn/requested", "turn/completed"] });
         for (const event of events) {
@@ -110,7 +111,14 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
       }
       const byRaven = new Map<string, { raven: NonNullable<ReturnType<typeof wakeRaven>>; id: string; startedAt: number }>();
       let mixed = !hasStart || accepted.size !== requests.length;
-      for (const request of requests) for (const block of request.data.input) {
+      // Only Tavern's exact silent reminder carries no extra context.
+      const reminder = statusReminder(`${identity.toolPrefix}status`);
+      const conversation = requests.filter(({ data }) => {
+        const [input] = data.input;
+        return !(data.target.kind === "steer" && data.originPluginId === identity.pluginId && data.input.length === 1 &&
+          input?.type === "text" && input.visibility === "agent-only" && input.text === reminder);
+      });
+      for (const request of conversation) for (const block of request.data.input) {
         const id = block.type === "text" && block.visibility === "agent-only"
           ? deliveryId(identity, owner.questId, block.text) : "";
         const row = id ? readDelivery(db, id) : undefined;
@@ -123,7 +131,7 @@ export function observeRavenTurns(bb: BbPluginApi, db: Database, replies: RavenR
 
       let body = "", threadUrl: string | null = null, messageSeq: number | undefined;
       if (!mixed && byRaven.size === 1 && lastAssistantText) {
-        const afterSeq = requests.reduce((latest, request) => Math.max(latest, accepted.get(request.data.requestId)!), 0);
+        const afterSeq = conversation.reduce((latest, request) => Math.max(latest, accepted.get(request.data.requestId)!), 0);
         const items = await list({ ...scope, types: ["item/completed"], afterSeq: String(afterSeq), beforeSeq: String(completed.seq) });
         const final = items.find(row => row.type === "item/completed" && row.scope.kind === "turn" &&
           row.scope.turnId === turnId && row.data.item.type === "agentMessage" && !row.data.item.parentToolCallId && row.data.item.text.trim());

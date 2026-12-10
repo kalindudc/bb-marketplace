@@ -691,4 +691,12 @@ export const MIGRATIONS = [
     changed_at INTEGER NOT NULL
   );
   ALTER TABLE thread_failures ADD COLUMN category TEXT;`,
+  `CREATE INDEX history_status_member ON history(json_extract(detail, '$.threadId'), id) WHERE kind = 'status';
+  CREATE INDEX history_status_open ON history(json_extract(detail, '$.threadId'), id)
+    WHERE kind = 'status' AND json_extract(detail, '$.ended') IS NULL;
+  CREATE TABLE status_reminders (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    turn_id TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );`,
 ] as const;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { Settings } from "../../core/settings.ts";
+import type { SlackStatus } from "../../core/status.ts";
 import { formatChatText, type ChatReply } from "../../core/chat-text.ts";
 import { cleanRavenText, ravenReply, safeRavenText, type RavenOffer } from "../../core/raven.ts";
 import { grantDirectory, readGuardRecords } from "../../guard/grants-file.ts";
@@ -26,6 +27,7 @@ type ReplyOptions = {
   bounded?: boolean; quest?: { title: string; url: string }; sender?: ThreadId; notice?: string; report?: boolean;
   owed?: { itemId: string } | { deliveryId: string } | { first: true };
   fallback?: boolean; keeperReply?: boolean; heldFor?: QuestId;
+  status?: { current: () => boolean; delivered: (result: SlackStatus) => void };
 };
 
 export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPins,
@@ -90,7 +92,8 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
   async function deliver(id: string, raven: Raven | undefined, reply: ChatReply, options: ReplyOptions) {
     const defer = { sent: false };
     const scope = options.owed;
-    const related = raven?.thread && (!options.thread || options.thread === raven.thread)
+    // A progress update is not an answer to an outstanding raven.
+    const related = !options.status && raven?.thread && (!options.thread || options.thread === raven.thread)
       ? owedForRaven(db, id).filter(row => !scope ? !row.response
         : "itemId" in scope ? row.itemId === scope.itemId
         : "deliveryId" in scope ? row.deliveryId === scope.deliveryId : row.kind === "arrival")
@@ -105,7 +108,7 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     const senderQuest = options.sender ? resolveThreadIdentity(db, options.sender)?.questId : undefined;
     const targets = new Set([options.heldFor, senderQuest, ...rows.map(row => row.target)]);
     if (!rows.length || rows.some(row => row.kind === "arrival")) targets.add(raven?.questId);
-    const blocked = () => signal()?.aborted || !!readGlobalPause(db) ||
+    const blocked = () => signal()?.aborted || !!readGlobalPause(db) || (options.status && !options.status.current()) ||
       (raven?.origin === "reader" && raven.source !== source()) ||
       [...targets].some(target => target && deliveryHeld(db, target));
     if (blocked()) return defer;
@@ -146,7 +149,7 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
     const begin = () => {
       attempted = true;
       startOwedAttempt(db, rows, now());
-      if (questId) event = appendHistory(db, { questId, at: now(), kind: "raven-reply", detail: history("attempted") });
+      if (questId && !options.status) event = appendHistory(db, { questId, at: now(), kind: "raven-reply", detail: history("attempted") });
     };
     let delivery: "sent" | "failed" | "unconfirmed" = "failed";
     try {
@@ -178,6 +181,7 @@ export function createRavenReplies(bb: BbPluginApi, db: Database, pins: RavenPin
       throw error;
     } finally {
       if (event !== undefined) updateHistoryDetail(db, event, history(delivery));
+      if (attempted) options.status?.delivered(delivery);
       if (attempted && rows.length) changed();
     }
   }

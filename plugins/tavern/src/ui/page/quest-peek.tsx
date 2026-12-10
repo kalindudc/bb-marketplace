@@ -5,6 +5,7 @@ import { plainWords } from "../../core/plain-words.ts";
 import { surfacesRpc } from "../../core/surfaces-rpc.ts";
 import { ClassIcon } from "../kit/class-icon.tsx";
 import { QuestCrest } from "../kit/crest.tsx";
+import { StatusLine } from "../status-line.tsx";
 import { inView } from "../kit/motion.ts";
 import { HeldTag, PageLink, StateMark, questPath } from "./sidebar.tsx";
 import "./quest-peek.css";
@@ -43,6 +44,7 @@ function PeekContents({ questId, onChoose }: { questId: QuestId; onChoose: () =>
       <span>{verified} of {total} steps verified</span></span>
     <span className="tv-peek-keeper"><ClassIcon job={quest.kind === "home" ? "home-keeper" : "keeper"} size={17} />
       <span>Keeper: {plainWords(keeper.name) || "Name not recorded"}</span></span>
+    <StatusLine update={standing.update} />
     {ask && <span className="tv-peek-question" data-content>{ask.question}</span>}
     <span className="tv-peek-actions" onClick={onChoose}>
       {ask && <PageLink className="btn pri" path={questPath(questId, ask.id)}>Answer</PageLink>}

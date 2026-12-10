@@ -146,6 +146,24 @@ export default function (bb) {
 `);
 await bb("plugin", "install", costDir, "--yes");
 await bb("tavern", "settings", "set", `costSourcePlugin=${source}`);
+// Exercise the real tool before seeding deterministic timestamps for the width checks.
+await work(report.keeper.threadId, "status", { text: "Preparing the station check.", minutesLeft: 12 });
+await until("Keeper status tool", () => view(report.quest.questId), row => row.standing.update?.text === "Preparing the station check.");
+await work(report.keeper.threadId, "hire", { job: "ranger", model: "tavern-fixture/scripted", environment: "local", brief: "Check the southern stations." });
+const member = db.prepare("SELECT thread_id AS threadId, name FROM workers WHERE quest_id = ? AND job = 'ranger'");
+const worker = await until("linked Ranger", async () => member.get(report.quest.questId)) as { threadId: string; name: string };
+const sampled = Date.now();
+const status = (questId: string, at: number, threadId: string, author: string, text: string, extra: object = {}) =>
+  history.run(questId, at, "status", JSON.stringify({ threadId, author, text, turnId: "status-fixture", ...extra }));
+status(report.quest.questId, sampled - 4 * 60_000, report.keeper.threadId, report.keeper.name, "Reading the station log.");
+status(report.quest.questId, sampled - 3 * 60_000, report.keeper.threadId, report.keeper.name, "The northern stations agree.", { slack: "sent" });
+status(report.quest.questId, sampled - 2 * 60_000, report.keeper.threadId, report.keeper.name, "Checking the remaining station readings.", { minutesLeft: 30 });
+status(watch.quest.questId, sampled - 34 * 60_000, watch.keeper.threadId, watch.keeper.name, "The watch found no change.", { ended: true });
+status(empty.quest.questId, sampled - 60_000, empty.keeper.threadId, "Tavern", `${empty.keeper.name} is still working: 12 min`,
+  { automatic: true, waited: 10, keeper: empty.keeper.name });
+status(report.quest.questId, sampled - 10 * 60_000, worker.threadId, worker.name, "Checking the southern stations.");
+status(old.quest.questId, sampled, old.keeper.threadId, old.keeper.name, "The old watch is handing over.", { ended: true });
+
 const app = `${url}/plugins/tavern/tavern`;
 console.log(JSON.stringify({ retired: `${app}/quest/${old.quest.questId}`, outpost: `${app}/quest/${watch.quest.questId}`, quest: `${app}/quest/${report.quest.questId}`,
   settings: `${app}/settings`, insights: `${app}/insights`, empty: `${url}/projects/${project}/threads/${empty.keeper.threadId}`,

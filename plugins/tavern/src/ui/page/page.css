@@ -305,6 +305,12 @@
   padding: 6px var(--tavern-row-inset);
 }
 .tv-room-item > span { display: block; }
+.tv-room-with-status { row-gap: 0; }
+.tv-room-with-status .tv-room-item { display: contents; }
+.tv-room-with-status .tv-room-name { grid-column: 2; grid-row: 1; }
+.tv-room-with-status .tv-room-status { grid-column: 2 / -1; grid-row: 2; }
+.tv-room-with-status .tv-room-progress { grid-column: 3; grid-row: 1; }
+.tv-room-with-status .tv-room-keeper { grid-column: 4; grid-row: 1; }
 .tv-trail-caption, .tv-trail-pair { display: inline-flex; align-items: baseline; column-gap: .75em; }
 .tv-trail-caption { flex-wrap: wrap; }
 .tv-trail-pair { column-gap: .34em; white-space: nowrap; }
@@ -427,6 +433,8 @@ dialog.tv-palette {
   .tv-room-keeper { grid-column: 3; grid-row: 1 / span 2; }
   .tv-room-keeper.tv-archived-actions { grid-column: 2 / -1; grid-row: 3; }
   .tv-room-keeper.tv-keeper-identity { max-inline-size: min(36cqi, 10rem); }
+  .tv-room-with-status .tv-room-progress { grid-column: 2; grid-row: 3; margin-block-start: 4px; }
+  .tv-room-with-status .tv-room-keeper { grid-column: 3; }
 }
 @container tv-surface (max-width: 480px) {
   .tv-home-table .tv-home-plan { display: none; }

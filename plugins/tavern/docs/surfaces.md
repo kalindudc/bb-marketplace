@@ -34,6 +34,8 @@ Hover over a quest in the sidebar, a quest list, **Since you looked** or an ask 
 
 Open **History** on a quest to read the full story in time order. It includes the start and its source, plan changes, workers, reports and Keeper checks, work and deploys, decisions, raven replies, pauses and the outcome. Use **Older records** to page back. **Revisit** opens the current Keeper's chat with a draft about the decision; it does not send or approve anything.
 
+A quill marks the latest update on the Tavern row, the Quest tab and page, and the quest preview. You can also see worker updates in **Workers**. A worker's own thread shows its update first, then the Keeper's if the worker has not posted one. The Common room shows updates in line with the standing. You can see when the update was written and, if the member gave an estimate, roughly how long is left. When a turn ends, the line says so. After 30 minutes it dims, and when the quest closes it clears. A lantern marks an **Automatic** update from Tavern. History folds consecutive updates from the same turn, and keeps the first and last plus any automatic or Slack updates after the turn ends.
+
 For a day after a Keeper takes over, the quest page and Quest tab show a quiet line naming both Keepers. The handoff stays in History after the line goes away.
 
 In **Asks**, open questions come first, then past decisions, newest first. You can see what was asked, the chosen option or typed answer, who answered, where and when. Withdrawn asks, exact-act approvals and refusals stay in the record.
@@ -56,7 +58,7 @@ Select the ask count in the Tavern row to answer in place. The oldest ask opens 
 
 Hide the Tavern row for this thread with **×** or **Option-Command-T**. The quest moves into bb’s context row and **Answer ask** opens the oldest ask above the composer. Select the quest there, use the same shortcut or choose **Show Tavern row** from the composer’s **+** menu to restore it. Set [Quest widget](settings.md) to **bb’s context row** to use that layout in every thread. The segment gives up space before nearby segments do, from full name to short name to progress and crest to crest only. You can still read the count in its tooltip, and ask, blocked and paused marks stay visible. Settings reviews outside Tavern threads still open above the composer.
 
-If a Keeper fails or is replaced, the composer shows where to go next. A forwarded message from a former Keeper’s thread does not forward approval. Tavern’s automatic updates are visible to the agent, not as chat bubbles. Look at the Keeper’s reply or open the quest’s **History** and **Asks** to see the recorded action. Replies Tavern relays to Slack still have a provenance line. A used grant records that Tavern let the call run, not that the command succeeded.
+If a Keeper fails or is replaced, the composer shows where to go next. A forwarded message from a former Keeper’s thread does not forward approval. Tavern’s agent notices are not chat bubbles. Its automatic status updates appear on the quill line with a lantern. Look at the Keeper’s reply or open the quest’s **History** and **Asks** to see the recorded action. Replies Tavern relays to Slack still have a provenance line. A used grant records that Tavern let the call run, not that the command succeeded.
 
 Open an outpost's **Charter** in Details to see what it owns, its standing instructions and its latest probe results. Standing rounds show separately from findings in the outpost’s **History**. Only you can choose **Retire outpost** from its menu.
 
