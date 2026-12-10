@@ -2,6 +2,12 @@
 
 Notable changes to Flare, newest first. Releases are tagged `flare/vX.Y.Z` in this repository.
 
+## Unreleased
+
+### Added
+
+- Leave quiet-turn reminders on but skip threads started by specific plugins. Enter one plugin ID per line in **Skip reminders for threads started by these plugins**, or leave it blank to keep reminders unchanged.
+
 ## 0.4.2 (2026-11-24)
 
 The banner above the message box is back as the default. The context-row widget from 0.4.0 is a setting.

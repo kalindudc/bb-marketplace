@@ -66,5 +66,7 @@ Kinds: `finding`, `progress`, `decision`, `blocker`, `summary`. Notify only for 
 
 ## Notes Flare sends to you
 
+The Flare setting **Skip reminders for threads started by these plugins** takes one plugin ID per line. It affects reminders only.
+
 - `[Flare from a child thread] ...` is a flare a thread you started sent while you were working. It needs no reply; use it if it changes your plan.
 - `[Flare reminder] ...` means the user turned on reminders and your turn has been quiet for a while. Send a flare if you finished a step or have something new. A title alone is enough for a quick status; substantive evidence still gets a fitting visual. Otherwise ignore it and do not reply.

@@ -17,6 +17,10 @@ above the message box, instead of waiting for the message that ends its turn.
 - Blockers push a notification. A child's blocker also reaches its parent's
   agent while the parent is working.
 - An optional reminder nudges a turn that has been quiet for too long.
+  In Flare settings, **Skip reminders for threads started by these plugins**
+  (`nudgeSkipPlugins`) takes one plugin ID per line. Leave it blank (the default)
+  to keep reminders unchanged. This does not affect threads a plugin took over
+  after BB created them or prevent any agent from sending flares.
 - `bb flare send` and `bb flare list` do the same from a terminal;
   `skills/flare` teaches agents the commands.
 

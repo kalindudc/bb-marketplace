@@ -56,6 +56,13 @@ export const SETTING_DESCRIPTORS = {
     description: "Also remind threads another thread started, such as minions and delegates. Off keeps reminders to threads you started.",
     default: false,
   },
+  nudgeSkipPlugins: {
+    type: "string",
+    label: "Skip reminders for threads started by these plugins",
+    description: "Enter one plugin ID per line. Leave blank to keep reminders for all otherwise eligible threads.",
+    experimental_multiline: true,
+    default: "",
+  },
   tab: {
     type: "select",
     label: "Flares tab shows",
@@ -81,6 +88,7 @@ export interface FlareSettings {
   forwardToParent: ForwardMode;
   nudgeMinutes: number;
   nudgeChildThreads: boolean;
+  nudgeSkipPlugins: string[];
   tab: "rendered" | "cards";
   keepDays: number;
 }
@@ -98,6 +106,9 @@ export function readSettings(values: Record<string, unknown>): FlareSettings {
     forwardToParent: oneOf(FORWARD_MODES, values.forwardToParent, "blockers"),
     nudgeMinutes: Math.max(0, Math.floor(number(values.nudgeMinutes, 0))),
     nudgeChildThreads: values.nudgeChildThreads === true,
+    nudgeSkipPlugins: typeof values.nudgeSkipPlugins === "string"
+      ? values.nudgeSkipPlugins.split("\n").map((id) => id.trim()).filter(Boolean)
+      : [],
     tab: values.tab === "cards" ? "cards" : "rendered",
     keepDays: Math.max(1, Math.floor(number(values.keepDays, 30))),
   };

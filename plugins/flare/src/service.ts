@@ -413,6 +413,7 @@ export class FlareService {
       const quietMinutes = Math.round((now - quietSince(run, lastFlareAt)) / 60_000);
       const thread = await this.thread(run.threadId);
       if (thread === null || (thread.visibility === "hidden" && !settings.nudgeChildThreads)) continue;
+      if (thread.originPluginId !== null && settings.nudgeSkipPlugins.includes(thread.originPluginId)) continue;
       if (!(await this.working(run.threadId))) continue;
       // Counted before sending, so a slow send is never repeated by the next tick.
       this.store.recordNudge(run.id, now);

@@ -645,6 +645,34 @@ describe("reminders", () => {
     );
   });
 
+  it("skips reminders only for threads started by a listed plugin", async () => {
+    const threads = {
+      thr_skip_a: active("thr_skip_a", { originPluginId: "example-plugin" }),
+      thr_skip_b: active("thr_skip_b", { originPluginId: "another-plugin", parentThreadId: "thr_user" }),
+      thr_other: active("thr_other", { originPluginId: "example-plugin-extra" }),
+      thr_user: active("thr_user", { originPluginId: null }),
+    };
+    const world = setup({
+      threads,
+      settings: readSettings({ nudgeMinutes: 10, nudgeChildThreads: true, nudgeSkipPlugins: " example-plugin\n\nanother-plugin " }),
+    });
+    for (const thread of Object.values(threads)) world.service.onActive(thread);
+    world.advance(11 * 60_000);
+    await world.service.nudge();
+    expect(world.calls("threads.send").map(({ threadId }) => threadId).sort()).toEqual(["thr_other", "thr_user"]);
+    expect(world.store.openRun("thr_skip_a")?.nudges).toBe(0);
+    expect(world.store.openRun("thr_skip_b")?.nudges).toBe(0);
+  });
+
+  it("still reminds a plugin-started thread when the exclusion list is left at its default", async () => {
+    const thread = active("thr_a", { originPluginId: "example-plugin" });
+    const world = setup({ threads: { thr_a: thread }, settings: { nudgeMinutes: 10 } });
+    world.service.onActive(thread);
+    world.advance(11 * 60_000);
+    await world.service.nudge();
+    expect(world.calls("threads.send").map(({ threadId }) => threadId)).toEqual(["thr_a"]);
+  });
+
   it("counts a reminder's quiet time from the turn's start when the last flare came in an earlier turn", async () => {
     const working = { status: "active", runtime: { displayStatus: "active" } } as Partial<Thread>;
     const world = setup({ threads: { thr_a: working }, settings: { nudgeMinutes: 10 } });
